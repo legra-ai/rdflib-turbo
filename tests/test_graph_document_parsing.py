@@ -85,9 +85,29 @@ def test_inline_json_ld_contexts_stay_on_the_native_parser(monkeypatch):
     assert len(actual) == 1
 
 
-@pytest.mark.parametrize("document", ["not json", "[1, 2]", '{"@context": null}'])
+@pytest.mark.parametrize(
+    "document",
+    [
+        "not json",
+        '{"@context": "unterminated',
+        "[1, 2]",
+        '{"@context": null}',
+        '{"@context": [{"name": "urn:document:name"}], "@id": "urn:document:a"}',
+        '{"\\u0040id": "urn:document:a"}',
+    ],
+)
 def test_documents_without_remote_contexts_are_not_selected(document):
     assert not rdflib_turbo._parsing.references_remote_context(document)
+
+
+def test_escaped_context_keys_are_decoded_before_selection(tmp_path):
+    vocabulary = context_document(tmp_path, "escaped.jsonld", {"name": "urn:document:name"})
+    document = '{"\\u0040context": %s, "@id": "urn:document:a", "name": "A"}' % json.dumps(
+        vocabulary
+    )
+    assert rdflib_turbo._parsing.references_remote_context(document)
+    expected = ReferenceGraph().parse(data=document, format="json-ld")
+    assert isomorphic(Graph().parse(data=document, format="json-ld"), expected)
 
 
 def test_remote_context_parsing_keeps_the_document_base(tmp_path):

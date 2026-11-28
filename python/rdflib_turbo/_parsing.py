@@ -1,6 +1,7 @@
 """Explicit JSON-LD option dispatch over the caller's native transaction sink."""
 
 import json
+import re
 from inspect import getattr_static
 
 from rdflib import plugin
@@ -32,6 +33,11 @@ def _context_metadata(source):
     return True
 
 
+# A `"@context"` key with a string or list value, or an `"@import"` key. Keys
+# spelled with JSON escapes are decoded by the full walk below.
+_REMOTE_CONTEXT_SYNTAX = re.compile(r'"@(?:context"\s*:\s*["\[]|import")')
+
+
 def _names_remote_context(value):
     """A `@context` value that refers to a document instead of defining terms."""
     if isinstance(value, str):
@@ -47,6 +53,9 @@ def references_remote_context(document):
     The native parser has no document loader. RDFLib's parser fetches such
     contexts, so these documents are parsed by RDFLib's JSON-LD plugin.
     """
+    if "\\u" not in document and _REMOTE_CONTEXT_SYNTAX.search(document) is None:
+        # Every IRI reference is a string `@context` value, a list or `@import`.
+        return False
     try:
         pending = [json.loads(document)]
     except ValueError:
