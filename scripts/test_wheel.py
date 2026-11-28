@@ -153,7 +153,6 @@ def verify_loaded_package(wheel, python, environment):
     if native_members != ["rdflib_turbo/" + loaded.name]:
         raise RuntimeError("Loaded native extension differs from the wheel payload")
     print(f"Verified CPython {python} and every installed wheel source/native hash", flush=True)
-    verify_import_alias(wheel, environment)
 
 
 ALIAS_FILES = ("rdflib_turbo_alias.py", "rdflib_turbo_alias.pth")
@@ -180,7 +179,7 @@ PIPELINE_PROBE = "\n".join(
 )
 
 
-def verify_import_alias(wheel, environment):
+def verify_import_alias(wheel):
     """ADR 0081: beside the real rdflib, the .pth serves the overlay and both switches stop it."""
     package = Path(importlib.import_module("rdflib_turbo").__file__).resolve().parent
     with ZipFile(wheel) as archive:
@@ -389,6 +388,7 @@ def main():
                 "Expected --verify-loaded WHEEL PYTHON ENVIRONMENT SHACL_WHEEL OWLRL_WHEEL YAML_WHEEL"
             )
         verify_loaded_package(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
+        verify_import_alias(Path(sys.argv[2]))
         shacl_wheel = require_facade_wheel(Path(sys.argv[5]))
         facade_checker().verify_loaded_facade(shacl_wheel, Path(sys.argv[4]))
         reasoning_checker().verify_loaded(require_owlrl_wheel(Path(sys.argv[6])), Path(sys.argv[4]))
