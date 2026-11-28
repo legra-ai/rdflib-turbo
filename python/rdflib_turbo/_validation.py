@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from rdflib.graph import Dataset as RDFLibDataset
 
 from . import _native
-from ._inoculation import _native_ontology
+from ._inoculation import _native_ontology, _staged
 from .store import Transaction
 
 _ERROR_NAMESPACE = "http://www.daml.org/2002/03/agents/agent-ont#"
@@ -107,7 +107,7 @@ class GraphValidation:
             elif inplace:
                 with self.transaction() as transaction:
                     with transaction._validate_shared_shapes(
-                        program, settings, True, ontology
+                        program, settings, True, *_staged(ontology)
                     ) as result:
                         yield result
                     self._accept_namespaces(namespaces, revision)

@@ -47,3 +47,8 @@ def _native_ontology(ontology):
     if not isinstance(ontology, OntologyInoculation):
         raise TypeError("ontology must be an OntologyInoculation")
     return ontology._native
+
+
+def _staged(ontology):
+    """Positional ontology arguments: none, so owners without inoculation keep their arity."""
+    return () if ontology is None else (ontology,)

@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 from os import fspath
 
-from ._inoculation import _native_ontology
+from ._inoculation import _native_ontology, _staged
 from ._native import NativeStore
 from ._operations import GraphOperations
 
@@ -120,7 +120,7 @@ class Store(InferenceOperations):
         if inplace:
             with self.transaction() as transaction:
                 with transaction._validate_shared_shapes(
-                    program, settings, True, ontology
+                    program, settings, True, *_staged(ontology)
                 ) as result:
                     yield result
         else:
