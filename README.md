@@ -163,8 +163,8 @@ Dataset queries use the default graph unless `default_union=True` is selected.
 Low-level Store serializers reject graph-only formats with named-graph data;
 Graph and Dataset retain their RDFLib format semantics.
 
-This is **not a complete drop-in RDFLib replacement**. It uses the rdflib_turbo
-namespace. Dataset and Graph provide inference/SHACL integration over the native
+This is **not a complete drop-in RDFLib replacement**: unsupported RDFLib APIs
+raise explicit errors (see below). Dataset and Graph provide inference/SHACL integration over the native
 Store, which also supplies persistence, SPARQL Update and explicit transactions.
 Dataset and StoreDataset name the same RDFLib Dataset facade. Arbitrary RDFLib
 storage plugins, initial query bindings, custom functions and remote SERVICE
@@ -173,10 +173,54 @@ copy data and explicitly preserve caller blank-node identifiers. Query results a
 eagerly materialized. Performance results apply to their recorded versions and
 workloads; complete conformance is not claimed.
 
+## Drop-in for `import rdflib`
+
+Installing rdflib-turbo makes existing RDFLib code build native graphs without
+edits. rdflib-turbo extends the real `rdflib` distribution (a dependency), so
+`import rdflib` still loads RDFLib itself; only the two top-level classes
+`rdflib.Graph` and `rdflib.Dataset` are served by rdflib-turbo:
+
+```python
+import rdflib
+import rdflib_turbo
+
+g = rdflib.Graph().parse(data="<urn:s> <urn:p> 1 .", format="turtle")
+assert rdflib.__turbo__  # True only when rdflib-turbo serves the overlay
+assert type(g) is rdflib_turbo.Graph
+assert isinstance(rdflib.graph.Graph(), rdflib.Graph)  # rdflib's own graphs still check
+```
+
+A start-up hook in the wheel (`rdflib_turbo_alias.pth`, standard library only,
+about 0.1 ms per interpreter start) executes the real `rdflib` package and then
+rebinds `rdflib.Graph` and `rdflib.Dataset`. Every other name and every
+`rdflib.<module>`, including `rdflib.graph.Graph`, `rdflib.ConjunctiveGraph`
+and `rdflib.__version__`, stays RDFLib's. Type checks keep RDFLib's meaning, so
+libraries that check `isinstance(x, rdflib.Graph)` keep accepting ordinary
+graphs, and `class MyGraph(rdflib.Graph)` still derives from RDFLib's class. The
+overlay serves every importer, including pySHACL, OWL-RL and other libraries
+built on RDFLib.
+
+Unsupported RDFLib APIs fail explicitly, never by silently falling back to
+RDFLib's Python store: `rdflib.Graph(store=...)` with a plugin or custom store
+raises `UnsupportedStoreError` (use `rdflib.graph.Graph(store=...)` for those),
+and formats, parser options or SPARQL features the native engine lacks raise
+`NotImplementedError`, `TypeError` or `RuntimeError`. Turn the overlay off with:
+
+```sh
+RDFLIB_TURBO_ALIAS=0 python app.py   # this package only
+TURBO_ALIAS=0 python app.py          # every turbo package's alias
+```
+
+`0`, `false`, `no` and `off` turn an alias off. RDFLib's own commands
+(`rdfpipe`, `sparqlquery`, `csv2rdf`, `rdf2dot`, `rdfs2dot`,
+`rdfgraphisomorphism`) follow the switch; `rdfpipe-turbo` and the other
+`-turbo` commands always use rdflib-turbo. See
+[ADR 0081](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0081-rdflib-import-alias.md).
+
 ## RDFLib Graph and dataset facades
 
-Import Graph and Dataset explicitly from rdflib_turbo; importing rdflib
-continues to select the original RDFLib classes.
+`rdflib_turbo.Graph` and `rdflib_turbo.Dataset` are the native classes; with
+the alias on, `rdflib.Graph()` and `rdflib.Dataset()` build them too.
 
 | API | Data owner and intended use |
 |---|---|

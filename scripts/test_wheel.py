@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import importlib
 import importlib.util
+import os
 import re
 import subprocess
 import sys
@@ -154,6 +155,91 @@ def verify_loaded_package(wheel, python, environment):
     print(f"Verified CPython {python} and every installed wheel source/native hash", flush=True)
 
 
+ALIAS_FILES = ("rdflib_turbo_alias.py", "rdflib_turbo_alias.pth")
+ALIAS_PROBE = (
+    "import sys, rdflib, rdflib.graph, rdflib_turbo; "
+    "print(getattr(rdflib, '__turbo__', False), type(rdflib.Graph()) is rdflib_turbo.Graph, "
+    "type(rdflib.Dataset()) is rdflib_turbo.Dataset, "
+    "isinstance(rdflib.graph.Graph(), rdflib.Graph), rdflib.__version__)"
+)
+PIPELINE_PROBE = "\n".join(
+    (
+        "import rdflib, owlrl, pyshacl",
+        "PREFIXES = '@prefix ex: <urn:ex:> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . '",
+        "SHACL = '@prefix sh: <http://www.w3.org/ns/shacl#> . '",
+        "data = rdflib.Graph().parse(format='turtle', data=PREFIXES + 'ex:Person rdfs:subClassOf "
+        'ex:Agent . ex:alice a ex:Person . ex:bob a ex:Agent ; ex:name "Bob" .\')',
+        "shapes = rdflib.Graph().parse(format='turtle', data=PREFIXES + SHACL + 'ex:S a sh:NodeShape ; "
+        "sh:targetClass ex:Agent ; sh:property [ sh:path ex:name ; sh:minCount 1 ] .')",
+        "owlrl.DeductiveClosure(owlrl.RDFS_Semantics).expand(data)",
+        "conforms, report, _ = pyshacl.validate(data, shacl_graph=shapes)",
+        "focus = rdflib.URIRef('http://www.w3.org/ns/shacl#focusNode')",
+        "print(type(data).__module__, conforms, sorted(map(str, report.objects(None, focus))))",
+    )
+)
+
+
+def verify_import_alias(wheel):
+    """ADR 0081: beside the real rdflib, the .pth serves the overlay and both switches stop it."""
+    package = Path(importlib.import_module("rdflib_turbo").__file__).resolve().parent
+    with ZipFile(wheel) as archive:
+        for name in ALIAS_FILES:
+            if archive.read(name) != (package.parent / name).read_bytes():
+                raise RuntimeError(f"Installed {name} differs from the tested archive")
+    clean = {k: v for k, v in os.environ.items() if not k.endswith("TURBO_ALIAS")}
+    cases = (
+        ({}, "True True True True"),
+        ({"RDFLIB_TURBO_ALIAS": "0"}, "False False False True"),
+        ({"TURBO_ALIAS": "off"}, "False False False True"),
+    )
+    for switch, expected in cases:
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", ALIAS_PROBE],
+            env={**clean, **switch},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        observed = result.stdout.strip()
+        if not observed.startswith(expected + " 7."):
+            raise RuntimeError(f"Import alias with {switch or 'no switch'}: {observed!r}")
+    scripts = Path(sys.executable).parent
+    outputs = set()
+    for command, switch in (
+        ("rdfpipe", {}),
+        ("rdfpipe", {"TURBO_ALIAS": "0"}),
+        ("rdfpipe-turbo", {"TURBO_ALIAS": "0"}),
+    ):
+        executable = scripts / (command + (".exe" if os.name == "nt" else ""))
+        result = subprocess.run(
+            [str(executable), "--input-format", "turtle", "--output-format", "nt", "-"],
+            input="<urn:s> <urn:p> 1 .\n",
+            env={**clean, **switch},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        outputs.add(result.stdout.strip())
+    if outputs != {'<urn:s> <urn:p> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .'}:
+        raise RuntimeError(f"rdfpipe commands disagree: {sorted(outputs)!r}")
+    # Libraries that import rdflib themselves (the installed OWL-RL and pySHACL) get the
+    # overlay too; the pipeline result must not depend on the switch.
+    pipelines = {}
+    for name, switch in (("on", {}), ("off", {"RDFLIB_TURBO_ALIAS": "0"})):
+        result = subprocess.run(
+            [sys.executable, "-I", "-W", "ignore", "-c", PIPELINE_PROBE],
+            env={**clean, **switch},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        pipelines[name] = result.stdout.strip()
+    expected = "False ['urn:ex:alice']"
+    if pipelines != {"on": "rdflib_turbo.graph " + expected, "off": "rdflib.graph " + expected}:
+        raise RuntimeError(f"RDFLib, OWL-RL and pySHACL depend on the alias: {pipelines!r}")
+    print("Verified the rdflib import alias on, both switches off, and its commands", flush=True)
+
+
 def test_installed_wheel(wheel, version, shacl_wheel, owlrl_wheel, yaml_authority):
     yaml_inputs = yaml_checker().verify(ROOT, yaml_authority)
     yaml_wheel = yaml_inputs["wheel"]
@@ -262,6 +348,7 @@ def test_installed_wheel(wheel, version, shacl_wheel, owlrl_wheel, yaml_authorit
                 "-q",
                 "--import-mode=importlib",
                 "--cov=rdflib_turbo",
+                "--cov=rdflib_turbo_alias",
                 "--cov-branch",
                 "--cov-fail-under=100",
             ],
@@ -301,6 +388,7 @@ def main():
                 "Expected --verify-loaded WHEEL PYTHON ENVIRONMENT SHACL_WHEEL OWLRL_WHEEL YAML_WHEEL"
             )
         verify_loaded_package(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
+        verify_import_alias(Path(sys.argv[2]))
         shacl_wheel = require_facade_wheel(Path(sys.argv[5]))
         facade_checker().verify_loaded_facade(shacl_wheel, Path(sys.argv[4]))
         reasoning_checker().verify_loaded(require_owlrl_wheel(Path(sys.argv[6])), Path(sys.argv[4]))

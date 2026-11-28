@@ -5,7 +5,8 @@ from os import PathLike
 from pathlib import Path
 from typing import Self
 
-from rdflib import BNode, Graph, Literal, URIRef, Variable
+from rdflib import BNode, Literal, URIRef, Variable
+from rdflib.graph import Graph
 from rdflib.query import Result
 
 from ._literal import restore

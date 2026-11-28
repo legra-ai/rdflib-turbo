@@ -1,6 +1,6 @@
 """Native graph ownership operations, independent from RDFLib RDF transport."""
 
-from rdflib import Dataset as RDFLibDataset
+from rdflib.graph import Dataset as RDFLibDataset
 
 from .store import Store
 

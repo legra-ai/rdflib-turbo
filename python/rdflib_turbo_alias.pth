@@ -1,0 +1,1 @@
+import rdflib_turbo_alias; rdflib_turbo_alias.install()
