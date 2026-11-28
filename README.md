@@ -310,6 +310,25 @@ graphs and arbitrary RDFLib store plugins are unsupported. See the
 [scoped UPDATE contract](docs/adr/0051-scoped-native-graph-update.md) and
 [bounded read contract](docs/adr/0011-bounded-typed-scoped-reads.md).
 
+### Canonical forms and isomorphism
+
+`Graph.canonicalize()` and `Dataset.canonicalize()` return W3C RDFC-1.0
+canonical N-Quads (`hash_algorithm=HashAlgorithm.SHA256` by default, or
+`SHA384`) with the stored lexical forms. `rdflib_turbo.compare` mirrors
+`rdflib.compare`: `isomorphic`, `to_canonical_graph` and `graph_diff` run
+natively; `IsomorphicGraph`, `to_isomorphic` and `similar` are RDFLib's own.
+With the alias on, `rdflib.compare` stays RDFLib's module and works on native
+graphs. See ADR 0080.
+
+Intentional differences from RDFLib:
+
+| Behaviour | RDFLib 7.6 | rdflib-turbo |
+| --- | --- | --- |
+| `Graph.isomorphic(other)` | Heuristic: compares sizes and ground triples only, so it can return `True` for graphs that differ in blank-node structure | Exact, the same answer as `rdflib.compare.isomorphic` |
+| Canonical blank-node labels (`to_canonical_graph`, `graph_diff`) | `cb<hash>` from RGDA1 | RDFC-1.0 `c14n0`, `c14n1`, ...; equally deterministic, not equal to RDFLib's labels; `stats` holds only `triple_count` |
+| Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
+| Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
+
 ## Transactional storage
 
 ```python

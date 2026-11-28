@@ -52,6 +52,24 @@ blank-node clique) runs for factorial time and memory.
      explicitly with `Dataset.from_rdflib`. Datasets compare by quads,
      where RDFLib's functions fail on a Dataset's 4-tuples.
 
+## Differences from RDFLib
+
+These are intentional and documented in the README:
+
+1. **Exact isomorphism.** `Graph.isomorphic` returns the exact answer that
+   `rdflib.compare.isomorphic` gives. RDFLib's `Graph.isomorphic` is a
+   heuristic: it compares only the sizes and ground triples, so it reports
+   `True` for a two-node blank cycle against two blank self-loops.
+2. **Canonical labels.** Canonical blank nodes are RDFC-1.0 `c14n` labels,
+   not RDFLib's RGDA1 `cb` hash labels. Both are deterministic functions of
+   the graph contents, but they are not equal. `to_canonical_graph` stats
+   contain only `triple_count`.
+3. **Work budget.** Canonicalization and isomorphism raise
+   `CanonicalizationBudgetExceeded` once the caller's `work_budget` is spent.
+   RDFLib runs without a limit (about 41 s on five 4-node rings).
+4. **Datasets.** `isomorphic` compares Datasets quad by quad. RDFLib's
+   comparison functions fail on a Dataset.
+
 ## Consequences
 
 - The W3C rdf-canon suite is vendored at a pinned commit with SHA256SUMS and
