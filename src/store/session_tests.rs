@@ -314,6 +314,7 @@ fn validation_additions_are_private_until_report_acceptance() {
             options: pyshacl_turbo_engine::Options::default(),
             inplace: true,
             graph: None,
+            ontology: None,
         })
         .unwrap();
     assert!(matches!(
@@ -378,6 +379,7 @@ fn every_mutation_attempt_invalidates_prepared_validation() {
                 options: Default::default(),
                 inplace: true,
                 graph: None,
+                ontology: None,
             })
             .unwrap()
         else {

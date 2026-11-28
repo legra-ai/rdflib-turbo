@@ -153,7 +153,19 @@ impl Copies {
     }
 }
 
+/// Copy pySHACL's inoculated ontology statements into `data`'s default graph.
 pub fn inoculate(data: &mut Dataset, ontology: &Dataset) {
+    inoculate_into(ontology, |quad| {
+        data.insert(&quad);
+    });
+}
+
+/// Emit pySHACL's inoculated ontology statements, each in the default graph.
+///
+/// The ontology is read once as a union of its graphs; `insert` receives every
+/// copied statement as it is produced, so a caller can stage the copy on its own
+/// dataset or transaction without materializing the data graph.
+pub fn inoculate_into(ontology: &Dataset, mut insert: impl FnMut(Quad)) {
     let ontology = with_union(ontology);
     let mut copies = Copies::default();
     let individuals: HashSet<_> = ontology
@@ -176,7 +188,7 @@ pub fn inoculate(data: &mut Dataset, ontology: &Dataset) {
         if schema_type || recognized(quad.predicate, RDFS_PROPERTIES, OWL_PROPERTIES) || incoming {
             let subject = copies.subject(quad.subject);
             let object = copies.object(quad.object, false);
-            data.insert(&Quad::new(
+            insert(Quad::new(
                 subject,
                 quad.predicate,
                 object,
@@ -200,7 +212,7 @@ pub fn inoculate(data: &mut Dataset, ontology: &Dataset) {
             Some(GraphNameRef::DefaultGraph),
         ) {
             let object = copies.object(quad.object, deep);
-            data.insert(&Quad::new(
+            insert(Quad::new(
                 subject.clone(),
                 quad.predicate,
                 object,

@@ -13,6 +13,8 @@ mod dataset_validation;
 mod expansion;
 mod failure;
 mod inferred_dataset;
+mod inoculation;
+pub(crate) use inoculation::{Inoculation, InoculationScope};
 #[cfg(test)]
 mod provider_binding_tests;
 mod registration;

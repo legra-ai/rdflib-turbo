@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from rdflib.graph import Dataset as RDFLibDataset
 
 from . import _native
+from ._inoculation import _native_ontology, _staged
 from .store import Transaction
 
 _ERROR_NAMESPACE = "http://www.daml.org/2002/03/agents/agent-ont#"
@@ -81,30 +82,40 @@ class GraphValidation:
         return program, captured
 
     @contextmanager
-    def _validate_shared_shapes(self, program, settings, inplace):
+    def _validate_shared_shapes(self, program, settings, inplace, ontology=None):
         backend = self.store.backend
         namespaces = self.store._namespaces
         revision = namespaces.revision
         try:
-            bound_settings = _bound_settings(settings, namespaces)
+            native_ontology = _native_ontology(ontology)
+            visible = namespaces if ontology is None else ontology.merged(namespaces)
+            bound_settings = _bound_settings(settings, visible)
             if isinstance(backend, Transaction):
                 scope = None if isinstance(self, RDFLibDataset) else self.store._graph(self)
                 prepared = program.prepare_transaction(
-                    backend._native, bound_settings, inplace, scope
+                    backend._native, bound_settings, inplace, scope, ontology=native_ontology
                 )
                 yield prepared.output()
                 self._accept_namespaces(namespaces, revision)
+                if inplace and ontology is not None:
+                    # pySHACL binds the ontology prefixes the data graph lacked.
+                    for prefix, namespace in ontology.missing(namespaces.items()):
+                        self.bind(prefix, namespace)
                 if inplace and prepared.has_diagnostics():
                     self.bind("err", _ERROR_NAMESPACE)
                 prepared.accept()
             elif inplace:
                 with self.transaction() as transaction:
-                    with transaction._validate_shared_shapes(program, settings, True) as result:
+                    with transaction._validate_shared_shapes(
+                        program, settings, True, *_staged(ontology)
+                    ) as result:
                         yield result
                     self._accept_namespaces(namespaces, revision)
             else:
                 scope = None if isinstance(self, RDFLibDataset) else self.store._graph(self)
-                yield program.validate_store(backend._native, bound_settings, False, scope)
+                yield program.validate_store(
+                    backend._native, bound_settings, False, scope, ontology=native_ontology
+                )
                 self._accept_namespaces(namespaces, revision)
         except BaseException:
             if isinstance(backend, Transaction):

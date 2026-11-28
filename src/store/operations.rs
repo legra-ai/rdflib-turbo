@@ -23,6 +23,7 @@ pub(super) enum Operation {
         options: Options,
         inplace: bool,
         graph: Option<oxigraph::model::GraphName>,
+        ontology: Option<Arc<Dataset>>,
         inference: Box<crate::shacl::InferenceStage>,
     },
     Validate {
@@ -30,6 +31,7 @@ pub(super) enum Operation {
         options: Options,
         inplace: bool,
         graph: Option<oxigraph::model::GraphName>,
+        ontology: Option<Arc<Dataset>>,
     },
     InsertTerms(Box<QuadInput>),
     ImportBatch(super::import::Batch),
@@ -139,6 +141,7 @@ impl Operation {
                 options,
                 inplace,
                 graph,
+                ontology,
                 inference,
             } => super::shacl_inference::validate(
                 &*transaction,
@@ -146,7 +149,10 @@ impl Operation {
                 options,
                 inplace,
                 graph,
-                *inference,
+                super::shacl_inference::Preparation {
+                    ontology: ontology.as_deref(),
+                    inference: Some(*inference),
+                },
             )
             .map(|output| Reply::StagedValidation(Box::new(output))),
             Self::Validate {
@@ -154,30 +160,19 @@ impl Operation {
                 options,
                 inplace,
                 graph,
-            } => {
-                let outcome = if let Some(graph) = &graph {
-                    shapes.validate_delta(
-                        &pyshacl_turbo_engine::ScopedGraph::new(&*transaction, graph.clone()),
-                        options,
-                    )?
-                } else {
-                    shapes.validate_delta(&*transaction, options)?
-                };
-                let report = crate::shacl::Report::try_new(outcome.report)?;
-                let additions = if inplace {
-                    outcome.additions
-                } else {
-                    Dataset::new()
-                };
-                Ok(Reply::StagedValidation(Box::new((
-                    report,
-                    super::shacl::ValidationDelta {
-                        data: additions,
-                        inference: Default::default(),
-                        graph,
-                    },
-                ))))
-            }
+                ontology,
+            } => super::shacl_inference::validate(
+                &*transaction,
+                &shapes,
+                options,
+                inplace,
+                graph,
+                super::shacl_inference::Preparation {
+                    ontology: ontology.as_deref(),
+                    inference: None,
+                },
+            )
+            .map(|output| Reply::StagedValidation(Box::new(output))),
             Self::Count(source) => {
                 let pattern = Pattern::parse(&source)?;
                 pattern

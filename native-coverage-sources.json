@@ -1,6 +1,6 @@
 {
   "crates/engine/src/lib.rs": {
-    "sha256": "5c238b1e8553846704bb04938574d87f6943e9f4b67f4fba45fb339e9b7d2035",
+    "sha256": "44ba475c6cb4eb35674ed714f397a800e6738ee6fcf99bdeb5f0e8a16a6200a4",
     "reason": "Module declarations, re-exports, aliases and derived errors: fresh exact Rust 1.99.1/LLVM 23 DEBUG default engine, binding and native test executables have no file or function mapping for these lib.rs bytes in either unfiltered executed or empty-profile exports (281 files, 7630 functions). All 166 owned sources were audited; executable sources remain measured. No cfg coverage or historical executable was used."
   },
   "crates/engine/src/model.rs": {
@@ -44,7 +44,7 @@
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/shacl.rs": {
-    "sha256": "4c1680e2026dd0c1141b63bb27afe812015e03e1a5a72a9c4819c63d48e28787",
+    "sha256": "d9fb1d1705d02bee7a96fb62ce113dc3641a2af357b40ee252694d227285d83f",
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/store/mod.rs": {

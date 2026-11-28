@@ -39,6 +39,11 @@ impl<'a, G: GraphRead + ?Sized> BorrowedInference<'a, G> {
         self.delta
     }
 
+    /// Stage one caller-supplied row in this overlay's destination graph.
+    pub(crate) fn stage(&mut self, quad: GeneralizedQuad) -> Result<()> {
+        Graph::insert(self, quad)
+    }
+
     fn physical_matches<'b>(
         &'b self,
         subject: Option<TermRef<'_>>,

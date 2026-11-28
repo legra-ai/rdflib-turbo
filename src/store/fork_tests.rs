@@ -151,6 +151,7 @@ fn copying_pending_quads_keeps_prepared_validation_acceptable() {
             options: Default::default(),
             inplace: true,
             graph: None,
+            ontology: None,
         })
         .unwrap()
     else {

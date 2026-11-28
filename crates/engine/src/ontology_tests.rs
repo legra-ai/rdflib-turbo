@@ -16,3 +16,31 @@ fn blank_named_individuals_clone_cyclic_descriptions_and_shared_named_links() {
         GraphNameRef::DefaultGraph
     )));
 }
+
+#[test]
+fn streamed_inoculation_emits_exactly_the_rows_inoculate_inserts() {
+    let ontology = crate::parse_graph("@prefix owl: <http://www.w3.org/2002/07/owl#>. @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#>. <urn:A> rdfs:subClassOf [a owl:Restriction; owl:onProperty <urn:p>; owl:someValuesFrom <urn:B>]. <urn:i> a owl:NamedIndividual; <urn:q> <urn:j>. <urn:k> <urn:r> <urn:i>. <urn:x> <urn:unrelated> <urn:y>.", RdfFormat::Turtle, None).unwrap();
+    let mut streamed = Vec::new();
+    inoculate_into(&ontology, |quad| streamed.push(quad));
+    assert!(
+        streamed
+            .iter()
+            .all(|quad| quad.graph_name.is_default_graph())
+    );
+    let mut data = Dataset::new();
+    inoculate(&mut data, &ontology);
+    let mut inserted = Dataset::new();
+    inserted.extend(streamed);
+    // Blank copies are fresh per run; compare shape, not labels.
+    assert_eq!(inserted.len(), data.len());
+    assert!(
+        !inserted
+            .iter()
+            .any(|quad| quad.predicate.as_str() == "urn:unrelated")
+    );
+    assert!(
+        inserted
+            .iter()
+            .any(|quad| quad.predicate.as_str() == "urn:r")
+    );
+}
