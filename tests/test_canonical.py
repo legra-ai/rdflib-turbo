@@ -129,7 +129,7 @@ def test_transaction_sees_pending_writes_and_survives_an_exhausted_budget():
             pending.add(triple)
         pending.add((URIRef("urn:s"), P, Literal("pending")))
         with pytest.raises(CanonicalizationBudgetExceeded):
-            pending.canonicalize()
+            pending.canonicalize(work_budget=1_000)
         pending.remove((None, P, None))
         pending.add((URIRef("urn:s"), P, Literal("pending")))
         assert pending.canonicalize() == '<urn:s> <http://example.com/p> "pending" .\n'
