@@ -1,5 +1,10 @@
 """``rdflib_turbo.compare`` is a native drop-in for ``rdflib.compare``."""
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 import rdflib
 import rdflib.compare as reference
@@ -83,3 +88,37 @@ def test_reference_names_are_the_original_objects():
     for name in ("IsomorphicGraph", "similar", "to_isomorphic"):
         assert getattr(compare, name) is getattr(reference, name)
     assert set(compare.__all__) == set(reference.__all__)
+
+
+@pytest.mark.parametrize("alias", ["1", "0"])
+def test_rdflib_compare_is_a_drop_in_with_the_alias_on_and_off(alias):
+    pth = (Path(__file__).resolve().parents[1] / "python/rdflib_turbo_alias.pth").read_text()
+    code = f"""
+import rdflib, rdflib.compare, rdflib_turbo, rdflib_turbo.compare
+cycle, loops = {CYCLE!r}, {LOOPS!r}
+def graph(text):
+    return rdflib.Graph().parse(data=text, format="nt")
+renamed = cycle.replace("_:a", "_:z")
+assert rdflib.compare.isomorphic(graph(cycle), graph(renamed))
+assert not rdflib.compare.isomorphic(graph(cycle), graph(loops))
+assert rdflib_turbo.compare.isomorphic(graph(cycle), graph(renamed))
+assert not rdflib_turbo.compare.isomorphic(graph(cycle), graph(loops))
+for compare in (rdflib.compare, rdflib_turbo.compare):
+    one = compare.to_canonical_graph(graph(cycle))
+    assert set(one) == set(compare.to_canonical_graph(graph(renamed)))
+    assert len(one) == 2
+print(getattr(rdflib, "__turbo__", False), type(graph(cycle)) is rdflib_turbo.Graph)
+"""
+    env = {k: v for k, v in os.environ.items() if k not in ("RDFLIB_TURBO_ALIAS", "TURBO_ALIAS")}
+    env["RDFLIB_TURBO_ALIAS"] = alias
+    completed = subprocess.run(
+        [sys.executable, "-c", pth + code],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    on = str(alias == "1")
+    assert completed.stdout.split() == [on, on]
