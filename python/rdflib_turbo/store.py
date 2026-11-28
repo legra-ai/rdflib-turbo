@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from os import fspath
 
+from ._inoculation import _native_ontology
 from ._native import NativeStore
 from ._operations import GraphOperations
 
@@ -85,9 +86,11 @@ class Transaction(InferenceOperations):
         self._last_inference = None
 
     @contextmanager
-    def _validate_shared_shapes(self, program, settings, inplace):
+    def _validate_shared_shapes(self, program, settings, inplace, ontology=None):
         try:
-            prepared = program.prepare_transaction(self._native, settings, inplace)
+            prepared = program.prepare_transaction(
+                self._native, settings, inplace, ontology=_native_ontology(ontology)
+            )
             yield prepared.output()
             prepared.accept()
         except BaseException:
@@ -113,13 +116,17 @@ class Store(InferenceOperations):
         self._last_inference = None
 
     @contextmanager
-    def _validate_shared_shapes(self, program, settings, inplace):
+    def _validate_shared_shapes(self, program, settings, inplace, ontology=None):
         if inplace:
             with self.transaction() as transaction:
-                with transaction._validate_shared_shapes(program, settings, True) as result:
+                with transaction._validate_shared_shapes(
+                    program, settings, True, ontology
+                ) as result:
                     yield result
         else:
-            yield program.validate_store(self._native, settings, False)
+            yield program.validate_store(
+                self._native, settings, False, ontology=_native_ontology(ontology)
+            )
 
     @classmethod
     def _from_native(cls, native):

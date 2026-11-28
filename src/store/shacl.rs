@@ -15,12 +15,16 @@ use std::sync::Arc;
 /// Derived-only output retains its logical scope until final publication.
 pub(super) struct ValidationDelta {
     pub data: Dataset,
+    /// pySHACL ontology inoculation, staged before inference.
+    pub inoculation: crate::inference::InferenceDelta,
     pub inference: crate::inference::InferenceDelta,
     pub graph: Option<GraphName>,
 }
 
 impl ValidationDelta {
     pub fn apply(&self, transaction: &mut Transaction<'_>) {
+        self.inoculation
+            .apply_store(transaction, self.graph.as_ref());
         self.inference.apply_store(transaction, self.graph.as_ref());
         for quad in self.data.iter().map(GeneralizedQuadRef::from) {
             transaction.insert_generalized(GeneralizedQuadRef {
@@ -49,25 +53,32 @@ impl NativeStore {
         shapes: Arc<CompiledShapes>,
         options: Options,
         graph: Option<GraphName>,
+        ontology: Option<Arc<Dataset>>,
     ) -> Result<PreparedValidation> {
         let transaction = NativeTransaction {
             session: Arc::new(Session::start(self.control.clone())?),
         };
-        let mut prepared = transaction.prepare_validation(shapes, options, true, graph)?;
+        let mut prepared =
+            transaction.prepare_validation(shapes, options, true, graph, ontology)?;
         prepared.commit_on_accept = true;
         Ok(prepared)
     }
 
-    pub(crate) fn validate_inferred_readonly(
+    pub(crate) fn validate_readonly(
         &self,
         shapes: &CompiledShapes,
         options: Options,
         graph: Option<GraphName>,
-        inference: crate::shacl::InferenceStage,
+        ontology: Option<&Dataset>,
+        inference: Option<crate::shacl::InferenceStage>,
     ) -> Result<Report> {
         let store = self.snapshot()?;
         let source = CommittedGraph(store.read_snapshot());
-        super::shacl_inference::validate(&source, shapes, options, false, graph, inference)
+        let preparation = super::shacl_inference::Preparation {
+            ontology,
+            inference,
+        };
+        super::shacl_inference::validate(&source, shapes, options, false, graph, preparation)
             .map(|(report, _)| report)
     }
 
@@ -76,13 +87,14 @@ impl NativeStore {
         shapes: Arc<CompiledShapes>,
         options: Options,
         graph: Option<GraphName>,
+        ontology: Option<Arc<Dataset>>,
         inference: crate::shacl::InferenceStage,
     ) -> Result<PreparedValidation> {
         let transaction = NativeTransaction {
             session: Arc::new(Session::start(self.control.clone())?),
         };
-        let mut prepared =
-            transaction.prepare_inferred_validation(shapes, options, true, graph, inference)?;
+        let mut prepared = transaction
+            .prepare_inferred_validation(shapes, options, true, graph, ontology, inference)?;
         prepared.commit_on_accept = true;
         Ok(prepared)
     }
@@ -102,6 +114,7 @@ impl NativeStore {
                     options,
                     inplace,
                     graph,
+                    ontology: None,
                 },
             )
             .map(Reply::into_validation);
@@ -127,6 +140,7 @@ impl NativeTransaction {
         options: Options,
         inplace: bool,
         graph: Option<GraphName>,
+        ontology: Option<Arc<Dataset>>,
         inference: crate::shacl::InferenceStage,
     ) -> Result<PreparedValidation> {
         match self.session.execute(Operation::ValidateInferred {
@@ -134,6 +148,7 @@ impl NativeTransaction {
             options,
             inplace,
             graph,
+            ontology,
             inference: Box::new(inference),
         })? {
             Reply::PreparedValidation(prepared) => {
@@ -157,12 +172,14 @@ impl NativeTransaction {
         options: Options,
         inplace: bool,
         graph: Option<GraphName>,
+        ontology: Option<Arc<Dataset>>,
     ) -> Result<(Report, u64)> {
         match self.session.execute(Operation::Validate {
             shapes,
             options,
             inplace,
             graph,
+            ontology,
         })? {
             Reply::PreparedValidation(prepared) => Ok(*prepared),
             _ => unreachable!("native prepared validation reply type"),
@@ -175,8 +192,9 @@ impl NativeTransaction {
         options: Options,
         inplace: bool,
         graph: Option<GraphName>,
+        ontology: Option<Arc<Dataset>>,
     ) -> Result<PreparedValidation> {
-        let (report, revision) = self.prepare_shapes(shapes, options, inplace, graph)?;
+        let (report, revision) = self.prepare_shapes(shapes, options, inplace, graph, ontology)?;
         Ok(PreparedValidation {
             session: self.session.clone(),
             report: Some(report),

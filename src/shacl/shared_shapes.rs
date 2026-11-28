@@ -6,7 +6,7 @@ use pyo3::prelude::*;
 use pyshacl_turbo_engine::CompiledShapes;
 
 use super::settings::Settings;
-use super::{Output, Report, dataset_validation, error, expansion, settings};
+use super::{Inoculation, Output, Report, dataset_validation, error, expansion, settings};
 use crate::NativeDataset;
 use crate::store::{NativeStore, NativeTransaction};
 
@@ -100,7 +100,7 @@ impl SharedShapes {
         self.prepare_dataset_validation(py, dataset, settings, inplace)
     }
 
-    #[pyo3(signature = (store, settings, inplace, graph=None))]
+    #[pyo3(signature = (store, settings, inplace, graph=None, *, ontology=None))]
     fn validate_store(
         &self,
         py: Python<'_>,
@@ -108,42 +108,50 @@ impl SharedShapes {
         settings: &str,
         inplace: bool,
         graph: Option<&str>,
+        ontology: Option<PyRef<'_, Inoculation>>,
     ) -> PyResult<Output> {
         let captured = Settings::capture(py, settings, self.comparison_host.as_ref())?;
         let graph = graph
             .map(crate::store::parse_graph_scope)
             .transpose()
             .map_err(crate::error)?;
+        let ontology = ontology.map(|ontology| ontology.shared());
         let settings::Captured {
             options,
             inference,
             publisher,
         } = captured;
-        if let Some(inference) = inference {
-            if inplace {
-                let result = py.detach(|| {
-                    store.prepare_inferred_validation(self.inner.clone(), options, graph, inference)
-                });
-                let mut prepared = settings::Captured::complete(publisher, py, result)?;
-                let output = prepared.output()?;
-                prepared.accept(py)?;
-                return Ok(output);
-            }
-            return settings::Captured::complete(
-                publisher,
-                py,
-                py.detach(|| {
-                    store.validate_inferred_readonly(&self.inner, options, graph, inference)
-                }),
-            )
-            .map(Report::into_output);
-        }
         if inplace {
-            let result = py.detach(|| store.prepare_validation(self.inner.clone(), options, graph));
+            let result = py.detach(|| match inference {
+                Some(inference) => store.prepare_inferred_validation(
+                    self.inner.clone(),
+                    options,
+                    graph,
+                    ontology,
+                    inference,
+                ),
+                None => store.prepare_validation(self.inner.clone(), options, graph, ontology),
+            });
             let mut prepared = settings::Captured::complete(publisher, py, result)?;
             let output = prepared.output()?;
             prepared.accept(py)?;
             return Ok(output);
+        }
+        if inference.is_some() || ontology.is_some() {
+            return settings::Captured::complete(
+                publisher,
+                py,
+                py.detach(|| {
+                    store.validate_readonly(
+                        &self.inner,
+                        options,
+                        graph,
+                        ontology.as_deref(),
+                        inference,
+                    )
+                }),
+            )
+            .map(Report::into_output);
         }
         settings::Captured::complete(
             publisher,
@@ -185,7 +193,7 @@ impl SharedShapes {
         )
     }
 
-    #[pyo3(signature = (transaction, settings, inplace, graph=None))]
+    #[pyo3(signature = (transaction, settings, inplace, graph=None, *, ontology=None))]
     fn prepare_transaction(
         &self,
         py: Python<'_>,
@@ -193,7 +201,9 @@ impl SharedShapes {
         settings: &str,
         inplace: bool,
         graph: Option<&str>,
+        ontology: Option<PyRef<'_, Inoculation>>,
     ) -> PyResult<crate::store::PreparedValidation> {
+        let ontology = ontology.map(|ontology| ontology.shared());
         let parsed =
             Settings::capture(py, settings, self.comparison_host.as_ref()).and_then(|captured| {
                 graph
@@ -221,9 +231,16 @@ impl SharedShapes {
                 options,
                 inplace,
                 graph,
+                ontology,
                 inference,
             ),
-            None => transaction.prepare_validation(self.inner.clone(), options, inplace, graph),
+            None => transaction.prepare_validation(
+                self.inner.clone(),
+                options,
+                inplace,
+                graph,
+                ontology,
+            ),
         });
         settings::Captured::complete(publisher, py, result)
     }
@@ -235,7 +252,8 @@ impl SharedShapes {
         settings: &str,
         inplace: bool,
     ) -> PyResult<Output> {
-        let mut prepared = self.prepare_transaction(py, transaction, settings, inplace, None)?;
+        let mut prepared =
+            self.prepare_transaction(py, transaction, settings, inplace, None, None)?;
         let output = prepared.output()?;
         prepared.accept(py)?;
         Ok(output)

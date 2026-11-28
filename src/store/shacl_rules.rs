@@ -28,6 +28,7 @@ pub(super) fn expand(
         output.recursion_warnings,
         ValidationDelta {
             data: output.graph,
+            inoculation: Default::default(),
             inference: Default::default(),
             graph,
         },

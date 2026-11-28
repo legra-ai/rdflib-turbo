@@ -7,6 +7,7 @@ use super::shared_shapes::SharedShapes;
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<SharedShapes>()?;
+    module.add_class::<super::Inoculation>()?;
     module.add_class::<dataset_validation::PreparedDatasetValidation>()?;
     module.add_class::<crate::store::PreparedValidation>()?;
     module.add_class::<crate::store::PreparedRules>()?;

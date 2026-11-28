@@ -70,7 +70,10 @@ fn inference_validation_private_delta_preserves_named_blank_and_default_scope() 
                 Options::default(),
                 true,
                 Some(graph.clone()),
-                request(mode),
+                Preparation {
+                    ontology: None,
+                    inference: Some(request(mode)),
+                },
             )
             .unwrap();
             assert!(!report.into_output().0);
@@ -109,7 +112,13 @@ fn readonly_inference_uses_committed_snapshot_without_reserving_active_writer() 
     let writer = Session::start(control.clone()).unwrap();
     let source = crate::store::NativeStore { control };
     let report = source
-        .validate_inferred_readonly(&shapes(), Options::default(), None, request(Mode::Rdfs))
+        .validate_readonly(
+            &shapes(),
+            Options::default(),
+            None,
+            None,
+            Some(request(Mode::Rdfs)),
+        )
         .unwrap();
     assert!(!report.into_output().0);
     assert_eq!(store.len().unwrap(), 2);
@@ -129,6 +138,7 @@ fn pending_transaction_inference_accepts_only_derived_output_and_cas_failure_rol
                 options: Options::default(),
                 inplace: true,
                 graph: None,
+                ontology: None,
                 inference: Box::new(request(Mode::Rdfs)),
             })
             .unwrap()
@@ -193,6 +203,7 @@ fn publication_keeps_full_inference_roles_and_exact_override_graph_kinds() {
         );
         let delta = ValidationDelta {
             data: Dataset::from_iter([rule.clone()]),
+            inoculation: Default::default(),
             inference: crate::inference::InferenceDelta::from_additions(
                 GeneralizedDataset::from_iter([inferred.clone()]),
             ),
@@ -220,4 +231,94 @@ fn publication_keeps_full_inference_roles_and_exact_override_graph_kinds() {
             .unwrap();
         assert_eq!(committed, wanted);
     }
+}
+
+fn subclass_ontology() -> Dataset {
+    pyshacl_turbo_engine::parse_graph(
+        "<urn:child> <http://www.w3.org/2000/01/rdf-schema#subPropertyOf> <urn:parent> .",
+        RdfFormat::NTriples,
+        None,
+    )
+    .unwrap()
+}
+
+#[test]
+fn inoculation_feeds_inference_and_publishes_only_when_in_place() {
+    let axiom = |graph: GraphNameRef<'_>| {
+        Quad::new(
+            node("child"),
+            NamedNode::new_unchecked("http://www.w3.org/2000/01/rdf-schema#subPropertyOf"),
+            node("parent"),
+            graph.into_owned(),
+        )
+    };
+    for inference in [None, Some(Mode::Rdfs)] {
+        for (graph, destination) in [
+            (None, GraphName::from(node("pyshacl:inoculation"))),
+            (Some(GraphName::from(node("named"))), node("named").into()),
+        ] {
+            for inplace in [false, true] {
+                let store = Store::new().unwrap();
+                let mut transaction = store.start_transaction().unwrap();
+                let data = graph.clone().unwrap_or(GraphName::DefaultGraph);
+                transaction.insert(&Quad::new(node("s"), node("child"), node("o"), data));
+                let ontology = subclass_ontology();
+                let (report, delta) = validate(
+                    &transaction,
+                    &shapes(),
+                    Options::default(),
+                    inplace,
+                    graph.clone(),
+                    Preparation {
+                        ontology: Some(&ontology),
+                        inference: inference.map(request),
+                    },
+                )
+                .unwrap();
+                // Only inference over the inoculated axiom derives a <urn:parent> focus.
+                assert_eq!(report.into_output().0, inference.is_none());
+                assert_eq!(transaction.len().unwrap(), 1);
+                assert_eq!(delta.inoculation.additions().count(), usize::from(inplace));
+                delta.apply(&mut transaction);
+                assert_eq!(
+                    transaction.contains(&axiom(destination.as_ref())).unwrap(),
+                    inplace
+                );
+                assert_eq!(
+                    transaction.len().unwrap() > 2,
+                    inplace && inference.is_some()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn readonly_inoculation_validates_the_committed_snapshot_unchanged() {
+    let store = Store::new().unwrap();
+    let mut transaction = store.start_transaction().unwrap();
+    transaction.insert(&Quad::new(
+        node("s"),
+        node("child"),
+        node("o"),
+        GraphName::DefaultGraph,
+    ));
+    transaction.commit().unwrap();
+    let control = Arc::new(Mutex::new(Control::new(store.clone())));
+    let source = crate::store::NativeStore { control };
+    let ontology = subclass_ontology();
+    for inference in [None, Some(Mode::Rdfs)] {
+        let report = source
+            .validate_readonly(
+                &shapes(),
+                Options::default(),
+                None,
+                Some(&ontology),
+                inference.map(request),
+            )
+            .unwrap();
+        // Only inference over the inoculated axiom produces a <urn:parent> focus.
+        assert_eq!(report.into_output().0, inference.is_none());
+    }
+    assert_eq!(store.len().unwrap(), 1);
 }
