@@ -188,7 +188,7 @@ impl Settings {
         let (inference, publisher) = match mode {
             Some(mode) => {
                 let (request, publisher) =
-                    InferenceRequest::capture(py, None, InferenceOptions::default())?;
+                    InferenceRequest::capture(py, None, InferenceOptions::pyshacl_pre_inference())?;
                 (Some(InferenceStage { mode, request }), Some(publisher))
             }
             None => (None, None),

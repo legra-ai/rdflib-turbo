@@ -174,6 +174,7 @@ impl NativeTransaction {
             crate::inference::InferenceOptions {
                 axiomatic_triples,
                 datatype_axioms,
+                ..Default::default()
             },
         ) {
             Ok(request) => request,
@@ -213,6 +214,7 @@ impl NativeTransaction {
             crate::inference::InferenceOptions {
                 axiomatic_triples,
                 datatype_axioms,
+                ..Default::default()
             },
         ) {
             Ok(request) => request,

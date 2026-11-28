@@ -161,24 +161,26 @@ impl SharedShapes {
         .map(Report::into_output)
     }
 
-    #[pyo3(signature = (transaction, settings, graph=None))]
+    /// pySHACL `shacl_rules` on a transaction: inoculation, pre-inference, then rules.
+    #[pyo3(signature = (transaction, settings, graph=None, *, ontology=None))]
     fn prepare_rules_transaction(
         &self,
         py: Python<'_>,
         transaction: &NativeTransaction,
         settings: &str,
         graph: Option<&str>,
+        ontology: Option<PyRef<'_, Inoculation>>,
     ) -> PyResult<crate::store::PreparedRules> {
-        let parsed = Settings::capture_rules(py, settings, self.comparison_host.as_ref()).and_then(
-            |(options, publisher)| {
+        let ontology = ontology.map(|ontology| ontology.shared());
+        let parsed =
+            Settings::capture(py, settings, self.comparison_host.as_ref()).and_then(|captured| {
                 graph
                     .map(crate::store::parse_graph_scope)
                     .transpose()
-                    .map(|graph| (options, graph, publisher))
+                    .map(|graph| (captured, graph))
                     .map_err(crate::error)
-            },
-        );
-        let (options, graph, publisher) = match parsed {
+            });
+        let (captured, graph) = match parsed {
             Ok(parsed) => parsed,
             Err(error) => {
                 py.detach(|| transaction.abort_validation())
@@ -186,10 +188,17 @@ impl SharedShapes {
                 return Err(error);
             }
         };
+        let settings::Captured {
+            options,
+            inference,
+            publisher,
+        } = captured;
         settings::Captured::complete(
             publisher,
             py,
-            py.detach(|| transaction.prepare_rules(self.inner.clone(), options, graph)),
+            py.detach(|| {
+                transaction.prepare_rules(self.inner.clone(), options, graph, ontology, inference)
+            }),
         )
     }
 

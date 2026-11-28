@@ -33,36 +33,53 @@ def _bound_settings(settings, namespaces):
 
 class GraphValidation:
     @contextmanager
-    def _expand_shared_shapes(self, program, settings, inplace):
+    def _expand_shared_shapes(self, program, settings, inplace, ontology=None):
+        """pySHACL rule expansion: inoculate `ontology`, pre-infer, then expand rules."""
         backend = self.store.backend
         namespaces = self.store._namespaces
         revision = namespaces.revision
         try:
             if not inplace:
                 result = self.copy()
-                with result._expand_shared_shapes(program, settings, True) as (_, warnings):
+                with result._expand_shared_shapes(program, settings, True, *_staged(ontology)) as (
+                    _,
+                    warnings,
+                ):
                     yield result, warnings
                     self._accept_namespaces(namespaces, revision, "rule")
             elif isinstance(backend, Transaction):
                 scope = None if isinstance(self, RDFLibDataset) else self.store._graph(self)
+                visible = namespaces if ontology is None else ontology.merged(namespaces)
                 prepared = program.prepare_rules_transaction(
-                    backend._native, _bound_settings(settings, namespaces), scope
+                    backend._native,
+                    _bound_settings(settings, visible),
+                    scope,
+                    ontology=_native_ontology(ontology),
                 )
                 yield self, prepared.output()
                 self._accept_namespaces(namespaces, revision, "rule")
+                self._bind_staged_namespaces(namespaces, ontology, prepared.has_diagnostics())
                 prepared.accept()
             else:
                 with self.transaction() as transaction:
-                    with transaction._expand_shared_shapes(program, settings, True) as (
-                        _,
-                        warnings,
-                    ):
+                    with transaction._expand_shared_shapes(
+                        program, settings, True, *_staged(ontology)
+                    ) as (_, warnings):
                         yield self, warnings
                     self._accept_namespaces(namespaces, revision, "rule")
         except BaseException:
             if isinstance(backend, Transaction):
                 backend._native.rollback()
             raise
+
+    def _bind_staged_namespaces(self, namespaces, ontology, diagnostics):
+        """Bind what pySHACL binds when its staged rows are written in place."""
+        if ontology is not None:
+            # pySHACL binds the ontology prefixes the data graph lacked.
+            for prefix, namespace in ontology.missing(namespaces.items()):
+                self.bind(prefix, namespace)
+        if diagnostics:
+            self.bind("err", _ERROR_NAMESPACE)
 
     def _compile_shared_shapes(self, advanced):
         backend = self.store.backend
@@ -97,12 +114,8 @@ class GraphValidation:
                 )
                 yield prepared.output()
                 self._accept_namespaces(namespaces, revision)
-                if inplace and ontology is not None:
-                    # pySHACL binds the ontology prefixes the data graph lacked.
-                    for prefix, namespace in ontology.missing(namespaces.items()):
-                        self.bind(prefix, namespace)
-                if inplace and prepared.has_diagnostics():
-                    self.bind("err", _ERROR_NAMESPACE)
+                if inplace:
+                    self._bind_staged_namespaces(namespaces, ontology, prepared.has_diagnostics())
                 prepared.accept()
             elif inplace:
                 with self.transaction() as transaction:

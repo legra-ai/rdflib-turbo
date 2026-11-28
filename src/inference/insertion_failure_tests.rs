@@ -76,6 +76,7 @@ fn configured_axiom_and_round_insertions_propagate_failures_and_rollback() {
             InferenceOptions {
                 axiomatic_triples: true,
                 datatype_axioms: false,
+                ..Default::default()
             },
             0,
         ),
@@ -84,6 +85,7 @@ fn configured_axiom_and_round_insertions_propagate_failures_and_rollback() {
             InferenceOptions {
                 axiomatic_triples: false,
                 datatype_axioms: true,
+                ..Default::default()
             },
             0,
         ),

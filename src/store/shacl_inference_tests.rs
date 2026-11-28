@@ -322,3 +322,62 @@ fn readonly_inoculation_validates_the_committed_snapshot_unchanged() {
     }
     assert_eq!(store.len().unwrap(), 1);
 }
+
+#[test]
+fn rule_expansion_reads_inoculated_and_inferred_overlays_and_keeps_every_delta() {
+    let graph_source = pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
+        "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:R> sh:targetSubjectsOf <urn:parent>; sh:rule [a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:derived>; sh:object <urn:value>].",
+        RdfFormat::Turtle,
+        None,
+    )
+    .unwrap();
+    let rules = CompiledShapes::compile(graph_source, true).unwrap();
+    let count = |transaction: &oxigraph::store::Transaction<'_>, predicate: &str| {
+        transaction
+            .quads_for_pattern(None, Some(node(predicate).as_ref()), None, None)
+            .count()
+    };
+    for inference in [None, Some(Mode::Rdfs)] {
+        for graph in [None, Some(GraphName::from(node("named")))] {
+            let store = Store::new().unwrap();
+            let mut transaction = store.start_transaction().unwrap();
+            let data = graph.clone().unwrap_or(GraphName::DefaultGraph);
+            transaction.insert(&Quad::new(node("s"), node("child"), node("o"), data));
+            let ontology = subclass_ontology();
+            let (output, delta) = expand(
+                &transaction,
+                &rules,
+                Options::default(),
+                graph.clone(),
+                Preparation {
+                    ontology: Some(&ontology),
+                    inference: inference.map(request),
+                },
+            )
+            .unwrap();
+            assert!(output.warnings.is_empty() && !output.diagnostics);
+            // Nothing is published before acceptance.
+            assert_eq!(transaction.len().unwrap(), 1);
+            delta.apply(&mut transaction);
+            // The rule targets <urn:parent> subjects: only inference over the
+            // inoculated axiom produces one.
+            assert_eq!(
+                count(&transaction, "parent"),
+                usize::from(inference.is_some())
+            );
+            assert_eq!(
+                count(&transaction, "derived"),
+                usize::from(inference.is_some())
+            );
+            let axiom = transaction
+                .quads_for_pattern(
+                    Some(node("child").as_ref().into()),
+                    None,
+                    Some(node("parent").as_ref().into()),
+                    None,
+                )
+                .count();
+            assert_eq!(axiom, 1);
+        }
+    }
+}
