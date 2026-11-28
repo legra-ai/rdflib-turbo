@@ -1,8 +1,8 @@
 """Inference borrows the caller's scoped Store or active transaction."""
 
 from rdflib import BNode, URIRef
-from rdflib import Dataset as RDFLibDataset
-from rdflib import Graph as RDFLibGraph
+from rdflib.graph import Dataset as RDFLibDataset
+from rdflib.graph import Graph as RDFLibGraph
 
 from ._reads import _TERM_FACTORIES
 from .store import Transaction

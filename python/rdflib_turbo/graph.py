@@ -8,9 +8,9 @@ import json
 from contextlib import contextmanager
 
 from rdflib import BNode, URIRef, Variable
-from rdflib import Dataset as RDFLibDataset
-from rdflib import Graph as RDFLibGraph
 from rdflib.graph import DATASET_DEFAULT_GRAPH_ID
+from rdflib.graph import Dataset as RDFLibDataset
+from rdflib.graph import Graph as RDFLibGraph
 from rdflib.namespace import NamespaceManager
 from rdflib.parser import create_input_source
 from rdflib.query import Result

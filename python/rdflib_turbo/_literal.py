@@ -1,6 +1,7 @@
 """Restore the state of native literals without repeating plain-string conversion."""
 
-from rdflib import BNode, Graph, Literal, URIRef
+from rdflib import BNode, Literal, URIRef
+from rdflib.graph import Graph
 from rdflib.namespace import SH
 
 from ._literal_blank import describe as _describe_blank

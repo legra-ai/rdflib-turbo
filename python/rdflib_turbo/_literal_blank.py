@@ -1,6 +1,7 @@
 """Render a reported blank-node closure through its actual source graph."""
 
-from rdflib import BNode, Dataset, Graph, Literal, URIRef
+from rdflib import BNode, Literal, URIRef
+from rdflib.graph import Dataset, Graph
 from rdflib.namespace import OWL, RDF
 
 _SAME_AS = OWL.sameAs

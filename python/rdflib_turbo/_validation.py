@@ -3,7 +3,7 @@
 import json
 from contextlib import contextmanager
 
-from rdflib import Dataset as RDFLibDataset
+from rdflib.graph import Dataset as RDFLibDataset
 
 from . import _native
 from .store import Transaction
