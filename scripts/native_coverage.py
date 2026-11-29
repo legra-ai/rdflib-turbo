@@ -775,6 +775,35 @@ def write_markdown(result, output):
     output.write_text("\n".join(lines))
 
 
+def rust_test_executables(environment):
+    """Measure feature-gated owned paths in Rust tests; wheel features stay unchanged."""
+    artifacts = run(
+        [
+            "cargo",
+            "test",
+            "--workspace",
+            "--all-features",
+            "--locked",
+            "--no-run",
+            "--message-format=json",
+        ],
+        environment,
+        capture=True,
+    )
+    executables = sorted(
+        {
+            row["executable"]
+            for line in artifacts.splitlines()
+            if line.startswith("{")
+            for row in [json.loads(line)]
+            if row.get("executable")
+        }
+    )
+    if not executables:
+        raise RuntimeError("Cargo did not produce Rust test executables")
+    return executables
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("native-coverage"))
@@ -888,22 +917,7 @@ def main():
     rust_lock = record_environment_lock(project_environment, output, "rust")
     project_run = ["uv", "run", "--project", project_environment, "--locked", "--no-sync"]
     environment["PYO3_PYTHON"] = str(python)
-    artifacts = run(
-        ["cargo", "test", "--workspace", "--locked", "--no-run", "--message-format=json"],
-        environment,
-        capture=True,
-    )
-    executables = sorted(
-        {
-            row["executable"]
-            for line in artifacts.splitlines()
-            if line.startswith("{")
-            for row in [json.loads(line)]
-            if row.get("executable")
-        }
-    )
-    if not executables:
-        raise RuntimeError("Cargo did not produce Rust test executables")
+    executables = rust_test_executables(environment)
     rust_environment = embedded_python_environment(python, environment)
     rust_cases = 0
     for executable in executables:
@@ -985,6 +999,7 @@ def main():
         "wheel_sha256": digest(wheel),
         "native_sha256": digest(loaded),
         "rust_test_cases": rust_cases,
+        "rust_features": "all",
         "stages": {},
     }
     result["stages"]["rust"], _ = export(llvm, [profiles / "rust"], objects, output / "rust", root)
