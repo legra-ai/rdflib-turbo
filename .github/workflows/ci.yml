@@ -18,6 +18,11 @@ on:
         description: Exact public candidate commit
         type: string
         default: '27241774424becd319debb1072cf69f7d4b10849'
+      comparison-dependency-policy:
+        description: Fresh-build dependency policy; replays retain the original recorded policy
+        type: choice
+        options: [identical, model-update]
+        default: identical
       comparison-replay-run:
         description: Original successful public comparison run to replay; blank builds both inputs
         type: string
@@ -526,7 +531,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMPARE_BASE: ${{ inputs['comparison-base'] }}
           COMPARE_HEAD: ${{ inputs['comparison-head'] }}
-        run: uv run --no-project --python 3.13.18 python scripts/inference_comparison.py --base "$COMPARE_BASE" --head "$COMPARE_HEAD" --output "$RUNNER_TEMP/performance-comparison"
+          COMPARE_DEPENDENCY_POLICY: ${{ inputs['comparison-dependency-policy'] }}
+        run: uv run --no-project --python 3.13.18 python scripts/inference_comparison.py --base "$COMPARE_BASE" --head "$COMPARE_HEAD" --output "$RUNNER_TEMP/performance-comparison" --dependency-policy "$COMPARE_DEPENDENCY_POLICY"
       - name: Replay original public comparison inputs without rebuilding
         if: inputs['comparison-replay-run'] != ''
         env:
