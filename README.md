@@ -446,6 +446,13 @@ and commit only after success when inplace=True is requested. See
 [the runtime ADR](docs/adr/0001-shared-native-runtime.md) and
 [source provenance](vendor/README.md).
 
+Shape-level `sh:condition` declarations remain annotations in the pySHACL
+compatibility profile: they do not suppress validation of the shape's constraints.
+Their native IRI, blank-node and literal metadata is retained by the shared
+structural reader. This does not enable Core 1.2 conditional-shape execution.
+Existing SHACL-AF rule conditions keep their separate behavior, following
+[the vocabulary policy](docs/adr/0078-ignore-unknown-shacl-vocabulary.md).
+
 Requires Python 3.11–3.15. New native wheels cover macOS 11+ on Apple Silicon,
 Linux x86-64/ARM64, and Windows x86-64. Intel macOS is not supported; existing historical
 release files remain available.

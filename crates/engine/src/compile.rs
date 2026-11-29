@@ -452,6 +452,7 @@ impl CompiledShapes {
                         targets: shape.targets,
                         components: shape.components,
                         property_shapes: shape.property_shapes,
+                        conditions: shape.conditions,
                         deactivated: shape.deactivated,
                         severity: shape.severity,
                         messages: shape.messages,
@@ -462,6 +463,9 @@ impl CompiledShapes {
                     shape.path_node,
                 ),
             };
+            // ADR 0078: shape conditions are retained structural metadata, not
+            // executable in the pySHACL profile. The source relation stays
+            // available; rule conditions retain their existing execution path.
             let targets = declaration
                 .targets
                 .into_iter()

@@ -19,6 +19,10 @@ use crate::{Error, GraphRead, Result};
 #[path = "structural_boundary_tests.rs"]
 mod boundary_tests;
 
+#[cfg(test)]
+#[path = "structural_conditions_tests.rs"]
+mod condition_tests;
+
 pub(crate) enum ShapeDeclaration {
     Node(Box<model::NodeShape<Term>>),
     Property(Box<model::PropertyShape<Term>>),
@@ -144,6 +148,7 @@ pub(crate) fn read_shape(
         }
     }
     shape.property_shapes = values(graph, node, "property")?;
+    shape.conditions = values(graph, node, "condition")?;
     // Core validation ignores SHACL-AF rules, including malformed bodies.
     // Do not parse declarations which cannot execute in this program.
     if advanced {
@@ -175,6 +180,7 @@ pub(crate) fn read_shape(
             targets: shape.targets,
             components: shape.components,
             property_shapes: shape.property_shapes,
+            conditions: shape.conditions,
             deactivated: shape.deactivated,
             severity: shape.severity,
             names: values(graph, node, "name")?,
