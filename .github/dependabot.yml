@@ -3,7 +3,9 @@ updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: daily
+      interval: cron
+      cronjob: "45 17 * * *"
+      timezone: Etc/UTC
     allow:
       - dependency-type: all
     groups:
@@ -19,7 +21,9 @@ updates:
   - package-ecosystem: uv
     directories: [/, /tools/dev, /tools/packaging]
     schedule:
-      interval: daily
+      interval: cron
+      cronjob: "45 17 * * *"
+      timezone: Etc/UTC
     groups:
       compatible:
         update-types: [minor, patch]
@@ -33,7 +37,9 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: daily
+      interval: cron
+      cronjob: "45 17 * * *"
+      timezone: Etc/UTC
     groups:
       shared-policy:
         applies-to: version-updates
