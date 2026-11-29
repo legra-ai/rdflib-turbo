@@ -76,3 +76,17 @@ def test_site_source_has_performance_first_and_does_not_publish_private_plans(tm
     assert not list(output.glob("*parity-evidence*"))
     with pytest.raises(FileExistsError):
         module("docs_source").build(output)
+
+
+def test_source_uses_grapharch_repository_discovery_without_a_generic_profile(tmp_path):
+    output = tmp_path / "source"
+    module("docs_source").build(output)
+    assert (output / "pyproject.toml").read_bytes() == (ROOT / "pyproject.toml").read_bytes()
+    assert (output / "README.md").is_file()
+    for license_file in ("LICENSE-MIT", "LICENSE-APACHE"):
+        assert (output / license_file).read_bytes() == (ROOT / license_file).read_bytes()
+    assert not (output / "grapharch.ttl").exists()
+    for workflow in ("documentation.yml", "ci.yml"):
+        text = (ROOT / ".github/workflows" / workflow).read_text()
+        assert "grapharch build --offline --strict" in text
+        assert "grapharch publication build-site" not in text

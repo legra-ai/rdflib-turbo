@@ -353,7 +353,7 @@ jobs:
         with:
           mode: install
       - name: Render and validate the GraphArch website
-        run: grapharch publication build-site --source "$RUNNER_TEMP/docs-source" --definitions "$RUNNER_TEMP/docs-source/grapharch.ttl" --project urn:rdflib-turbo:publication:project --target urn:rdflib-turbo:publication:website --output-root "$RUNNER_TEMP/docs-build"
+        run: grapharch build --offline --strict "$RUNNER_TEMP/docs-source" --output "$RUNNER_TEMP/docs-build"
       - uses: actions/upload-artifact@v7
         with:
           name: documentation-site
