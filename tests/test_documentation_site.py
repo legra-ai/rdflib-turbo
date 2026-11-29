@@ -1,6 +1,7 @@
 """Public documentation must retain measured evidence and stable coverage URLs."""
 
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -61,9 +62,12 @@ def test_documentation_cannot_replace_measurement_paths(tmp_path):
 def test_site_source_has_performance_first_and_does_not_publish_private_plans(tmp_path):
     output = tmp_path / "source"
     module("docs_source").build(output)
-    assert "35.8" in (output / "performance.md").read_text()
-    assert "3 November 2026" in (output / "performance.md").read_text()
-    assert "nav_order: 2" in (output / "performance.md").read_text()
+    performance = (output / "performance.md").read_text()
+    readme = (ROOT / "README.md").read_text()
+    section = readme.split("## Performance\n", 1)[1].split("\n## ", 1)[0]
+    for measurement in re.findall(r"Measured \*\*[^*]+\*\*", section):
+        assert measurement in performance
+    assert "nav_order: 2" in performance
     assert (
         'parent: "Architecture decisions"'
         in next(output.glob("reference-adr-0001-*.md")).read_text()
