@@ -58,7 +58,7 @@ def test_cohorts_cover_every_platform_interpreter_pair_exactly_once():
 def test_aggregate_requires_every_cohort_and_exact_complete_release_inventory():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
     aggregate = workflow.split("\n  test:\n", 1)[1].split("\n  publish:\n", 1)[0]
-    assert "needs: [prepare, verify, sdist, wheels, native-coverage]" in aggregate
+    assert "needs: [prepare, verify, sdist, wheels, native-coverage, documentation]" in aggregate
     assert "if: always()" in aggregate
     assert "job['result'] != 'success'" in aggregate
     assert "pattern: release-*" in aggregate
