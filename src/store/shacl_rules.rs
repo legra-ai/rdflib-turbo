@@ -1,38 +1,29 @@
 //! Rule-only execution on the existing transaction owner, with deferred acceptance.
 
-use oxigraph::model::GraphName;
+use oxigraph::model::{Dataset, GraphName};
 use oxigraph::store::Transaction;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
-use pyshacl_turbo_engine::{CompiledShapes, Options, ScopedGraph};
+use pyshacl_turbo_engine::{CompiledShapes, Options};
 use std::sync::Arc;
 
 use super::NativeTransaction;
 use super::operations::{Operation, Reply};
 use super::session::Session;
-use super::shacl::ValidationDelta;
+use super::shacl_inference::Preparation;
 use crate::Result;
+use crate::shacl::InferenceStage;
 
+/// pySHACL `shacl_rules`: inoculate, pre-infer, then expand, all staged privately.
 pub(super) fn expand(
     transaction: &Transaction<'_>,
     shapes: &CompiledShapes,
     options: Options,
     graph: Option<GraphName>,
+    preparation: Preparation<'_>,
 ) -> Result<Reply> {
-    let output = if let Some(graph) = &graph {
-        shapes.expand_staged(&ScopedGraph::new(transaction, graph.clone()), options)?
-    } else {
-        shapes.expand_staged(transaction, options)?
-    };
-    Ok(Reply::StagedRules(Box::new((
-        output.recursion_warnings,
-        ValidationDelta {
-            data: output.graph,
-            inoculation: Default::default(),
-            inference: Default::default(),
-            graph,
-        },
-    ))))
+    super::shacl_inference::expand(transaction, shapes, options, graph, preparation)
+        .map(|output| Reply::StagedRules(Box::new(output)))
 }
 
 impl NativeTransaction {
@@ -41,17 +32,22 @@ impl NativeTransaction {
         shapes: Arc<CompiledShapes>,
         options: Options,
         graph: Option<GraphName>,
+        ontology: Option<Arc<Dataset>>,
+        inference: Option<InferenceStage>,
     ) -> Result<PreparedRules> {
         match self.session.execute(Operation::ExpandRules {
             shapes,
             options,
             graph,
+            ontology,
+            inference: inference.map(Box::new),
         })? {
             Reply::PreparedRules(output) => {
-                let (warnings, revision) = *output;
+                let (output, revision) = *output;
                 Ok(PreparedRules {
                     session: self.session.clone(),
-                    warnings: Some(warnings),
+                    warnings: Some(output.warnings),
+                    diagnostics: output.diagnostics,
                     revision: Some(revision),
                 })
             }
@@ -65,11 +61,17 @@ impl NativeTransaction {
 pub(crate) struct PreparedRules {
     session: Arc<Session>,
     warnings: Option<Vec<String>>,
+    diagnostics: bool,
     revision: Option<u64>,
 }
 
 #[pymethods]
 impl PreparedRules {
+    /// Whether pre-inference reported errors, so the caller binds owlrl's `err` prefix.
+    fn has_diagnostics(&self) -> bool {
+        self.diagnostics
+    }
+
     fn output(&mut self) -> PyResult<Vec<String>> {
         self.warnings
             .take()
@@ -150,13 +152,16 @@ mod tests {
                 shapes: shapes(),
                 options: Options::default(),
                 graph: Some(graph.clone()),
+                ontology: None,
+                inference: None,
             })
             .execute(&mut transaction)
             .unwrap() else {
                 panic!("rule-only operation returned a validation report");
             };
-            let (warnings, additions) = *output;
-            assert!(warnings.is_empty());
+            let (output, additions) = *output;
+            assert!(output.warnings.is_empty());
+            assert!(!output.diagnostics);
             let derived = Quad::new(node("s"), node("q"), value, graph);
             assert!(!transaction.contains(&derived).unwrap());
             assert_eq!(additions.data.len(), 1);
@@ -183,13 +188,15 @@ mod tests {
                 shapes: shapes(),
                 options: Options::default(),
                 graph: None,
+                ontology: None,
+                inference: None,
             })
             .unwrap()
         else {
             panic!("missing prepared rule output");
         };
-        let (warnings, revision) = *output;
-        assert!(warnings.is_empty());
+        let (output, revision) = *output;
+        assert!(output.warnings.is_empty());
         let derived = Quad::new(node("s"), node("q"), node("value"), GraphName::DefaultGraph);
         assert!(!store.contains(&derived).unwrap());
         owner.accept_validation(revision).unwrap();

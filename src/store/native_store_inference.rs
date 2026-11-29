@@ -26,6 +26,7 @@ impl NativeStore {
             crate::inference::InferenceOptions {
                 axiomatic_triples: options.0,
                 datatype_axioms: options.1,
+                ..Default::default()
             },
             prior_error_messages,
         )
@@ -49,6 +50,7 @@ impl NativeStore {
             crate::inference::InferenceOptions {
                 axiomatic_triples: options.0,
                 datatype_axioms: options.1,
+                ..Default::default()
             },
             prior_error_messages,
         )
@@ -69,6 +71,7 @@ impl NativeStore {
             crate::inference::InferenceOptions {
                 axiomatic_triples,
                 datatype_axioms,
+                ..Default::default()
             },
         )?;
         let result = py.detach(|| {
@@ -99,6 +102,7 @@ impl NativeStore {
             crate::inference::InferenceOptions {
                 axiomatic_triples,
                 datatype_axioms,
+                ..Default::default()
             },
         )?;
         let result = py.detach(|| {

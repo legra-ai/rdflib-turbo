@@ -14,10 +14,6 @@ from types import ModuleType
 from rdflib.graph import Dataset as RDFLibDataset
 from rdflib.graph import Graph as RDFLibGraph
 
-from .graph import Graph as NativeGraph
-from .graph import RDFLibStore, StoreDataset
-from .store import Store, Transaction
-
 SWITCH = "RDFLIB_TURBO_ALIAS"
 """The environment variable that turns this overlay off."""
 
@@ -53,7 +49,15 @@ class OverlayType(ABCMeta):
     """
 
     overlaid: type
-    native: type
+    native_name: str
+
+    @property
+    def native(cls) -> type:
+        # The overlay can load while a native module is importing rdflib.
+        # Resolve its constructor only after that import has completed.
+        from . import graph
+
+        return getattr(graph, cls.native_name)
 
     def __new__(mcls, name, bases, namespace, **kwargs):
         if any(isinstance(base, OverlayType) for base in bases):
@@ -62,6 +66,9 @@ class OverlayType(ABCMeta):
         return super().__new__(mcls, name, bases, namespace, **kwargs)
 
     def __call__(cls, *args, **kwargs):
+        from .graph import RDFLibStore
+        from .store import Store, Transaction
+
         store = args[0] if args else kwargs.get("store", "default")
         if not (isinstance(store, str) and store in NATIVE_STORE_NAMES) and not isinstance(
             store, (Store, Transaction, RDFLibStore)
@@ -80,14 +87,14 @@ class Graph(RDFLibGraph, metaclass=OverlayType):
     """``rdflib.Graph`` under the alias: builds ``rdflib_turbo.Graph``, checks as rdflib's."""
 
     overlaid = RDFLibGraph
-    native = NativeGraph
+    native_name = "Graph"
 
 
 class Dataset(RDFLibDataset, metaclass=OverlayType):
     """``rdflib.Dataset`` under the alias: builds ``rdflib_turbo.Dataset``, checks as rdflib's."""
 
     overlaid = RDFLibDataset
-    native = StoreDataset
+    native_name = "StoreDataset"
 
 
 # bounded: the closed set of top-level rdflib names the overlay rebinds.

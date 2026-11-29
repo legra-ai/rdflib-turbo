@@ -339,7 +339,6 @@ fn every_mutation_attempt_invalidates_prepared_validation() {
             format: oxigraph::io::RdfFormat::Turtle,
             base: None,
             graph: String::new(),
-            allow_named_graphs: false,
         },
         Operation::Remove("[null,null,null,null]".into()),
         Operation::Graph("{\"type\":\"uri\",\"value\":\"urn:empty\"}".into(), false),
