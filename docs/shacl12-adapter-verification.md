@@ -74,3 +74,29 @@ artifact provenance only: installed facade/provider binding, report oracles,
 SHACL timings and all ADR 0079 performance gates remain separate requirements.
 The original inference replay verifier and its stricter historical contract are
 unchanged.
+
+The manual `Supplementary SHACL comparison` workflow runs the installed-wheel
+measurements on Ubuntu 24.04 x86-64 with Python 3.13.18. It consumes the facade
+artifact through its original provider revision in a private sibling namespace,
+then installs each original SDK wheel with the same verified pure facade and
+OWL companion. Registry versions and archive hashes must match the frozen
+facade lock; paired runtime locks may differ only in the SDK wheel location and
+its already verified hash. Source builds and reference aliases are disabled.
+
+Eleven bounded rows reuse the original facade's `benchmarks/matrix.py` fixtures:
+three shape-compilation sizes, ordinary and prepared validation, AF rules,
+SPARQL patterns, 1,000-node RDFS/OWL-RL validation, and 10,000-node native parse /
+inference / validation pipelines. Reference reports are generated separately;
+every measured result must match the reference boolean and full report graph.
+The original linear report oracle preserves duplicate result multiplicities.
+Compilation excludes validation time; its resulting program is validated after
+timing. Peak RSS includes prepared fixtures and the expected report graph.
+
+Each row retains four fresh processes per arm in balanced order, all CPU/wall/RSS
+samples, installed payload/fingerprint attestations, original ZIPs and runtime
+locks. The existing 90-second / 1,280-MiB owned-child guards apply. Missing,
+guarded or noisy samples are inconclusive; a complete median over 5% above base
+is a regression. Neither outcome is reported as passing. This supplementary
+pair measures the specific model-adoption commits, not later unrelated main
+updates, historical reference speedups, wheel sizes on other platforms, or all
+ADR 0079 gates.
