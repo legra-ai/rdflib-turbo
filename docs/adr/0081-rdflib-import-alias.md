@@ -90,6 +90,13 @@ are `rdflib_turbo._alias.Graph`/`Dataset`, whose metaclass `OverlayType`
   properties); rebasing them onto the native class broke 418 pyshacl-turbo
   cases in a trial.
 
+**Native imports may come first.** The overlay resolves native constructors when
+called, rather than importing the native graph/store modules while installing
+the overlay. Those modules themselves import RDFLib, so eager constructor imports
+create a cycle when an application imports `rdflib_turbo.Graph` or its graph/store
+submodules before `rdflib`. Fresh-process tests and installed-wheel acceptance
+exercise both orders; all orders retain the same native constructors and type checks.
+
 **Every importer gets the overlay.** The finder serves `import rdflib` to
 every importer: user code, pySHACL, OWL-RL and every other library that
 depends on rdflib. That is the drop-in intent: a library that builds

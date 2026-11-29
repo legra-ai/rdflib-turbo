@@ -13,8 +13,73 @@ pub(super) struct Preparation<'a> {
     pub inference: Option<InferenceStage>,
 }
 
-/// Staged output: the report, rule additions and both private overlays.
-type Staged = (Report, Dataset, InferenceDelta, InferenceDelta);
+/// Staged output: the phase output, its additions and both private overlays.
+type Staged<T> = (T, Dataset, InferenceDelta, InferenceDelta);
+
+/// Rule expansion output: recursion warnings, and whether inference reported errors.
+pub(super) struct RuleOutput {
+    pub warnings: Vec<String>,
+    pub diagnostics: bool,
+}
+
+/// The shapes work that runs over the staged view, after inoculation and inference.
+pub(super) trait Phase {
+    type Output;
+
+    /// Run over `source`; `diagnostics` is true when pre-inference reported errors.
+    fn run<G: GraphRead + ?Sized>(
+        &self,
+        shapes: &CompiledShapes,
+        source: &G,
+        options: Options,
+        diagnostics: bool,
+    ) -> Result<(Self::Output, Dataset)>;
+}
+
+/// pySHACL `Validator.run`: a report, plus rule additions in advanced mode.
+pub(super) struct Validation;
+
+impl Phase for Validation {
+    type Output = Report;
+
+    fn run<G: GraphRead + ?Sized>(
+        &self,
+        shapes: &CompiledShapes,
+        source: &G,
+        options: Options,
+        diagnostics: bool,
+    ) -> Result<(Report, Dataset)> {
+        let output = shapes.validate_delta(source, options)?;
+        Ok((
+            Report::try_new(output.report)?.with_diagnostics(diagnostics),
+            output.additions,
+        ))
+    }
+}
+
+/// pySHACL `RuleExpandRunner.run`: rule additions without a report.
+pub(super) struct RuleExpansion;
+
+impl Phase for RuleExpansion {
+    type Output = RuleOutput;
+
+    fn run<G: GraphRead + ?Sized>(
+        &self,
+        shapes: &CompiledShapes,
+        source: &G,
+        options: Options,
+        diagnostics: bool,
+    ) -> Result<(RuleOutput, Dataset)> {
+        let output = shapes.expand_staged(source, options)?;
+        Ok((
+            RuleOutput {
+                warnings: output.recursion_warnings,
+                diagnostics,
+            },
+            output.graph,
+        ))
+    }
+}
 
 pub(super) fn validate<G: GraphRead + ?Sized>(
     source: &G,
@@ -24,78 +89,114 @@ pub(super) fn validate<G: GraphRead + ?Sized>(
     graph: Option<GraphName>,
     preparation: Preparation<'_>,
 ) -> Result<(Report, ValidationDelta)> {
-    let (report, rules, inoculated, inferred) = if let Some(graph) = &graph {
-        let scoped = ScopedGraph::new(source, graph.clone());
-        preparation.stage(&scoped, shapes, options, true, GraphName::DefaultGraph)?
-    } else {
-        preparation.stage(
-            source,
-            shapes,
-            options,
-            false,
-            NamedNode::new_unchecked("urn:pyshacl:inference").into(),
-        )?
-    };
-    let kept = |delta: InferenceDelta| {
-        if inplace {
-            delta
-        } else {
-            InferenceDelta::default()
-        }
-    };
-    Ok((
-        report,
-        ValidationDelta {
-            data: if inplace { rules } else { Dataset::new() },
-            inoculation: kept(inoculated),
-            inference: kept(inferred),
-            graph,
-        },
-    ))
+    preparation.run(&Validation, source, shapes, options, inplace, graph)
+}
+
+/// Expand rules over the inoculated and inferred view; all three deltas are kept.
+pub(super) fn expand<G: GraphRead + ?Sized>(
+    source: &G,
+    shapes: &CompiledShapes,
+    options: Options,
+    graph: Option<GraphName>,
+    preparation: Preparation<'_>,
+) -> Result<(RuleOutput, ValidationDelta)> {
+    preparation.run(&RuleExpansion, source, shapes, options, true, graph)
 }
 
 impl Preparation<'_> {
-    fn stage<G: GraphRead + ?Sized>(
+    fn run<G: GraphRead + ?Sized, P: Phase>(
         self,
+        phase: &P,
+        source: &G,
+        shapes: &CompiledShapes,
+        options: Options,
+        inplace: bool,
+        graph: Option<GraphName>,
+    ) -> Result<(P::Output, ValidationDelta)> {
+        let (output, rules, inoculated, inferred) = if let Some(graph) = &graph {
+            let scoped = ScopedGraph::new(source, graph.clone());
+            self.stage(
+                phase,
+                &scoped,
+                shapes,
+                options,
+                true,
+                GraphName::DefaultGraph,
+            )?
+        } else {
+            self.stage(
+                phase,
+                source,
+                shapes,
+                options,
+                false,
+                NamedNode::new_unchecked("urn:pyshacl:inference").into(),
+            )?
+        };
+        let kept = |delta: InferenceDelta| {
+            if inplace {
+                delta
+            } else {
+                InferenceDelta::default()
+            }
+        };
+        Ok((
+            output,
+            ValidationDelta {
+                data: if inplace { rules } else { Dataset::new() },
+                inoculation: kept(inoculated),
+                inference: kept(inferred),
+                graph,
+            },
+        ))
+    }
+
+    fn stage<G: GraphRead + ?Sized, P: Phase>(
+        self,
+        phase: &P,
         source: &G,
         shapes: &CompiledShapes,
         options: Options,
         scoped: bool,
         inferred: GraphName,
-    ) -> Result<Staged> {
+    ) -> Result<Staged<P::Output>> {
         let Some(ontology) = self.ontology else {
-            let (report, rules, delta) = infer(source, shapes, options, inferred, self.inference)?;
-            return Ok((report, rules, InferenceDelta::default(), delta));
+            let (output, rules, delta) =
+                infer(phase, source, shapes, options, inferred, self.inference)?;
+            return Ok((output, rules, InferenceDelta::default(), delta));
         };
         let inoculated =
             InoculationScope::stage(source, ontology, InoculationScope::destination(scoped))?;
-        let (report, rules, delta) = infer(&inoculated, shapes, options, inferred, self.inference)?;
-        Ok((report, rules, inoculated.into_delta(), delta))
+        let (output, rules, delta) = infer(
+            phase,
+            &inoculated,
+            shapes,
+            options,
+            inferred,
+            self.inference,
+        )?;
+        Ok((output, rules, inoculated.into_delta(), delta))
     }
 }
 
-fn infer<G: GraphRead + ?Sized>(
+fn infer<G: GraphRead + ?Sized, P: Phase>(
+    phase: &P,
     source: &G,
     shapes: &CompiledShapes,
     mut options: Options,
     destination: GraphName,
     inference: Option<InferenceStage>,
-) -> Result<(Report, Dataset, InferenceDelta)> {
+) -> Result<(P::Output, Dataset, InferenceDelta)> {
     let Some(inference) = inference else {
-        let output = shapes.validate_delta(source, options)?;
-        return Ok((
-            Report::try_new(output.report)?,
-            output.additions,
-            InferenceDelta::default(),
-        ));
+        let (output, additions) = phase.run(shapes, source, options, false)?;
+        return Ok((output, additions, InferenceDelta::default()));
     };
     let mut source = BorrowedInference::new(source, destination);
     let outcome = source.expand(inference.mode.name(), inference.request)?;
     outcome.bind_namespace(&mut options.namespaces);
-    let output = shapes.validate_delta(&source, options)?;
-    let report =
-        Report::try_new(output.report)?.with_diagnostics(!outcome.error_messages.is_empty());
-    Ok((report, output.additions, source.into_delta()))
+    let (output, additions) =
+        phase.run(shapes, &source, options, !outcome.error_messages.is_empty())?;
+    Ok((output, additions, source.into_delta()))
 }
 
 #[cfg(test)]

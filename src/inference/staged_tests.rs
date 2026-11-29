@@ -98,6 +98,7 @@ fn borrowed_union_preserves_all_modes_destinations_and_optional_axioms() {
                     let options = InferenceOptions {
                         axiomatic_triples,
                         datatype_axioms,
+                        ..Default::default()
                     };
                     let input = fixture();
                     let mut expected = input.clone();
