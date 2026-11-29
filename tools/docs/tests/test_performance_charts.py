@@ -54,6 +54,20 @@ def test_missing_readme_table_cannot_silently_create_a_chart():
         data_module().table("# no measurements", "Graph isomorphism")
 
 
+def test_chart_captions_explain_the_work_without_repeating_measurement_dates():
+    plots = data_module().load(ROOT)
+    for plot in plots:
+        assert plot.measured_on
+        assert plot.measured_on not in plot.subtitle
+        assert "cohort" not in plot.subtitle
+        assert "Shared dataset pipeline" not in plot.title
+    readme = (ROOT / "README.md").read_text()
+    assert "### Load, infer and validate" in readme
+    assert "loads RDF" in readme
+    assert "same in-memory dataset" in " ".join(readme.split())
+    assert all("including an unpublished facade" not in plot.subtitle for plot in plots)
+
+
 def test_light_and_dark_svg_exports_retain_text_and_source_receipts(tmp_path):
     data_module()
     from performance_charts import render
