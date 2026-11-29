@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from comparison_companion import OWL_REVISION, owl_input, verify_originals
+from comparison_dependencies import PAIRED_INPUTS, verify_paired_inputs
 from comparison_inputs import (
     audit_tree as audit_tree,
 )
@@ -37,14 +38,6 @@ from comparison_results import timing_summary as timing_summary
 
 ARMS = ("base", "head", "head", "base", "head", "base", "base", "head")
 HERE = Path(__file__).resolve().parent
-PAIRED_INPUTS = (
-    "Cargo.lock",
-    "uv.lock",
-    "Cargo.toml",
-    "pyproject.toml",
-    "rust-toolchain.toml",
-    ".cargo/config.toml",
-)
 
 
 def validate_refs(base, head):
@@ -190,6 +183,8 @@ def preflight(output):
             "libclang_loaded": loaded,
             "build_flag_environment": overrides,
             "python": "3.13.18",
+            "dependency_policy": args.dependency_policy,
+            "paired_inputs": list(PAIRED_INPUTS),
             "cargo_jobs": 2,
         },
     )
@@ -206,6 +201,8 @@ def run_comparison(args):
             "base": args.base,
             "head": args.head,
             "python": "3.13.18",
+            "dependency_policy": args.dependency_policy,
+            "paired_inputs": list(PAIRED_INPUTS),
             "wall_guard_seconds": 90,
             "rss_guard_mib": 1280,
             "owlrl_public_source": OWL_REVISION,
@@ -223,10 +220,11 @@ def run_comparison(args):
     for arm, revision in [("base", args.base), ("head", args.head)]:
         source = output / (arm + "-source")
         checkout(repository, revision, source, output / (arm + "-fetch.log"))
-    # Reject mismatched locks/profiles before spending either native build.
-    for name in PAIRED_INPUTS:
-        if sha(output / "base-source" / name) != sha(output / "head-source" / name):
-            raise ValueError(f"Paired build settings/dependencies differ: {name}")
+    # Both policies reject unaudited drift before spending either native build.
+    dependency_evidence = verify_paired_inputs(
+        output / "base-source", output / "head-source", args.dependency_policy
+    )
+    json_file(output / "dependency-update.json", dependency_evidence)
     for arm, revision in [("base", args.base), ("head", args.head)]:
         source = output / (arm + "-source")
         receipt = build(source, output / arm, revision)
@@ -367,4 +365,7 @@ if __name__ == "__main__":
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--dependency-policy", choices=["identical", "model-update"], default="identical"
+    )
     run_comparison(parser.parse_args())

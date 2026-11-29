@@ -36,7 +36,12 @@ class ComparisonTests(unittest.TestCase):
             with patch.object(comparison, "preflight", side_effect=ValueError("preflight failed")):
                 with self.assertRaisesRegex(ValueError, "preflight failed"):
                     comparison.run_comparison(
-                        SimpleNamespace(base="a" * 40, head="b" * 40, output=output)
+                        SimpleNamespace(
+                            base="a" * 40,
+                            head="b" * 40,
+                            output=output,
+                            dependency_policy="identical",
+                        )
                     )
             self.assertEqual(
                 __import__("json").loads((output / "request.json").read_text())["base"], "a" * 40
@@ -114,7 +119,9 @@ class ComparisonTests(unittest.TestCase):
         self.assertNotIn("release-sdist", job)
         self.assertNotIn("release-wheel", job)
         self.assertNotIn("id-token:", job)
-        self.assertIn("needs: [prepare, verify, sdist, wheels, native-coverage]", workflow)
+        self.assertIn(
+            "needs: [prepare, verify, sdist, wheels, native-coverage, documentation]", workflow
+        )
 
     def test_only_explicit_comparison_dispatch_skips_default_graph(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
@@ -141,7 +148,10 @@ class ComparisonTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Cargo.lock"):
                     comparison.run_comparison(
                         SimpleNamespace(
-                            base="a" * 40, head="b" * 40, output=Path(directory) / "output"
+                            base="a" * 40,
+                            head="b" * 40,
+                            output=Path(directory) / "output",
+                            dependency_policy="identical",
                         )
                     )
                 build.assert_not_called()
