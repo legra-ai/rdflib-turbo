@@ -56,7 +56,7 @@ class ComparisonTests(unittest.TestCase):
                 comparison.preflight(output)
             record = __import__("json").loads((output / "toolchain.json").read_text())
             self.assertEqual(record["uv"], versions["uv"])
-            self.assertEqual(record["libclang_loaded"], "/fixture/libclang.so")
+            self.assertEqual(record["libclang_loaded"], str(Path("/fixture/libclang.so")))
             self.assertEqual(record["build_flag_environment"], {})
             self.assertNotIn("dependency_policy", record)
 

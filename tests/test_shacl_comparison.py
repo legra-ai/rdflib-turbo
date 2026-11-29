@@ -237,7 +237,7 @@ class RuntimeConstraintTests(unittest.TestCase):
                 for name in names
             ]
             text = "".join(
-                f'[[package]]\nname="{p["name"]}"\nversion="1.0"\nsource={{registry="https://pypi.org/simple"}}\n'
+                f'[[package]]\nname="{p["name"]}"\nversion="1.0"\nsource={{registry="https://pypi.org/simple"}}\nwheels=[{{url="https://files.pythonhosted.org/{p["name"]}.whl",hash="sha256:original"}}]\n'
                 for p in packages
             )
             frozen = root / "frozen.lock"
@@ -262,3 +262,45 @@ class RuntimeConstraintTests(unittest.TestCase):
             constraints = Path(add[add.index("--constraints") + 1]).read_text()
             self.assertIn("transitive==1.0", constraints)
             self.assertNotIn("owlrl-turbo==", constraints)
+
+
+class RegistryArtifactTests(unittest.TestCase):
+    def package(self):
+        return {
+            "name": "pyoxigraph",
+            "version": "0.5.13",
+            "source": {"registry": "https://pypi.org/simple"},
+            "sdist": {
+                "url": "https://files.pythonhosted.org/original.tar.gz",
+                "hash": "sha256:" + "a" * 64,
+            },
+            "wheels": [
+                {
+                    "url": f"https://files.pythonhosted.org/pkg-cp{python}-cp{python}-linux_x86_64.whl",
+                    "hash": "sha256:" + digit * 64,
+                }
+                for python, digit in [(311, "b"), (313, "c")]
+            ],
+        }
+
+    def test_python_specific_resolution_keeps_only_exact_original_artifacts(self):
+        from shacl_comparison import verify_registry_package
+
+        original = self.package()
+        current = copy.deepcopy(original)
+        current["wheels"] = current["wheels"][1:]
+        self.assertEqual(verify_registry_package(current, original), original["wheels"][:1])
+
+    def test_new_or_rewritten_artifacts_versions_sources_and_empty_inventory_fail(self):
+        from shacl_comparison import verify_registry_package
+
+        for mutation in ("hash", "url", "version", "source", "sdist", "empty"):
+            current, original = self.package(), self.package()
+            if mutation in {"hash", "url"}:
+                current["wheels"][1][mutation] = "rewritten"
+            elif mutation == "empty":
+                current["wheels"] = []
+            else:
+                current[mutation] = "rewritten"
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                verify_registry_package(current, original)
