@@ -14,7 +14,9 @@ def assemble(documentation, output):
     ):
         raise ValueError("Documentation and coverage must be independent directories")
     for source in documentation.iterdir():
-        if source.name in {"reports", "coverage"} or source.suffix in {".svg", ".json"}:
+        if source.name in {"reports", "coverage"} or (
+            source.suffix in {".svg", ".json"} and (output / source.name).exists()
+        ):
             raise ValueError(f"Documentation uses a reserved measurement path: {source.name}")
     home = (documentation / "index.html").read_text(encoding="utf-8")
     measured = (output / "index.html").read_text(encoding="utf-8")

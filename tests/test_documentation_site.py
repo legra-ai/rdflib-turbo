@@ -29,6 +29,7 @@ def test_documentation_assembly_preserves_reports_and_badge_endpoints(tmp_path):
     docs = tmp_path / "docs"
     docs.mkdir()
     (docs / "index.html").write_text("GraphArch home")
+    (docs / "search-index.json").write_text("[]")
     (docs / "performance").mkdir()
     (docs / "performance" / "index.html").write_text("dated measurements")
 
@@ -42,6 +43,7 @@ def test_documentation_assembly_preserves_reports_and_badge_endpoints(tmp_path):
     assert 'src="../rust-lines.svg"' in landing
     assert 'href="../reports/html/index.html"' in landing
     assert (coverage / "performance/index.html").is_file()
+    assert (coverage / "search-index.json").read_text() == "[]"
 
 
 def test_documentation_cannot_replace_measurement_paths(tmp_path):
