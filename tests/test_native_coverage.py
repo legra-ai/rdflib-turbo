@@ -3,6 +3,8 @@
 import hashlib
 import importlib.util
 import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -415,3 +417,26 @@ def test_windows_runtime_metadata_preserves_dependency_query_failure(monkeypatch
     )
     with pytest.raises(RuntimeError, match="rdflib"):
         module.embedded_python_environment("C:/selected/python.exe", {})
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="The native coverage collector is POSIX-only")
+def test_rust_stage_collects_feature_gated_owned_code(tmp_path, monkeypatch):
+    module = harness()
+    (tmp_path / "src").mkdir()
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "coverage-feature-regression"\nversion = "0.1.0"\n'
+        'edition = "2021"\n[features]\nowned-adapter = []\n'
+    )
+    (tmp_path / "src/lib.rs").write_text('#[cfg(feature = "owned-adapter")] mod adapter;\n')
+    (tmp_path / "src/adapter.rs").write_text(
+        "#[test] fn optional_adapter_is_measured() { assert!(true); }\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    environment = {**os.environ, "CARGO_TARGET_DIR": str(tmp_path / "target")}
+    # Establish the original empty dependency lock before the locked collector build.
+    module.run(["cargo", "generate-lockfile", "--offline"], environment)
+    executables = module.rust_test_executables(environment)
+    listings = [module.run([path, "--list"], environment, capture=True) for path in executables]
+    assert any("adapter::optional_adapter_is_measured: test" in listing for listing in listings)
+    for path in executables:
+        module.run([path], environment)

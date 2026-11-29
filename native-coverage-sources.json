@@ -1,7 +1,7 @@
 {
   "crates/engine/src/lib.rs": {
-    "sha256": "44ba475c6cb4eb35674ed714f397a800e6738ee6fcf99bdeb5f0e8a16a6200a4",
-    "reason": "Module declarations, re-exports, aliases and derived errors: fresh exact Rust 1.99.1/LLVM 23 DEBUG default engine, binding and native test executables have no file or function mapping for these lib.rs bytes in either unfiltered executed or empty-profile exports (281 files, 7630 functions). All 166 owned sources were audited; executable sources remain measured. No cfg coverage or historical executable was used."
+    "sha256": "dbb72bc11b207a4f2533182a9e636a68e65978f80ee1bd8d8260d0c60f60c078",
+    "reason": "Module declarations, re-exports, type aliases and derived errors. The original default-feature instrumented Rust export from CI run 46270192308 has 345 mapped files and no file mapping for these exact lib.rs bytes. The optional inference-rules module declarations add no executable items here; their implementation remains a separately owned source. Executable and missing-source mapping checks remain enforced."
   },
   "crates/engine/src/model.rs": {
     "sha256": "ca8c40f24e9246669de6ebfccd79de5d2d60ea446d7b4599f27867bfb3961944",
