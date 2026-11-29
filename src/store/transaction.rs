@@ -49,7 +49,6 @@ impl NativeTransaction {
         })
         .map_err(error)
     }
-    #[pyo3(signature = (source, rdf_format, base, graph, allow_named_graphs=false))]
     fn load_graph(
         &self,
         py: Python<'_>,
@@ -57,7 +56,6 @@ impl NativeTransaction {
         rdf_format: &str,
         base: Option<String>,
         graph: String,
-        allow_named_graphs: bool,
     ) -> PyResult<String> {
         let format = match format(rdf_format) {
             Ok(format) => format,
@@ -72,7 +70,6 @@ impl NativeTransaction {
                 format,
                 base,
                 graph,
-                allow_named_graphs,
             })? {
                 Reply::Text(text) => Ok(text),
                 _ => unreachable!("native graph load reply type"),
