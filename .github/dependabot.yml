@@ -19,7 +19,7 @@ updates:
       prefix: build
       include: scope
   - package-ecosystem: uv
-    directories: [/, /tools/dev, /tools/packaging]
+    directories: [/, /tools/dev, /tools/packaging, /tools/docs]
     schedule:
       interval: cron
       cronjob: "45 17 * * *"
