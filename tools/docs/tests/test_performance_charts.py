@@ -75,3 +75,26 @@ def test_light_and_dark_svg_exports_retain_text_and_source_receipts(tmp_path):
     receipt = json.loads((tmp_path / "chart-data.json").read_text())
     assert len(receipt["plots"]) == len(plots)
     assert set(receipt["sources"]) == {"README.md", "docs/benchmarks/nt-2026-10-23.json"}
+
+
+def test_long_candidate_legend_does_not_overlap_the_axis_label(tmp_path, monkeypatch):
+    data_module()
+    import matplotlib.pyplot as plt
+    from performance_charts import render
+
+    original_close = plt.close
+
+    def checked_close(figure=None):
+        if hasattr(figure, "canvas"):
+            figure.canvas.draw()
+            renderer = figure.canvas.get_renderer()
+            for legend in figure.legends:
+                for axis in figure.axes:
+                    assert not legend.get_window_extent(renderer).overlaps(
+                        axis.xaxis.label.get_window_extent(renderer)
+                    ), "Candidate legend obscures the measurement unit/axis label"
+        original_close(figure)
+
+    monkeypatch.setattr(plt, "close", checked_close)
+    plots = [plot for plot in data_module().load(ROOT) if plot.slug == "serialization-time"]
+    render(plots, tmp_path, ROOT)

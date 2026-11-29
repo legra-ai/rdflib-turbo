@@ -89,7 +89,8 @@ def render(plots, output, root):
         with plt.rc_context(style):
             for plot in plots:
                 panels = len(plot.labels) if plot.facets else 1
-                fig, axes = plt.subplots(panels, 1, figsize=(10, 2.4 * panels + 1.5), squeeze=False)
+                height = 2.4 * panels + 1.5 if plot.facets else 4.6
+                fig, axes = plt.subplots(panels, 1, figsize=(10, height), squeeze=False)
                 fig.suptitle(plot.title, x=0.03, y=0.98, ha="left", fontsize=17, weight="bold")
                 fig.text(0.03, 0.93, plot.subtitle, va="top", fontsize=9)
                 for index, ax in enumerate(axes[:, 0]):
@@ -108,7 +109,7 @@ def render(plots, output, root):
                 fig.subplots_adjust(
                     left=0.24 if not plot.facets else 0.08,
                     right=0.96,
-                    bottom=0.22 if not plot.facets else 0.10,
+                    bottom=0.28 if not plot.facets else 0.10,
                     top=0.76 if not plot.facets else 0.88,
                     hspace=1.1,
                 )
