@@ -227,6 +227,7 @@ fn configured_scopes_initialize_axioms_only_at_destination_and_preserve_noops() 
         let request = super::super::InferenceOptions {
             axiomatic_triples: true,
             datatype_axioms: true,
+            ..Default::default()
         }
         .into();
         super::expand(

@@ -46,5 +46,5 @@ transaction model, never a copy of the data:
 
 `pyshacl.validate(rdflib.Graph(), ont_graph=..., inference=...)` gives
 pySHACL-identical results on native owners with every inference mode and both
-`inplace` values. Native `shacl_rules` with `ont_graph` remains explicitly
-unsupported.
+`inplace` values. Native `shacl_rules` stages the same inoculation before its
+pre-inference and rules (ADR 0083).

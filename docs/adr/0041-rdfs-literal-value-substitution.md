@@ -10,6 +10,8 @@ Unknown datatypes do not gain string semantics merely from matching lexical text
 
 Implement this rule once before RDFS cyclic reasoning. OWL-RL and combined modes
 have their own initialization and must not inherit this RDFS-only substitution.
+SHACL pre-inference follows pySHACL's `CustomRDFSSemantics`, which omits the
+one-time rules entirely (ADR 0083).
 Retain the original exact RDF terms as replacements, including their datatype
 and language. Read the caller's existing native graph scope and transaction.
 

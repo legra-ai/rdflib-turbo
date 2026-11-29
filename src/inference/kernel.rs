@@ -26,7 +26,7 @@ pub(super) fn expand_inner(
         "rdfs" | "owlrl" | "both" => {}
         _ => return Err(Error::Unsupported(format!("inference: {mode}"))),
     }
-    if mode == "rdfs" {
+    if mode == "rdfs" && request.options.rdfs_literal_rules.published() {
         // RDFS_Semantics.one_time_rules publishes every literal's identity pair
         // directly to its destination, even when the input contains that SPO.
         // Retain only the output delta; no source snapshot is needed.

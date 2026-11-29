@@ -17,6 +17,8 @@ pub(super) enum Operation {
         shapes: Arc<CompiledShapes>,
         options: Options,
         graph: Option<oxigraph::model::GraphName>,
+        ontology: Option<Arc<Dataset>>,
+        inference: Option<Box<crate::shacl::InferenceStage>>,
     },
     ValidateInferred {
         shapes: Arc<CompiledShapes>,
@@ -76,8 +78,13 @@ pub(super) enum Operation {
 pub(super) enum Reply {
     ChangeBatch(Box<(Vec<oxigraph::store::LexicalQuad>, bool)>),
     CommittedChanges(Box<oxigraph::store::CommittedChanges>),
-    StagedRules(Box<(Vec<String>, super::shacl::ValidationDelta)>),
-    PreparedRules(Box<(Vec<String>, u64)>),
+    StagedRules(
+        Box<(
+            super::shacl_inference::RuleOutput,
+            super::shacl::ValidationDelta,
+        )>,
+    ),
+    PreparedRules(Box<(super::shacl_inference::RuleOutput, u64)>),
     Validation(Box<crate::shacl::Report>),
     StagedValidation(Box<(crate::shacl::Report, super::shacl::ValidationDelta)>),
     PreparedValidation(Box<(crate::shacl::Report, u64)>),
@@ -135,7 +142,18 @@ impl Operation {
                 shapes,
                 options,
                 graph,
-            } => super::shacl_rules::expand(transaction, &shapes, options, graph),
+                ontology,
+                inference,
+            } => super::shacl_rules::expand(
+                transaction,
+                &shapes,
+                options,
+                graph,
+                super::shacl_inference::Preparation {
+                    ontology: ontology.as_deref(),
+                    inference: inference.map(|stage| *stage),
+                },
+            ),
             Self::ValidateInferred {
                 shapes,
                 options,

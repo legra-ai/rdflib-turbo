@@ -119,6 +119,7 @@ fn inference_noop_modes_and_invalid_modes_are_explicit() {
             inference::InferenceOptions {
                 axiomatic_triples: true,
                 datatype_axioms: true,
+                ..Default::default()
             },
         ] {
             let mut data = original.clone();

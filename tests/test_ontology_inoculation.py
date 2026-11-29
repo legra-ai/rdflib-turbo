@@ -118,3 +118,107 @@ def test_a_failed_inoculated_transaction_validation_rolls_back():
             with pending._validate_shared_shapes(program(), settings("rdfs"), True, ontology()):
                 raise RuntimeError("stop")
     assert AXIOM not in graph
+
+
+RULES = """@prefix sh: <http://www.w3.org/ns/shacl#>.
+<urn:ex:R> sh:targetClass <urn:ex:Parent>;
+    sh:rule [a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:ex:status>; sh:object <urn:ex:Ready>].
+"""
+DERIVED = (EX.x, EX.status, EX.Ready)
+INFERRED = (EX.x, URIRef("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"), EX.Parent)
+
+
+def rules():
+    return SharedShapes(
+        RULES,
+        True,
+        [],
+        _policy=_native_shacl._REGEX_POLICY,
+        _comparison_policy=_native_shacl._VALUE_COMPARISON_POLICY,
+    )
+
+
+@pytest.mark.parametrize("inference", [None, "rdfs"])
+@pytest.mark.parametrize("inplace", [False, True])
+def test_graph_rules_read_the_inoculated_view_and_publish_it_with_their_output(inference, inplace):
+    graph = Graph()
+    graph.parse(data=DATA, format="nt")
+    with graph._expand_shared_shapes(rules(), settings(inference), inplace, ontology()) as (
+        result,
+        warnings,
+    ):
+        assert warnings == []
+    assert (result is graph) is inplace
+    # The class target follows the inoculated rdfs:subClassOf axiom.
+    assert DERIVED in result and AXIOM in result
+    assert (INFERRED in result) is (inference is not None)
+    assert (DERIVED in graph) is (AXIOM in graph) is inplace
+    assert (dict(graph.namespaces()).get("ex") == URIRef(EX)) is inplace
+    assert dict(result.namespaces())["ex"] == URIRef(EX)
+
+
+@pytest.mark.parametrize("inplace", [False, True])
+def test_graph_transaction_rules_stage_inoculation_in_the_pending_scope(inplace):
+    graph = Graph()
+    graph.parse(data=DATA, format="nt")
+    with graph.transaction() as pending:
+        with pending._expand_shared_shapes(rules(), settings("rdfs"), inplace, ontology()) as (
+            result,
+            _,
+        ):
+            pass
+        # Rule output is accepted when its context exits.
+        assert DERIVED in result
+        assert (DERIVED in pending) is inplace
+    assert (DERIVED in graph) is (AXIOM in graph) is inplace
+
+
+@pytest.mark.parametrize("inplace", [False, True])
+def test_dataset_rules_inoculate_the_reserved_named_graph(inplace):
+    dataset = StoreDataset()
+    dataset.default_graph.parse(data=DATA, format="nt")
+    with dataset._expand_shared_shapes(rules(), settings("rdfs"), inplace, ontology()) as (
+        result,
+        _,
+    ):
+        pass
+    assert AXIOM in result.graph(INOCULATION)
+    assert any(result.quads((*DERIVED, None)))
+    assert (AXIOM in dataset.graph(INOCULATION)) is inplace
+    assert any(dataset.quads((*DERIVED, None))) is inplace
+
+
+@pytest.mark.parametrize("inplace", [False, True])
+def test_store_rules_inoculate_and_infer_on_their_owner(inplace):
+    ask = f"ASK {{ <{EX.x}> <{EX.status}> <{EX.Ready}> }}"
+    with Store() as store:
+        store.parse(data=DATA, format="nt")
+        with store._expand_shared_shapes(rules(), settings("rdfs"), inplace, ontology()) as (
+            result,
+            _,
+        ):
+            pass
+        assert result.query(ask)
+        assert bool(store.query(ask)) is inplace
+
+
+def test_rule_preinference_errors_bind_the_owlrl_error_prefix_in_place():
+    graph = Graph(bind_namespaces="none")
+    graph.parse(
+        data=f"<{EX.a}> <http://www.w3.org/2002/07/owl#sameAs> <{EX.b}> .\n"
+        f"<{EX.a}> <http://www.w3.org/2002/07/owl#differentFrom> <{EX.b}> .\n",
+        format="nt",
+    )
+    with graph._expand_shared_shapes(rules(), settings("owlrl"), True) as (_, warnings):
+        assert warnings == []
+    assert "err" in dict(graph.namespaces())
+
+
+def test_a_failed_inoculated_rule_transaction_rolls_back():
+    graph = Graph()
+    graph.parse(data=DATA, format="nt")
+    with pytest.raises(RuntimeError, match="stop"):
+        with graph.transaction() as pending:
+            with pending._expand_shared_shapes(rules(), settings("rdfs"), True, ontology()):
+                raise RuntimeError("stop")
+    assert AXIOM not in graph and DERIVED not in graph

@@ -29,8 +29,8 @@ unrelated contexts. Dataset validation retains dataset-union semantics and the
 inference destination contract.
 
 Carry strict optional inference settings independently from engine Options.
-Ontology inoculation and native rule-only pre-inference remain explicitly
-unsupported. Protocol remains 1. This provider/consumer change reuses canonical
+Ontology inoculation (ADR 0082) and rule-only pre-inference (ADR 0083) stage
+through the same overlays. Protocol remains 1. This provider/consumer change reuses canonical
 engine APIs and requires no engine or vendor source change; fingerprints and
 registry-pair guards remain binding.
 
