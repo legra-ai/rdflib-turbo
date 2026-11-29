@@ -118,6 +118,7 @@ def render(plots, output, root):
                     format="svg",
                     metadata={
                         "Date": None,
+                        "Type": None,
                         "Title": plot.title,
                         "Description": plot.subtitle,
                         "Creator": "rdflib-turbo measured benchmark chart renderer",
