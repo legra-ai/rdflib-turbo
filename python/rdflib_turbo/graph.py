@@ -369,13 +369,14 @@ class Graph(
                     document = stream.read()
                     if isinstance(document, bytes):
                         document = document.decode("utf-8")
+                    if options.parse_remote_contexts(document, input_source, self):
+                        return self
                     prefixes = json.loads(
                         self.store.backend._native.load_graph(
                             document,
                             options.format,
                             options.base,
                             "" if isinstance(self, StoreDataset) else self.store._graph(self),
-                            isinstance(self, StoreDataset),
                         )
                     )
                     for prefix, namespace in prefixes:

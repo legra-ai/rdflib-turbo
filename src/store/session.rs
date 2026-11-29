@@ -265,9 +265,9 @@ fn run(mut transaction: Transaction<'_>, receiver: mpsc::Receiver<Command>) {
                     }
                     match operation.execute(&mut transaction)? {
                         Reply::StagedRules(staged) => {
-                            let (warnings, additions) = *staged;
+                            let (output, additions) = *staged;
                             pending = Some((revision, additions));
-                            Ok(Reply::PreparedRules(Box::new((warnings, revision))))
+                            Ok(Reply::PreparedRules(Box::new((output, revision))))
                         }
                         Reply::StagedValidation(staged) => {
                             let (report, additions) = *staged;

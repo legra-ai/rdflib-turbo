@@ -207,6 +207,7 @@ impl NativeDataset {
             crate::inference::InferenceOptions {
                 axiomatic_triples,
                 datatype_axioms,
+                ..Default::default()
             },
         )?;
         let result = py.detach(|| {
@@ -244,6 +245,7 @@ impl NativeDataset {
             crate::inference::InferenceOptions {
                 axiomatic_triples,
                 datatype_axioms,
+                ..Default::default()
             },
             prior_error_messages,
         )

@@ -1,9 +1,11 @@
 """Explicit JSON-LD option dispatch over the caller's native transaction sink."""
 
+import json
+import re
 from inspect import getattr_static
 
 from rdflib import plugin
-from rdflib.parser import Parser
+from rdflib.parser import Parser, StringInputSource
 
 # bounded: the seven named options in RDFLib's JSON-LD parser contract.
 JSONLD_OPTIONS = frozenset(
@@ -29,6 +31,45 @@ def _context_metadata(source):
     except AttributeError:
         return getattr_static(type(source), "__getattr__", None) is not None
     return True
+
+
+# A `"@context"` key with a string or list value, or an `"@import"` key. Keys
+# spelled with JSON escapes are decoded by the full walk below.
+_REMOTE_CONTEXT_SYNTAX = re.compile(r'"@(?:context"\s*:\s*["\[]|import")')
+
+
+def _names_remote_context(value):
+    """A `@context` value that refers to a document instead of defining terms."""
+    if isinstance(value, str):
+        return True
+    if isinstance(value, list):
+        return any(isinstance(item, str) for item in value)
+    return isinstance(value, dict) and isinstance(value.get("@import"), str)
+
+
+def references_remote_context(document):
+    """Whether a JSON-LD document loads any context, including a scoped one, by IRI.
+
+    The native parser has no document loader. RDFLib's parser fetches such
+    contexts, so these documents are parsed by RDFLib's JSON-LD plugin.
+    """
+    if "\\u" not in document and _REMOTE_CONTEXT_SYNTAX.search(document) is None:
+        # Every IRI reference is a string `@context` value, a list or `@import`.
+        return False
+    try:
+        pending = [json.loads(document)]
+    except ValueError:
+        # Not JSON: the native parser reports the syntax error.
+        return False
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            if _names_remote_context(node.get("@context")):
+                return True
+            pending.extend(node.values())
+        elif isinstance(node, list):
+            pending.extend(node)
+    return False
 
 
 class JsonLdOptions:
@@ -66,4 +107,16 @@ class JsonLdOptions:
             options = self.requested_options
         # Selected option capability, never a retry after a native parser error.
         plugin.get(self.plugin_format, Parser)().parse(source, sink, **options)
+        return True
+
+    def parse_remote_contexts(self, document, source, sink):
+        """Parse a read document through RDFLib's JSON-LD plugin when it loads contexts.
+
+        Selected from the document itself before native parsing, never as a retry.
+        """
+        if not self.is_jsonld or not references_remote_context(document):
+            return False
+        selected = StringInputSource(document.encode("utf-8"), system_id=source.getSystemId())
+        selected.setPublicId(source.getPublicId())
+        plugin.get("json-ld", Parser)().parse(selected, sink, **(self.requested_options or {}))
         return True

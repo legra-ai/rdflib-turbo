@@ -203,6 +203,20 @@ def verify_import_alias(wheel):
         observed = result.stdout.strip()
         if not observed.startswith(expected + " 7."):
             raise RuntimeError(f"Import alias with {switch or 'no switch'}: {observed!r}")
+    for first_import in (
+        "from rdflib_turbo import Graph, Dataset",
+        "from rdflib_turbo.graph import Graph",
+        "from rdflib_turbo.store import Store, Transaction",
+    ):
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", first_import + "\n" + ALIAS_PROBE],
+            env=clean,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        if not result.stdout.strip().startswith("True True True True 7."):
+            raise RuntimeError(f"Native-first import {first_import!r}: {result.stdout!r}")
     scripts = Path(sys.executable).parent
     outputs = set()
     for command, switch in (

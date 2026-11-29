@@ -14,6 +14,39 @@ use crate::{Error, Result};
 pub(crate) struct InferenceOptions {
     pub axiomatic_triples: bool,
     pub datatype_axioms: bool,
+    pub(crate) rdfs_literal_rules: RdfsLiteralRules,
+}
+
+/// The "hidden" literal sameAs rules in owlrl's `RDFS_Semantics.one_time_rules`.
+///
+/// owlrl 7.6.2 republishes every literal-object statement in the destination
+/// and copies it to each literal whose Python value is equal (so `0`, `false`
+/// and `0.0` merge). pySHACL 0.40.2 pre-inference uses `CustomRDFSSemantics`,
+/// which overrides `one_time_rules` with a no-op; its `both` mode keeps the
+/// combined closure's own one-time rules, which do not include these.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum RdfsLiteralRules {
+    /// owlrl `RDFS_Semantics`: publish the literal identity rules.
+    #[default]
+    Published,
+    /// pySHACL `CustomRDFSSemantics`: omit them.
+    Omitted,
+}
+
+impl InferenceOptions {
+    /// pySHACL 0.40.2 pre-inference: `CustomRDFSSemantics` for `rdfs`, without axioms.
+    pub(crate) fn pyshacl_pre_inference() -> Self {
+        Self {
+            rdfs_literal_rules: RdfsLiteralRules::Omitted,
+            ..Self::default()
+        }
+    }
+}
+
+impl RdfsLiteralRules {
+    pub(crate) fn published(self) -> bool {
+        self == Self::Published
+    }
 }
 
 pub(super) struct PreparedOptions<'a> {
@@ -182,6 +215,45 @@ mod tests {
     use oxrdf::GeneralizedDataset;
 
     #[test]
+    fn pyshacl_pre_inference_omits_the_rdfs_literal_identity_rules() {
+        // owlrl's RDFS one-time rules republish each literal-object statement in the
+        // destination and copy it to every literal of equal Python value (0 == false).
+        // pySHACL's CustomRDFSSemantics replaces them with a no-op.
+        let zero = Literal::new_typed_literal("0", iri(XSD, "integer"));
+        let falsity = Literal::new_typed_literal("false", iri(XSD, "boolean"));
+        let statement = |object: &Literal, graph: GraphName| {
+            GeneralizedQuad::new(iri("urn:", "a"), iri("urn:", "p"), object.clone(), graph)
+        };
+        let unrelated = GeneralizedQuad::new(
+            iri("urn:", "b"),
+            iri("urn:", "q"),
+            falsity.clone(),
+            GraphName::DefaultGraph,
+        );
+        let destination = GraphName::from(iri("urn:", "inference"));
+        for (options, published) in [
+            (InferenceOptions::default(), true),
+            (InferenceOptions::pyshacl_pre_inference(), false),
+        ] {
+            let mut data = GeneralizedDataset::from_iter([
+                statement(&zero, GraphName::DefaultGraph),
+                unrelated.clone(),
+            ]);
+            super::super::expand_into(&mut data, "rdfs", destination.clone(), options.into())
+                .unwrap();
+            assert_eq!(
+                data.contains(&statement(&zero, destination.clone())),
+                published
+            );
+            assert_eq!(
+                data.contains(&statement(&falsity, destination.clone())),
+                published
+            );
+            assert!(!data.contains(&statement(&falsity, GraphName::DefaultGraph)));
+        }
+    }
+
+    #[test]
     fn rdfs_datatype_axioms_type_input_literals_in_the_requested_destination() {
         for datatype_axioms in [false, true] {
             let value = Literal::new_typed_literal("7", iri(XSD, "integer"));
@@ -196,6 +268,7 @@ mod tests {
                 options: InferenceOptions {
                     datatype_axioms,
                     axiomatic_triples: false,
+                    ..Default::default()
                 },
                 ..InferenceRequest::default()
             };
@@ -219,6 +292,7 @@ mod tests {
                 options: InferenceOptions {
                     datatype_axioms,
                     axiomatic_triples: false,
+                    ..Default::default()
                 },
                 ..InferenceRequest::default()
             };
