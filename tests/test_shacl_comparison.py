@@ -208,3 +208,57 @@ class OriginalSdkTests(unittest.TestCase):
         rows[0]["records"].append(copy.deepcopy(rows[0]["records"][0]))
         rows[1]["records"] = []
         self.assertEqual(summarize(rows, ["case"])["case"]["status"], "inconclusive")
+
+
+class RuntimeConstraintTests(unittest.TestCase):
+    def test_all_original_transitive_registry_versions_are_constrained_without_overriding_companion_wheel(
+        self,
+    ):
+        from shacl_comparison import runtime
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            names = (
+                "rdflib",
+                "pyshacl",
+                "pyoxigraph",
+                "owlrl",
+                "html5rdf",
+                "packaging",
+                "prettytable",
+                "pyparsing",
+                "wcwidth",
+                "typing-extensions",
+                "transitive",
+                "owlrl-turbo",
+            )
+            packages = [
+                {"name": name, "version": "1.0", "source": {"registry": "https://pypi.org/simple"}}
+                for name in names
+            ]
+            text = "".join(
+                f'[[package]]\nname="{p["name"]}"\nversion="1.0"\nsource={{registry="https://pypi.org/simple"}}\n'
+                for p in packages
+            )
+            frozen = root / "frozen.lock"
+            frozen.write_text(text)
+            destination = root / "runtime"
+            calls = []
+
+            def run(command, cwd, log):
+                calls.append(command)
+                destination.mkdir(exist_ok=True)
+                (destination / "uv.lock").write_text(text)
+
+            with patch("shacl_comparison.run", side_effect=run):
+                runtime(
+                    destination,
+                    {"sdk": "sdk.whl", "facade": "facade.whl", "owl": "owl.whl"},
+                    frozen,
+                    root,
+                )
+            add = calls[1]
+            self.assertIn("--constraints", add)
+            constraints = Path(add[add.index("--constraints") + 1]).read_text()
+            self.assertIn("transitive==1.0", constraints)
+            self.assertNotIn("owlrl-turbo==", constraints)

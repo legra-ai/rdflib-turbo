@@ -45,6 +45,7 @@ jobs:
             ${{ runner.temp }}/shacl-comparison/sdk/*.json
             ${{ runner.temp }}/shacl-comparison/facade/*.json
             ${{ runner.temp }}/shacl-comparison/*.json
+            ${{ runner.temp }}/shacl-comparison/*.txt
             ${{ runner.temp }}/shacl-comparison/*.nt
             ${{ runner.temp }}/shacl-comparison/*.log
             ${{ runner.temp }}/shacl-comparison/*-runtime/pyproject.toml

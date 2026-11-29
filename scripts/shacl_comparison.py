@@ -214,6 +214,14 @@ def runtime(path, receipt, frozen_lock, output):
         for package in tomllib.loads(frozen_lock.read_text())["package"]
         if "registry" in package["source"]
     }
+    constraints = output / "registry-constraints.txt"
+    constraints.write_text(
+        "".join(
+            f"{name}=={package['version']}\n"
+            for name, package in sorted(original.items())
+            if name not in {"rdflib-turbo", "pyshacl-turbo", "owlrl-turbo"}
+        )
+    )
     requirements = [
         f"{name}=={original[name]['version']}"
         for name in (
@@ -250,6 +258,8 @@ def runtime(path, receipt, frozen_lock, output):
                 "--project",
                 path,
                 "--no-sync",
+                "--constraints",
+                constraints,
                 *requirements,
                 receipt["sdk"],
                 receipt["facade"],
