@@ -16,11 +16,18 @@ def project(directory: Path) -> Path:
     shutil.copyfile(HELPER, directory / "turbo-source-identity.rs")
     crate = directory / "optimizer"
     (crate / "src").mkdir(parents=True)
+    lock = ROOT / "Cargo.lock"
+    (sha2,) = [
+        package
+        for package in tomllib.loads(lock.read_text())["package"]
+        if package["name"] == "sha2"
+    ]
+    assert sha2["source"] == "registry+https://github.com/rust-lang/crates.io-index"
     (crate / "Cargo.toml").write_text(
         '[package]\nname="oxigraph"\nversion="0.0.0"\nedition="2024"\n'
         "[features]\nexact-term-storage=[]\nrdf-12=[]\nfuture-semantic=[]\n"
         "rocksdb=[]\nrocksdb-debug=[]\nrocksdb-pkg-config=[]\n"
-        '[build-dependencies]\nsha2="=0.11.1"\n'
+        f'[build-dependencies]\nsha2="={sha2["version"]}"\n'
     )
     (crate / "build.rs").write_text(
         '#[path="../turbo-source-identity.rs"] mod identity;\nfn main() { identity::build(); }\n'
@@ -30,8 +37,9 @@ def project(directory: Path) -> Path:
         'env!("TURBO_IMPLEMENTATION_FINGERPRINT"), '
         'env!("TURBO_BACKEND_CAPABILITY_FINGERPRINT")); }\n'
     )
+    shutil.copyfile(lock, crate / "Cargo.lock")
     subprocess.run(
-        ["cargo", "generate-lockfile", "--offline"],
+        ["cargo", "metadata", "--format-version", "1", "--offline"],
         cwd=crate,
         check=True,
         capture_output=True,
@@ -108,3 +116,20 @@ def test_actual_backend_feature_graph_does_not_leak_implicit_semantic_features(t
             node["features"] for node in metadata["resolve"]["nodes"] if node["id"] == root
         )
         assert set(active) <= set(capabilities), active
+
+
+def test_identity_fixture_reuses_repository_locked_digest_dependency(tmp_path):
+    repository = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+    (locked,) = [package for package in repository if package["name"] == "sha2"]
+    crate = project(tmp_path / "locked")
+    manifest = tomllib.loads((crate / "Cargo.toml").read_text())
+    assert manifest["build-dependencies"]["sha2"] == "=" + locked["version"]
+    baseline = {
+        (package["name"], package["version"]): package
+        for package in repository
+        if "source" in package
+    }
+    fixture = tomllib.loads((crate / "Cargo.lock").read_text())["package"]
+    for package in fixture:
+        if "source" in package:
+            assert package == baseline[(package["name"], package["version"])]
