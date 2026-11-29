@@ -18,6 +18,39 @@ SECTIONS = (
     ("Inference and SHACL", "companions", "Inference and validation"),
     ("Development", "development", "Development"),
 )
+CHARTS = {
+    "Shared dataset pipeline": (
+        ("pipeline-time", "Recorded shared-dataset pipeline wall time; lower is better"),
+        ("pipeline-memory", "Recorded shared-dataset pipeline peak memory; lower is better"),
+    ),
+    "Graph isomorphism": (
+        (
+            "isomorphism",
+            "Recorded RDFLib and turbo graph isomorphism times, with independent linear axes",
+        ),
+    ),
+    "Historical measurements and provenance": (
+        (
+            "serialization-time",
+            "Recorded N-Triples times, including the slower older turbo release",
+        ),
+        ("serialization-memory", "Recorded N-Triples whole-process peak memory in decimal MB"),
+    ),
+}
+
+
+def performance_charts(body):
+    for heading, charts in CHARTS.items():
+        marker = f"### {heading}\n"
+        if marker not in body:
+            raise ValueError(f"Chart section missing: {heading}")
+        images = "\n\n".join(
+            f"![{alt}](assets/performance/{name}-{theme}.svg){{.only-{theme}}}"
+            for name, alt in charts
+            for theme in ("light", "dark")
+        )
+        body = body.replace(marker, marker + "\n" + images + "\n\n", 1)
+    return body
 
 
 def rewrite_links(text, original):
@@ -92,6 +125,8 @@ finite measurements, not a promise that every workload is faster.
     )
     for order, (heading, slug, title) in enumerate(SECTIONS, 2):
         body = rewrite_links(sections[heading], ROOT / "README.md")
+        if slug == "performance":
+            body = performance_charts(body)
         page(output, slug, title or heading, f"# {title or heading}\n\n{body}", order)
     page(
         output,
