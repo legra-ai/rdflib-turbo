@@ -1,9 +1,10 @@
 # Documentation website
 
 The public [rdflib-turbo documentation](https://legra-ai.github.io/rdflib-turbo/)
-is rendered by GraphArch and published to GitHub Pages by the existing tested
-`ci.yml` workflow. Pull requests build a downloadable preview without deploying.
-Successful main-branch CI publishes documentation and measured coverage together.
+is rendered by GraphArch and published to GitHub Pages by `documentation.yml`.
+Pull requests build a downloadable preview without deploying. Main-branch docs
+publish independently of package compilation and wheel acceptance. A successful
+package CI run triggers a separate refresh of the measured coverage snapshot.
 
 ## Content and navigation
 
@@ -28,7 +29,8 @@ corresponding reference navigation. Give each note one level-one title.
 
 Use the verified GraphArch release selected by the full commit in `ci.yml`.
 The GraphArch action verifies its release archive and source provenance; its
-commit and version comment can be upgraded by Dependabot.
+commit and version comments in the documentation and package-check workflows can
+be upgraded together by Dependabot.
 
 From the repository root, choose fresh output directories:
 
@@ -49,8 +51,17 @@ artifacts.
 
 ## Coverage URLs
 
-`scripts/documentation_site.py` assembles one Pages artifact after both docs and
-coverage checks pass. Documentation owns the root landing page; the coverage
+`scripts/coverage_snapshot.py` selects the latest successful main-branch package
+CI run, excluding PRs, failed runs and comparison-only dispatches. The workflow
+downloads its original measured coverage artifact, verifies the source commit is
+an ancestor of the checked-out main, and preserves its measurement date and
+revision. It never relabels historical counters as a new measurement. If that
+verified snapshot is unavailable, deployment fails without replacing the live site.
+
+`scripts/documentation_site.py` assembles one Pages artifact from the validated
+documentation and that measured snapshot. Documentation owns the root landing page; the coverage
 landing page is at `coverage/`. Existing root badge JSON/SVG endpoints and
 `reports/` paths retain their measured contents and URLs. Documentation output
 cannot overwrite these reserved paths. Failed builds do not deploy a partial site.
+The documentation workflow is the sole Pages publisher; its upload and deploy
+jobs remain separate so a deployment retry does not create duplicate artifacts.
