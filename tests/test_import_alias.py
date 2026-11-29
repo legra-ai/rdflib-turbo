@@ -245,3 +245,26 @@ def test_each_turbo_command_runs_its_rdflib_tool(monkeypatch, command, module):
 def test_overlay_names_are_closed():
     assert set(overlay.OVERLAID) == {"Graph", "Dataset"}
     assert overlay.NATIVE_STORE_NAMES == {"default", "Memory"}
+
+
+@pytest.mark.parametrize(
+    "first_import",
+    [
+        "from rdflib_turbo import Graph",
+        "from rdflib_turbo import Dataset",
+        "from rdflib_turbo.graph import Graph",
+        "from rdflib_turbo.store import Store",
+        "from rdflib_turbo import Transaction, ValidationError",
+    ],
+)
+def test_native_import_before_rdflib_keeps_the_overlay(first_import):
+    code = (
+        first_import + "\n"
+        "import rdflib, rdflib_turbo\n"
+        "assert rdflib.__turbo__ is True\n"
+        "assert type(rdflib.Graph()) is rdflib_turbo.Graph\n"
+        "assert type(rdflib.Dataset()) is rdflib_turbo.Dataset\n"
+        "print('native-first imports work')"
+    )
+    status, output, error = python(code, alias_env())
+    assert (status, output) == (0, "native-first imports work"), error
