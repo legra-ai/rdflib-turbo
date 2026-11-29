@@ -1,0 +1,105 @@
+name: Documentation and Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Tests and wheels]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: documentation-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash {0}
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.7"
+      - name: Assemble public documentation sources
+        run: uv run --no-project python scripts/docs_source.py --output "$RUNNER_TEMP/docs-source"
+      - uses: EKGF/grapharch@7658a95413d0cda7638ff1880f24624586d5876e # v0.2.41
+        with:
+          mode: install
+      - name: Render and validate documentation
+        run: grapharch publication build-site --source "$RUNNER_TEMP/docs-source" --definitions "$RUNNER_TEMP/docs-source/grapharch.ttl" --project urn:rdflib-turbo:publication:project --target urn:rdflib-turbo:publication:website --output-root "$RUNNER_TEMP/docs-build"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: documentation-site
+          path: ${{ runner.temp }}/docs-build/site
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: documentation-knowledge-graph
+          path: ${{ runner.temp }}/docs-build/documentation.nq
+          if-no-files-found: error
+
+  site:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.7"
+      - name: Select the latest successful measured package snapshot
+        id: coverage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --no-project python scripts/coverage_snapshot.py
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-rust-coverage
+          run-id: ${{ steps.coverage.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: site/reports
+      - name: Validate coverage provenance and render measured endpoints
+        shell: uv run --no-project python {0}
+        run: |
+          import json, re, subprocess, sys
+          from pathlib import Path
+          summary = json.loads(Path("site/reports/summary.json").read_text())
+          revision = summary["revision"]
+          if not re.fullmatch(r"[0-9a-f]{40}", revision):
+              raise ValueError("Coverage must identify its actual measured source commit")
+          subprocess.run(["git", "merge-base", "--is-ancestor", revision, "HEAD"], check=True)
+          subprocess.run([sys.executable, "scripts/coverage_site.py", "--python", "site/reports/python-coverage.json", "--rust", "site/reports/summary.json", "--output", "site", "--project", "rdflib-turbo", "--revision", revision], check=True)
+      - uses: actions/download-artifact@v8
+        with:
+          name: documentation-site
+          path: documentation-site
+      - name: Preserve coverage and install the current documentation
+        run: uv run --no-project python scripts/documentation_site.py --documentation documentation-site --output site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment
