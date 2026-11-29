@@ -270,16 +270,33 @@ def runtime(path, receipt, frozen_lock, output):
     ):
         run(invocation, output, output / f"{path.name}-{index}.log")
     packages = tomllib.loads((path / "uv.lock").read_text())["package"]
+    verified = {}
     for package in packages:
         if "registry" in package["source"]:
-            baseline = original[package["name"]]
-            if any(
-                package.get(key) != baseline.get(key)
-                for key in ("version", "source", "sdist", "wheels")
-            ):
-                raise ValueError(
-                    "Runtime registry dependency differs from the frozen original lock"
-                )
+            omitted = verify_registry_package(package, original[package["name"]])
+            verified[package["name"]] = {
+                "version": package["version"],
+                "resolved_original_wheels": package["wheels"],
+                "omitted_original_candidates": omitted,
+            }
+    json_file(
+        output / (path.name + "-registry.json"),
+        {"original_lock_sha256": digest(frozen_lock), "packages": verified},
+    )
+
+
+def verify_registry_package(package, original):
+    # A narrower Python requirement can prune candidate wheels. Every artifact
+    # that remains resolvable must still match the frozen original byte record.
+    if any(package.get(key) != original.get(key) for key in ("name", "version", "source", "sdist")):
+        raise ValueError("Runtime registry package differs from the frozen original lock")
+    wheels = package.get("wheels", [])
+    original_wheels = original.get("wheels", [])
+    if not wheels or any(wheel not in original_wheels for wheel in wheels):
+        raise ValueError("Runtime wheel artifact differs from the frozen original lock")
+    if len({json.dumps(wheel, sort_keys=True) for wheel in wheels}) != len(wheels):
+        raise ValueError("Runtime wheel inventory contains duplicate artifacts")
+    return [wheel for wheel in original_wheels if wheel not in wheels]
 
 
 def compare(output):
