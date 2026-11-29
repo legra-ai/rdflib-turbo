@@ -21,6 +21,10 @@ mod graph_views;
 mod graph_views_tests;
 mod graph_write;
 mod inference;
+#[cfg(feature = "shacl12-inference")]
+mod inference_rules;
+#[cfg(feature = "shacl12-inference")]
+pub use inference_rules::InferenceRules;
 mod model;
 mod ontology;
 mod path;
