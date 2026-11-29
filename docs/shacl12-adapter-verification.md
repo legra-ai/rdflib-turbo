@@ -49,3 +49,10 @@ rule-set selection, derived/temporary triples and source-rule provenance remain
 unimplemented in this probe. Production adoption also requires the ADR's shared
 term/storage bridge, Datalog integration, complete applicable W3C grading,
 existing compatibility checks and measured wheel/performance gates.
+
+The structural shape reader also retains Core 1.2 `sh:condition` metadata on
+node and property declarations. Ordinary pySHACL-profile validation continues
+to treat these newer shape declarations as annotations (ADR 0078); this is
+separate from AF rule conditions and from the opt-in inference probe's
+unsupported-required-condition preflight. Updating model versions changes none
+of those execution policies or the borrowed/indexed graph boundaries.
