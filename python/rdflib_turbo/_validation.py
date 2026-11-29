@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from rdflib.graph import Dataset as RDFLibDataset
 
 from . import _native
-from ._inoculation import _native_ontology, _staged
+from ._inoculation import _native_ontology, _rule_preparation, _staged
 from .store import Transaction
 
 _ERROR_NAMESPACE = "http://www.daml.org/2002/03/agents/agent-ont#"
@@ -31,6 +31,11 @@ def _bound_settings(settings, namespaces):
     return json.dumps(value)
 
 
+def _preinfers(settings):
+    """Whether bound settings request pySHACL pre-inference before rules."""
+    return json.loads(settings).get("inference") not in (None, "none")
+
+
 class GraphValidation:
     @contextmanager
     def _expand_shared_shapes(self, program, settings, inplace, ontology=None):
@@ -50,15 +55,14 @@ class GraphValidation:
             elif isinstance(backend, Transaction):
                 scope = None if isinstance(self, RDFLibDataset) else self.store._graph(self)
                 visible = namespaces if ontology is None else ontology.merged(namespaces)
+                bound = _bound_settings(settings, visible)
                 prepared = program.prepare_rules_transaction(
-                    backend._native,
-                    _bound_settings(settings, visible),
-                    scope,
-                    ontology=_native_ontology(ontology),
+                    backend._native, bound, scope, **_rule_preparation(ontology)
                 )
                 yield self, prepared.output()
                 self._accept_namespaces(namespaces, revision, "rule")
-                self._bind_staged_namespaces(namespaces, ontology, prepared.has_diagnostics())
+                diagnostics = _preinfers(bound) and prepared.has_diagnostics()
+                self._bind_staged_namespaces(namespaces, ontology, diagnostics)
                 prepared.accept()
             else:
                 with self.transaction() as transaction:

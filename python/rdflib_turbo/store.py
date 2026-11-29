@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 from os import fspath
 
-from ._inoculation import _native_ontology, _staged
+from ._inoculation import _native_ontology, _rule_preparation, _staged
 from ._native import NativeStore
 from ._operations import GraphOperations
 
@@ -33,7 +33,7 @@ class InferenceOperations(GraphOperations):
                     yield result, warnings
             elif isinstance(self, Transaction):
                 prepared = program.prepare_rules_transaction(
-                    self._native, settings, ontology=_native_ontology(ontology)
+                    self._native, settings, **_rule_preparation(ontology)
                 )
                 yield self, prepared.output()
                 prepared.accept()
