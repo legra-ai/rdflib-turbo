@@ -30,6 +30,36 @@ class ComparisonTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 comparison.validate_flags(value)
 
+    def test_toolchain_preflight_records_its_own_environment_without_request_arguments(self):
+        versions = {
+            "uv": "uv 0.13.7 fixture",
+            "rustc": "rustc 1.99.1 fixture",
+            "clang": "clang fixture",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            with (
+                patch.object(
+                    comparison.subprocess,
+                    "check_output",
+                    side_effect=lambda args, **_: versions[args[0]],
+                ),
+                patch.object(Path, "glob", return_value=[]),
+                patch.object(
+                    comparison.ctypes.util, "find_library", return_value="/fixture/libclang.so"
+                ),
+                patch.object(
+                    comparison.ctypes, "CDLL", return_value=SimpleNamespace(clang_createIndex=True)
+                ),
+                patch.dict(comparison.os.environ, {}, clear=True),
+            ):
+                comparison.preflight(output)
+            record = __import__("json").loads((output / "toolchain.json").read_text())
+            self.assertEqual(record["uv"], versions["uv"])
+            self.assertEqual(record["libclang_loaded"], "/fixture/libclang.so")
+            self.assertEqual(record["build_flag_environment"], {})
+            self.assertNotIn("dependency_policy", record)
+
     def test_preflight_failure_still_retains_exact_requested_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "output"
