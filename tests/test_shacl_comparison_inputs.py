@@ -123,3 +123,42 @@ class OriginalInputTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.download()
         self.assertFalse((self.root / "result/escaped").exists())
+
+
+class InputCommandTests(unittest.TestCase):
+    def test_command_freezes_both_exact_original_workflow_authorities(self):
+        from shacl_comparison_inputs import prepare
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "new"
+            with patch(
+                "shacl_comparison_inputs.download_original", return_value=Path("inputs")
+            ) as get:
+                prepare(output)
+            self.assertEqual(get.call_count, 2)
+            self.assertEqual(
+                get.call_args_list[0].args,
+                (
+                    46310648923,
+                    "4260a9361a4a32f0b74f48fb6460754e00b3d506",
+                    "performance-comparison-inputs",
+                    output / "sdk",
+                ),
+            )
+            self.assertEqual(get.call_args_list[0].kwargs, {"event": "workflow_dispatch"})
+            self.assertEqual(
+                get.call_args_list[1].args,
+                (
+                    46290273253,
+                    "104aca6135c5601790f364030645d69b31a53258",
+                    "candidate-facade-evidence",
+                    output / "facade",
+                ),
+            )
+            self.assertEqual(get.call_args_list[1].kwargs, {"event": "push"})
+            self.assertEqual(
+                json.loads((output / "request.json").read_text())["kind"],
+                "supplementary-shacl-original-inputs",
+            )
+            with self.assertRaises(FileExistsError):
+                prepare(output)

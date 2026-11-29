@@ -58,3 +58,37 @@ def download_original(run_id, revision, name, output, *, event):
     inputs = output / "inputs"
     extract_safe(archive, inputs)
     return inputs
+
+
+def prepare(output):
+    """Freeze the two original authorities; this command performs no timings."""
+    output.mkdir(exist_ok=False)
+    sources = [
+        (
+            "sdk",
+            46310648923,
+            "4260a9361a4a32f0b74f48fb6460754e00b3d506",
+            "performance-comparison-inputs",
+            "workflow_dispatch",
+        ),
+        (
+            "facade",
+            46290273253,
+            "104aca6135c5601790f364030645d69b31a53258",
+            "candidate-facade-evidence",
+            "push",
+        ),
+    ]
+    request = {"kind": "supplementary-shacl-original-inputs", "sources": sources}
+    (output / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+    for role, run, revision, artifact, event in sources:
+        download_original(run, revision, artifact, output / role, event=event)
+
+
+if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", required=True, type=Path)
+    prepare(parser.parse_args().output.resolve())
