@@ -183,8 +183,6 @@ def preflight(output):
             "libclang_loaded": loaded,
             "build_flag_environment": overrides,
             "python": "3.13.18",
-            "dependency_policy": args.dependency_policy,
-            "paired_inputs": list(PAIRED_INPUTS),
             "cargo_jobs": 2,
         },
     )
