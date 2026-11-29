@@ -47,9 +47,8 @@ def page(output, slug, title, body, order, parent=None):
         metadata["parent"] = parent
     # JSON values are also YAML; no extra package or platform-specific serializer is needed.
     frontmatter = "\n".join(f"{key}: {json.dumps(value)}" for key, value in metadata.items())
-    (output / f"{slug.replace('/', '-')}.md").write_text(
-        f"---\n{frontmatter}\n---\n\n{body.strip()}\n", encoding="utf-8"
-    )
+    filename = "README.md" if slug == "index" else f"{slug.replace('/', '-')}.md"
+    (output / filename).write_text(f"---\n{frontmatter}\n---\n\n{body.strip()}\n", encoding="utf-8")
 
 
 def build(output):
@@ -133,7 +132,10 @@ Historical audits name their original versions; they do not certify the current 
         parent = "Architecture decisions" if relative.parts[0] == "adr" else "Reference"
         slug = "reference/" + relative.with_suffix("").as_posix()
         page(output, slug, title[1], rewrite_links(body, source), order, parent)
-    shutil.copyfile(ROOT / "docs/grapharch.ttl", output / "grapharch.ttl")
+    # Repository discovery selects GraphArch's standard software documentation shell.
+    # Retain real package/license metadata rather than maintaining a second theme profile.
+    for filename in ("pyproject.toml", "LICENSE-MIT", "LICENSE-APACHE"):
+        shutil.copyfile(ROOT / filename, output / filename)
 
 
 if __name__ == "__main__":

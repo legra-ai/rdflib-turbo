@@ -20,8 +20,13 @@ Reference and Architecture decisions. Original repository-relative evidence
 links resolve to GitHub source files. Only these explicit public directories are
 collected; private plans and parity evidence are excluded.
 
-`docs/grapharch.ttl` declares the publication and documentation layout. Add new
-top-level guide sections to the explicit section list in `scripts/docs_source.py`.
+The source assembly retains the real `pyproject.toml` and license files, so
+GraphArch discovers a software project and selects the same repository
+presentation as the other companion open-source repositories, including
+dotenvage. Its Documentation/Repository tabs, sidebar, footer and repository
+reference pages come from GraphArch; there is no separate stylesheet or generic
+documentation profile to maintain. Add new top-level guide sections to the
+explicit section list in `scripts/docs_source.py`.
 New public Markdown notes in `docs/`, `docs/benchmarks/` or `docs/adr/` join the
 corresponding reference navigation. Give each note one level-one title.
 
@@ -36,11 +41,7 @@ From the repository root, choose fresh output directories:
 
 ```sh
 uv run --no-project python scripts/docs_source.py --output build/docs-source
-grapharch publication build-site --source build/docs-source \
-  --definitions build/docs-source/grapharch.ttl \
-  --project urn:rdflib-turbo:publication:project \
-  --target urn:rdflib-turbo:publication:website \
-  --output-root build/docs
+grapharch build --offline --strict build/docs-source --output build/docs
 uv run --no-project python -m http.server 8770 --directory build/docs/site
 ```
 
