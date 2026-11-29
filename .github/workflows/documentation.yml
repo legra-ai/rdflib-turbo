@@ -32,6 +32,10 @@ jobs:
           version: "0.13.7"
       - name: Assemble public documentation sources
         run: uv run --no-project python scripts/docs_source.py --output "$RUNNER_TEMP/docs-source"
+      - name: Verify recorded chart data and export light/dark SVGs
+        run: |
+          uv run --project tools/docs --locked pytest -q tools/docs/tests || exit "$?"
+          uv run --project tools/docs --locked python scripts/performance_charts.py --output "$RUNNER_TEMP/docs-source/assets/performance" || exit "$?"
       - uses: EKGF/grapharch@7658a95413d0cda7638ff1880f24624586d5876e # v0.2.41
         with:
           mode: install
@@ -46,6 +50,11 @@ jobs:
         with:
           name: documentation-knowledge-graph
           path: ${{ runner.temp }}/docs-build/documentation.nq
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: performance-chart-data
+          path: ${{ runner.temp }}/docs-source/assets/performance/chart-data.json
           if-no-files-found: error
 
   site:
