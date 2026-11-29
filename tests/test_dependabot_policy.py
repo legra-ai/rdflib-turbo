@@ -25,7 +25,10 @@ class DependabotPolicyTests(unittest.TestCase):
             {x["package-ecosystem"] for x in updates}, {"cargo", "uv", "github-actions"}
         )
         for update in updates:
-            self.assertEqual(update["schedule"]["interval"], "daily")
+            self.assertEqual(
+                update["schedule"],
+                {"interval": "cron", "cronjob": "45 17 * * *", "timezone": "Etc/UTC"},
+            )
             self.assertEqual(update["groups"]["security"]["applies-to"], "security-updates")
             self.assertEqual(update["groups"]["security"]["patterns"], ["*"])
             self.assertEqual(update["commit-message"]["include"], "scope")
