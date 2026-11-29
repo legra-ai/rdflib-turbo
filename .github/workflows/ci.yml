@@ -314,6 +314,10 @@ jobs:
         run: make test-build-metadata
       - name: Patched datatype parser regressions
         run: cargo test --locked -p oxsdatatypes --lib
+      - name: Opt-in SHACL 1.2 native adapter verification
+        run: cargo test --locked -p pyshacl-turbo-engine --features shacl12-inference --test shacl12_inference
+      - name: Lint opt-in SHACL 1.2 native adapter
+        run: cargo clippy --locked -p pyshacl-turbo-engine --features shacl12-inference --all-targets -- -D warnings
       - name: CONSTRUCT ownership and identity regressions
         run: uv run --no-project python -m scripts.vendor_evaluator_tests
       - name: Upstream matcher, Unicode and Python VM regressions

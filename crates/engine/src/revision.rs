@@ -74,6 +74,7 @@ pub const SOURCES: &[(&str, &[u8])] = &[
     ("graph_write.rs", include_bytes!("graph_write.rs")),
     ("inference.rs", include_bytes!("inference.rs")),
     ("inference/axioms.rs", include_bytes!("inference/axioms.rs")),
+    ("inference_rules.rs", include_bytes!("inference_rules.rs")),
     ("lib.rs", include_bytes!("lib.rs")),
     ("model.rs", include_bytes!("model.rs")),
     ("observed_values.rs", include_bytes!("observed_values.rs")),
