@@ -52,3 +52,8 @@ def _native_ontology(ontology):
 def _staged(ontology):
     """Positional ontology arguments: none, so owners without inoculation keep their arity."""
     return () if ontology is None else (ontology,)
+
+
+def _rule_preparation(ontology):
+    """Rule preparation keywords: rules without an ontology keep the base protocol call."""
+    return {} if ontology is None else {"ontology": _native_ontology(ontology)}
