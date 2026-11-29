@@ -146,6 +146,9 @@ for all samples, source identities, dependency locks and other dataset sizes.
 
 ## Overview
 
+[Read the documentation](https://legra-ai.github.io/rdflib-turbo/): performance,
+getting started, compatibility, graph APIs, persistence and architecture decisions.
+
 Functional alpha of a native RDF dataset runtime for Python, built on Oxigraph
 and exact-term compatibility work extracted from pyshacl-turbo.
 
@@ -153,7 +156,7 @@ Companion turbo projects: [pyshacl-turbo](https://github.com/legra-ai/pyshacl-tu
 [owlrl-turbo](https://github.com/legra-ai/owlrl-turbo).
 
 ```sh
-uv add rdflib-turbo==0.2.0a23
+uv add rdflib-turbo
 ```
 
 ```python

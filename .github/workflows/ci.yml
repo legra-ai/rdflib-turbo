@@ -331,9 +331,38 @@ jobs:
       - run: uv run --locked --only-group dev ruff check python tests scripts
       - run: uv run --locked --only-group dev ruff format --check python tests scripts
 
+  documentation:
+    name: GraphArch documentation
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.7"
+      - name: Assemble public documentation sources
+        run: uv run --no-project python scripts/docs_source.py --output "$RUNNER_TEMP/docs-source"
+      - uses: EKGF/grapharch@7658a95413d0cda7638ff1880f24624586d5876e # v0.2.41
+        with:
+          mode: install
+      - name: Render and validate the GraphArch website
+        run: grapharch publication build-site --source "$RUNNER_TEMP/docs-source" --definitions "$RUNNER_TEMP/docs-source/grapharch.ttl" --project urn:rdflib-turbo:publication:project --target urn:rdflib-turbo:publication:website --output-root "$RUNNER_TEMP/docs-build"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: documentation-site
+          path: ${{ runner.temp }}/docs-build/site
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: documentation-knowledge-graph
+          path: ${{ runner.temp }}/docs-build/documentation.nq
+          if-no-files-found: error
+
   test:
     name: test
-    needs: [prepare, verify, sdist, wheels, native-coverage]
+    needs: [prepare, verify, sdist, wheels, native-coverage, documentation]
     if: always() && (github.event_name != 'workflow_dispatch' || !inputs['inference-comparison'])
     runs-on: ubuntu-latest
     steps:
@@ -429,7 +458,7 @@ jobs:
     # re-run of an uploading deploy job adds a second "github-pages" artifact
     # that deploy-pages rejects (attempt 2). A separate deploy job starts after
     # the upload job has finished and re-runs without uploading again.
-    name: Measured coverage site
+    name: Documentation and measured coverage site
     needs: [prepare, test]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -450,6 +479,12 @@ jobs:
           name: native-rust-coverage
           path: coverage-site/reports
       - run: uv run --no-project python scripts/coverage_site.py --python coverage-site/reports/python-coverage.json --rust coverage-site/reports/summary.json --output coverage-site --project rdflib-turbo --revision "${{ needs.prepare.outputs.revision }}"
+      - uses: actions/download-artifact@v8
+        with:
+          name: documentation-site
+          path: documentation-site
+      - name: Preserve measured endpoints and install documentation
+        run: uv run --no-project python scripts/documentation_site.py --documentation documentation-site --output coverage-site
       - uses: actions/upload-pages-artifact@v5
         with:
           path: coverage-site

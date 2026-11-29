@@ -1,0 +1,56 @@
+# Documentation website
+
+The public [rdflib-turbo documentation](https://legra-ai.github.io/rdflib-turbo/)
+is rendered by GraphArch and published to GitHub Pages by the existing tested
+`ci.yml` workflow. Pull requests build a downloadable preview without deploying.
+Successful main-branch CI publishes documentation and measured coverage together.
+
+## Content and navigation
+
+The README remains the source for performance, installation, compatibility,
+graph APIs, transactions, companion integration and development. Keep measurements
+dated, versioned and linked to their original evidence. Documentation rendering
+does not turn historical measurements into current-release claims.
+
+`scripts/docs_source.py` extracts those sections into separate pages and attaches
+stable logical identities, routes and navigation order. It also renders public
+technical notes, benchmark writeups and every architecture decision under
+Reference and Architecture decisions. Original repository-relative evidence
+links resolve to GitHub source files. Only these explicit public directories are
+collected; private plans and parity evidence are excluded.
+
+`docs/grapharch.ttl` declares the publication and documentation layout. Add new
+top-level guide sections to the explicit section list in `scripts/docs_source.py`.
+New public Markdown notes in `docs/`, `docs/benchmarks/` or `docs/adr/` join the
+corresponding reference navigation. Give each note one level-one title.
+
+## Build locally
+
+Use the verified GraphArch release selected by the full commit in `ci.yml`.
+The GraphArch action verifies its release archive and source provenance; its
+commit and version comment can be upgraded by Dependabot.
+
+From the repository root, choose fresh output directories:
+
+```sh
+uv run --no-project python scripts/docs_source.py --output build/docs-source
+grapharch publication build-site --source build/docs-source \
+  --definitions build/docs-source/grapharch.ttl \
+  --project urn:rdflib-turbo:publication:project \
+  --target urn:rdflib-turbo:publication:website \
+  --output-root build/docs
+uv run --no-project python -m http.server 8770 --directory build/docs/site
+```
+
+GraphArch validates local routes and heading links during rendering. Review the
+home page, Performance tables, long reference pages and mobile navigation before
+publishing. CI retains the website and documentation knowledge graph as separate
+artifacts.
+
+## Coverage URLs
+
+`scripts/documentation_site.py` assembles one Pages artifact after both docs and
+coverage checks pass. Documentation owns the root landing page; the coverage
+landing page is at `coverage/`. Existing root badge JSON/SVG endpoints and
+`reports/` paths retain their measured contents and URLs. Documentation output
+cannot overwrite these reserved paths. Failed builds do not deploy a partial site.

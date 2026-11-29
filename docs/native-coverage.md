@@ -2,7 +2,7 @@
 
 Main-branch CI and its daily schedule generate Python line/branch coverage and
 owned Rust line/region/function coverage. Successful checks publish reports and
-five measured badges to [GitHub Pages](https://legra-ai.github.io/rdflib-turbo/).
+five measured badges to [GitHub Pages](https://legra-ai.github.io/rdflib-turbo/coverage/).
 PRs retain artifacts without publishing; failures leave the last successful
 snapshot. Public reports record their revision/date, and badge values are never
 hard-coded into the README.
