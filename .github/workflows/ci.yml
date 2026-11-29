@@ -57,6 +57,7 @@ jobs:
       - id: release
         uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@f1371cf15c80d0ca3c4775523c4907000fce3765
         with:
+          release-bump: patch
           breaking-change-bump: minor
           token: ${{ github.token }}
           tag-format: pep440
@@ -138,6 +139,7 @@ jobs:
       - id: release
         uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@f1371cf15c80d0ca3c4775523c4907000fce3765
         with:
+          release-bump: patch
           breaking-change-bump: minor
           token: ${{ steps.writer.outputs.token }}
           tag-format: pep440
