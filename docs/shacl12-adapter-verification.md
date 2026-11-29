@@ -56,3 +56,21 @@ to treat these newer shape declarations as annotations (ADR 0078); this is
 separate from AF rule conditions and from the opt-in inference probe's
 unsupported-required-condition preflight. Updating model versions changes none
 of those execution policies or the borrowed/indexed graph boundaries.
+
+Supplementary SHACL performance measurements must preserve both the audited SDK
+pair and one identical pure facade. The input preparation command authenticates
+successful public runs 46310648923 (SDK A/B) and 46290273253 (frozen facade):
+
+```sh
+uv run --no-project --python 3.13.18 python scripts/shacl_comparison_inputs.py --output /absolute/new/evidence-directory
+```
+
+It retains each original ZIP, its GitHub digest and workflow receipt, and safely
+extracts the inputs. It rejects a changed workflow revision, repository, event,
+failed run, expired or ambiguous artifact, changed ZIP or unsafe path. The output
+must be new; an existing directory is an error. Expired inputs require a newly
+audited comparison rather than a registry substitution. This command establishes
+artifact provenance only: installed facade/provider binding, report oracles,
+SHACL timings and all ADR 0079 performance gates remain separate requirements.
+The original inference replay verifier and its stricter historical contract are
+unchanged.
