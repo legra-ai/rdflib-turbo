@@ -156,8 +156,9 @@ getting started, compatibility, graph APIs, persistence and architecture decisio
 Functional alpha of a native RDF dataset runtime for Python, built on Oxigraph
 and exact-term compatibility work extracted from pyshacl-turbo.
 
-Companion turbo projects: [pyshacl-turbo](https://github.com/legra-ai/pyshacl-turbo) and
-[owlrl-turbo](https://github.com/legra-ai/owlrl-turbo).
+Companion turbo project documentation:
+[pyshacl-turbo](https://github.com/legra-ai/pyshacl-turbo/blob/main/README.md) and
+[owlrl-turbo](https://github.com/legra-ai/owlrl-turbo/blob/main/README.md).
 
 ```sh
 uv add rdflib-turbo
