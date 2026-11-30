@@ -10,14 +10,18 @@
 
 ## Performance
 
-### Shared dataset pipeline
+### Load, infer and validate
 
-**35.8× faster with RDFS and 11.8× faster with OWL-RL on this 10,000-node synthetic fixture**, using less peak memory. The Turbo trio shares one native dataset through parsing, inference and public SHACL validation.
+**35.8× faster with RDFS and 11.8× faster with OWL-RL on this 10,000-node synthetic fixture**, using less peak memory.
 
-| Pipeline | Python trio (s) | Turbo trio (s) | Speedup | Python peak (MiB) | Turbo peak (MiB) |
+Each run loads RDF, infers additional facts using RDFS or OWL-RL rules, then
+checks the result against SHACL shapes. The turbo packages reuse the same
+in-memory dataset across all three steps.
+
+| Workflow | Original packages (s) | Turbo packages (s) | Speedup | Original peak (MiB) | Turbo peak (MiB) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Parse → RDFS → SHACL | 15.889 | 0.444 | **35.8×** | 139.7 | **126.7** |
-| Parse → OWL-RL → SHACL | 11.104 | 0.940 | **11.8×** | 151.2 | **123.4** |
+| Load → RDFS inference → SHACL validation | 15.889 | 0.444 | **35.8×** | 139.7 | **126.7** |
+| Load → OWL-RL inference → SHACL validation | 11.104 | 0.940 | **11.8×** | 151.2 | **123.4** |
 
 Complete scoped and generalized closures, report graphs and report text matched. Peak memory was **9.3% lower for RDFS** and **18.4% lower for OWL-RL**.
 
