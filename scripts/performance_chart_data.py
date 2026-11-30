@@ -15,6 +15,7 @@ class Plot:
     unit: str
     labels: tuple[str, ...]
     series: tuple[tuple[str, tuple[float, ...]], ...]
+    measured_on: str
     facets: bool = False
 
 
@@ -45,23 +46,26 @@ def table(readme, heading):
 
 def load(root: Path):
     readme = (root / "README.md").read_text(encoding="utf-8")
-    _, pipeline, date = table(readme, "Shared dataset pipeline")
+    _, pipeline, date = table(readme, "Load, infer and validate")
     labels = tuple(row[0].replace(" → ", " →\n") for row in pipeline)
     plots = []
     for metric, unit, columns in (("time", "seconds", (1, 2)), ("memory", "MiB", (4, 5))):
         plots.append(
             Plot(
                 f"pipeline-{metric}",
-                f"Shared dataset pipeline — {metric}",
-                f"Recorded {date} · historical trio cohort, including an unpublished facade",
+                f"Load → infer → validate — {metric}",
+                "Time to load RDF, infer facts and check SHACL shapes."
+                if metric == "time"
+                else "Whole-process peak memory, including imports and retained results.",
                 unit,
                 labels,
                 tuple(
                     (name, tuple(positive(row[column]) for row in pipeline))
                     for name, column in zip(
-                        ("Original Python trio", "Recorded turbo trio"), columns, strict=True
+                        ("Original Python packages", "Turbo packages"), columns, strict=True
                     )
                 ),
+                date,
             )
         )
     header, iso, date = table(readme, "Graph isomorphism")
@@ -69,13 +73,14 @@ def load(root: Path):
         Plot(
             "isomorphism",
             "Graph isomorphism",
-            f"Recorded {date} · turbo local release build",
+            "Time to compare equivalent graphs; each case has its own linear axis.",
             "milliseconds",
             tuple(row[0] for row in iso),
             tuple(
                 (name, tuple(positive(row[column]) for row in iso))
                 for name, column in ((header[2].removesuffix(" (ms)"), 2), ("Turbo local build", 3))
             ),
+            date,
             True,
         )
     )
@@ -101,10 +106,11 @@ def load(root: Path):
             Plot(
                 f"serialization-{metric}",
                 f"N-Triples serialization — {metric}",
-                f"Recorded {data['date']} · 100,000 triples · candidate is not a published release",
+                "100,000 triples; original, earlier turbo release and candidate build.",
                 unit,
                 ("Text (str)", "UTF-8 bytes"),
                 series,
+                data["date"],
             )
         )
     return plots

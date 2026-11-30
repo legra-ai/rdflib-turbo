@@ -19,9 +19,9 @@ SECTIONS = (
     ("Development", "development", "Development"),
 )
 CHARTS = {
-    "Shared dataset pipeline": (
-        ("pipeline-time", "Recorded shared-dataset pipeline wall time; lower is better"),
-        ("pipeline-memory", "Recorded shared-dataset pipeline peak memory; lower is better"),
+    "Load, infer and validate": (
+        ("pipeline-time", "Time to load RDF, infer facts and validate SHACL; lower is better"),
+        ("pipeline-memory", "Peak memory while loading, inferring and validating; lower is better"),
     ),
     "Graph isomorphism": (
         (

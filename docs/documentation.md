@@ -62,9 +62,10 @@ service is needed. Light and dark variants follow the site's selected theme.
 `scripts/performance_chart_data.py` reads the authoritative README benchmark
 tables and original N-Triples JSON measurements. It does not rerun a benchmark,
 extrapolate a scaling curve or turn a historical candidate into a current release.
-Charts label their measurement date and candidate scope; axes begin at zero,
-time and memory have explicit units, and the older slower turbo release remains
-visible. Original tables, cohort descriptions and evidence links stay alongside.
+Chart captions explain the work being measured; dates appear in the adjacent
+measurement notes and data receipt. Axes begin at zero, time and memory have
+explicit units, and the older slower turbo release remains visible. Original
+tables, build identities and evidence links stay alongside.
 Isomorphism cases use separate linear axes because their absolute times differ
 widely. These figures should be compared within each case.
 
