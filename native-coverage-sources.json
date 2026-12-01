@@ -7,6 +7,38 @@
     "sha256": "ca8c40f24e9246669de6ebfccd79de5d2d60ea446d7b4599f27867bfb3961944",
     "reason": "Shared model re-exports and native type aliases only; no executable items. The original instrumented Rust export from CI run 46084988623 at 4a0b5d00 contains 337 mapped files and no file mapping for these exact model.rs bytes. Executable and missing-source mapping checks remain enforced."
   },
+  "crates/turbo-store/src/adapter/mod.rs": {
+    "sha256": "97169c6a7e02ca65bf768c0c08d467a9816489eee5046dc91a9ae28dff883373",
+    "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
+  },
+  "crates/turbo-store/src/adapter/scan.rs": {
+    "sha256": "5c17d113c8f282346af7d8f2ec2eb9f9e9a8e173cbb301ae263b4845c6045b5a",
+    "reason": "Trait declaration only (ExactScan): associated types and required methods with no default bodies, so no executable item and no coverage mapping. Its implementations in crates/turbo-store/src/fork remain measured."
+  },
+  "crates/turbo-store/src/adapter/snapshot.rs": {
+    "sha256": "5efc188bab15110fb81607368e1317a1121e4aefa2aec03b2467d857e1a225b9",
+    "reason": "Trait declaration only (PinnedSnapshots): an associated type and a required method with no default body, so no executable item and no coverage mapping. Its implementation in crates/turbo-store/src/fork/store.rs remains measured."
+  },
+  "crates/turbo-store/src/bridge/mod.rs": {
+    "sha256": "c68bbeef11ae1a4b8470d48d9885d9407763da433ada5b637c07d67fe24e5f25",
+    "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
+  },
+  "crates/turbo-store/src/bridge/terms.rs": {
+    "sha256": "fa165dcf1f1bf196dff45fd8961689c11bb64875f158f4daf8d8bb07f608ae3e",
+    "reason": "Type aliases only (borrowed and owned model terms); no executable item, so no coverage mapping. The conversions producing these types remain measured."
+  },
+  "crates/turbo-store/src/error.rs": {
+    "sha256": "01a537e4578999a154cebe29f64697ce04e6c33726b9805e89fa5b4c6aecf73d",
+    "reason": "Derived error enums only (thiserror); like crates/engine/src/lib.rs's derived errors, instrumented builds emit no coverage mapping for these bytes (checked with cargo llvm-cov for the default and rdf-12 builds). Every construction site remains measured."
+  },
+  "crates/turbo-store/src/fork/mod.rs": {
+    "sha256": "80b6857bea8174623df9ab32e4c83730976b82dab1c35936cbac6a1b7ca928e6",
+    "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
+  },
+  "crates/turbo-store/src/lib.rs": {
+    "sha256": "8f61957d1a460a93c23ec4b4f656bd3ce948d14cbf4fb138204c74760522eeac",
+    "reason": "Barrel crate root: the README docstring, module declarations and re-exports only, with no executable item, so instrumented builds emit no coverage mapping for these bytes (checked with cargo llvm-cov for the default and rdf-12 builds). Every item lives in a named submodule whose coverage remains measured."
+  },
   "src/canonical/mod.rs": {
     "sha256": "548921b318ff0dbee4d443f1778b95b020797f67ae331359156690eac906be70",
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."

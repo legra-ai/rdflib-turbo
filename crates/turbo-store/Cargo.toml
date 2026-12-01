@@ -1,0 +1,25 @@
+[package]
+name = "turbo-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Static storage traits and the exact term bridge over the vendored store"
+publish = false
+include = ["src/**", "tests/**", "Cargo.toml", "README.md"]
+
+[features]
+# RDF 1.2 triple terms and directional literals in storage. Enable it only on
+# this package (`-p turbo-store`): unifying it into the workspace switches the
+# shared store encoding for every crate before ADR 0079 turns RDF 1.2 on.
+rdf-12 = ["oxigraph/rdf-12"]
+
+[dependencies]
+oxigraph.workspace = true
+borrow-or-share = "0.2.4"
+iri-rfc3987 = "=0.3.9"
+rdf-structural-model = "=0.7.1"
+store-facade-model = "0.2.1"
+thiserror.workspace = true

@@ -12,6 +12,7 @@ def test_native_engine_and_bindings_are_local_workspace_crates():
     for name, path in (
         ("pyshacl-turbo-engine", "crates/engine"),
         ("shacl-bindings", "crates/python"),
+        ("turbo-store", "crates/turbo-store"),
     ):
         dependency = manifest["dependencies"][name]
         assert dependency.get("path") == path
@@ -28,7 +29,11 @@ def test_provider_coverage_includes_the_engine_and_binding_source_files():
     coverage = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(coverage)
     measured = coverage.owned_sources(ROOT)
-    for root in (ROOT / "crates/engine/src", ROOT / "crates/python/src"):
+    for root in (
+        ROOT / "crates/engine/src",
+        ROOT / "crates/python/src",
+        ROOT / "crates/turbo-store/src",
+    ):
         assert root.is_dir()
         expected = {
             path.relative_to(ROOT).as_posix()

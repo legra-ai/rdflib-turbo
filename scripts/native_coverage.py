@@ -775,30 +775,57 @@ def write_markdown(result, output):
     output.write_text("\n".join(lines))
 
 
-def rust_test_executables(environment):
-    """Measure feature-gated owned paths in Rust tests; wheel features stay unchanged."""
-    artifacts = run(
-        [
-            "cargo",
-            "test",
-            "--workspace",
-            "--all-features",
-            "--locked",
-            "--no-run",
-            "--message-format=json",
-        ],
+# Packages whose features switch a shared storage encoding (turbo-store's
+# rdf-12 turns on oxigraph/rdf-12): unified into the workspace build they would
+# change every crate's store, so each builds its own --all-features graph.
+ISOLATED_FEATURE_PACKAGES = ("turbo-store",)
+
+
+def workspace_packages(environment):
+    metadata = run(
+        ["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"],
         environment,
         capture=True,
     )
-    executables = sorted(
-        {
+    return {package["name"] for package in json.loads(metadata)["packages"]}
+
+
+def rust_test_builds(environment):
+    """One --all-features workspace build plus one per isolated package present."""
+    isolated = [
+        name for name in ISOLATED_FEATURE_PACKAGES if name in workspace_packages(environment)
+    ]
+    excluded = [argument for name in isolated for argument in ("--exclude", name)]
+    builds = [["--workspace", *excluded]]
+    builds += [["--package", name] for name in isolated]
+    return builds
+
+
+def rust_test_executables(environment):
+    """Measure feature-gated owned paths in Rust tests; wheel features stay unchanged."""
+    executables = set()
+    for selection in rust_test_builds(environment):
+        artifacts = run(
+            [
+                "cargo",
+                "test",
+                *selection,
+                "--all-features",
+                "--locked",
+                "--no-run",
+                "--message-format=json",
+            ],
+            environment,
+            capture=True,
+        )
+        executables |= {
             row["executable"]
             for line in artifacts.splitlines()
             if line.startswith("{")
             for row in [json.loads(line)]
             if row.get("executable")
         }
-    )
+    executables = sorted(executables)
     if not executables:
         raise RuntimeError("Cargo did not produce Rust test executables")
     return executables
