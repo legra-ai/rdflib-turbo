@@ -34,11 +34,17 @@ test-rust-coverage:
 benchmark-companions:
 	$(MAKE) -C ../pyshacl-turbo benchmark-companions
 
-.PHONY: test-memory-storage test-store-contract
+.PHONY: test-memory-storage test-store-contract test-store-bridge
+test-store-bridge:
+	cargo test --locked --manifest-path crates/store-bridge/Cargo.toml
+	cargo test --locked --manifest-path crates/store-bridge/Cargo.toml --features rdf-12
+	cargo clippy --locked --manifest-path crates/store-bridge/Cargo.toml --lib --tests --all-features -- -D warnings
+	cargo +$$(cat rustfmt-toolchain) fmt --manifest-path crates/store-bridge/Cargo.toml -- --check
+
 test-memory-storage:
 	uv run --no-project python scripts/vendor_memory_tests.py
 
-test-store-contract: test-memory-storage
+test-store-contract: test-memory-storage test-store-bridge
 	uv run --no-project python vendor/oxrocksdb-sys-0.5.13/patch-tests/thread_table_identity.py
 	cargo test --locked --lib store_tests
 	cargo test --locked --manifest-path tests/store-contract/Cargo.toml --no-default-features

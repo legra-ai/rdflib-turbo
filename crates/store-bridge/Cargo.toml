@@ -1,0 +1,24 @@
+[package]
+name = "turbo-store-bridge"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99.1"
+publish = false
+
+# Keep RDF 1.2 contract verification out of the production feature graph until
+# ADR 0079's caller-adoption gates pass, like tests/store-contract.
+[workspace]
+
+[features]
+default = []
+rdf-12 = ["oxrdf/rdf-12"]
+
+[dependencies]
+oxrdf = { path = "../../vendor/oxrdf-0.3.5", features = ["rdf-10-string-identity"] }
+rdf-structural-model = "=0.7.6"
+iri-rfc3987 = "=0.3.10"
+thiserror = "2"
+
+[dev-dependencies]
+allocation-counter = "=0.8.1"
+proptest = "1"
