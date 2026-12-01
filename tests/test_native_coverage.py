@@ -420,6 +420,42 @@ def test_windows_runtime_metadata_preserves_dependency_query_failure(monkeypatch
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="The native coverage collector is POSIX-only")
+def test_isolated_workspace_uses_its_own_instrumentation_selection(monkeypatch):
+    module = harness()
+    monkeypatch.setattr(
+        module, "rust_test_builds", lambda env: [["--manifest-path", "bridge/Cargo.toml"]]
+    )
+    environment = {
+        "__CARGO_LLVM_COV_RUSTC_WRAPPER": "1",
+        "__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES": "production",
+        "__CARGO_LLVM_COV_RUSTC_WRAPPER_PRE_EXISTING": "/tools/sccache",
+        "RUSTC_WRAPPER": "/tools/cargo-llvm-cov",
+        "LLVM_PROFILE_FILE": "/profiles/build/%p.profraw",
+    }
+    builds = []
+
+    def run(command, env, capture=False):
+        if command[:3] == ["cargo", "llvm-cov", "show-env"]:
+            assert "__CARGO_LLVM_COV_RUSTC_WRAPPER" not in env
+            assert env["RUSTC_WRAPPER"] == "/tools/sccache"
+            assert "--manifest-path" in command
+            assert "bridge/Cargo.toml" in command
+            return (
+                "__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES=bridge\n"
+                "__CARGO_LLVM_COV_RUSTC_WRAPPER_RUSTFLAGS='-C\x1finstrument-coverage'\n"
+                "LLVM_PROFILE_FILE=/wrong/default.profraw\n"
+            )
+        builds.append(env)
+        return '{"executable":"/target/bridge-test"}\n'
+
+    monkeypatch.setattr(module, "run", run)
+    assert module.rust_test_executables(environment) == ["/target/bridge-test"]
+    assert builds[0]["__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES"] == "bridge"
+    assert builds[0]["LLVM_PROFILE_FILE"] == environment["LLVM_PROFILE_FILE"]
+    assert environment["__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES"] == "production"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="The native coverage collector is POSIX-only")
 def test_rust_stage_collects_feature_gated_owned_code(tmp_path, monkeypatch):
     module = harness()
     (tmp_path / "src").mkdir()
@@ -431,12 +467,26 @@ def test_rust_stage_collects_feature_gated_owned_code(tmp_path, monkeypatch):
     (tmp_path / "src/adapter.rs").write_text(
         "#[test] fn optional_adapter_is_measured() { assert!(true); }\n"
     )
+    bridge = tmp_path / "crates/store-bridge"
+    (bridge / "src").mkdir(parents=True)
+    (bridge / "Cargo.toml").write_text(
+        '[package]\nname = "coverage-isolated-bridge"\nversion = "0.1.0"\n'
+        'edition = "2021"\n[workspace]\n[features]\nrdf-12 = []\n'
+    )
+    (bridge / "src/lib.rs").write_text(
+        '#[cfg(feature = "rdf-12")]\n#[test] fn isolated_bridge_is_measured() { assert!(true); }\n'
+    )
     monkeypatch.chdir(tmp_path)
     environment = {**os.environ, "CARGO_TARGET_DIR": str(tmp_path / "target")}
     # Establish the original empty dependency lock before the locked collector build.
     module.run(["cargo", "generate-lockfile", "--offline"], environment)
+    module.run(
+        ["cargo", "generate-lockfile", "--offline", "--manifest-path", str(bridge / "Cargo.toml")],
+        environment,
+    )
     executables = module.rust_test_executables(environment)
     listings = [module.run([path, "--list"], environment, capture=True) for path in executables]
     assert any("adapter::optional_adapter_is_measured: test" in listing for listing in listings)
+    assert any("isolated_bridge_is_measured: test" in listing for listing in listings)
     for path in executables:
         module.run([path], environment)

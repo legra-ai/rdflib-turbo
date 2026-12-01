@@ -779,6 +779,9 @@ def write_markdown(result, output):
 # rdf-12 turns on oxigraph/rdf-12): unified into the workspace build they would
 # change every crate's store, so each builds its own --all-features graph.
 ISOLATED_FEATURE_PACKAGES = ("turbo-store",)
+# This owned bridge intentionally has its own Cargo workspace so RDF 1.2
+# contract tests cannot change the production dependency feature graph.
+ISOLATED_WORKSPACE_MANIFESTS = ("crates/store-bridge/Cargo.toml",)
 
 
 def workspace_packages(environment):
@@ -791,13 +794,18 @@ def workspace_packages(environment):
 
 
 def rust_test_builds(environment):
-    """One --all-features workspace build plus one per isolated package present."""
+    """Instrument the production workspace and each present isolated test graph."""
     isolated = [
         name for name in ISOLATED_FEATURE_PACKAGES if name in workspace_packages(environment)
     ]
     excluded = [argument for name in isolated for argument in ("--exclude", name)]
     builds = [["--workspace", *excluded]]
     builds += [["--package", name] for name in isolated]
+    builds += [
+        ["--manifest-path", manifest]
+        for manifest in ISOLATED_WORKSPACE_MANIFESTS
+        if Path(manifest).is_file()
+    ]
     return builds
 
 
@@ -805,6 +813,29 @@ def rust_test_executables(environment):
     """Measure feature-gated owned paths in Rust tests; wheel features stay unchanged."""
     executables = set()
     for selection in rust_test_builds(environment):
+        build_environment = environment
+        if "--manifest-path" in selection and "__CARGO_LLVM_COV_RUSTC_WRAPPER" in environment:
+            # The pinned wrapper instruments only the selected workspace's crate
+            # names. Refresh its selection without moving runtime profile output.
+            build_environment = dict(environment)
+            previous_wrapper = build_environment.get("__CARGO_LLVM_COV_RUSTC_WRAPPER_PRE_EXISTING")
+            for name in list(build_environment):
+                if name.startswith("__CARGO_LLVM_COV_RUSTC_WRAPPER"):
+                    del build_environment[name]
+            build_environment.pop("RUSTC_WRAPPER", None)
+            build_environment.pop("CARGO_LLVM_COV_SHOW_ENV", None)
+            if previous_wrapper is not None:
+                build_environment["RUSTC_WRAPPER"] = previous_wrapper
+            build_environment.update(
+                parse_environment(
+                    run(
+                        ["cargo", "llvm-cov", "show-env", "--no-cfg-coverage", *selection],
+                        build_environment,
+                        capture=True,
+                    )
+                )
+            )
+            build_environment["LLVM_PROFILE_FILE"] = environment["LLVM_PROFILE_FILE"]
         artifacts = run(
             [
                 "cargo",
@@ -815,7 +846,7 @@ def rust_test_executables(environment):
                 "--no-run",
                 "--message-format=json",
             ],
-            environment,
+            build_environment,
             capture=True,
         )
         executables |= {
