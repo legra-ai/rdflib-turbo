@@ -86,6 +86,13 @@ documents or change behaviour at runtime. Final Recommendations map to fixed
 document identities too. There are no floating `latest`, `full` or `strict`
 aliases and no implicit selection from the installed reference package version.
 
+Verify the runtime dependencies and vendored helper identities actually used by
+an exact profile against its tested cohort. A reference target does not require
+installing that reference evaluator: its version identifies the oracle. An
+incompatible used dependency is an explicit activation error, never an implicit
+installation, upgrade or downgrade. Include relevant dependency identities in
+the effective profile and its evidence.
+
 Reject empty input, unknown keys or values, duplicate keys, duplicate reference
 components, missing reference components, mixed compatibility/standards forms,
 malformed versions/dates and incompatible module combinations. Reject profiles
