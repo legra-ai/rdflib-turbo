@@ -2,11 +2,19 @@
 
 import hashlib
 import importlib.util
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
+
+import pytest
+
+if sys.platform == "win32":
+    # The worker measures peak RSS through the POSIX-only resource module, so it
+    # cannot even be imported on Windows; its measurements run on Linux hosts.
+    pytest.skip("The SHACL comparison worker is POSIX-only", allow_module_level=True)
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 spec = importlib.util.spec_from_file_location(
