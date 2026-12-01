@@ -1,7 +1,9 @@
 //! Execution contracts for SHACL Core 1.2 WD 2026-11-26, section 3.1.7.
 
 use pyshacl_turbo_engine::oxigraph::{io::RdfFormat, model::*};
-use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options, parse_graph};
+use pyshacl_turbo_engine::{
+    CompiledShapes, Error, GraphRead, IndexedShapesSource, Options, Result, parse_graph,
+};
 
 const PREFIX: &str = "@prefix sh:<http://www.w3.org/ns/shacl#>. @prefix rdfs:<http://www.w3.org/2000/01/rdf-schema#>.";
 
@@ -96,4 +98,75 @@ fn default_pyshacl_compilation_keeps_conditions_as_annotations() {
             .unwrap();
         assert!(!report.conforms);
     }
+}
+
+#[test]
+fn condition_severity_uses_the_callers_conformance_policy() {
+    let shapes = "<urn:S> sh:targetNode <urn:x>; sh:condition [sh:severity sh:Warning; sh:nodeKind sh:Literal]; sh:class <urn:Never>.";
+    let program = CompiledShapes::compile_conditional_shapes(source(shapes), false).unwrap();
+    for allow_warnings in [false, true] {
+        let report = program
+            .validate_readonly(
+                &Dataset::new(),
+                Options {
+                    allow_warnings,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(report.conforms, !allow_warnings);
+    }
+}
+
+struct FailedReads;
+
+impl GraphRead for FailedReads {
+    fn selected_focus_source(&self) -> Option<&dyn pyshacl_turbo_engine::SelectedFocusSource> {
+        None
+    }
+    fn selected_value_source(&self) -> Option<&dyn pyshacl_turbo_engine::SelectedValueSource> {
+        None
+    }
+    fn boolean_object_state(
+        &self,
+        _: &GeneralizedQuad,
+    ) -> Result<Option<pyshacl_turbo_engine::BuiltinBooleanState>> {
+        Ok(None)
+    }
+    fn matching_quads<'a>(
+        &'a self,
+        _: Option<TermRef<'_>>,
+        _: Option<TermRef<'_>>,
+        _: Option<TermRef<'_>>,
+        _: Option<GraphNameRef<'_>>,
+    ) -> impl Iterator<Item = Result<GeneralizedQuad>> + use<'a> {
+        std::iter::once(Err(Error::Runtime("condition storage failure".into())))
+    }
+    fn named_graphs(&self) -> impl Iterator<Item = Result<NamedOrBlankNode>> + '_ {
+        std::iter::empty()
+    }
+    fn contains_named_graph(&self, _: &NamedOrBlankNode) -> Result<bool> {
+        Ok(false)
+    }
+}
+
+#[test]
+fn false_conditions_do_not_hide_a_failure_in_another_condition() {
+    let shapes = "<urn:S> sh:targetNode <urn:x>; sh:condition <urn:A>, <urn:Z>; sh:nodeKind sh:IRI. <urn:A> sh:nodeKind sh:Literal. <urn:Z> sh:class <urn:Required>.";
+    let program = CompiledShapes::compile_conditional_shapes(source(shapes), false).unwrap();
+    assert!(
+        matches!(program.validate_readonly(&FailedReads, Options::default()), Err(Error::Runtime(message)) if message == "condition storage failure")
+    );
+}
+
+#[test]
+fn a_false_property_condition_is_checked_before_its_path_is_read() {
+    let shapes = "<urn:S> sh:targetNode <urn:x>; sh:property [sh:condition [sh:nodeKind sh:Literal]; sh:path <urn:unreadable>; sh:minCount 1].";
+    let program = CompiledShapes::compile_conditional_shapes(source(shapes), false).unwrap();
+    assert!(
+        program
+            .validate_readonly(&FailedReads, Options::default())
+            .unwrap()
+            .conforms
+    );
 }
