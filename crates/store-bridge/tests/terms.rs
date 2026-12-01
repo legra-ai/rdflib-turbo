@@ -125,3 +125,28 @@ proptest! {
         prop_assert_eq!(bridge.to_native(&model).unwrap(), native);
     }
 }
+
+#[cfg(not(feature = "rdf-12"))]
+#[test]
+fn rdf12_values_fail_explicitly_in_the_rdf11_build() {
+    let bridge = bridge();
+    let directional = GeneralizedTerm::Literal(rdf_structural_model::Literal::directional(
+        "text",
+        rdf_structural_model::LanguageTag::try_new("en".to_owned()).unwrap(),
+        rdf_structural_model::BaseDirection::Ltr,
+    ));
+    assert!(matches!(
+        bridge.to_native(&directional),
+        Err(BridgeError::Rdf12Disabled)
+    ));
+    let iri = || GeneralizedTerm::Iri(Iri::parse("urn:x").unwrap().into());
+    let triple = GeneralizedTerm::Triple(Box::new(rdf_structural_model::GeneralizedTriple::new(
+        iri(),
+        iri(),
+        iri(),
+    )));
+    assert!(matches!(
+        bridge.to_native(&triple),
+        Err(BridgeError::Rdf12Disabled)
+    ));
+}
