@@ -66,7 +66,7 @@ oxsdatatypes = { path = "vendor/oxsdatatypes-0.2.4" }
 [workspace]
 members = [".", "crates/engine", "crates/python", "crates/turbo-store"]
 default-members = [".", "crates/engine", "crates/python", "crates/turbo-store"]
-exclude = ["vendor/*", "tests/build-metadata", "tests/store-contract"]
+exclude = ["vendor/*", "tests/build-metadata", "tests/store-contract", "crates/store-bridge"]
 resolver = "2"
 
 [workspace.package]
