@@ -98,8 +98,10 @@ def build(output):
         """# rdflib-turbo
 
 Native RDF datasets, parsing and SPARQL for Python, with RDFLib-compatible APIs.
-The companion projects **rdflib-turbo**, **owlrl-turbo** and **pyshacl-turbo** share
-a native dataset through parsing, inference and validation.
+The companion projects [rdflib-turbo](https://legra-ai.github.io/rdflib-turbo/),
+[owlrl-turbo](https://github.com/legra-ai/owlrl-turbo/blob/main/README.md) and
+[pyshacl-turbo](https://github.com/legra-ai/pyshacl-turbo/blob/main/README.md)
+share a native dataset through parsing, inference and validation.
 
 ## Start with the measurements
 

@@ -90,3 +90,11 @@ def test_source_uses_grapharch_repository_discovery_without_a_generic_profile(tm
         text = (ROOT / ".github/workflows" / workflow).read_text()
         assert "grapharch build --offline --strict" in text
         assert "grapharch publication build-site" not in text
+
+
+def test_home_links_each_companion_project_to_its_documentation(tmp_path):
+    output = tmp_path / "source"
+    module("docs_source").build(output)
+    home = (output / "README.md").read_text()
+    for name in ("rdflib-turbo", "owlrl-turbo", "pyshacl-turbo"):
+        assert re.search(rf"\[{name}\]\(https://[^)]+\)", home), name
