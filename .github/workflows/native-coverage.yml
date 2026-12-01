@@ -30,7 +30,11 @@ defaults:
 jobs:
   coverage:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Complete runs take 16-24 minutes on hosted runners (instrumented builds of
+    # the workspace and wheel, then the Rust, Python, SHACL and OWL-RL suites);
+    # a PR run was cancelled at 25 minutes while the same commit passed in 23.
+    # 45 minutes keeps a real hang bounded without cancelling slow green runs.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
