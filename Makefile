@@ -43,3 +43,5 @@ test-store-contract: test-memory-storage
 	cargo test --locked --lib store_tests
 	cargo test --locked --manifest-path tests/store-contract/Cargo.toml --no-default-features
 	cargo test --locked --manifest-path tests/store-contract/Cargo.toml --features rdf-12,persistence
+	cargo test --locked -p turbo-store
+	cargo test --locked -p turbo-store --features rdf-12

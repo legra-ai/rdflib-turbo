@@ -331,6 +331,8 @@ jobs:
         run: uv run --no-project python -m scripts.vendor_dataset_tests
       - name: Exact-term transactional storage contracts
         run: make test-store-contract
+      - name: Lint the turbo-store adapter with RDF 1.2 storage
+        run: cargo clippy --locked -p turbo-store --features rdf-12 --all-targets -- -D warnings
       - name: Native allocation regression budgets
         run: uv run --no-project --python 3.13 python -m scripts.allocation_budgets --yaml-authority "$YAML_AUTHORITY"
       - run: uv run --locked --only-group dev ruff check python tests scripts
