@@ -74,7 +74,7 @@ impl CompiledShapes {
                     evaluation.functions = functions.clone();
                     let mut additions = HashSet::new();
                     for node in focus {
-                        let mut condition_results = Vec::new();
+                        let mut condition_results = Results::report();
                         for &condition in &rule.conditions {
                             self.evaluate_batch(
                                 condition,
@@ -91,7 +91,7 @@ impl CompiledShapes {
                         }
                         if let Some(expressions) = &rule.triple {
                             let mut filter = |i, n: &Term| {
-                                let mut results = Vec::new();
+                                let mut results = Results::report();
                                 self.evaluate_batch(
                                     i,
                                     std::slice::from_ref(n),

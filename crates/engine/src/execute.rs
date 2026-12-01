@@ -10,6 +10,7 @@ use crate::graph::*;
 use crate::graph_write::GraphWrite;
 use crate::path::Path;
 use crate::{Error, GraphRead, Result, UnionGraph};
+use results::Results;
 
 #[cfg(test)]
 #[path = "execute_tests.rs"]
@@ -21,6 +22,9 @@ mod node_message_tests;
 
 #[cfg(test)]
 mod report_message_tests;
+
+#[cfg(test)]
+mod result_sink_tests;
 
 #[cfg(test)]
 #[path = "node_kind_message_tests.rs"]
@@ -223,6 +227,7 @@ mod constraints;
 mod data_list;
 mod evaluation;
 mod report;
+mod results;
 mod rules;
 #[cfg(test)]
 #[path = "sparql_report_tests.rs"]

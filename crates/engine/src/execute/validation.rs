@@ -69,7 +69,7 @@ impl CompiledShapes {
             .abort_on_first
             .then_some((options.allow_infos, options.allow_warnings));
         evaluation.functions = self.functions.clone();
-        let mut violations = Vec::new();
+        let mut violations = Results::report();
         for &index in &self.execution_order {
             let shape = &self.shapes[index];
             if !options.use_shapes.is_empty() && !options.use_shapes.contains(&shape.node) {
@@ -117,11 +117,11 @@ impl CompiledShapes {
                 source_focus.as_ref(),
             )?;
             drop(source_focus);
-            if self.should_abort(&violations, &evaluation) {
+            if self.should_abort(violations.retained_rows(), &evaluation) {
                 break;
             }
         }
-        let conforms = violations.iter().all(|v| {
+        let conforms = violations.retained_rows().iter().all(|v| {
             let severity = &self.shapes[v.shape].severity;
             (options.allow_warnings && severity == &iri(SH, "Warning"))
                 || ((options.allow_infos || options.allow_warnings) && severity == &iri(SH, "Info"))
@@ -164,7 +164,7 @@ impl CompiledShapes {
         let mut clones = ReportClones::default();
         let mut descriptions = Vec::new();
         let mut boolean_values = Vec::new();
-        for violation in violations {
+        for violation in violations.into_rows() {
             let mut description = String::new();
             self.write_result(
                 &mut report,

@@ -9,7 +9,7 @@ impl CompiledShapes {
         values: &crate::observed_values::ObservedValues,
         data: &(impl GraphRead + ?Sized),
         constraint: &Constraint,
-        results: &mut Vec<Violation>,
+        results: &mut Results<'_>,
         evaluation: &mut Evaluation,
         focus_observation: Option<&crate::BooleanObservation>,
     ) -> Result<()> {

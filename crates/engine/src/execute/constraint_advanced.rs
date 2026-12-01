@@ -9,7 +9,7 @@ impl CompiledShapes {
         values: &[Term],
         data: &(impl GraphRead + ?Sized),
         constraint: &Constraint,
-        results: &mut Vec<Violation>,
+        results: &mut Results<'_>,
         evaluation: &mut Evaluation,
     ) -> Result<()> {
         let shape = &self.shapes[index];
@@ -24,7 +24,7 @@ impl CompiledShapes {
             } => {
                 for value in values {
                     let nodes = expression.evaluate(value, data, &functions, &mut |i, n| {
-                        let mut nested = Vec::new();
+                        let mut nested = results.nested();
                         self.evaluate_child(
                             index,
                             "ExpressionConstraintComponent",
