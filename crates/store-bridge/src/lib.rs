@@ -4,11 +4,13 @@
 
 mod literal;
 mod owned;
+mod quad;
 #[cfg(feature = "rdf-12")]
 mod triple;
 
 use iri_rfc3987::Iri;
 use oxrdf::TermRef;
+pub use quad::{ModelQuad, QuadView};
 use rdf_structural_model::{BlankNodeId, GeneralizedTerm, ModelError, TermView};
 #[cfg(feature = "rdf-12")]
 pub use triple::Nested;
@@ -55,6 +57,9 @@ pub enum BridgeError {
     /// Native nested triples require IRI/blank subjects and IRI predicates.
     #[error("generalized nested triple position is not encodable by the backend")]
     UnsupportedNestedPosition,
+    /// Only default, IRI and blank graph names are encodable by this backend.
+    #[error("generalized graph name is not encodable by the backend")]
+    UnsupportedGraphName,
     /// Recursive traversal reached its explicit cap.
     #[error("triple term nesting exceeds the bridge limit")]
     DepthExceeded,
