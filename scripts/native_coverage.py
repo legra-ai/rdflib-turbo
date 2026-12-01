@@ -779,6 +779,9 @@ def write_markdown(result, output):
 # rdf-12 turns on oxigraph/rdf-12): unified into the workspace build they would
 # change every crate's store, so each builds its own --all-features graph.
 ISOLATED_FEATURE_PACKAGES = ("turbo-store",)
+# This owned bridge intentionally has its own Cargo workspace so RDF 1.2
+# contract tests cannot change the production dependency feature graph.
+ISOLATED_WORKSPACE_MANIFESTS = ("crates/store-bridge/Cargo.toml",)
 
 
 def workspace_packages(environment):
@@ -791,13 +794,18 @@ def workspace_packages(environment):
 
 
 def rust_test_builds(environment):
-    """One --all-features workspace build plus one per isolated package present."""
+    """Instrument the production workspace and each present isolated test graph."""
     isolated = [
         name for name in ISOLATED_FEATURE_PACKAGES if name in workspace_packages(environment)
     ]
     excluded = [argument for name in isolated for argument in ("--exclude", name)]
     builds = [["--workspace", *excluded]]
     builds += [["--package", name] for name in isolated]
+    builds += [
+        ["--manifest-path", manifest]
+        for manifest in ISOLATED_WORKSPACE_MANIFESTS
+        if Path(manifest).is_file()
+    ]
     return builds
 
 

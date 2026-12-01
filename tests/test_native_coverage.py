@@ -431,12 +431,26 @@ def test_rust_stage_collects_feature_gated_owned_code(tmp_path, monkeypatch):
     (tmp_path / "src/adapter.rs").write_text(
         "#[test] fn optional_adapter_is_measured() { assert!(true); }\n"
     )
+    bridge = tmp_path / "crates/store-bridge"
+    (bridge / "src").mkdir(parents=True)
+    (bridge / "Cargo.toml").write_text(
+        '[package]\nname = "coverage-isolated-bridge"\nversion = "0.1.0"\n'
+        'edition = "2021"\n[workspace]\n[features]\nrdf-12 = []\n'
+    )
+    (bridge / "src/lib.rs").write_text(
+        '#[cfg(feature = "rdf-12")]\n#[test] fn isolated_bridge_is_measured() { assert!(true); }\n'
+    )
     monkeypatch.chdir(tmp_path)
     environment = {**os.environ, "CARGO_TARGET_DIR": str(tmp_path / "target")}
     # Establish the original empty dependency lock before the locked collector build.
     module.run(["cargo", "generate-lockfile", "--offline"], environment)
+    module.run(
+        ["cargo", "generate-lockfile", "--offline", "--manifest-path", str(bridge / "Cargo.toml")],
+        environment,
+    )
     executables = module.rust_test_executables(environment)
     listings = [module.run([path, "--list"], environment, capture=True) for path in executables]
     assert any("adapter::optional_adapter_is_measured: test" in listing for listing in listings)
+    assert any("isolated_bridge_is_measured: test" in listing for listing in listings)
     for path in executables:
         module.run([path], environment)
