@@ -170,3 +170,21 @@ fn a_false_property_condition_is_checked_before_its_path_is_read() {
             .conforms
     );
 }
+
+#[test]
+fn advanced_filter_shapes_are_discovered_before_conditions_are_compiled() {
+    let text = "<urn:S> sh:targetNode <urn:x>; sh:rule [a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:p>; sh:object [sh:nodes sh:this; sh:filterShape [sh:nodeKind sh:IRI]]].";
+    CompiledShapes::compile_conditional_shapes(source(text), true).unwrap();
+}
+
+#[test]
+fn core_conditions_are_shapes_even_when_annotated_with_rdf_list_properties() {
+    let text = "@prefix rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>. <urn:S> sh:targetNode <urn:x>; sh:condition <urn:C>; sh:class <urn:Never>. <urn:C> sh:nodeKind sh:Literal; rdf:first 'annotation'.";
+    let program = CompiledShapes::compile_conditional_shapes(source(text), true).unwrap();
+    assert!(
+        program
+            .validate_readonly(&Dataset::new(), Options::default())
+            .unwrap()
+            .conforms
+    );
+}

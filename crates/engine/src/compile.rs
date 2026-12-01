@@ -424,12 +424,11 @@ impl CompiledShapes {
                     .filter(|n| !parameters.contains(n)),
             );
         }
-        nodes.extend(constraints::shape_references(&store, advanced)?);
-        let mut conditions = if conditional_shapes {
-            crate::conditional_shapes::discover(&store, &mut nodes)?
-        } else {
-            HashMap::new()
-        };
+        nodes.extend(constraints::shape_references(
+            &store,
+            advanced,
+            conditional_shapes,
+        )?);
         if advanced {
             for quad in store.matching_quads(
                 None,
@@ -440,6 +439,11 @@ impl CompiledShapes {
                 nodes.insert(quad?.object);
             }
         }
+        let mut conditions = if conditional_shapes {
+            crate::conditional_shapes::discover(&store, &mut nodes)?
+        } else {
+            HashMap::new()
+        };
         // sh:path can annotate parameter or expression metadata. Decode a
         // property path only when its subject has an executable shape role.
         let mut paths = HashMap::new();

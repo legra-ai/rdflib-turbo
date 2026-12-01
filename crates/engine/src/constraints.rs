@@ -395,6 +395,7 @@ fn expression(text: &str) -> Result<Box<PreparedSparqlQuery>> {
 pub(crate) fn shape_references(
     store: &(impl GraphRead + ?Sized),
     advanced: bool,
+    conditional_shapes: bool,
 ) -> Result<HashSet<Term>> {
     let mut result = HashSet::new();
     for name in [
@@ -412,6 +413,14 @@ pub(crate) fn shape_references(
             continue;
         }
         for node in subjects(store, &iri(SH, name), None)? {
+            // Core conditions are shape resources; AF rule conditions retain
+            // their separate single-shape or shape-list syntax.
+            if name == "condition"
+                && conditional_shapes
+                && subjects(store, &iri(SH, "rule"), Some(&node))?.is_empty()
+            {
+                continue;
+            }
             for target in values(store, &node, name)? {
                 if ["and", "or", "xone"].contains(&name)
                     || (name == "condition"
