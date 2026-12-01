@@ -42,6 +42,8 @@ impl CompiledShapes {
             ));
         }
         let mut evaluation = Evaluation::new(options.max_validation_depth);
+        evaluation.strict_recursion = self.conditional_shapes;
+        evaluation.allowed_severities = (options.allow_infos, options.allow_warnings);
         evaluation.comparison = options.comparison.clone();
         for &index in &self.execution_order {
             let shape = &self.shapes[index];

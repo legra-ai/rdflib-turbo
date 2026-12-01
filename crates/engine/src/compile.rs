@@ -48,6 +48,7 @@ pub(crate) struct Shape {
     pub targets: Vec<Target>,
     pub constraints: Vec<Constraint>,
     pub properties: Vec<usize>,
+    pub conditions: Vec<usize>,
     pub rules: Vec<Rule>,
     pub messages: Vec<Term>,
     pub severity: NamedNode,
@@ -62,6 +63,7 @@ enum ReadRequirements {
 
 /// Immutable compiled shapes and SPARQL queries; safe to share across validations.
 pub struct CompiledShapes {
+    pub(crate) conditional_shapes: bool,
     read_requirements: ReadRequirements,
     pub(crate) graph: IndexedShapesSource,
     pub(crate) shapes: Vec<Shape>,
@@ -257,6 +259,20 @@ impl CompiledShapes {
         Self::compile_with_boolean_policy(store, advanced, true)
     }
 
+    /// Compile Core 1.2 conditional-shape execution explicitly.
+    /// The ordinary compiler retains the pySHACL annotation behavior.
+    pub fn compile_conditional_shapes(source: IndexedShapesSource, advanced: bool) -> Result<Self> {
+        Self::compile_with_regex_policy(
+            source,
+            advanced,
+            true,
+            &[],
+            constraints::decimal_digit,
+            None,
+            true,
+        )
+    }
+
     pub fn compile_with_boolean_policy(
         store: IndexedShapesSource,
         advanced: bool,
@@ -298,6 +314,7 @@ impl CompiledShapes {
             namespaces,
             non_ascii_decimal,
             None,
+            false,
         )
     }
 
@@ -320,6 +337,28 @@ impl CompiledShapes {
             namespaces,
             non_ascii_decimal,
             Some((policy, lexical)),
+            false,
+        )
+    }
+
+    /// Compile conditional shapes using the caller's scalar and regex authorities.
+    pub fn compile_conditional_shapes_with_host_policy(
+        source: IndexedShapesSource,
+        advanced: bool,
+        numeric_booleans: bool,
+        namespaces: &[(String, String)],
+        non_ascii_decimal: fn(char) -> Option<u8>,
+        policy: std::sync::Arc<crate::RegexPolicy>,
+        lexical: &dyn crate::RegexLexicalResolver,
+    ) -> Result<Self> {
+        Self::compile_with_regex_policy(
+            source,
+            advanced,
+            numeric_booleans,
+            namespaces,
+            non_ascii_decimal,
+            Some((policy, lexical)),
+            true,
         )
     }
 
@@ -333,6 +372,7 @@ impl CompiledShapes {
             std::sync::Arc<crate::RegexPolicy>,
             &dyn crate::RegexLexicalResolver,
         )>,
+        conditional_shapes: bool,
     ) -> Result<Self> {
         let digits = constraints::DecimalDigitPolicy::new(non_ascii_decimal);
         let store = crate::shapes_policy::ShapesPolicy::new(&source, numeric_booleans);
@@ -385,6 +425,11 @@ impl CompiledShapes {
             );
         }
         nodes.extend(constraints::shape_references(&store, advanced)?);
+        let mut conditions = if conditional_shapes {
+            crate::conditional_shapes::discover(&store, &mut nodes)?
+        } else {
+            HashMap::new()
+        };
         if advanced {
             for quad in store.matching_quads(
                 None,
@@ -463,9 +508,8 @@ impl CompiledShapes {
                     shape.path_node,
                 ),
             };
-            // ADR 0078: shape conditions are retained structural metadata, not
-            // executable in the pySHACL profile. The source relation stays
-            // available; rule conditions retain their existing execution path.
+            // ADR 0078 remains the default; conditional execution is selected
+            // explicitly and does not change rule-condition compilation.
             let targets = declaration
                 .targets
                 .into_iter()
@@ -549,6 +593,16 @@ impl CompiledShapes {
                     .then_with(|| a.node.to_string().cmp(&b.node.to_string()))
             });
             shapes.push(Shape {
+                conditions: if conditional_shapes {
+                    conditions
+                        .remove(&node)
+                        .expect("discovered conditional shape")
+                        .iter()
+                        .map(|reference| indices[reference])
+                        .collect()
+                } else {
+                    Vec::new()
+                },
                 order: order(declaration.order, &declaration.id)?,
                 deactivated: crate::structural::lower_deactivation(declaration.deactivated)?,
                 node: declaration.id,
@@ -586,6 +640,7 @@ impl CompiledShapes {
         let selected_frames = !advanced
             && shapes.iter().all(|shape| {
                 shape.rules.is_empty()
+                    && shape.conditions.is_empty()
                     && (shape.path.is_none() || shape.properties.is_empty())
                     && shape
                         .constraints
@@ -606,6 +661,7 @@ impl CompiledShapes {
                     })
             });
         Ok(Self {
+            conditional_shapes,
             read_requirements: if selected_frames {
                 ReadRequirements::SelectedFramesOnly
             } else {

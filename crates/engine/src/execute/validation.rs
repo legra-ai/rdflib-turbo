@@ -61,6 +61,8 @@ impl CompiledShapes {
         warnings: Vec<String>,
     ) -> Result<ValidationReport> {
         let mut evaluation = Evaluation::new(options.max_validation_depth);
+        evaluation.strict_recursion = self.conditional_shapes;
+        evaluation.allowed_severities = (options.allow_infos, options.allow_warnings);
         evaluation.warnings = warnings;
         evaluation.comparison = options.comparison.clone();
         evaluation.abort = options

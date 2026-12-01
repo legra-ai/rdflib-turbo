@@ -45,6 +45,42 @@ impl CompiledShapes {
         if shape.deactivated || focus.is_empty() {
             return Ok(());
         }
+        if !shape.conditions.is_empty() {
+            for node in focus {
+                if evaluation.path.len() >= evaluation.max_depth {
+                    return Err(Error::ValidationFailure(
+                        "Recursive conditional shape evaluation".into(),
+                    ));
+                }
+                let mut conforming = true;
+                for &condition in &shape.conditions {
+                    let mut probes = Vec::new();
+                    let abort = evaluation.abort.take();
+                    let checked = self.evaluate_child(
+                        index,
+                        "ConditionShape",
+                        condition,
+                        node,
+                        data,
+                        &mut probes,
+                        evaluation,
+                        inherited.cloned(),
+                    );
+                    evaluation.abort = abort;
+                    checked?;
+                    conforming &= probes.iter().all(|probe| {
+                        let (allow_infos, allow_warnings) = evaluation.allowed_severities;
+                        let severity = &self.shapes[probe.shape].severity;
+                        (allow_warnings && severity == &iri(SH, "Warning"))
+                            || ((allow_infos || allow_warnings) && severity == &iri(SH, "Info"))
+                    });
+                }
+                if conforming {
+                    self.evaluate_inner(index, node, data, results, evaluation, inherited)?;
+                }
+            }
+            return Ok(());
+        }
         let selected_sequence = shape
             .path
             .as_ref()

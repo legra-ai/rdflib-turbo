@@ -84,6 +84,8 @@ struct EvaluationStep {
 }
 
 struct Evaluation {
+    strict_recursion: bool,
+    allowed_severities: (bool, bool),
     path_values: HashMap<(Path, Term), Vec<Term>>,
     memberships: HashMap<(Term, Term), bool>,
     class_targets: HashMap<Term, HashSet<Term>>,

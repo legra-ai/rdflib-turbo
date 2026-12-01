@@ -7,6 +7,7 @@
 
 mod compile;
 mod components;
+mod conditional_shapes;
 mod constraints;
 mod display;
 mod execute;
