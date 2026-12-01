@@ -1,7 +1,7 @@
 {
   "crates/engine/src/lib.rs": {
-    "sha256": "dbb72bc11b207a4f2533182a9e636a68e65978f80ee1bd8d8260d0c60f60c078",
-    "reason": "Module declarations, re-exports, type aliases and derived errors. The original default-feature instrumented Rust export from CI run 46270192308 has 345 mapped files and no file mapping for these exact lib.rs bytes. The optional inference-rules module declarations add no executable items here; their implementation remains a separately owned source. Executable and missing-source mapping checks remain enforced."
+    "sha256": "fbc6a99b814cfce8171daae0c3376d78d4f55e3bc6a33476b8de209d4bde01f5",
+    "reason": "Module declarations, re-exports, type aliases and derived errors only. The instrumented Rust export from CI run 46554278000 has no file mapping for these exact lib.rs bytes after adding the conditional_shapes module declaration. Both conditional_shapes.rs and execute/results.rs have executable coverage mappings in that export and remain measured. Executable and missing-source mapping checks remain enforced."
   },
   "crates/engine/src/model.rs": {
     "sha256": "ca8c40f24e9246669de6ebfccd79de5d2d60ea446d7b4599f27867bfb3961944",
