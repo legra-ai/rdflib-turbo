@@ -188,3 +188,21 @@ fn core_conditions_are_shapes_even_when_annotated_with_rdf_list_properties() {
             .conforms
     );
 }
+
+#[test]
+fn conditional_class_inheritance_recognizes_the_shape_class_shortcut() {
+    for (child_type, parent_type) in [
+        ("sh:ShapeClass", "sh:ShapeClass"),
+        ("sh:ShapeClass", "sh:NodeShape, rdfs:Class"),
+        ("sh:NodeShape, rdfs:Class", "sh:ShapeClass"),
+        ("<urn:Meta>", "<urn:Meta>"),
+    ] {
+        let shapes = format!(
+            "<urn:S> sh:targetNode <urn:x>; sh:condition <urn:C>; sh:class <urn:Never>. <urn:C> a {child_type}; rdfs:subClassOf <urn:Parent>; sh:nodeKind sh:IRI. <urn:Parent> a {parent_type}; sh:nodeKind sh:Literal. <urn:Meta> rdfs:subClassOf sh:ShapeClass."
+        );
+        assert!(
+            validate(&shapes, "").conforms,
+            "{child_type} -> {parent_type}"
+        );
+    }
+}

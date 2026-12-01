@@ -14,10 +14,12 @@ pub(crate) fn discover(
     // bounded: compiler-owned schema identities, never DATA graph members.
     let node_shapes = instances(graph, &iri(SH, "NodeShape").into())?;
     let classes = instances(graph, &iri(RDFS, "Class").into())?;
-    let class_shapes = node_shapes
+    let mut class_shapes = node_shapes
         .intersection(&classes)
         .cloned()
         .collect::<HashSet<_>>();
+    // ShapeClass is the built-in subclass of both roles, without an ontology import.
+    class_shapes.extend(instances(graph, &iri(SH, "ShapeClass").into())?);
     let mut pending = nodes.iter().cloned().collect::<Vec<_>>();
     let mut result = HashMap::new();
     while let Some(node) = pending.pop() {
