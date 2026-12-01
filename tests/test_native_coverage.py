@@ -420,6 +420,38 @@ def test_windows_runtime_metadata_preserves_dependency_query_failure(monkeypatch
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="The native coverage collector is POSIX-only")
+def test_isolated_workspace_uses_its_own_instrumentation_selection(monkeypatch):
+    module = harness()
+    monkeypatch.setattr(
+        module, "rust_test_builds", lambda env: [["--manifest-path", "bridge/Cargo.toml"]]
+    )
+    environment = {
+        "__CARGO_LLVM_COV_RUSTC_WRAPPER": "1",
+        "__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES": "production",
+        "LLVM_PROFILE_FILE": "/profiles/build/%p.profraw",
+    }
+    builds = []
+
+    def run(command, env, capture=False):
+        if command[:3] == ["cargo", "llvm-cov", "show-env"]:
+            assert "--manifest-path" in command
+            assert "bridge/Cargo.toml" in command
+            return (
+                "__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES=bridge\n"
+                "__CARGO_LLVM_COV_RUSTC_WRAPPER_RUSTFLAGS='-C\x1finstrument-coverage'\n"
+                "LLVM_PROFILE_FILE=/wrong/default.profraw\n"
+            )
+        builds.append(env)
+        return '{"executable":"/target/bridge-test"}\n'
+
+    monkeypatch.setattr(module, "run", run)
+    assert module.rust_test_executables(environment) == ["/target/bridge-test"]
+    assert builds[0]["__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES"] == "bridge"
+    assert builds[0]["LLVM_PROFILE_FILE"] == environment["LLVM_PROFILE_FILE"]
+    assert environment["__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES"] == "production"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="The native coverage collector is POSIX-only")
 def test_rust_stage_collects_feature_gated_owned_code(tmp_path, monkeypatch):
     module = harness()
     (tmp_path / "src").mkdir()

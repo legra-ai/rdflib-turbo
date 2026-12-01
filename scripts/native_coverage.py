@@ -813,6 +813,21 @@ def rust_test_executables(environment):
     """Measure feature-gated owned paths in Rust tests; wheel features stay unchanged."""
     executables = set()
     for selection in rust_test_builds(environment):
+        build_environment = environment
+        if "--manifest-path" in selection and "__CARGO_LLVM_COV_RUSTC_WRAPPER" in environment:
+            # The pinned wrapper instruments only the selected workspace's crate
+            # names. Refresh its selection without moving runtime profile output.
+            build_environment = dict(environment)
+            build_environment.update(
+                parse_environment(
+                    run(
+                        ["cargo", "llvm-cov", "show-env", "--no-cfg-coverage", *selection],
+                        environment,
+                        capture=True,
+                    )
+                )
+            )
+            build_environment["LLVM_PROFILE_FILE"] = environment["LLVM_PROFILE_FILE"]
         artifacts = run(
             [
                 "cargo",
@@ -823,7 +838,7 @@ def rust_test_executables(environment):
                 "--no-run",
                 "--message-format=json",
             ],
-            environment,
+            build_environment,
             capture=True,
         )
         executables |= {
