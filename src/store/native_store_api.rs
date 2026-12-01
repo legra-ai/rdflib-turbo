@@ -63,7 +63,8 @@ impl NativeStore {
         import::from_records(py, records, declared_graphs, inputs.bind(py).get())
     }
 
-    #[pyo3(signature = (advanced, numeric_booleans, namespaces, graph, *, _policy))]
+    #[pyo3(signature = (advanced, numeric_booleans, namespaces, graph, *, _policy, conditional_shapes=false))]
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn compile_shapes(
         &self,
         py: Python<'_>,
@@ -72,14 +73,20 @@ impl NativeStore {
         namespaces: Vec<(String, String)>,
         graph: Option<&str>,
         _policy: Py<shacl_bindings::NativeRegexPolicy>,
+        conditional_shapes: bool,
     ) -> PyResult<shacl_bindings::PyCompiledShapes> {
         let graph = graph.map(pattern::graph).transpose().map_err(error)?;
         let policy = shacl_bindings::compilation_policy(py, _policy)?;
+        let compile = if conditional_shapes {
+            pyshacl_turbo_engine::CompiledShapes::compile_conditional_shapes_with_host_policy
+        } else {
+            pyshacl_turbo_engine::CompiledShapes::compile_with_host_policy
+        };
         let result = py.detach(|| {
             let store = self.snapshot()?;
             let source =
                 pyshacl_turbo_engine::IndexedShapesSource::new(store.read_snapshot(), graph);
-            let program = pyshacl_turbo_engine::CompiledShapes::compile_with_host_policy(
+            let program = compile(
                 source,
                 advanced,
                 numeric_booleans,

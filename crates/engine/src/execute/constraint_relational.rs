@@ -9,7 +9,7 @@ impl CompiledShapes {
         values: &crate::observed_values::ObservedValues,
         data: &(impl GraphRead + ?Sized),
         constraint: &Constraint,
-        results: &mut Vec<Violation>,
+        results: &mut Results<'_>,
         evaluation: &mut Evaluation,
         focus_observation: Option<&crate::BooleanObservation>,
     ) -> Result<()> {
@@ -87,7 +87,7 @@ impl CompiledShapes {
                 }
                 for slot in values.slots() {
                     let value = slot.term();
-                    let mut details = Vec::new();
+                    let mut details = results.nested();
                     self.evaluate_child(
                         index,
                         "NodeConstraintComponent",
@@ -100,7 +100,7 @@ impl CompiledShapes {
                     )?;
                     if !details.is_empty() {
                         let mut parent = violation("NodeConstraintComponent", Some(slot))?;
-                        parent.details = details;
+                        parent.details = details.into_rows();
                         results.push(parent);
                     }
                 }
@@ -119,7 +119,7 @@ impl CompiledShapes {
                     let value = slot.term();
                     let mut count = 0;
                     for &target in shapes {
-                        let mut nested = Vec::new();
+                        let mut nested = results.nested();
                         self.evaluate_child(
                             index,
                             kind,
@@ -172,7 +172,7 @@ impl CompiledShapes {
                 let mut count = 0usize;
                 for slot in values.slots() {
                     let value = slot.term();
-                    let mut nested = Vec::new();
+                    let mut nested = results.nested();
                     self.evaluate_child(
                         index,
                         "QualifiedValueShapeConstraintComponent",
@@ -188,7 +188,7 @@ impl CompiledShapes {
                     }
                     let mut disjoint = true;
                     for &sibling in siblings {
-                        let mut sibling_results = Vec::new();
+                        let mut sibling_results = results.nested();
                         self.evaluate_child(
                             index,
                             "QualifiedValueShapeConstraintComponent",

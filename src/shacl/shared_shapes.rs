@@ -36,7 +36,8 @@ impl SharedShapes {
     }
 
     #[new]
-    #[pyo3(signature = (source, advanced, namespaces, numeric_booleans=true, *, _policy, _comparison_policy))]
+    #[pyo3(signature = (source, advanced, namespaces, numeric_booleans=true, *, _policy, _comparison_policy, conditional_shapes=false))]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         py: Python<'_>,
         source: &str,
@@ -45,9 +46,15 @@ impl SharedShapes {
         numeric_booleans: bool,
         _policy: Py<shacl_bindings::NativeRegexPolicy>,
         _comparison_policy: Py<shacl_bindings::NativeValueComparisonPolicy>,
+        conditional_shapes: bool,
     ) -> PyResult<Self> {
         let policy = shacl_bindings::compilation_policy(py, _policy)?;
         let comparison_host = shacl_bindings::comparison_host(py, _comparison_policy)?;
+        let compile = if conditional_shapes {
+            CompiledShapes::compile_conditional_shapes_with_host_policy
+        } else {
+            CompiledShapes::compile_with_host_policy
+        };
         let result = py.detach(|| {
             let graph = pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
                 source,
@@ -56,7 +63,7 @@ impl SharedShapes {
             )?;
             Ok(Self {
                 comparison_host,
-                inner: Arc::new(CompiledShapes::compile_with_host_policy(
+                inner: Arc::new(compile(
                     graph,
                     advanced,
                     numeric_booleans,

@@ -12,7 +12,7 @@ impl CompiledShapes {
         values: &[Term],
         data: &(impl GraphRead + ?Sized),
         constraint: &Constraint,
-        results: &mut Vec<Violation>,
+        results: &mut Results<'_>,
         evaluation: &mut Evaluation,
     ) -> Result<()> {
         let component = match constraint {
@@ -35,6 +35,7 @@ impl CompiledShapes {
             };
             let valid = match constraint {
                 Constraint::MemberShape(target) => {
+                    let mut details = results.nested();
                     for member in list.members() {
                         self.evaluate_child(
                             index,
@@ -42,12 +43,14 @@ impl CompiledShapes {
                             *target,
                             &member?,
                             data,
-                            &mut result.details,
+                            &mut details,
                             evaluation,
                             None,
                         )?;
                     }
-                    result.details.is_empty()
+                    let valid = details.is_empty();
+                    result.details = details.into_rows();
+                    valid
                 }
                 Constraint::ListLength { minimum, count } => {
                     if *minimum {

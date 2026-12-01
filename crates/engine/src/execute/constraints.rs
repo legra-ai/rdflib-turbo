@@ -9,7 +9,7 @@ impl CompiledShapes {
         index: usize,
         focus: &Term,
         data: &(impl GraphRead + ?Sized),
-        results: &mut Vec<Violation>,
+        results: &mut Results<'_>,
         evaluation: &mut Evaluation,
         observation: Option<crate::BooleanObservation>,
     ) -> Result<()> {
@@ -36,13 +36,44 @@ impl CompiledShapes {
         index: usize,
         focus: &[Term],
         data: &(impl GraphRead + ?Sized),
-        results: &mut Vec<Violation>,
+        results: &mut Results<'_>,
         evaluation: &mut Evaluation,
         inherited: Option<&crate::BooleanObservation>,
         source_focus: Option<&crate::SelectedFocusBatch>,
     ) -> Result<()> {
         let shape = &self.shapes[index];
         if shape.deactivated || focus.is_empty() {
+            return Ok(());
+        }
+        if !shape.conditions.is_empty() {
+            for node in focus {
+                if evaluation.path.len() >= evaluation.max_depth {
+                    return Err(Error::ValidationFailure(
+                        "Recursive conditional shape evaluation".into(),
+                    ));
+                }
+                let mut conforming = true;
+                for &condition in &shape.conditions {
+                    let mut probes = Results::probe(&self.shapes, evaluation.allowed_severities);
+                    let abort = evaluation.abort.take();
+                    let checked = self.evaluate_child(
+                        index,
+                        "ConditionShape",
+                        condition,
+                        node,
+                        data,
+                        &mut probes,
+                        evaluation,
+                        inherited.cloned(),
+                    );
+                    evaluation.abort = abort;
+                    checked?;
+                    conforming &= probes.is_empty();
+                }
+                if conforming {
+                    self.evaluate_inner(index, node, data, results, evaluation, inherited)?;
+                }
+            }
             return Ok(());
         }
         let selected_sequence = shape
@@ -197,7 +228,7 @@ impl CompiledShapes {
         index: usize,
         focus: &Term,
         data: &(impl GraphRead + ?Sized),
-        results: &mut Vec<Violation>,
+        results: &mut Results<'_>,
         evaluation: &mut Evaluation,
         inherited: Option<&crate::BooleanObservation>,
     ) -> Result<()> {
@@ -232,7 +263,7 @@ impl CompiledShapes {
         values: &crate::observed_values::ObservedValues,
         data: &(impl GraphRead + ?Sized),
         constraint: &Constraint,
-        results: &mut Vec<Violation>,
+        results: &mut Results<'_>,
         evaluation: &mut Evaluation,
         inherited: Option<&crate::BooleanObservation>,
     ) -> Result<()> {
@@ -276,7 +307,7 @@ impl CompiledShapes {
         index: usize,
         values: &crate::observed_values::ObservedValues,
         data: &(impl GraphRead + ?Sized),
-        results: &mut Vec<Violation>,
+        results: &mut Results<'_>,
         evaluation: &mut Evaluation,
     ) -> Result<()> {
         let shape = &self.shapes[index];
@@ -326,7 +357,7 @@ impl CompiledShapes {
         focus: &[Term],
         values: &[crate::observed_values::ObservedValues],
         data: &(impl GraphRead + ?Sized),
-        results: &mut Vec<Violation>,
+        results: &mut Results<'_>,
         evaluation: &mut Evaluation,
         inherited: Option<&crate::BooleanObservation>,
         source_focus: Option<&crate::SelectedFocusBatch>,
@@ -354,7 +385,9 @@ impl CompiledShapes {
                     )?;
                 }
             }
-            if self.should_abort(&results[previous..], evaluation) {
+            if evaluation.abort.is_some()
+                && self.should_abort(&results.retained_rows()[previous..], evaluation)
+            {
                 return Ok(());
             }
             begin = end;

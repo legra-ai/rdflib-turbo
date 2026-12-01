@@ -436,6 +436,13 @@ expand(data, inference="rdfs", inplace=True)
 conforms, report, text = validate(data, shacl_graph="shapes.ttl")
 ```
 
+SHACL Core 1.2 conditional shapes are selected explicitly by passing
+`conditional_shapes=True` to the companion's `validate()`, `compile_shapes()` or
+`shacl_rules()`. The compiled program shares those semantics for both native
+shapes and native data inputs. Default compilation retains pySHACL behavior;
+`advanced=True` alone does not enable Core conditions. See the companion's
+[conditional-shape coverage](https://github.com/legra-ai/pyshacl-turbo#readme).
+
 This shared companion path accepts Dataset, Graph, Store and Transaction owners.
 Graph views retain their selected physical scope; Dataset validation reads its
 union. StoreDataset is the same class as Dataset. Converting native facades through

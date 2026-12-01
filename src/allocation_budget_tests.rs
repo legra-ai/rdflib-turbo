@@ -58,6 +58,7 @@ fn profile_pipeline_allocations() {
             false,
             policy,
             crate::native_tests::host_comparison_policy(py),
+            false,
         )
         .unwrap();
         phase("compile_shapes", data.__len__().unwrap());

@@ -3,6 +3,8 @@ use super::*;
 impl Evaluation {
     pub(super) fn new(max_depth: usize) -> Self {
         Self {
+            strict_recursion: false,
+            allowed_severities: (false, false),
             path_values: HashMap::new(),
             memberships: HashMap::new(),
             class_targets: HashMap::new(),
@@ -113,6 +115,9 @@ impl Evaluation {
         target: usize,
         shapes: &[Shape],
     ) -> bool {
+        if self.strict_recursion {
+            return false;
+        }
         let alternating = self.path.last().is_some_and(|previous| {
             matches!(
                 (previous.component, component),

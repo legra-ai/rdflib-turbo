@@ -5,6 +5,10 @@ pub const SOURCES: &[(&str, &[u8])] = &[
     ("boolean_state.rs", include_bytes!("boolean_state.rs")),
     ("compile.rs", include_bytes!("compile.rs")),
     ("components.rs", include_bytes!("components.rs")),
+    (
+        "conditional_shapes.rs",
+        include_bytes!("conditional_shapes.rs"),
+    ),
     ("constraint_list.rs", include_bytes!("constraint_list.rs")),
     (
         "constraint_list_duration.rs",
@@ -51,6 +55,7 @@ pub const SOURCES: &[(&str, &[u8])] = &[
         include_bytes!("execute/evaluation.rs"),
     ),
     ("execute/report.rs", include_bytes!("execute/report.rs")),
+    ("execute/results.rs", include_bytes!("execute/results.rs")),
     ("execute/rules.rs", include_bytes!("execute/rules.rs")),
     ("execute/targets.rs", include_bytes!("execute/targets.rs")),
     (
