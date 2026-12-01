@@ -180,6 +180,7 @@ mod tests {
                 true,
                 crate::native_tests::host_regex_policy(py),
                 crate::native_tests::host_comparison_policy(py),
+                false,
             )
             .unwrap();
             let prepared = program
@@ -233,6 +234,7 @@ mod tests {
                 true,
                 crate::native_tests::host_regex_policy(py),
                 crate::native_tests::host_comparison_policy(py),
+                false,
             )
             .unwrap();
             for consumed in [false, true] {

@@ -316,7 +316,7 @@ type ReportOutput = (bool, Py<PyAny>, String, Option<Py<PyAny>>, Vec<String>);
 #[pymethods]
 impl PyCompiledShapes {
     #[staticmethod]
-    #[pyo3(signature = (source, advanced, numeric_booleans, namespaces, *, _policy))]
+    #[pyo3(signature = (source, advanced, numeric_booleans, namespaces, *, _policy, conditional_shapes=false))]
     fn from_input(
         py: Python<'_>,
         source: &canonical::ShapesInput,
@@ -324,11 +324,17 @@ impl PyCompiledShapes {
         numeric_booleans: bool,
         namespaces: Vec<(String, String)>,
         _policy: Py<NativeRegexPolicy>,
+        conditional_shapes: bool,
     ) -> PyResult<Self> {
         let policy = compilation_policy(py, _policy)?;
+        let compile = if conditional_shapes {
+            CompiledShapes::compile_conditional_shapes_with_host_policy
+        } else {
+            CompiledShapes::compile_with_host_policy
+        };
         let result = py.detach(|| {
             Ok(Self {
-                inner: Arc::new(CompiledShapes::compile_with_host_policy(
+                inner: Arc::new(compile(
                     source.source()?,
                     advanced,
                     numeric_booleans,
@@ -343,7 +349,8 @@ impl PyCompiledShapes {
     }
 
     #[new]
-    #[pyo3(signature = (source, rdf_format, base, advanced, numeric_booleans, namespaces, *, _policy))]
+    #[pyo3(signature = (source, rdf_format, base, advanced, numeric_booleans, namespaces, *, _policy, conditional_shapes=false))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         source: &str,
         rdf_format: &str,
@@ -352,10 +359,16 @@ impl PyCompiledShapes {
         numeric_booleans: bool,
         namespaces: Vec<(String, String)>,
         _policy: Bound<'_, NativeRegexPolicy>,
+        conditional_shapes: bool,
     ) -> PyResult<Self> {
         let py = _policy.py();
         let policy = compilation_policy(py, _policy.unbind())?;
         let rdf_format = format(rdf_format)?;
+        let compile = if conditional_shapes {
+            CompiledShapes::compile_conditional_shapes_with_host_policy
+        } else {
+            CompiledShapes::compile_with_host_policy
+        };
         let result = py.detach(|| {
             let graph = pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
                 source,
@@ -363,7 +376,7 @@ impl PyCompiledShapes {
                 base,
             )?;
             Ok(Self {
-                inner: Arc::new(CompiledShapes::compile_with_host_policy(
+                inner: Arc::new(compile(
                     graph,
                     advanced,
                     numeric_booleans,

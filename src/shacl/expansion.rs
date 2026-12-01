@@ -87,6 +87,7 @@ mod tests {
                 true,
                 crate::native_tests::host_regex_policy(py),
                 crate::native_tests::host_comparison_policy(py),
+                false,
             )
             .unwrap();
             let (result, warnings) = shapes.expand(py, &data, "{}", false).unwrap();
@@ -123,6 +124,7 @@ mod tests {
                 true,
                 crate::native_tests::host_regex_policy(py),
                 crate::native_tests::host_comparison_policy(py),
+                false,
             )
             .unwrap();
             let failure = shapes

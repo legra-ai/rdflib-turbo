@@ -85,7 +85,7 @@ class GraphValidation:
         if diagnostics:
             self.bind("err", _ERROR_NAMESPACE)
 
-    def _compile_shared_shapes(self, advanced):
+    def _compile_shared_shapes(self, advanced, *, conditional_shapes=False):
         backend = self.store.backend
         if isinstance(backend, Transaction):
             raise NotImplementedError(
@@ -96,7 +96,12 @@ class GraphValidation:
         captured = tuple((prefix, str(namespace)) for prefix, namespace in namespaces.items())
         scope = None if isinstance(self, RDFLibDataset) else self.store._graph(self)
         program = backend._native.compile_shapes(
-            advanced, True, list(captured), scope, _policy=_native.shacl._REGEX_POLICY
+            advanced,
+            True,
+            list(captured),
+            scope,
+            _policy=_native.shacl._REGEX_POLICY,
+            **({"conditional_shapes": True} if conditional_shapes else {}),
         )
         if namespaces.revision != revision:
             raise RuntimeError("Graph namespaces changed while compiling shapes")
