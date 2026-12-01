@@ -818,11 +818,19 @@ def rust_test_executables(environment):
             # The pinned wrapper instruments only the selected workspace's crate
             # names. Refresh its selection without moving runtime profile output.
             build_environment = dict(environment)
+            previous_wrapper = build_environment.get("__CARGO_LLVM_COV_RUSTC_WRAPPER_PRE_EXISTING")
+            for name in list(build_environment):
+                if name.startswith("__CARGO_LLVM_COV_RUSTC_WRAPPER"):
+                    del build_environment[name]
+            build_environment.pop("RUSTC_WRAPPER", None)
+            build_environment.pop("CARGO_LLVM_COV_SHOW_ENV", None)
+            if previous_wrapper is not None:
+                build_environment["RUSTC_WRAPPER"] = previous_wrapper
             build_environment.update(
                 parse_environment(
                     run(
                         ["cargo", "llvm-cov", "show-env", "--no-cfg-coverage", *selection],
-                        environment,
+                        build_environment,
                         capture=True,
                     )
                 )

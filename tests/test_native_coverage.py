@@ -428,12 +428,16 @@ def test_isolated_workspace_uses_its_own_instrumentation_selection(monkeypatch):
     environment = {
         "__CARGO_LLVM_COV_RUSTC_WRAPPER": "1",
         "__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES": "production",
+        "__CARGO_LLVM_COV_RUSTC_WRAPPER_PRE_EXISTING": "/tools/sccache",
+        "RUSTC_WRAPPER": "/tools/cargo-llvm-cov",
         "LLVM_PROFILE_FILE": "/profiles/build/%p.profraw",
     }
     builds = []
 
     def run(command, env, capture=False):
         if command[:3] == ["cargo", "llvm-cov", "show-env"]:
+            assert "__CARGO_LLVM_COV_RUSTC_WRAPPER" not in env
+            assert env["RUSTC_WRAPPER"] == "/tools/sccache"
             assert "--manifest-path" in command
             assert "bridge/Cargo.toml" in command
             return (
