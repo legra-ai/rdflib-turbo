@@ -50,7 +50,10 @@ impl Request {
         }
         let selection = if source == "current" {
             Selection::Current
-        } else if let Some(values) = source.strip_prefix("compat=") {
+        } else if let Some((_, values)) = source
+            .split_once('=')
+            .filter(|(key, _)| key.trim_ascii() == "compat")
+        {
             if values.contains(';') {
                 return Err(ParseError::MixedModes);
             }

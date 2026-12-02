@@ -30,6 +30,20 @@ fn compatibility_requires_a_complete_known_bundle_and_canonicalizes_order() {
 }
 
 #[test]
+fn ascii_separator_whitespace_is_consistent_across_selection_families() {
+    let compact = Request::parse(COMPAT).unwrap();
+    let spaced =
+        Request::parse(" \tcompat \t= pyshacl @ 0.40.2 , owlrl @ 7.6.2 , rdflib @ 7.6.0 \n")
+            .unwrap();
+    assert_eq!(compact, spaced);
+    assert_eq!(
+        Request::parse(" rdf \t= 1.1 ").unwrap().canonical(),
+        "rdf=1.1"
+    );
+    assert!(Request::parse("rdf=\u{a0}1.1").is_err());
+}
+
+#[test]
 fn standards_are_dated_independent_and_never_implicitly_enabled() {
     let original = "shacl-core=1.2@2026-11-26; sparql-query=1.2@2026-12-01; rdf=1.2@2026-11-16";
     let request = Request::parse(original).unwrap();
