@@ -76,8 +76,8 @@
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/lib.rs": {
-    "sha256": "1433aa072d98c8f2f20e28341a2148ed449e16a26aed3d793b215093270ce14f",
-    "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
+    "sha256": "d7f3d743cb07682816b7ccc053fdfc9204a925c80b89d0c0639db872c1c6f549",
+    "reason": "Module declarations and imports only, with no executable items; adding the conformance module does not add an executable mapping to this root. Its registration runs in src/python_module.rs and its implementations in src/conformance.rs, which remain measured. Executable and missing-source mapping checks remain enforced."
   },
   "src/shacl.rs": {
     "sha256": "d9fb1d1705d02bee7a96fb62ce113dc3641a2af357b40ee252694d227285d83f",

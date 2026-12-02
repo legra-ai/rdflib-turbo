@@ -6,6 +6,8 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from ._conformance import ConformanceInfo, inspect_conformance, resolve_conformance
+
     NORMALIZE_LITERALS: bool
     DAWG_LITERAL_COLLATION: bool
 
@@ -154,6 +156,7 @@ _RDFLIB_EXPORTS = (
 _RDFLIB_FLAGS = ("NORMALIZE_LITERALS", "DAWG_LITERAL_COLLATION")
 __all__ = [
     "CanonicalizationBudgetExceeded",
+    "ConformanceInfo",
     "Dataset",
     "HashAlgorithm",
     "Graph",
@@ -162,11 +165,17 @@ __all__ = [
     "Transaction",
     "ValidationError",
     "NORMALIZE_LITERALS",
+    "inspect_conformance",
+    "resolve_conformance",
     *_RDFLIB_EXPORTS,
 ]
 
 
 def __getattr__(name: str) -> object:
+    if name in {"ConformanceInfo", "inspect_conformance", "resolve_conformance"}:
+        from . import _conformance
+
+        return getattr(_conformance, name)
     if name in _RDFLIB_EXPORTS or name in _RDFLIB_FLAGS:
         import rdflib
 

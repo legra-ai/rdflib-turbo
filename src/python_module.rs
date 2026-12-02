@@ -13,6 +13,7 @@ pub(crate) fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     module.add_submodule(&standalone_shacl)?;
     module.add_class::<NativeDataset>()?;
+    crate::conformance::register(module)?;
     module.add(
         "CanonicalizationBudgetExceeded",
         module
