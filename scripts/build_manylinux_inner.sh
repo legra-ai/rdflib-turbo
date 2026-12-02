@@ -6,7 +6,7 @@ if [ "$#" -ne 1 ]; then
 fi
 target=$1
 if uv build --wheel --python /opt/python/cp311-cp311/bin/python --out-dir /dist \
-    --config-setting "maturin.build-args=--locked --target $target --compatibility manylinux_2_28"; then
+    --config-setting "maturin.build-args=--locked --target $target --compatibility manylinux_2_28 --compression-method deflated --compression-level 9"; then
     :
 else
     printf 'uv failed to build the verified stable-ABI source archive\n' >&2
