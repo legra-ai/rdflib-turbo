@@ -133,6 +133,10 @@ def test_native_wheel_builds_compress_original_archives_before_acceptance():
     ]
     assert len(commands) == 2  # stable ABI and historical CPython recovery
     for command in commands:
-        assert "--compression-method deflated --compression-level 9" in command
+        if "--python 3.11" in command:
+            assert "--compression-method deflated --compression-level 9" in command
+        else:
+            # Recovery retains the historical source's packaging defaults.
+            assert "--compression-level" not in command
         assert "--locked" in command
         assert "--compatibility pypi" in command

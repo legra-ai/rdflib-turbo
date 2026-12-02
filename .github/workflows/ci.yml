@@ -248,7 +248,7 @@ jobs:
             uv build --wheel --python 3.11 --out-dir dist -C 'maturin.build-args=--locked --target ${{ matrix.target }} --compatibility pypi --compression-method deflated --compression-level 9' source-build || exit 1
           else
             for python in ${{ matrix.python-versions }}; do
-              uv build --wheel --python "$python" --out-dir dist -C 'maturin.build-args=--locked --target ${{ matrix.target }} --compatibility pypi --compression-method deflated --compression-level 9' source-build || exit 1
+              uv build --wheel --python "$python" --out-dir dist -C 'maturin.build-args=--locked --target ${{ matrix.target }} --compatibility pypi' source-build || exit 1
             done
           fi
       - run: uv --project tools/packaging run --locked --only-group packaging twine check --strict dist/*
