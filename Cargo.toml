@@ -31,6 +31,7 @@ pyshacl-turbo-engine = { path = "crates/engine" }
 # ADR 0079 storage boundary. No caller uses it yet (slice 2); depending on it
 # keeps the adapter, and its Cargo.lock entries, in the source distribution.
 turbo-store = { path = "crates/turbo-store" }
+turbo-conformance = { path = "crates/conformance" }
 serde = { version = "1", features = ["derive"] }
 oxigraph = { version = "=0.5.13", default-features = false, features = ["exact-term-storage"] }
 oxrdf = { version = "=0.3.5", features = ["rdf-10-string-identity", "rdfc-10"] }
@@ -64,8 +65,8 @@ spargebra = { path = "vendor/spargebra-0.4.8" }
 oxsdatatypes = { path = "vendor/oxsdatatypes-0.2.4" }
 
 [workspace]
-members = [".", "crates/engine", "crates/python", "crates/turbo-store"]
-default-members = [".", "crates/engine", "crates/python", "crates/turbo-store"]
+members = [".", "crates/engine", "crates/python", "crates/turbo-store", "crates/conformance"]
+default-members = [".", "crates/engine", "crates/python", "crates/turbo-store", "crates/conformance"]
 exclude = ["vendor/*", "tests/build-metadata", "tests/store-contract", "crates/store-bridge"]
 resolver = "2"
 
