@@ -2,12 +2,13 @@
 
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_actual_matcher_identity_changes_for_vendor_only_mutation(tmp_path):
+def probe_project(tmp_path):
     original = ROOT / "vendor/fancy-regex-0.20.0"
     fork = tmp_path / "vendor/fancy-regex-0.20.0"
     shutil.copytree(
@@ -36,13 +37,35 @@ def test_actual_matcher_identity_changes_for_vendor_only_mutation(tmp_path):
     (project / "src/main.rs").write_text(
         'fn main() { println!("{}", fancy_regex::implementation_fingerprint()); }\n'
     )
-    subprocess.run(
-        ["cargo", "generate-lockfile", "--offline"],
+    # Preserve the tested dependency graph, including already-locked yanked
+    # versions. A fresh solve depends on unrelated contents of the host cache.
+    shutil.copyfile(ROOT / "Cargo.lock", project / "Cargo.lock")
+    result = subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", "--offline"],
         cwd=project,
         capture_output=True,
         text=True,
-        check=True,
     )
+    assert result.returncode == 0, result.stderr
+    return project, fork
+
+
+def test_matcher_probe_retains_the_repository_registry_lock(tmp_path):
+    project, _ = probe_project(tmp_path)
+    repository = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+    expected = {
+        (package["name"], package["version"]): package
+        for package in repository
+        if "source" in package
+    }
+    actual = tomllib.loads((project / "Cargo.lock").read_text())["package"]
+    for package in actual:
+        if "source" in package:
+            assert package == expected[(package["name"], package["version"])]
+
+
+def test_actual_matcher_identity_changes_for_vendor_only_mutation(tmp_path):
+    project, fork = probe_project(tmp_path)
 
     def identity():
         result = subprocess.run(
