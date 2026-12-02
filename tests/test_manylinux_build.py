@@ -37,6 +37,7 @@ def test_manylinux_builds_the_minimum_stable_abi_once(tmp_path):
     assert f"--python /opt/python/{ABI}/bin/python" in calls[0]
     assert "--target x86_64-unknown-linux-gnu" in calls[0]
     assert "--compatibility manylinux_2_28" in calls[0]
+    assert "--compression-method deflated --compression-level 9" in calls[0]
 
 
 def test_manylinux_build_failure_is_a_hard_error(tmp_path):
@@ -118,3 +119,24 @@ def test_clang_install_uses_only_the_images_base_repositories():
     assert "--disablerepo='epel*'" in install
     assert "--nogpgcheck" not in dockerfile
     assert "sslverify=0" not in dockerfile
+
+
+def test_native_wheel_builds_compress_original_archives_before_acceptance():
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    commands = [
+        line.strip()
+        for step in workflow["jobs"]["wheels"]["steps"]
+        for line in step.get("run", "").splitlines()
+        if "uv build --wheel" in line
+    ]
+    assert len(commands) == 2  # stable ABI and historical CPython recovery
+    for command in commands:
+        if "--python 3.11" in command:
+            assert "--compression-method deflated --compression-level 9" in command
+        else:
+            # Recovery retains the historical source's packaging defaults.
+            assert "--compression-level" not in command
+        assert "--locked" in command
+        assert "--compatibility pypi" in command
