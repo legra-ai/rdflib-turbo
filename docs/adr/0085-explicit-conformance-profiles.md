@@ -1,6 +1,6 @@
 # ADR 0085: Select explicit, versioned conformance profiles
 
-Status: Proposed for review; configuration is not implemented by this record
+Status: Accepted by the owner's merge on 2026-12-02; runtime delivery is staged
 
 ## Context and authorized scope
 
