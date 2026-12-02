@@ -1,0 +1,14 @@
+[package]
+name = "turbo-conformance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Internal versioned conformance policy registry"
+
+[dependencies]
+thiserror.workspace = true
+
+[lints.rust]
+missing_docs = "deny"
