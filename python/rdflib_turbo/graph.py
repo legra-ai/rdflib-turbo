@@ -18,6 +18,7 @@ from rdflib.store import Store as ReferenceStore
 from rdflib.util import from_n3, guess_format
 
 from ._canonical import GraphCanonicalization
+from ._conformance import _UNSET, _options, _require
 from ._inference import GraphInference, _change_rows
 from ._namespaces import NamespaceBindings
 from ._native import NativeStore
@@ -48,12 +49,21 @@ class RDFLibStore(ReferenceStore):
     formula_aware = False
 
     def __init__(
-        self, backend=None, *, default_identifier=DATASET_DEFAULT_GRAPH_ID, namespaces=None
+        self,
+        backend=None,
+        *,
+        default_identifier=DATASET_DEFAULT_GRAPH_ID,
+        namespaces=None,
+        conformance=_UNSET,
     ):
         super().__init__()
         if backend is not None and not isinstance(backend, (Store, Transaction)):
             raise TypeError("Native Store or Transaction required")
-        self.backend = Store() if backend is None else backend
+        if backend is None:
+            backend = Store(**_options(conformance))
+        else:
+            _require(backend._native, conformance)
+        self.backend = backend
         self.default_identifier = default_identifier
         if namespaces is None:
             if not hasattr(self.backend, "_rdflib_namespaces"):
@@ -259,6 +269,8 @@ class Graph(
         namespace_manager=None,
         base=None,
         bind_namespaces="rdflib",
+        *,
+        conformance=_UNSET,
     ):
         identifier = (
             BNode()
@@ -268,11 +280,13 @@ class Graph(
             else URIRef(identifier)
         )
         if isinstance(store, str) and store in {"default", "Memory"}:
-            store = RDFLibStore(default_identifier=identifier)
+            store = RDFLibStore(default_identifier=identifier, conformance=conformance)
         elif isinstance(store, (Store, Transaction)):
-            store = RDFLibStore(store)
+            store = RDFLibStore(store, conformance=conformance)
         elif not isinstance(store, RDFLibStore):
             raise TypeError("Graph requires a native RDFLibStore, Store or Transaction")
+        else:
+            _require(store.backend._native, conformance)
         super().__init__(
             store=store,
             identifier=identifier,
@@ -434,13 +448,17 @@ class StoreDataset(
 
     _turbo_native_graph = True
 
-    def __init__(self, store="default", default_union=False, default_graph_base=None):
+    def __init__(
+        self, store="default", default_union=False, default_graph_base=None, *, conformance=_UNSET
+    ):
         if isinstance(store, str) and store in {"default", "Memory"}:
-            store = RDFLibStore()
+            store = RDFLibStore(conformance=conformance)
         elif isinstance(store, (Store, Transaction)):
-            store = RDFLibStore(store)
+            store = RDFLibStore(store, conformance=conformance)
         elif not isinstance(store, RDFLibStore):
             raise TypeError("StoreDataset requires native storage")
+        else:
+            _require(store.backend._native, conformance)
         super().__init__(
             store=store, default_union=default_union, default_graph_base=default_graph_base
         )
@@ -460,7 +478,7 @@ class StoreDataset(
         return result
 
     @classmethod
-    def from_rdflib(cls, graph):
+    def from_rdflib(cls, graph, *, conformance="current"):
         """Explicitly copy reference RDF terms and graph domains into one native Store."""
         if getattr(graph, "_turbo_native_graph", False):
             raise NotImplementedError("Use copy() for native Graph or Dataset inputs")
@@ -481,7 +499,9 @@ class StoreDataset(
         else:
             records = ((subject, predicate, obj, None) for subject, predicate, obj in graph)
             declared_graphs = ()
-        native = NativeStore.from_records(records, declared_graphs, _INPUT_TERMS)
+        native = NativeStore.from_records(
+            records, declared_graphs, _INPUT_TERMS, conformance=conformance
+        )
         store = RDFLibStore(Store._from_native(native), namespaces=graph.namespaces())
         return cls._from_store(
             store,
@@ -526,7 +546,10 @@ class StoreDataset(
             # An independent indexed result is deliberately requested by this API.
             # The private OWL path consumes committed fresh-import leases instead.
             native = NativeStore.from_records(
-                _change_rows(changes.next_additions), (), _INPUT_TERMS
+                _change_rows(changes.next_additions),
+                (),
+                _INPUT_TERMS,
+                conformance=self.conformance.requested,
             )
             result = type(self)._from_store(
                 RDFLibStore(Store._from_native(native), namespaces=staged.items()),

@@ -41,6 +41,15 @@ impl PartialEq for Request {
 }
 impl Eq for Request {}
 
+impl Default for Request {
+    fn default() -> Self {
+        Self {
+            original: "current".to_owned(),
+            selection: Selection::Current,
+        }
+    }
+}
+
 impl Request {
     /// Preserve exactly the caller's input for diagnostics.
     pub fn original(&self) -> &str {

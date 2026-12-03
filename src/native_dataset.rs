@@ -1,5 +1,5 @@
 //! The Python-visible in-memory exact-term dataset.
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 use oxigraph::io::RdfParser;
 use oxigraph::model::*;
@@ -16,13 +16,38 @@ pub(crate) struct NativeDataset {
     pub(crate) inner: RwLock<DatasetState>,
 }
 
-#[pymethods]
 impl NativeDataset {
-    #[new]
+    #[cfg(test)]
     pub(crate) fn new() -> Self {
         Self {
             inner: RwLock::new(DatasetState::default()),
         }
+    }
+}
+
+#[pymethods]
+impl NativeDataset {
+    #[new]
+    #[pyo3(signature = (*, conformance="current"))]
+    fn configured(conformance: &str) -> PyResult<Self> {
+        let policy = Arc::new(crate::conformance::Policy::resolve(conformance)?);
+        Ok(Self {
+            inner: RwLock::new(DatasetState::new_with_policy(
+                GeneralizedDataset::new(),
+                Vec::new(),
+                policy,
+            )),
+        })
+    }
+
+    #[getter]
+    fn conformance(&self) -> PyResult<crate::conformance::ConformanceInfo> {
+        Ok(self
+            .inner
+            .read()
+            .map_err(|_| PyRuntimeError::new_err("Dataset lock poisoned"))?
+            .policy
+            .info())
     }
 
     pub(crate) fn __len__(&self) -> PyResult<usize> {

@@ -32,10 +32,13 @@ fn owner_failure_aborts_and_releases_writer(panic_after_write: bool) {
         // Returning without a reply models an unexpected owner disconnection.
         // The transaction and real writer permit must still unwind normally.
     });
-    let session = Session(Mutex::new(Connection {
-        sender: Some(sender),
-        worker: Some(worker),
-    }));
+    let session = Session(
+        Mutex::new(Connection {
+            sender: Some(sender),
+            worker: Some(worker),
+        }),
+        Arc::default(),
+    );
     let error = session.execute(insert()).err().unwrap();
     assert!(
         error

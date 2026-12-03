@@ -3,6 +3,35 @@ use pyo3::exceptions::{PyNotImplementedError, PyValueError};
 use pyo3::prelude::*;
 use turbo_conformance::{REFERENCES, Request};
 
+/// Resolved once, then shared immutably by an owner's derived handles.
+#[derive(Debug, Default)]
+pub(crate) struct Policy(Request);
+
+impl Policy {
+    pub(crate) fn resolve(source: &str) -> PyResult<Self> {
+        let request =
+            Request::parse(source).map_err(|error| PyValueError::new_err(error.to_string()))?;
+        request
+            .require_available()
+            .map_err(|error| PyNotImplementedError::new_err(error.to_string()))?;
+        Ok(Self(request))
+    }
+
+    pub(crate) fn info(&self) -> ConformanceInfo {
+        ConformanceInfo::new(self.0.clone())
+    }
+
+    pub(crate) fn require(&self, source: &str) -> PyResult<()> {
+        let selected = Self::resolve(source)?;
+        if self.0 != selected.0 {
+            return Err(PyValueError::new_err(
+                "Conformance selection conflicts with the immutable owner policy",
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Immutable inspection snapshot. A declared target is not an activation proof.
 #[pyclass(frozen, module = "rdflib_turbo._native")]
 #[derive(Debug)]
@@ -79,12 +108,7 @@ fn inspect_conformance(conformance: &str) -> PyResult<ConformanceInfo> {
 #[pyfunction]
 #[pyo3(signature = (conformance="current"))]
 fn resolve_conformance(conformance: &str) -> PyResult<ConformanceInfo> {
-    let request =
-        Request::parse(conformance).map_err(|error| PyValueError::new_err(error.to_string()))?;
-    request
-        .require_available()
-        .map_err(|error| PyNotImplementedError::new_err(error.to_string()))?;
-    Ok(ConformanceInfo::new(request))
+    Ok(Policy::resolve(conformance)?.info())
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -97,6 +121,48 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_owners_copy_policy_and_abort_failed_transaction_selection() {
+        Python::initialize();
+        Python::attach(|py| {
+            let module = pyo3::types::PyModule::new(py, "owner_policy_fixture").unwrap();
+            module.add_class::<crate::NativeDataset>().unwrap();
+            module.add_class::<crate::store::NativeStore>().unwrap();
+            py.run(
+                c"
+source = ' current '
+for owner in (NativeDataset(conformance=source), NativeStore(conformance=source)):
+    assert owner.conformance.requested == source
+    assert owner.conformance.canonical == 'current'
+dataset = NativeDataset(conformance=source)
+assert dataset.copy().conformance.requested == source
+store = NativeStore(conformance=source)
+assert store.fork_graph().conformance.requested == source
+transaction = store.transaction()
+assert transaction.conformance.requested == source
+assert transaction.fork_graph().conformance.requested == source
+transaction.update('INSERT DATA { <urn:s> <urn:p> <urn:o> }')
+try:
+    transaction.require_conformance('rdf=1.1')
+except NotImplementedError:
+    pass
+else:
+    raise AssertionError('unavailable selection accepted')
+assert len(store) == 0
+try:
+    len(transaction)
+except RuntimeError:
+    pass
+else:
+    raise AssertionError('failed transaction remained active')
+",
+                Some(&module.dict()),
+                None,
+            )
+            .unwrap();
+        });
+    }
 
     #[test]
     fn native_profile_metadata_preserves_selection_and_refuses_activation() {

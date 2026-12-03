@@ -46,6 +46,11 @@ def _term(value):
 class GraphOperations:
     """RDF input, output and SPARQL query operations on a native handle."""
 
+    @property
+    def conformance(self):
+        """The native owner's immutable resolved conformance policy."""
+        return self._native.conformance
+
     def __len__(self) -> int:
         return len(self._native)
 

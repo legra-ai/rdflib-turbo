@@ -42,7 +42,11 @@ impl NativeDataset {
             current.revision = revision;
             Ok((
                 Self {
-                    inner: RwLock::new(DatasetState::new(data, namespaces)),
+                    inner: RwLock::new(DatasetState::new_with_policy(
+                        data,
+                        namespaces,
+                        current.policy.clone(),
+                    )),
                 },
                 outcome,
             ))
