@@ -139,23 +139,24 @@ dataset = NativeDataset(conformance=source)
 assert dataset.copy().conformance.requested == source
 store = NativeStore(conformance=source)
 assert store.fork_graph().conformance.requested == source
-transaction = store.transaction()
-assert transaction.conformance.requested == source
-assert transaction.fork_graph().conformance.requested == source
-transaction.update('INSERT DATA { <urn:s> <urn:p> <urn:o> }')
-try:
-    transaction.require_conformance('rdf=1.1')
-except NotImplementedError:
-    pass
-else:
-    raise AssertionError('unavailable selection accepted')
-assert len(store) == 0
-try:
-    len(transaction)
-except RuntimeError:
-    pass
-else:
-    raise AssertionError('failed transaction remained active')
+for invalid in ('rdf=1.1', 'latest', None):
+    transaction = store.transaction()
+    assert transaction.conformance.requested == source
+    assert transaction.fork_graph().conformance.requested == source
+    transaction.update('INSERT DATA { <urn:s> <urn:p> <urn:o> }')
+    try:
+        transaction.require_conformance(invalid)
+    except (TypeError, ValueError, NotImplementedError):
+        pass
+    else:
+        raise AssertionError('invalid or unavailable selection accepted')
+    assert len(store) == 0
+    try:
+        len(transaction)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError('failed transaction remained active')
 ",
                 Some(&module.dict()),
                 None,

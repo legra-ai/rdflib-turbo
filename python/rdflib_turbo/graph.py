@@ -485,22 +485,29 @@ class StoreDataset(
         if not isinstance(graph, RDFLibGraph):
             raise TypeError("Expected an RDFLib Graph or Dataset")
         dataset = isinstance(graph, RDFLibDataset)
-        if dataset:
-            default = graph.default_graph.identifier
-            records = (
-                (subject, predicate, obj, None if context == default else context)
-                for subject, predicate, obj, context in graph.quads((None,) * 4)
-            )
-            declared_graphs = (
-                context.identifier for context in graph.graphs() if context.identifier != default
-            )
-        elif graph.context_aware:
+        if not dataset and graph.context_aware:
             raise NotImplementedError("Convert context-aware graphs to rdflib.Dataset first")
-        else:
-            records = ((subject, predicate, obj, None) for subject, predicate, obj in graph)
-            declared_graphs = ()
+
+        # Generator bodies defer even iter(graph)/quads()/graphs() until the
+        # native factory has resolved the profile and established its writer.
+        def records():
+            if dataset:
+                default = graph.default_graph.identifier
+                for subject, predicate, obj, context in graph.quads((None,) * 4):
+                    yield subject, predicate, obj, None if context == default else context
+            else:
+                for subject, predicate, obj in graph:
+                    yield subject, predicate, obj, None
+
+        def declared_graphs():
+            if dataset:
+                default = graph.default_graph.identifier
+                for context in graph.graphs():
+                    if context.identifier != default:
+                        yield context.identifier
+
         native = NativeStore.from_records(
-            records, declared_graphs, _INPUT_TERMS, conformance=conformance
+            records(), declared_graphs(), _INPUT_TERMS, conformance=conformance
         )
         store = RDFLibStore(Store._from_native(native), namespaces=graph.namespaces())
         return cls._from_store(

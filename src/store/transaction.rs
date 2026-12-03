@@ -23,8 +23,11 @@ impl NativeTransaction {
         self.session.policy().info()
     }
 
-    fn require_conformance(&self, py: Python<'_>, conformance: &str) -> PyResult<()> {
-        let result = self.session.policy().require(conformance);
+    fn require_conformance(&self, py: Python<'_>, conformance: &Bound<'_, PyAny>) -> PyResult<()> {
+        let result: PyResult<()> = (|| {
+            let source = conformance.cast::<pyo3::types::PyString>()?;
+            self.session.policy().require(source.to_str()?)
+        })();
         if result.is_err() {
             py.detach(|| self.session.finish(false)).map_err(error)?;
         }
