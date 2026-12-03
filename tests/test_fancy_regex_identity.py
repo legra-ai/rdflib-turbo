@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,13 +37,27 @@ def test_actual_matcher_identity_changes_for_vendor_only_mutation(tmp_path):
     (project / "src/main.rs").write_text(
         'fn main() { println!("{}", fancy_regex::implementation_fingerprint()); }\n'
     )
-    subprocess.run(
-        ["cargo", "generate-lockfile", "--offline"],
+    # Seed the isolated probe with the built provider's dependency cohort.
+    # A fresh offline resolution can select versions absent from CI's cache.
+    shutil.copyfile(ROOT / "Cargo.lock", project / "Cargo.lock")
+    resolution = subprocess.run(
+        ["cargo", "metadata", "--offline", "--format-version", "1"],
         cwd=project,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
+    assert resolution.returncode == 0, resolution.stderr
+    provider = {
+        (package["name"], package["version"], package.get("source"))
+        for package in tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+    }
+    probe = tomllib.loads((project / "Cargo.lock").read_text())["package"]
+    assert all(
+        (package["name"], package["version"], package.get("source")) in provider
+        for package in probe
+        if package["name"] != "matcher-identity-probe"
+    ), "Matcher identity must use the provider's locked dependency cohort"
 
     def identity():
         result = subprocess.run(
@@ -50,8 +65,9 @@ def test_actual_matcher_identity_changes_for_vendor_only_mutation(tmp_path):
             cwd=project,
             capture_output=True,
             text=True,
-            check=True,
+            check=False,
         )
+        assert result.returncode == 0, result.stderr
         fingerprint = result.stdout.strip()
         assert len(fingerprint) == 64
         int(fingerprint, 16)
