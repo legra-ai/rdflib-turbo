@@ -62,11 +62,12 @@ def test_views_copies_and_transactions_inherit_owner_policy():
 
 def test_persistent_handles_retain_policy_metadata_after_close(tmp_path):
     path = tmp_path / "policy-store"
+    identifier = URIRef("urn:owner:persistent")
     with Store(path, conformance=CURRENT) as owner:
-        Graph(store=owner).add(ROW)
+        Graph(store=owner, identifier=identifier).add(ROW)
     assert owner.conformance.requested == CURRENT
     with Store(path, conformance="current") as reopened:
-        assert list(Graph(store=reopened)) == [ROW]
+        assert list(Graph(store=reopened, identifier=identifier)) == [ROW]
         assert reopened.conformance.requested == "current"
 
 
