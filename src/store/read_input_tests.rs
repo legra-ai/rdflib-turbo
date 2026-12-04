@@ -10,7 +10,7 @@ use super::{NativeStore, term_output::NativeTermFactories};
 fn native_read_filter_binding_does_not_copy_large_input_lexical() {
     Python::initialize();
     Python::attach(|py| {
-        let native = NativeStore::new(py, None).unwrap();
+        let native = NativeStore::new(py, None, "current").unwrap();
         // bounded: one deliberately large input field; setup is outside allocation accounting.
         let value = "x".repeat(4 * 1024 * 1024);
         native
@@ -71,7 +71,7 @@ fn native_read_filter_binding_does_not_copy_large_input_lexical() {
 fn native_boolean_membership_avoids_result_rows() {
     Python::initialize();
     Python::attach(|py| {
-        let native = NativeStore::new(py, None).unwrap();
+        let native = NativeStore::new(py, None, "current").unwrap();
         // bounded: one large field tests input borrowing; all setup precedes accounting.
         let value = "x".repeat(4 * 1024 * 1024);
         native
@@ -118,7 +118,7 @@ fn native_boolean_membership_avoids_result_rows() {
 fn native_raw_membership_avoids_rows_and_lexical_copies() {
     Python::initialize();
     Python::attach(|py| {
-        let native = NativeStore::new(py, None).unwrap();
+        let native = NativeStore::new(py, None, "current").unwrap();
         // bounded: one deliberately large URI; every Python input is prebuilt outside accounting.
         let value = "x".repeat(4 * 1024 * 1024);
         native

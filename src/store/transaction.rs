@@ -18,6 +18,21 @@ pub(crate) struct NativeTransaction {
 
 #[pymethods]
 impl NativeTransaction {
+    #[getter]
+    fn conformance(&self) -> crate::conformance::ConformanceInfo {
+        self.session.policy().info()
+    }
+
+    fn require_conformance(&self, py: Python<'_>, conformance: &Bound<'_, PyAny>) -> PyResult<()> {
+        let result: PyResult<()> = (|| {
+            let source = conformance.cast::<pyo3::types::PyString>()?;
+            self.session.policy().require(source.to_str()?)
+        })();
+        if result.is_err() {
+            py.detach(|| self.session.finish(false)).map_err(error)?;
+        }
+        result
+    }
     fn insert_terms(
         &self,
         py: Python<'_>,
@@ -39,7 +54,7 @@ impl NativeTransaction {
     #[pyo3(signature = (graph=None))]
     fn fork_graph(&self, py: Python<'_>, graph: Option<String>) -> PyResult<super::NativeStore> {
         py.detach(|| self.session.execute(Operation::ForkGraph(graph)))
-            .map(super::NativeStore::from_copy_reply)
+            .map(|reply| super::NativeStore::from_copy_reply(reply, self.session.policy()))
             .map_err(error)
     }
 

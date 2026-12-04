@@ -1,5 +1,6 @@
 //! The revisioned dataset state owned by one native dataset.
 use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 
 use oxigraph::model::*;
 
@@ -11,22 +12,37 @@ pub(crate) struct DatasetState {
     pub(crate) data: GeneralizedDataset,
     pub(crate) namespaces: Vec<(String, String)>,
     pub(crate) revision: u64,
+    pub(crate) policy: Arc<crate::conformance::Policy>,
 }
 
 impl DatasetState {
+    #[cfg(test)]
     pub(crate) fn new(
         data: impl Into<GeneralizedDataset>,
         namespaces: Vec<(String, String)>,
+    ) -> Self {
+        Self::new_with_policy(data, namespaces, Arc::default())
+    }
+
+    pub(crate) fn new_with_policy(
+        data: impl Into<GeneralizedDataset>,
+        namespaces: Vec<(String, String)>,
+        policy: Arc<crate::conformance::Policy>,
     ) -> Self {
         Self {
             data: data.into(),
             namespaces,
             revision: 0,
+            policy,
         }
     }
 
     pub(crate) fn copy_owner(&self) -> Self {
-        Self::new(self.data.clone(), self.namespaces.clone())
+        Self::new_with_policy(
+            self.data.clone(),
+            self.namespaces.clone(),
+            self.policy.clone(),
+        )
     }
 
     pub(crate) fn next_revision(&self) -> Result<u64> {

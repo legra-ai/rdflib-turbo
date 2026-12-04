@@ -13,13 +13,24 @@ use super::session::Control;
 use crate::Result;
 
 impl NativeStore {
+    #[cfg(test)]
     pub(super) fn from_store(store: Store) -> Self {
+        Self::from_store_with_policy(store, Arc::default())
+    }
+
+    pub(super) fn from_store_with_policy(
+        store: Store,
+        policy: Arc<crate::conformance::Policy>,
+    ) -> Self {
         Self {
-            control: Arc::new(Mutex::new(Control::new(store))),
+            control: Arc::new(Mutex::new(Control::with_policy(store, policy))),
         }
     }
 
-    pub(super) fn open(path: Option<String>) -> Result<Self> {
+    pub(super) fn open_with_policy(
+        path: Option<String>,
+        policy: Arc<crate::conformance::Policy>,
+    ) -> Result<Self> {
         let store = match path {
             None => Store::new().map_err(runtime)?,
             Some(path) => {
@@ -36,12 +47,12 @@ impl NativeStore {
                 }
             }
         };
-        Ok(Self::from_store(store))
+        Ok(Self::from_store_with_policy(store, policy))
     }
 
-    pub(super) fn from_copy_reply(reply: Reply) -> Self {
+    pub(super) fn from_copy_reply(reply: Reply, policy: Arc<crate::conformance::Policy>) -> Self {
         match reply {
-            Reply::Store(store) => Self::from_store(store),
+            Reply::Store(store) => Self::from_store_with_policy(store, policy),
             _ => unreachable!("native fork reply type"),
         }
     }

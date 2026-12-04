@@ -17,6 +17,10 @@ pub(crate) struct NativeStore {
 }
 
 impl NativeStore {
+    pub(super) fn policy(&self) -> crate::Result<Arc<crate::conformance::Policy>> {
+        Ok(lock(&self.control)?.policy.clone())
+    }
+
     pub(super) fn snapshot(&self) -> crate::Result<Store> {
         lock(&self.control)?.read()
     }

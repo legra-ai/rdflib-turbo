@@ -21,9 +21,9 @@ assert not target.available
 assert target.policy_id is None
 ```
 
-This is the registry/inspection portion of ADR 0085. The `conformance=` keyword
-has not yet been propagated to graph/store construction, inference, queries or
-the SHACL/OWL facades. Inspection does not change their existing semantics.
+This delivers the registry and native-owner portion of ADR 0085. Inference,
+query, compiled-shape and SHACL/OWL facade operation selectors still require
+their own integration. Inspection does not change existing execution semantics.
 Only `current` resolves in this slice: it identifies existing behaviour and
 does not certify exact reference or complete standards conformance.
 
@@ -50,5 +50,39 @@ the differential evidence and dependency-cohort checks in ADR 0085.
 `policy_id` is a semantic-policy component for the current provider version and
 relevant build features. It does not replace owner identity, engine-source
 identity, query/namespace inputs or dataset revision in execution cache keys.
-Owner propagation and cache separation still require their own integration
+Operation propagation and cache separation still require their own integration
 before the configuration API is complete.
+
+## Immutable owner selection
+
+`Store`, `Graph`, `Dataset` (also exported as `StoreDataset`) and the low-level
+`NativeStore`/`NativeDataset` constructors accept `conformance=`. The provider
+resolves it before allocating or opening storage. An unavailable request cannot
+create a persistent store directory. Explicit `Dataset.from_rdflib(...,
+conformance=...)` and `NativeStore.from_records(..., conformance=...)` resolve
+before consuming input records.
+
+```python
+from rdflib_turbo import Dataset, Store
+
+owner = Store(conformance="current")
+dataset = Dataset(store=owner)
+assert dataset.conformance.policy_id == owner.conformance.policy_id
+assert dataset.copy().conformance.policy_id == owner.conformance.policy_id
+```
+
+The read-only `.conformance` property returns the native owner's inspection
+snapshot. Graph views, transactions and explicit copies retain that policy,
+including the original request spelling for diagnostics. Opening a view with an
+explicit selection checks it against the existing owner; it cannot replace the
+owner's policy. Omitting the selection on a view inherits its owner, while a new
+owner defaults to `current`. Passing `None` explicitly is a type error.
+
+A failed selection on an active transaction aborts its staged work, even if the
+caller catches the selection exception. Its subsequent operations fail as closed.
+Closed handles retain their immutable policy metadata for inspection.
+
+Only `current` remains available. This owner integration neither activates a
+standards profile nor completes operation, compiled-query/shape, cache, result
+or companion-package propagation. Those gates must pass before another profile
+can become available.

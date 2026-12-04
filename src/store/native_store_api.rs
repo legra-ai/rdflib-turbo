@@ -54,13 +54,16 @@ impl NativeStore {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (records, declared_graphs, inputs, *, conformance="current"))]
     fn from_records(
         py: Python<'_>,
         records: &Bound<'_, PyAny>,
         declared_graphs: &Bound<'_, PyAny>,
         inputs: Py<input_terms::NativeInputTerms>,
+        conformance: &str,
     ) -> PyResult<Self> {
-        import::from_records(py, records, declared_graphs, inputs.bind(py).get())
+        let policy = Arc::new(crate::conformance::Policy::resolve(conformance)?);
+        import::from_records(py, records, declared_graphs, inputs.bind(py).get(), policy)
     }
 
     #[pyo3(signature = (advanced, numeric_booleans, namespaces, graph, *, _policy, conditional_shapes=false))]
@@ -190,9 +193,20 @@ impl NativeStore {
     }
 
     #[new]
-    #[pyo3(signature = (path=None))]
-    pub(super) fn new(py: Python<'_>, path: Option<String>) -> PyResult<Self> {
-        py.detach(|| Self::open(path)).map_err(error)
+    #[pyo3(signature = (path=None, *, conformance="current"))]
+    pub(super) fn new(py: Python<'_>, path: Option<String>, conformance: &str) -> PyResult<Self> {
+        let policy = Arc::new(crate::conformance::Policy::resolve(conformance)?);
+        py.detach(|| Self::open_with_policy(path, policy))
+            .map_err(error)
+    }
+
+    #[getter]
+    fn conformance(&self) -> PyResult<crate::conformance::ConformanceInfo> {
+        Ok(self.policy().map_err(error)?.info())
+    }
+
+    fn require_conformance(&self, conformance: &str) -> PyResult<()> {
+        self.policy().map_err(error)?.require(conformance)
     }
 
     #[pyo3(signature = (graph=None))]
@@ -200,9 +214,10 @@ impl NativeStore {
         py.detach(|| {
             let graph = graph.as_deref().map(pattern::graph).transpose()?;
             let store = self.snapshot()?;
-            fork::copy_graph(&shacl_read::CommittedGraph(store.read_snapshot()), graph)
+            let copied =
+                fork::copy_graph(&shacl_read::CommittedGraph(store.read_snapshot()), graph)?;
+            Ok(Self::from_store_with_policy(copied, self.policy()?))
         })
-        .map(Self::from_store)
         .map_err(error)
     }
 

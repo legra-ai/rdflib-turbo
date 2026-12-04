@@ -7,6 +7,11 @@ from .store import Store
 
 class GraphOwnership:
     @property
+    def conformance(self):
+        """The immutable policy inherited from this graph's physical owner."""
+        return self.store.backend.conformance
+
+    @property
     def last_inference(self):
         """The owner's latest successful invocation; provisional in a transaction."""
         return self.store.backend._last_inference

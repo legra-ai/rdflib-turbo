@@ -4,6 +4,7 @@
 //! blank-node labelling runs afterwards, so an exhausted work budget is a
 //! read failure that never aborts the caller's transaction.
 use pyo3::prelude::*;
+use std::sync::Arc;
 
 use super::native_store::NativeStore;
 use super::operations::{Operation, Reply};
@@ -65,12 +66,16 @@ struct Parsed {
 }
 
 impl Parsed {
-    fn finish(self, form: &CanonicalForm) -> Result<Canonical> {
+    fn finish(
+        self,
+        form: &CanonicalForm,
+        policy: Arc<crate::conformance::Policy>,
+    ) -> Result<Canonical> {
         match self.output {
             CanonicalOutput::NQuads => form.render(self.request).map(Canonical::NQuads),
             CanonicalOutput::Store => form
                 .store(self.request)
-                .map(|store| Canonical::Store(NativeStore::from_store(store))),
+                .map(|store| Canonical::Store(NativeStore::from_store_with_policy(store, policy))),
         }
     }
 }
@@ -114,7 +119,7 @@ impl<'a> CanonicalCall<'a> {
         let quads =
             snapshot.generalized_quads_for_pattern(None, None, None, parsed.scope.pattern());
         let form = CanonicalForm::collect(quads, &parsed.scope, parsed.request.identity())?;
-        parsed.finish(&form)
+        parsed.finish(&form, store.policy()?)
     }
 
     pub(super) fn on_transaction(self, session: &Session) -> Result<Canonical> {
@@ -127,7 +132,7 @@ impl<'a> CanonicalCall<'a> {
         };
         let operation = Operation::CanonicalForm(parsed.scope.clone(), parsed.request.identity());
         match session.execute(operation)? {
-            Reply::Canonical(form) => parsed.finish(&form),
+            Reply::Canonical(form) => parsed.finish(&form, session.policy()),
             _ => unreachable!("native transaction canonical reply type"),
         }
     }

@@ -13,13 +13,20 @@ use super::operations::{Operation, Reply};
 pub(super) struct Control {
     pub store: Option<Store>,
     active_writer: bool,
+    pub policy: Arc<crate::conformance::Policy>,
 }
 
 impl Control {
+    #[cfg(test)]
     pub fn new(store: Store) -> Self {
+        Self::with_policy(store, Arc::default())
+    }
+
+    pub fn with_policy(store: Store, policy: Arc<crate::conformance::Policy>) -> Self {
         Self {
             store: Some(store),
             active_writer: false,
+            policy,
         }
     }
 
@@ -111,7 +118,7 @@ impl Drop for Connection {
     }
 }
 
-pub(super) struct Session(Mutex<Connection>);
+pub(super) struct Session(Mutex<Connection>, Arc<crate::conformance::Policy>);
 
 fn reserve_writer(control: &Arc<Mutex<Control>>) -> Result<(Store, WriterPermit)> {
     let store = {
@@ -127,6 +134,9 @@ fn reserve_writer(control: &Arc<Mutex<Control>>) -> Result<(Store, WriterPermit)
 }
 
 impl Session {
+    pub(super) fn policy(&self) -> Arc<crate::conformance::Policy> {
+        self.1.clone()
+    }
     pub fn prepare_changes(&self) -> Result<()> {
         lock(&self.0)?.call(Command::PrepareChanges).map(|_| ())
     }
@@ -181,6 +191,7 @@ impl Session {
     }
 
     pub fn start(control: Arc<Mutex<Control>>) -> Result<Self> {
+        let policy = lock(&control)?.policy.clone();
         let (store, permit) = reserve_writer(&control)?;
         // bounded: rendezvous channels retain at most the current command/response.
         let (sender, receiver) = mpsc::sync_channel(0);
@@ -206,10 +217,13 @@ impl Session {
                 }
             })
             .map_err(|e| Error::Runtime(e.to_string()))?;
-        let session = Self(Mutex::new(Connection {
-            sender: Some(sender),
-            worker: Some(worker),
-        }));
+        let session = Self(
+            Mutex::new(Connection {
+                sender: Some(sender),
+                worker: Some(worker),
+            }),
+            policy,
+        );
         started.recv().map_err(|_| failed())??;
         Ok(session)
     }

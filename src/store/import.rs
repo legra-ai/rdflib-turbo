@@ -2,6 +2,7 @@
 use oxigraph::model::{GeneralizedQuadRef, GraphNameRef};
 use oxigraph::store::Transaction;
 use pyo3::prelude::*;
+use std::sync::Arc;
 
 use super::NativeStore;
 use super::input_terms::{NativeInputTerms, PinnedPattern, PinnedTerm};
@@ -57,8 +58,11 @@ pub(super) fn from_records(
     records: &Bound<'_, PyAny>,
     declared_graphs: &Bound<'_, PyAny>,
     inputs: &NativeInputTerms,
+    policy: Arc<crate::conformance::Policy>,
 ) -> PyResult<NativeStore> {
-    let owner = py.detach(|| NativeStore::open(None)).map_err(error)?;
+    let owner = py
+        .detach(|| NativeStore::open_with_policy(None, policy))
+        .map_err(error)?;
     let session = py
         .detach(|| Session::start(owner.control.clone()))
         .map_err(error)?;

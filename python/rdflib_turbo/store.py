@@ -116,8 +116,8 @@ class Store(InferenceOperations):
     the base dataset. Optional transaction shapes gate the atomic commit.
     """
 
-    def __init__(self, path=None):
-        self._native = NativeStore(None if path is None else fspath(path))
+    def __init__(self, path=None, *, conformance="current"):
+        self._native = NativeStore(None if path is None else fspath(path), conformance=conformance)
         self._last_inference = None
 
     @contextmanager
