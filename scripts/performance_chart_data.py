@@ -46,26 +46,51 @@ def table(readme, heading):
 
 def load(root: Path):
     readme = (root / "README.md").read_text(encoding="utf-8")
-    _, pipeline, date = table(readme, "Load, infer and validate")
-    labels = tuple(row[0].replace(" → ", " →\n") for row in pipeline)
+    evidence = json.loads((root / "docs/benchmarks/published-trio-2026-12-04.json").read_text())
+    pipeline = [row for row in evidence["rows"] if row["contract"] == "pipeline"]
+    modes = {"pipeline_rdfs": "RDFS", "pipeline_owlrl": "OWL-RL"}
+    labels = tuple(f"{modes[row['case']]} · {row['nodes']:,} nodes" for row in pipeline)
     plots = []
-    for metric, unit, columns in (("time", "seconds", (1, 2)), ("memory", "MiB", (4, 5))):
+    for metric, unit, field, divisor, caption in (
+        (
+            "time",
+            "milliseconds",
+            "median_ns",
+            1e6,
+            "Elapsed time to load RDF, infer facts and check SHACL shapes.",
+        ),
+        (
+            "cpu",
+            "CPU milliseconds",
+            "median_cpu_ns",
+            1e6,
+            "CPU time across all process threads for the same operation.",
+        ),
+        (
+            "memory",
+            "MiB",
+            "median_peak_rss_bytes",
+            2**20,
+            "Whole-process peak memory, including imports and retained results.",
+        ),
+    ):
         plots.append(
             Plot(
                 f"pipeline-{metric}",
-                f"Load → infer → validate — {metric}",
-                "Time to load RDF, infer facts and check SHACL shapes."
-                if metric == "time"
-                else "Whole-process peak memory, including imports and retained results.",
+                "Load → infer → validate — "
+                + {"time": "elapsed time", "cpu": "CPU time", "memory": "peak memory"}[metric],
+                caption,
                 unit,
                 labels,
                 tuple(
-                    (name, tuple(positive(row[column]) for row in pipeline))
-                    for name, column in zip(
-                        ("Original Python packages", "Turbo packages"), columns, strict=True
+                    (name, tuple(positive(row["values"][arm][field]) / divisor for row in pipeline))
+                    for name, arm in zip(
+                        ("Original Python packages", "Turbo packages"),
+                        ("python-reference", "published-trio"),
+                        strict=True,
                     )
                 ),
-                date,
+                evidence["date"].split("T", 1)[0],
             )
         )
     header, iso, date = table(readme, "Graph isomorphism")

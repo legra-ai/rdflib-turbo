@@ -12,22 +12,44 @@
 
 ### Load, infer and validate
 
-**35.8× faster with RDFS and 11.8× faster with OWL-RL on this 10,000-node synthetic fixture**, using less peak memory.
+**7.1×–29.9× faster across these six synthetic workloads**, using the published packages below.
 
 Each run loads RDF, infers additional facts using RDFS or OWL-RL rules, then
 checks the result against SHACL shapes. The turbo packages reuse the same
 in-memory dataset across all three steps.
 
-| Workflow | Original packages (s) | Turbo packages (s) | Speedup | Original peak (MiB) | Turbo peak (MiB) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Load → RDFS inference → SHACL validation | 15.889 | 0.444 | **35.8×** | 139.7 | **126.7** |
-| Load → OWL-RL inference → SHACL validation | 11.104 | 0.940 | **11.8×** | 151.2 | **123.4** |
+| Workflow | Python (s) | Turbo (s) | Speedup | Python peak (MiB) | Turbo peak (MiB) | Python CPU (s) | Turbo CPU (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| RDFS · 100 nodes | 0.058 | 0.008 | **7.3×** | 61.46 | 83.34 | 0.058 | 0.008 |
+| OWL-RL · 100 nodes | 0.136 | 0.017 | **7.8×** | 61.64 | 84.57 | 0.136 | 0.017 |
+| RDFS · 1,000 nodes | 0.592 | 0.051 | **11.5×** | 66.97 | 86.92 | 0.592 | 0.051 |
+| OWL-RL · 1,000 nodes | 0.929 | 0.105 | **8.9×** | 68.11 | 88.19 | 0.929 | 0.105 |
+| RDFS · 10,000 nodes | 16.383 | 0.547 | **29.9×** | 133.12 | 127.53 | 16.377 | 0.547 |
+| OWL-RL · 10,000 nodes | 9.228 | 1.302 | **7.1×** | 142.30 | 119.67 | 9.226 | 1.302 |
 
-Complete scoped and generalized closures, report graphs and report text matched. Peak memory was **9.3% lower for RDFS** and **18.4% lower for OWL-RL**.
+Closures, including generalized RDF facts, report graphs and report text matched
+for all six cases. Turbo uses **more peak memory on small inputs** (100 and
+1,000 nodes). At 10,000 nodes it uses **4.2% less for RDFS** and **15.9% less for
+OWL-RL**. These finite fixtures do not establish universal speedups or full API parity.
 
-Measured **3 November 2026** on Apple M3 Max / macOS arm64, CPython **3.13.16**, uv **0.13.5**. Originals: **RDFLib 7.6.0 / OWL-RL 7.6.2 / pySHACL 0.40.2**, without optional native adapters. Turbo: published **rdflib-turbo 0.2.0a33 / owlrl-turbo 0.2.0a1**, with pyshacl-turbo code from [#137](https://github.com/legra-ai/pyshacl-turbo/pull/137), tested at [9be3f03](https://github.com/legra-ai/pyshacl-turbo/commit/9be3f032acc79763f4614733d78ec1add7ac5e5a). That facade wheel was an unpublished build, not the public 0.8.0 release.
+Measured **4 December 2026**, Ubuntu 24.04 x86-64 / Intel Xeon 6975P-C (4 vCPUs),
+CPython **3.15.2**, uv **0.13.7**. Originals: **RDFLib 7.6.0 / OWL-RL 7.6.2 /
+pySHACL 0.40.2**. Turbo: **rdflib-turbo 0.2.0a55 / owlrl-turbo 0.2.0a2 /
+pyshacl-turbo 0.10.15**. Both arms install registry wheels in isolated uv projects.
 
-Medians use five alternating fresh-process pairs after an untimed warmup; peak RSS uses seven separate cold processes per arm. Times include data parsing, inference and public validation/report construction; imports and SHAPES preparation are outside timing. Memory includes the whole process and retained results, before correctness encoding. These finite fixture results do not establish universal speedups or full drop-in parity. See [all samples, output fingerprints and exact artifact identities](https://github.com/legra-ai/pyshacl-turbo/blob/dfb8d5d3a069b852be121b30e42fdbd041c10da9/benchmarks/shared-dataset-macos-2026-11-03.json) and the [pipeline harness](https://github.com/legra-ai/pyshacl-turbo/blob/9be3f032acc79763f4614733d78ec1add7ac5e5a/benchmarks/companions.py).
+Times are medians of seven retained calls after one warmup in a fresh worker per
+case and arm. They include data parsing, inference and public validation/report
+construction; imports and shapes parsing are outside timing. CPU time covers all
+process threads. Peak RSS is the median of three separate cold processes, including
+imports and retained results, captured before correctness encoding.
+
+Eight supplementary literal-inference API cases report differences in return
+values, containers or contexts; they have **no full-output speedup claim**.
+See [all samples and comparisons](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/benchmarks/published-trio-2026-12-04.json),
+[the original compressed artifact, including complete outputs and locks](https://github.com/legra-ai/rdflib-turbo/raw/refs/heads/main/docs/parity-evidence/published-trio-2026-12-04.zip),
+[the measured run](https://github.com/legra-ai/pyshacl-turbo/actions/runs/47277294327)
+and [the exact harness](https://github.com/legra-ai/pyshacl-turbo/blob/32fe86ac5d83350e9a394d49cf1ee4ed3fe545d9/benchmarks/companions.py).
+
 
 ### Matched public Graph pipeline
 
