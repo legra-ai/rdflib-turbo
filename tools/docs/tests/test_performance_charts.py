@@ -88,7 +88,11 @@ def test_light_and_dark_svg_exports_retain_text_and_source_receipts(tmp_path):
             ), "SVGs must not carry external references, including inert RDF metadata"
     receipt = json.loads((tmp_path / "chart-data.json").read_text())
     assert len(receipt["plots"]) == len(plots)
-    assert set(receipt["sources"]) == {"README.md", "docs/benchmarks/nt-2026-10-23.json"}
+    assert set(receipt["sources"]) == {
+        "README.md",
+        "docs/benchmarks/nt-2026-10-23.json",
+        "docs/benchmarks/published-trio-2026-12-04.json",
+    }
 
 
 def test_long_candidate_legend_does_not_overlap_the_axis_label(tmp_path, monkeypatch):

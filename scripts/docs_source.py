@@ -21,6 +21,10 @@ SECTIONS = (
 CHARTS = {
     "Load, infer and validate": (
         ("pipeline-time", "Time to load RDF, infer facts and validate SHACL; lower is better"),
+        (
+            "pipeline-cpu",
+            "CPU time across all process threads for loading, inference and validation",
+        ),
         ("pipeline-memory", "Peak memory while loading, inferring and validating; lower is better"),
     ),
     "Graph isomorphism": (

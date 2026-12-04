@@ -14,7 +14,11 @@ import matplotlib.pyplot as plt
 from performance_chart_data import load
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ("README.md", "docs/benchmarks/nt-2026-10-23.json")
+SOURCES = (
+    "README.md",
+    "docs/benchmarks/nt-2026-10-23.json",
+    "docs/benchmarks/published-trio-2026-12-04.json",
+)
 
 
 def draw_axis(ax, plot, palette, foreground, index=None):
@@ -89,7 +93,7 @@ def render(plots, output, root):
         with plt.rc_context(style):
             for plot in plots:
                 panels = len(plot.labels) if plot.facets else 1
-                height = 2.4 * panels + 1.5 if plot.facets else 4.6
+                height = 2.4 * panels + 1.5 if plot.facets else max(4.6, len(plot.labels) * 0.6 + 2)
                 fig, axes = plt.subplots(panels, 1, figsize=(10, height), squeeze=False)
                 fig.suptitle(plot.title, x=0.03, y=0.98, ha="left", fontsize=17, weight="bold")
                 fig.text(0.03, 0.93, plot.subtitle, va="top", fontsize=9)
@@ -131,7 +135,7 @@ def render(plots, output, root):
             name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in SOURCES
         },
         "plots": [asdict(plot) for plot in plots],
-        "note": "Recorded measurements; not a new benchmark or a latest-release performance claim.",
+        "note": "Each plot retains its measured versions and provenance; historical results are separate from the published trio run.",
     }
     (output / "chart-data.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
