@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.7"
       - name: Assemble public documentation sources
@@ -36,7 +36,7 @@ jobs:
         run: |
           uv run --project tools/docs --locked pytest -q tools/docs/tests || exit "$?"
           uv run --project tools/docs --locked python scripts/performance_charts.py --output "$RUNNER_TEMP/docs-source/assets/performance" || exit "$?"
-      - uses: EKGF/grapharch@4963a381697b4a27afe0eda0b93b70f9139cbc03 # v0.2.49
+      - uses: EKGF/grapharch@84e1a6341f6a1dfb0b9055a5860f3e7f451e82c7 # v0.2.51
         with:
           mode: install
       - name: Render and validate documentation
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.7"
       - name: Select the latest successful measured package snapshot
