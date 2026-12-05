@@ -98,3 +98,14 @@ def test_home_links_each_companion_project_to_its_documentation(tmp_path):
     home = (output / "README.md").read_text()
     for name in ("rdflib-turbo", "owlrl-turbo", "pyshacl-turbo"):
         assert re.search(rf"\[{name}\]\(https://[^)]+\)", home), name
+
+
+def test_architecture_image_is_pinned_to_the_documentation_checkout(tmp_path):
+    output = tmp_path / "source"
+    module("docs_source").build(output)
+    storage = (output / "storage.md").read_text()
+    assert "(assets/architecture.svg)" in storage
+    assert "raw.githubusercontent.com" not in storage
+    assert (output / "assets/architecture.svg").read_bytes() == (
+        ROOT / "crates/engine/src/architecture.svg"
+    ).read_bytes()
