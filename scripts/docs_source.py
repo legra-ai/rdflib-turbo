@@ -67,6 +67,8 @@ def rewrite_links(text, original):
         path, separator, fragment = destination.partition("#")
         resolved = (original.parent / path).resolve()
         relative = resolved.relative_to(ROOT).as_posix()
+        if match[1].startswith("![") and relative.startswith("docs/assets/fletcher/"):
+            return f"{match[1]}({relative.removeprefix('docs/')})"
         target = REPOSITORY + relative + (separator + fragment if separator else "")
         return f"{match[1]}({target})"
 
@@ -177,6 +179,7 @@ Historical audits name their original versions; they do not certify the current 
     # Retain real package/license metadata rather than maintaining a second theme profile.
     for filename in ("pyproject.toml", "LICENSE-MIT", "LICENSE-APACHE"):
         shutil.copyfile(ROOT / filename, output / filename)
+    shutil.copytree(ROOT / "docs/assets/fletcher", output / "assets/fletcher")
 
 
 if __name__ == "__main__":
