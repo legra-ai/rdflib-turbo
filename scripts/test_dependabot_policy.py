@@ -5,6 +5,13 @@ from pathlib import Path
 
 
 class DependabotPolicyTests(unittest.TestCase):
+    def test_no_second_dependabot_merger(self):
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        self.assertFalse(
+            (workflows / "dependabot-auto-merge.yml").exists(),
+            "Dependabot must have exactly one tested-head merger",
+        )
+
     def test_dedicated_merge_identity(self):
         root = Path(__file__).resolve().parents[1]
         path = root / ".github/workflows/dependabot-merge.yml"
