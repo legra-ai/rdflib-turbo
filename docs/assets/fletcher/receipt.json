@@ -1,0 +1,258 @@
+{
+  "renderer": "Typst 0.15.1 / Fletcher 0.6.0",
+  "font": "SF NS",
+  "font_sha256": "44890958f3e0b997028121ed7c7a789f3f5cce227c7a93ce8f86ec0db26da571",
+  "font_note": "Matches macOS system-ui; other operating systems select different website fonts.",
+  "plots": [
+    {
+      "slug": "pipeline-time",
+      "title": "Load \u2192 infer \u2192 validate \u2014 elapsed time",
+      "subtitle": "Elapsed time to load RDF, infer facts and check SHACL shapes.",
+      "unit": "milliseconds",
+      "labels": [
+        "RDFS \u00b7 100 nodes",
+        "OWL-RL \u00b7 100 nodes",
+        "RDFS \u00b7 1,000 nodes",
+        "OWL-RL \u00b7 1,000 nodes",
+        "RDFS \u00b7 10,000 nodes",
+        "OWL-RL \u00b7 10,000 nodes"
+      ],
+      "series": [
+        [
+          "Original Python packages",
+          [
+            58.348793,
+            136.151299,
+            591.619311,
+            929.445216,
+            16382.569118,
+            9228.433927
+          ]
+        ],
+        [
+          "Turbo packages",
+          [
+            7.967031,
+            17.423203,
+            51.412172,
+            104.882675,
+            547.260342,
+            1302.408735
+          ]
+        ]
+      ],
+      "measured_on": "2026-12-04",
+      "facets": false
+    },
+    {
+      "slug": "pipeline-cpu",
+      "title": "Load \u2192 infer \u2192 validate \u2014 CPU time",
+      "subtitle": "CPU time across all process threads for the same operation.",
+      "unit": "CPU milliseconds",
+      "labels": [
+        "RDFS \u00b7 100 nodes",
+        "OWL-RL \u00b7 100 nodes",
+        "RDFS \u00b7 1,000 nodes",
+        "OWL-RL \u00b7 1,000 nodes",
+        "RDFS \u00b7 10,000 nodes",
+        "OWL-RL \u00b7 10,000 nodes"
+      ],
+      "series": [
+        [
+          "Original Python packages",
+          [
+            58.344381,
+            136.148833,
+            591.58801,
+            929.394763,
+            16377.424121,
+            9226.236321
+          ]
+        ],
+        [
+          "Turbo packages",
+          [
+            7.516382,
+            17.110392,
+            50.905971,
+            104.743448,
+            546.634673,
+            1301.745391
+          ]
+        ]
+      ],
+      "measured_on": "2026-12-04",
+      "facets": false
+    },
+    {
+      "slug": "pipeline-memory",
+      "title": "Load \u2192 infer \u2192 validate \u2014 peak memory",
+      "subtitle": "Whole-process peak memory, including imports and retained results.",
+      "unit": "MiB",
+      "labels": [
+        "RDFS \u00b7 100 nodes",
+        "OWL-RL \u00b7 100 nodes",
+        "RDFS \u00b7 1,000 nodes",
+        "OWL-RL \u00b7 1,000 nodes",
+        "RDFS \u00b7 10,000 nodes",
+        "OWL-RL \u00b7 10,000 nodes"
+      ],
+      "series": [
+        [
+          "Original Python packages",
+          [
+            61.4609375,
+            61.63671875,
+            66.97265625,
+            68.11328125,
+            133.1171875,
+            142.3046875
+          ]
+        ],
+        [
+          "Turbo packages",
+          [
+            83.34375,
+            84.56640625,
+            86.91796875,
+            88.19140625,
+            127.52734375,
+            119.66796875
+          ]
+        ]
+      ],
+      "measured_on": "2026-12-04",
+      "facets": false
+    },
+    {
+      "slug": "isomorphism",
+      "title": "Graph isomorphism",
+      "subtitle": "Time to compare equivalent graphs; each case has its own linear axis.",
+      "unit": "milliseconds",
+      "labels": [
+        "300 blank-node records",
+        "20 RDF lists of 25 cells",
+        "3 unanchored 4-node rings",
+        "Ground triples only"
+      ],
+      "series": [
+        [
+          "RDFLib 7.6.0",
+          [
+            1369.79,
+            2761.03,
+            65.13,
+            146.81
+          ]
+        ],
+        [
+          "Turbo local build",
+          [
+            3.92,
+            5.06,
+            0.32,
+            82.06
+          ]
+        ]
+      ],
+      "measured_on": "28 November 2026",
+      "facets": true
+    },
+    {
+      "slug": "serialization-time",
+      "title": "N-Triples serialization \u2014 time",
+      "subtitle": "100,000 triples; original, earlier turbo release and candidate build.",
+      "unit": "milliseconds",
+      "labels": [
+        "Text (str)",
+        "UTF-8 bytes"
+      ],
+      "series": [
+        [
+          "rdflib 7.6.0",
+          [
+            484.2113125,
+            505.739625
+          ]
+        ],
+        [
+          "rdflib-turbo 0.2.0a14",
+          [
+            651.830583,
+            680.7542915
+          ]
+        ],
+        [
+          "rdflib-turbo 0.2.0a15 unreleased candidate",
+          [
+            110.137792,
+            104.2075625
+          ]
+        ]
+      ],
+      "measured_on": "2026-10-23",
+      "facets": false
+    },
+    {
+      "slug": "serialization-memory",
+      "title": "N-Triples serialization \u2014 memory",
+      "subtitle": "100,000 triples; original, earlier turbo release and candidate build.",
+      "unit": "MB (decimal)",
+      "labels": [
+        "Text (str)",
+        "UTF-8 bytes"
+      ],
+      "series": [
+        [
+          "rdflib 7.6.0",
+          [
+            339.091456,
+            301.21984
+          ]
+        ],
+        [
+          "rdflib-turbo 0.2.0a14",
+          [
+            294.445056,
+            262.561792
+          ]
+        ],
+        [
+          "rdflib-turbo 0.2.0a15 unreleased candidate",
+          [
+            290.586624,
+            257.277952
+          ]
+        ]
+      ],
+      "measured_on": "2026-10-23",
+      "facets": false
+    }
+  ],
+  "files": {
+    "pipeline-time-light.typ": "4954c02defe87b30bc2862c07b246130a0384445834b77aaf5af20cbddbf6734",
+    "pipeline-time-light.svg": "f0870116b2e61b2e0c19beca45e6773cfa81cdeded2235bfe7c84e2a2050beaa",
+    "pipeline-time-dark.typ": "63579896399df2c7bdf130431dcd200adafe07e5a75b15e6f56ed3d277978d3e",
+    "pipeline-time-dark.svg": "4238c32ffee45a33ab158531986b216759bb4c126fd262c5be35e35d811fc62f",
+    "pipeline-cpu-light.typ": "eefb8452add1862f0b9b4e088225e4c7e8b3b5093b53b753821bc54062431f67",
+    "pipeline-cpu-light.svg": "7ba2df2290719d3a69ae5525703445fa7695da77101b87c4ca61a6e8c2471f00",
+    "pipeline-cpu-dark.typ": "47e2281fede913178ca3cf3362e80d22f1811d058ca9129682fda1d6905232a2",
+    "pipeline-cpu-dark.svg": "76b983d502037370a4695d24d7919dbe6cea48e9b816145929827eaf8f923bd6",
+    "pipeline-memory-light.typ": "bfdf68b132c54c73d0f42ef3cb3b89f26e289bad9681adcb1c26b7418f1905b5",
+    "pipeline-memory-light.svg": "eeb24d5484569ae86083f7db912bf9048a3a319fc2eb214b1f3396f992aafd87",
+    "pipeline-memory-dark.typ": "f73551fb32c4cec75bb65cefcfc34d2d3133917b14f30ac1f87840421092b42f",
+    "pipeline-memory-dark.svg": "22f4a3166ed13c9b70b89c3a08f8a30e382673e6beafdbd70758353c295b9171",
+    "isomorphism-light.typ": "c422e2e7eb9fcfeadabcba15d7c180acba7b83c8bd6246ed68adcc646beefa83",
+    "isomorphism-light.svg": "32ab6b7d3bebbdc3787e61ac30cbd80a6dc3f6b081940441a7245a70d9205a42",
+    "isomorphism-dark.typ": "0b9a5fb1b258017b8a46d01fc3d0181285c2214d6a88f6c4888faec8eb3e1b64",
+    "isomorphism-dark.svg": "c94d698f2e7ec46c0515baf4c5cb8f2a248b69093da49f9169fee5744074552c",
+    "serialization-time-light.typ": "a98b46998a9da1d5cc366123d387c878bb5c67d135d5747415f1e410339c303a",
+    "serialization-time-light.svg": "f2a2cef8027db0d8d0627799ac5ef43e80d236f409145bf381c4ee75ec06de69",
+    "serialization-time-dark.typ": "1d087e05071067b33cee297f7783ac6a806ad40f356b099a73c788cafacb1c3d",
+    "serialization-time-dark.svg": "f849ae04460cbad081f003706bd55c0ef31dfe104b7c01a9a26bc88cb0b3c635",
+    "serialization-memory-light.typ": "b5a1b23ef74f5a9be58b6d6a97fb2a56406ef57f9b36448eb1de9f8e77e4a5af",
+    "serialization-memory-light.svg": "19a20f809aa8cc8011281711053a4d8ddeca5eb26c426e09ea44398a7346b45e",
+    "serialization-memory-dark.typ": "6dcdf8764fa4fe66ef78953e4b61a51c13483c4736fe37d7e3cc042647282db1",
+    "serialization-memory-dark.svg": "35a0b1e4028c23512bdb560b4c556b9a0627ec4d2dd87f655942d4054083f661"
+  }
+}
