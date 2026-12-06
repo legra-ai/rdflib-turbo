@@ -61,4 +61,5 @@ def test_native_graph_compiler_retains_owner_policy():
         compiled, _comparison_policy=_native.shacl._VALUE_COMPARISON_POLICY
     )
     assert shared.conformance.requested == CURRENT
+    shared.require_conformance("current")
     assert shared.shares_program(compiled)

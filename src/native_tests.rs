@@ -145,6 +145,18 @@ fn poisoned_dataset_locks_fail_every_public_native_operation() {
         .is_err()
     );
     Python::attach(|py| {
+        let shapes = crate::shacl::SharedShapes::new(
+            py,
+            "",
+            false,
+            Vec::new(),
+            true,
+            host_regex_policy(py),
+            host_comparison_policy(py),
+            false,
+            "current",
+        )
+        .unwrap();
         let failures = [
             native.__len__().unwrap_err(),
             native.copy(py).err().unwrap(),
@@ -157,6 +169,8 @@ fn poisoned_dataset_locks_fail_every_public_native_operation() {
                 .unwrap_err(),
             native.namespaces().unwrap_err(),
             native.bind_namespaces(Vec::new()).unwrap_err(),
+            shapes.validate(py, &native, "{}", false).unwrap_err(),
+            shapes.expand(py, &native, "{}", false).err().unwrap(),
         ];
         for failure in failures {
             assert!(failure.is_instance_of::<PyRuntimeError>(py));
