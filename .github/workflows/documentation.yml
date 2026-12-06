@@ -1,6 +1,8 @@
 name: Documentation and Pages
 
 on:
+  schedule:
+    - cron: '59 9 * * *'
   push:
     branches: [main]
   pull_request:
