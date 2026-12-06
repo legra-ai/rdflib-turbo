@@ -18,15 +18,21 @@ pub(crate) struct SharedShapes {
 }
 
 impl SharedShapes {
-    pub(super) fn require_dataset_policy(&self, dataset: &NativeDataset) -> PyResult<()> {
-        let data = dataset
-            .inner
-            .read()
-            .map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("Dataset lock poisoned"))?;
-        shacl_bindings::conformance::require_match(
-            self.conformance.request(),
-            data.policy.request(),
-        )
+    pub(super) fn require_dataset_policy(
+        &self,
+        py: Python<'_>,
+        dataset: &NativeDataset,
+    ) -> PyResult<()> {
+        let policy = py
+            .detach(|| {
+                dataset
+                    .inner
+                    .read()
+                    .map(|data| Arc::clone(&data.policy))
+                    .map_err(|_| crate::Error::Runtime("Dataset lock poisoned".into()))
+            })
+            .map_err(crate::error)?;
+        shacl_bindings::conformance::require_match(self.conformance.request(), policy.request())
     }
 }
 

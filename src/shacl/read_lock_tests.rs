@@ -7,6 +7,54 @@ use crate::NativeDataset;
 use pyo3::Python;
 
 #[test]
+fn policy_preflight_releases_python_while_waiting_for_a_dataset_writer() {
+    Python::initialize();
+    Python::attach(|py| {
+        let shapes = SharedShapes::new(
+            py,
+            "",
+            false,
+            Vec::new(),
+            true,
+            crate::native_tests::host_regex_policy(py),
+            crate::native_tests::host_comparison_policy(py),
+            false,
+            "current",
+        )
+        .unwrap();
+        let dataset = Arc::new(NativeDataset::new());
+        let source = Arc::clone(&dataset);
+        let (locked, ready) = mpsc::sync_channel(0);
+        let (completed, completion) = mpsc::sync_channel(0);
+        let writer = std::thread::spawn(move || {
+            let lease = source.inner.write().unwrap();
+            locked.send(()).unwrap();
+            let acquired_python = completion.recv_timeout(Duration::from_secs(5)).is_ok();
+            drop(lease);
+            acquired_python
+        });
+        ready.recv().unwrap();
+        let callback = std::thread::spawn(move || {
+            Python::attach(|_| {
+                // The timeout path deliberately drops its receiver before this
+                // callback can acquire Python in the broken implementation.
+                let _ = completed.send(());
+            });
+        });
+        shapes.validate(py, &dataset, "{}", false).unwrap();
+        let acquired_python = py.detach(move || {
+            let acquired_python = writer.join().unwrap();
+            callback.join().unwrap();
+            acquired_python
+        });
+        assert!(
+            acquired_python,
+            "policy preflight held Python while waiting for the writer"
+        );
+    });
+}
+
+#[test]
 fn readonly_validation_can_run_while_another_reader_holds_the_dataset() {
     Python::initialize();
     for inplace in [false, true] {

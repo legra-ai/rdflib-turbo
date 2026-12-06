@@ -17,7 +17,7 @@ impl SharedShapes {
         settings: &str,
         inplace: bool,
     ) -> PyResult<Output> {
-        self.require_dataset_policy(dataset)?;
+        self.require_dataset_policy(py, dataset)?;
         if let Some(prepared) = self.infer_dataset(py, dataset, settings, inplace)? {
             return prepared.finish(py, dataset, 4);
         }
@@ -63,7 +63,7 @@ impl SharedShapes {
         settings: &str,
         inplace: bool,
     ) -> PyResult<PreparedDatasetValidation> {
-        self.require_dataset_policy(owner.bind(py).get())?;
+        self.require_dataset_policy(py, owner.bind(py).get())?;
         let dataset = owner.bind(py).get();
         if let Some((report, pending)) =
             self.prepare_inferred_dataset(py, dataset, settings, inplace)?

@@ -19,7 +19,7 @@ impl SharedShapes {
         settings: &str,
         inplace: bool,
     ) -> PyResult<Output> {
-        self.require_dataset_policy(dataset)?;
+        self.require_dataset_policy(py, dataset)?;
         let (mut options, publisher) =
             Settings::capture_rules(py, settings, self.comparison_host.as_ref())?;
         let result = py.detach(|| -> crate::Result<Prepared<Output>> {
