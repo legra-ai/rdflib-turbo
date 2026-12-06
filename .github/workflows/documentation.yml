@@ -36,7 +36,7 @@ jobs:
         run: |
           uv run --project tools/docs --locked pytest -q tools/docs/tests || exit "$?"
           uv run --project tools/docs --locked python scripts/performance_charts.py --output "$RUNNER_TEMP/docs-source/assets/performance" || exit "$?"
-      - uses: EKGF/grapharch@4963a381697b4a27afe0eda0b93b70f9139cbc03 # v0.2.49
+      - uses: EKGF/grapharch/.github/actions/grapharch@latest
         with:
           mode: install
       - name: Render and validate documentation
