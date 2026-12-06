@@ -18,3 +18,4 @@ crate-type = ["rlib"]
 pyo3.workspace = true
 pyshacl-turbo-engine = { path = "../engine" }
 serde_json = "1"
+turbo-conformance = { path = "../conformance" }

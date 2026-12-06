@@ -98,7 +98,10 @@ impl NativeStore {
                 policy.scalar(),
                 policy.resolver(),
             )?;
-            Ok::<_, crate::Error>(shacl_bindings::PyCompiledShapes::from_program(program))
+            Ok::<_, crate::Error>(shacl_bindings::PyCompiledShapes::from_program(
+                program,
+                self.policy()?.request().clone(),
+            ))
         });
         policy.finish_with(result, error)
     }

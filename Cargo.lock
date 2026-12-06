@@ -915,6 +915,7 @@ dependencies = [
  "pyo3",
  "pyshacl-turbo-engine",
  "serde_json",
+ "turbo-conformance",
 ]
 
 [[package]]
