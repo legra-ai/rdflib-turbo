@@ -21,9 +21,9 @@ assert not target.available
 assert target.policy_id is None
 ```
 
-This delivers the registry and native-owner portion of ADR 0085. Inference,
-query, compiled-shape and SHACL/OWL facade operation selectors still require
-their own integration. Inspection does not change existing execution semantics.
+This delivers the registry, native owners and Python owner operation selectors
+from ADR 0085. Compiled-shape and SHACL/OWL facade operation selectors still
+require their own integration. Inspection does not change execution semantics.
 Only `current` resolves in this slice: it identifies existing behaviour and
 does not certify exact reference or complete standards conformance.
 
@@ -82,7 +82,33 @@ A failed selection on an active transaction aborts its staged work, even if the
 caller catches the selection exception. Its subsequent operations fail as closed.
 Closed handles retain their immutable policy metadata for inspection.
 
-Only `current` remains available. This owner integration neither activates a
-standards profile nor completes operation, compiled-query/shape, cache, result
-or companion-package propagation. Those gates must pass before another profile
-can become available.
+## Operation selection
+
+Python `Store`, `Transaction`, `Graph` and `Dataset` accept `conformance=` on
+`query`, `update` and `infer`. `Dataset.infer_delta` accepts it too. Omission
+inherits the owner; an explicit selection is checked by the same native
+resolver before reading operation inputs, preparing a query or mutating data.
+An invalid, unavailable or incompatible selection on a transaction aborts its
+previous staged writes even when the caller catches the exception.
+
+```python
+graph = dataset.default_graph
+graph.update('INSERT DATA { <urn:s> <urn:p> "value" }', conformance="current")
+result = graph.query("ASK { ?s ?p ?o }", conformance="current")
+assert result.askAnswer
+assert result.conformance.policy_id == graph.conformance.policy_id
+graph.infer(inference="rdfs", conformance="current")
+```
+
+All query forms retain an immutable `ConformanceInfo` snapshot on
+`result.conformance`, including after the source closes. Graph query results
+from `Graph`/`Dataset` create an independent native graph with the same policy.
+`Store.query` keeps its existing RDFLib result-graph transport; its result
+object carries the operation policy. A prepared RDFLib query is checked before
+its algebra is read; this does not yet bind the external prepared object to a
+policy at compilation.
+
+Only `current` remains available. This integration does not activate a standards
+profile or complete low-level native operation selectors, compiled-query/shape
+identities, cache separation, or companion-package propagation. Those gates
+must pass before another profile can become available.
