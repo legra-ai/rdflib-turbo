@@ -4,6 +4,7 @@ from rdflib import BNode, URIRef
 from rdflib.graph import Dataset as RDFLibDataset
 from rdflib.graph import Graph as RDFLibGraph
 
+from ._conformance import _UNSET, _require
 from ._reads import _TERM_FACTORIES
 from .store import Transaction
 
@@ -28,6 +29,7 @@ class GraphInference:
         axiomatic_triples=False,
         datatype_axioms=False,
         prior_error_messages=None,
+        conformance=_UNSET,
     ):
         """Infer in place, staging diagnostic namespaces with the RDF writes.
 
@@ -37,6 +39,7 @@ class GraphInference:
         backend = self.store.backend
         backend._last_inference = None
         try:
+            _require(backend._native, conformance)
             scope = self._inference_scope(destination)
             options = {
                 "axiomatic_triples": axiomatic_triples,
