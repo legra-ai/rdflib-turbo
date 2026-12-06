@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from os import fspath
 
+from ._conformance import _UNSET, _require
 from ._inoculation import _native_ontology, _rule_preparation, _staged
 from ._native import NativeStore
 from ._operations import GraphOperations
@@ -56,6 +57,7 @@ class InferenceOperations(GraphOperations):
         axiomatic_triples=False,
         datatype_axioms=False,
         prior_error_messages=None,
+        conformance=_UNSET,
     ):
         """Expand the graph union; write new facts to destination (default graph if omitted).
 
@@ -64,6 +66,7 @@ class InferenceOperations(GraphOperations):
         """
         self._last_inference = None
         try:
+            _require(self._native, conformance)
             self._last_inference = self._native.infer(
                 inference,
                 destination,
@@ -102,8 +105,9 @@ class Transaction(InferenceOperations):
             self._native.rollback()
             raise
 
-    def update(self, source):
+    def update(self, source, *, conformance=_UNSET):
         """Execute SPARQL Update inside the current transaction."""
+        _require(self._native, conformance)
         self._native.update(source)
         return self
 
@@ -151,8 +155,9 @@ class Store(InferenceOperations):
     def __exit__(self, exc_type, exc_value, traceback):
         self.close()
 
-    def update(self, source):
+    def update(self, source, *, conformance=_UNSET):
         """Commit a SPARQL Update atomically, or abort it on error."""
+        _require(self._native, conformance)
         self._native.update(source)
         return self
 

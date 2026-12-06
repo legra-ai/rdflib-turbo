@@ -9,6 +9,7 @@ from rdflib import BNode, Literal, URIRef, Variable
 from rdflib.graph import Graph
 from rdflib.query import Result
 
+from ._conformance import _UNSET, _require
 from ._literal import restore
 from ._native import NativeDataset
 
@@ -81,10 +82,12 @@ class GraphOperations:
         """Serialize natively; graph-only formats reject named graph data."""
         return self._native.dump(format)
 
-    def query(self, query: str, *, default_union: bool = False) -> Result:
+    def query(self, query: str, *, default_union: bool = False, conformance=_UNSET) -> Result:
         """Execute SELECT, ASK, CONSTRUCT or DESCRIBE; return an RDFLib Result."""
+        _require(self._native, conformance)
         kind, payload = self._native.query(query, default_union)
         result = Result(kind)
+        result.conformance = self.conformance
         if kind == "ASK":
             result.askAnswer = json.loads(payload)
         elif kind == "SELECT":

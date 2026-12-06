@@ -175,8 +175,19 @@ class RDFLibStore(ReferenceStore):
             "\n".join(f"PREFIX {prefix}: <{uri}>" for prefix, uri in initNs.items()) + "\n" + source
         )
 
-    def query(self, query, initNs, initBindings, queryGraph, *, _dataset_context=False, **kwargs):
+    def query(
+        self,
+        query,
+        initNs,
+        initBindings,
+        queryGraph,
+        *,
+        _dataset_context=False,
+        conformance=_UNSET,
+        **kwargs,
+    ):
         try:
+            _require(self.backend._native, conformance)
             prepared = False
             if type(query) is not str:
                 from rdflib.plugins.sparql.sparql import Query
@@ -207,6 +218,7 @@ class RDFLibStore(ReferenceStore):
             graph = "" if queryGraph is None else self._graph(queryGraph)
             kind, payload = self.backend._native.query_graph(source, graph, bindings)
         result = Result(kind)
+        result.conformance = self.backend.conformance
         if kind == "ASK":
             result.askAnswer = json.loads(payload)
         elif kind == "SELECT":
@@ -217,11 +229,24 @@ class RDFLibStore(ReferenceStore):
             ]
         else:
             # A requested graph result is newly owned output, never a copy of input storage.
-            result.graph = Graph().parse(data=payload, format="nt")
+            result.graph = Graph(conformance=result.conformance.requested).parse(
+                data=payload, format="nt"
+            )
         return result
 
-    def update(self, update, initNs, initBindings, queryGraph, *, _dataset_context=False, **kwargs):
+    def update(
+        self,
+        update,
+        initNs,
+        initBindings,
+        queryGraph,
+        *,
+        _dataset_context=False,
+        conformance=_UNSET,
+        **kwargs,
+    ):
         try:
+            _require(self.backend._native, conformance)
             source = self._query_source(update, initNs, kwargs)
             bindings = json.dumps(
                 {str(Variable(name)): _encode(term) for name, term in initBindings.items()}
@@ -303,8 +328,10 @@ class Graph(
         initNs=None,
         initBindings=None,
         use_store_provided=True,
+        conformance=_UNSET,
         **kwargs,
     ):
+        _require(self.store.backend._native, conformance)
         if processor != "sparql" or result != "sparql" or not use_store_provided:
             raise ValueError("Graph only supports its native SPARQL processor")
         return self.store.query(
@@ -322,9 +349,11 @@ class Graph(
         initNs=None,
         initBindings=None,
         use_store_provided=True,
+        conformance=_UNSET,
         **kwargs,
     ):
         try:
+            _require(self.store.backend._native, conformance)
             if processor != "sparql" or not use_store_provided:
                 raise ValueError("Graph only supports its native SPARQL processor")
             return self.store.update(
@@ -524,9 +553,11 @@ class StoreDataset(
         axiomatic_triples=False,
         datatype_axioms=False,
         prior_error_messages=None,
+        conformance=_UNSET,
     ):
         """Infer atomically and explicitly materialize only newly added quads."""
         backend = self.store.backend
+        _require(backend._native, conformance)
         if isinstance(backend, Transaction):
             raise NotImplementedError("Delta capture requires a committed memory Store")
         source, target, identifier = self._inference_scope(destination)
@@ -632,8 +663,10 @@ class StoreDataset(
         initNs=None,
         initBindings=None,
         use_store_provided=True,
+        conformance=_UNSET,
         **kwargs,
     ):
+        _require(self.store.backend._native, conformance)
         if processor != "sparql" or result != "sparql" or not use_store_provided:
             raise ValueError("StoreDataset only supports its native SPARQL processor")
         return self.store.query(
@@ -652,9 +685,11 @@ class StoreDataset(
         initNs=None,
         initBindings=None,
         use_store_provided=True,
+        conformance=_UNSET,
         **kwargs,
     ):
         try:
+            _require(self.store.backend._native, conformance)
             if processor != "sparql" or not use_store_provided:
                 raise ValueError("StoreDataset only supports its native SPARQL processor")
             return self.store.update(
