@@ -1,5 +1,5 @@
 //! Native profile inspection; operation propagation is a separate integration.
-use pyo3::exceptions::{PyNotImplementedError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use turbo_conformance::{REFERENCES, Request};
 
@@ -9,12 +9,7 @@ pub(crate) struct Policy(Request);
 
 impl Policy {
     pub(crate) fn resolve(source: &str) -> PyResult<Self> {
-        let request =
-            Request::parse(source).map_err(|error| PyValueError::new_err(error.to_string()))?;
-        request
-            .require_available()
-            .map_err(|error| PyNotImplementedError::new_err(error.to_string()))?;
-        Ok(Self(request))
+        shacl_bindings::conformance::resolve(source).map(Self)
     }
 
     pub(crate) fn info(&self) -> ConformanceInfo {
@@ -22,13 +17,11 @@ impl Policy {
     }
 
     pub(crate) fn require(&self, source: &str) -> PyResult<()> {
-        let selected = Self::resolve(source)?;
-        if self.0 != selected.0 {
-            return Err(PyValueError::new_err(
-                "Conformance selection conflicts with the immutable owner policy",
-            ));
-        }
-        Ok(())
+        shacl_bindings::conformance::require(&self.0, source)
+    }
+
+    pub(crate) fn request(&self) -> &Request {
+        &self.0
     }
 }
 
@@ -121,6 +114,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pyo3::exceptions::PyNotImplementedError;
 
     #[test]
     fn native_owners_copy_policy_and_abort_failed_transaction_selection() {

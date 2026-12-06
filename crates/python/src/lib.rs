@@ -1,4 +1,5 @@
 mod comparison;
+pub mod conformance;
 pub use comparison::{
     ComparisonHost, ComparisonInvocation, ComparisonPublisher, NativeValueComparisonPolicy,
     SourceComparisonInvocation, SourceComparisonPublisher, capture_comparison, comparison_error,
@@ -258,13 +259,15 @@ fn query_result_term(term: &Term) -> serde_json::Value {
 #[pyclass(frozen, name = "CompiledShapes")]
 pub struct PyCompiledShapes {
     inner: Arc<CompiledShapes>,
+    conformance: turbo_conformance::Request,
 }
 
 impl PyCompiledShapes {
     /// Wrap a program compiled from this provider's actual retained source.
-    pub fn from_program(program: CompiledShapes) -> Self {
+    pub fn from_program(program: CompiledShapes, conformance: turbo_conformance::Request) -> Self {
         Self {
             inner: Arc::new(program),
+            conformance,
         }
     }
 
@@ -272,23 +275,32 @@ impl PyCompiledShapes {
     pub fn shared_program(&self) -> Arc<CompiledShapes> {
         Arc::clone(&self.inner)
     }
+
+    /// The immutable semantic policy selected before compilation.
+    pub fn conformance_request(&self) -> &turbo_conformance::Request {
+        &self.conformance
+    }
 }
 
 /// Immutable data snapshot with a precomputed default-union view.
 #[pyclass(frozen, name = "TargetData")]
 struct PyTargetData {
     inner: Dataset,
+    conformance: turbo_conformance::Request,
 }
 
 #[pymethods]
 impl PyTargetData {
     #[new]
+    #[pyo3(signature = (source, rdf_format, base, *, conformance="current"))]
     fn new(
         py: Python<'_>,
         source: &Bound<'_, PyAny>,
         rdf_format: &str,
         base: Option<&str>,
+        conformance: &str,
     ) -> PyResult<Self> {
+        let conformance = conformance::resolve(conformance)?;
         let input = terms::Input::read(source, rdf_format, base)?;
         py.detach(|| {
             let mut data = input.parse()?;
@@ -305,9 +317,21 @@ impl PyTargetData {
                 })
                 .collect();
             data.extend(default);
-            Ok(Self { inner: data })
+            Ok(Self {
+                inner: data,
+                conformance,
+            })
         })
         .map_err(error)
+    }
+
+    #[getter]
+    fn conformance_request(&self) -> &str {
+        self.conformance.original()
+    }
+
+    fn require_conformance(&self, conformance: &str) -> PyResult<()> {
+        conformance::require(&self.conformance, conformance)
     }
 }
 
@@ -316,7 +340,8 @@ type ReportOutput = (bool, Py<PyAny>, String, Option<Py<PyAny>>, Vec<String>);
 #[pymethods]
 impl PyCompiledShapes {
     #[staticmethod]
-    #[pyo3(signature = (source, advanced, numeric_booleans, namespaces, *, _policy, conditional_shapes=false))]
+    #[pyo3(signature = (source, advanced, numeric_booleans, namespaces, *, _policy, conditional_shapes=false, conformance="current"))]
+    #[allow(clippy::too_many_arguments)]
     fn from_input(
         py: Python<'_>,
         source: &canonical::ShapesInput,
@@ -325,7 +350,9 @@ impl PyCompiledShapes {
         namespaces: Vec<(String, String)>,
         _policy: Py<NativeRegexPolicy>,
         conditional_shapes: bool,
+        conformance: &str,
     ) -> PyResult<Self> {
+        let conformance = conformance::resolve(conformance)?;
         let policy = compilation_policy(py, _policy)?;
         let compile = if conditional_shapes {
             CompiledShapes::compile_conditional_shapes_with_host_policy
@@ -334,6 +361,7 @@ impl PyCompiledShapes {
         };
         let result = py.detach(|| {
             Ok(Self {
+                conformance,
                 inner: Arc::new(compile(
                     source.source()?,
                     advanced,
@@ -349,7 +377,7 @@ impl PyCompiledShapes {
     }
 
     #[new]
-    #[pyo3(signature = (source, rdf_format, base, advanced, numeric_booleans, namespaces, *, _policy, conditional_shapes=false))]
+    #[pyo3(signature = (source, rdf_format, base, advanced, numeric_booleans, namespaces, *, _policy, conditional_shapes=false, conformance="current"))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         source: &str,
@@ -360,7 +388,9 @@ impl PyCompiledShapes {
         namespaces: Vec<(String, String)>,
         _policy: Bound<'_, NativeRegexPolicy>,
         conditional_shapes: bool,
+        conformance: &str,
     ) -> PyResult<Self> {
+        let conformance = conformance::resolve(conformance)?;
         let py = _policy.py();
         let policy = compilation_policy(py, _policy.unbind())?;
         let rdf_format = format(rdf_format)?;
@@ -376,6 +406,7 @@ impl PyCompiledShapes {
                 base,
             )?;
             Ok(Self {
+                conformance,
                 inner: Arc::new(compile(
                     graph,
                     advanced,
@@ -394,12 +425,22 @@ impl PyCompiledShapes {
         self.inner.shape_nodes().map(ToString::to_string).collect()
     }
 
+    #[getter(conformance_request)]
+    fn selected_conformance_request(&self) -> &str {
+        self.conformance.original()
+    }
+
+    fn require_conformance(&self, conformance: &str) -> PyResult<()> {
+        conformance::require(&self.conformance, conformance)
+    }
+
     fn targeting_index(
         &self,
         py: Python<'_>,
         data: &PyTargetData,
         skip: Vec<String>,
     ) -> PyResult<String> {
+        conformance::require_match(&self.conformance, &data.conformance)?;
         py.detach(|| {
             let skip: std::collections::HashSet<_> = skip.into_iter().collect();
             let skipped = self
@@ -441,6 +482,7 @@ impl PyCompiledShapes {
         data: &PyTargetData,
         advanced: bool,
     ) -> PyResult<String> {
+        conformance::require_match(&self.conformance, &data.conformance)?;
         py.detach(|| {
             let nodes = self.inner.shape_focus_nodes(node, &data.inner, advanced)?;
             let mut output = Dataset::new();

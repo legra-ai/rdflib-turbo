@@ -16,6 +16,12 @@ pub(crate) struct NativeTransaction {
     pub(super) session: Arc<Session>,
 }
 
+impl NativeTransaction {
+    pub(crate) fn conformance_request(&self) -> turbo_conformance::Request {
+        self.session.policy().request().clone()
+    }
+}
+
 #[pymethods]
 impl NativeTransaction {
     #[getter]

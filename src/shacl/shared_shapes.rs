@@ -14,6 +14,26 @@ use crate::store::{NativeStore, NativeTransaction};
 pub(crate) struct SharedShapes {
     pub(super) inner: Arc<CompiledShapes>,
     pub(super) comparison_host: Arc<dyn shacl_bindings::ComparisonHost>,
+    pub(super) conformance: Arc<crate::conformance::Policy>,
+}
+
+impl SharedShapes {
+    pub(super) fn require_dataset_policy(
+        &self,
+        py: Python<'_>,
+        dataset: &NativeDataset,
+    ) -> PyResult<()> {
+        let policy = py
+            .detach(|| {
+                dataset
+                    .inner
+                    .read()
+                    .map(|data| Arc::clone(&data.policy))
+                    .map_err(|_| crate::Error::Runtime("Dataset lock poisoned".into()))
+            })
+            .map_err(crate::error)?;
+        shacl_bindings::conformance::require_match(self.conformance.request(), policy.request())
+    }
 }
 
 #[pymethods]
@@ -27,6 +47,9 @@ impl SharedShapes {
     ) -> PyResult<Self> {
         Ok(Self {
             inner: program.shared_program(),
+            conformance: Arc::new(crate::conformance::Policy::resolve(
+                program.conformance_request().original(),
+            )?),
             comparison_host: shacl_bindings::comparison_host(py, _comparison_policy)?,
         })
     }
@@ -35,8 +58,17 @@ impl SharedShapes {
         Arc::ptr_eq(&self.inner, &program.shared_program())
     }
 
+    #[getter]
+    fn conformance(&self) -> crate::conformance::ConformanceInfo {
+        self.conformance.info()
+    }
+
+    fn require_conformance(&self, conformance: &str) -> PyResult<()> {
+        self.conformance.require(conformance)
+    }
+
     #[new]
-    #[pyo3(signature = (source, advanced, namespaces, numeric_booleans=true, *, _policy, _comparison_policy, conditional_shapes=false))]
+    #[pyo3(signature = (source, advanced, namespaces, numeric_booleans=true, *, _policy, _comparison_policy, conditional_shapes=false, conformance="current"))]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         py: Python<'_>,
@@ -47,7 +79,9 @@ impl SharedShapes {
         _policy: Py<shacl_bindings::NativeRegexPolicy>,
         _comparison_policy: Py<shacl_bindings::NativeValueComparisonPolicy>,
         conditional_shapes: bool,
+        conformance: &str,
     ) -> PyResult<Self> {
+        let conformance = Arc::new(crate::conformance::Policy::resolve(conformance)?);
         let policy = shacl_bindings::compilation_policy(py, _policy)?;
         let comparison_host = shacl_bindings::comparison_host(py, _comparison_policy)?;
         let compile = if conditional_shapes {
@@ -63,6 +97,7 @@ impl SharedShapes {
             )?;
             Ok(Self {
                 comparison_host,
+                conformance,
                 inner: Arc::new(compile(
                     graph,
                     advanced,
@@ -117,6 +152,10 @@ impl SharedShapes {
         graph: Option<&str>,
         ontology: Option<PyRef<'_, Inoculation>>,
     ) -> PyResult<Output> {
+        shacl_bindings::conformance::require_match(
+            self.conformance.request(),
+            store.policy().map_err(crate::error)?.request(),
+        )?;
         let captured = Settings::capture(py, settings, self.comparison_host.as_ref())?;
         let graph = graph
             .map(crate::store::parse_graph_scope)
@@ -179,14 +218,18 @@ impl SharedShapes {
         ontology: Option<PyRef<'_, Inoculation>>,
     ) -> PyResult<crate::store::PreparedRules> {
         let ontology = ontology.map(|ontology| ontology.shared());
-        let parsed =
-            Settings::capture(py, settings, self.comparison_host.as_ref()).and_then(|captured| {
-                graph
-                    .map(crate::store::parse_graph_scope)
-                    .transpose()
-                    .map(|graph| (captured, graph))
-                    .map_err(crate::error)
-            });
+        let parsed = shacl_bindings::conformance::require_match(
+            self.conformance.request(),
+            &transaction.conformance_request(),
+        )
+        .and_then(|_| Settings::capture(py, settings, self.comparison_host.as_ref()))
+        .and_then(|captured| {
+            graph
+                .map(crate::store::parse_graph_scope)
+                .transpose()
+                .map(|graph| (captured, graph))
+                .map_err(crate::error)
+        });
         let (captured, graph) = match parsed {
             Ok(parsed) => parsed,
             Err(error) => {
@@ -220,14 +263,18 @@ impl SharedShapes {
         ontology: Option<PyRef<'_, Inoculation>>,
     ) -> PyResult<crate::store::PreparedValidation> {
         let ontology = ontology.map(|ontology| ontology.shared());
-        let parsed =
-            Settings::capture(py, settings, self.comparison_host.as_ref()).and_then(|captured| {
-                graph
-                    .map(crate::store::parse_graph_scope)
-                    .transpose()
-                    .map(|graph| (captured, graph))
-                    .map_err(crate::error)
-            });
+        let parsed = shacl_bindings::conformance::require_match(
+            self.conformance.request(),
+            &transaction.conformance_request(),
+        )
+        .and_then(|_| Settings::capture(py, settings, self.comparison_host.as_ref()))
+        .and_then(|captured| {
+            graph
+                .map(crate::store::parse_graph_scope)
+                .transpose()
+                .map(|graph| (captured, graph))
+                .map_err(crate::error)
+        });
         let (captured, graph) = match parsed {
             Ok(parsed) => parsed,
             Err(error) => {

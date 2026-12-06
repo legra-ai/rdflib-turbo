@@ -112,3 +112,26 @@ Only `current` remains available. This integration does not activate a standards
 profile or complete low-level native operation selectors, compiled-query/shape
 identities, cache separation, or companion-package propagation. Those gates
 must pass before another profile can become available.
+
+## SHACL artifacts
+
+The provider's `shacl.CompiledShapes` and `shacl.TargetData` constructors accept
+`conformance=` and resolve it before reading their RDF input. Compiled programs
+and targeting snapshots retain an immutable native request, exposed through the
+read-only `conformance_request` field. Their `require_conformance` methods use
+the same native registry as store construction; they do not replace the retained
+policy. A compiled program checks snapshot compatibility before evaluating targets.
+
+Compiling directly from a native graph inherits its physical owner's policy.
+`SharedShapes.from_compiled` retains that policy when sharing the program with
+native datasets, stores or transactions. Its `.conformance` getter returns the
+same immutable inspection type used by owners. Validation and rule preparation
+check the actual data owner before reading settings or staging writes; a failed
+transaction check follows the existing abort path.
+
+The companion facade uses these boundaries for its public compilation,
+validation, rule and snapshot APIs. See the
+[pyshacl-turbo guide](https://github.com/legra-ai/pyshacl-turbo/blob/main/docs/conformance-profiles.md).
+Its dependency must select an actual published provider release containing this
+API. This artifact integration does not activate additional profiles or complete
+the separate prepared-query and standards-execution work.

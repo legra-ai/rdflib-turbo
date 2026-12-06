@@ -26,6 +26,7 @@ fn every_mutator_rejects_exhausted_revision_before_changes() {
             crate::native_tests::host_regex_policy(py),
             crate::native_tests::host_comparison_policy(py),
             false,
+            "current",
         )
         .unwrap();
         let failures = [
@@ -85,6 +86,7 @@ fn successful_noop_writes_advance_once_and_copies_are_independent() {
             crate::native_tests::host_regex_policy(py),
             crate::native_tests::host_comparison_policy(py),
             false,
+            "current",
         )
         .unwrap();
         shapes.validate(py, &native, "{}", true).unwrap();

@@ -17,6 +17,7 @@ impl SharedShapes {
         settings: &str,
         inplace: bool,
     ) -> PyResult<Output> {
+        self.require_dataset_policy(py, dataset)?;
         if let Some(prepared) = self.infer_dataset(py, dataset, settings, inplace)? {
             return prepared.finish(py, dataset, 4);
         }
@@ -62,6 +63,7 @@ impl SharedShapes {
         settings: &str,
         inplace: bool,
     ) -> PyResult<PreparedDatasetValidation> {
+        self.require_dataset_policy(py, owner.bind(py).get())?;
         let dataset = owner.bind(py).get();
         if let Some((report, pending)) =
             self.prepare_inferred_dataset(py, dataset, settings, inplace)?
@@ -181,6 +183,7 @@ mod tests {
                 crate::native_tests::host_regex_policy(py),
                 crate::native_tests::host_comparison_policy(py),
                 false,
+                "current",
             )
             .unwrap();
             let prepared = program
@@ -235,6 +238,7 @@ mod tests {
                 crate::native_tests::host_regex_policy(py),
                 crate::native_tests::host_comparison_policy(py),
                 false,
+                "current",
             )
             .unwrap();
             for consumed in [false, true] {
