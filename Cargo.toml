@@ -25,8 +25,8 @@ persistence = ["oxigraph/rocksdb"]
 
 [dependencies]
 shacl-bindings = { package = "pyshacl-turbo-python", path = "crates/python" }
-datalog-structural-model = "=3.2.2"
-rdf-reasoning = "=2.17.5"
+datalog-structural-model = "=3.2.15"
+rdf-reasoning = "=2.18.0"
 pyshacl-turbo-engine = { path = "crates/engine" }
 # ADR 0079 storage boundary. No caller uses it yet (slice 2); depending on it
 # keeps the adapter, and its Cargo.lock entries, in the source distribution.

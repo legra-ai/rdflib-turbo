@@ -483,16 +483,23 @@ pub(crate) fn read(
             .map(C::HasValue),
     );
     for value in values(store, node, "class")? {
-        result.push(C::Class(named_role(value, "sh:class")?));
+        result.push(C::Class(crate::model::NamedOrList::One(named_role(
+            value, "sh:class",
+        )?)));
     }
     if let Some(value) = one(store, node, "datatype")? {
-        result.push(C::Datatype(named_role(value, "sh:datatype")?));
+        result.push(C::Datatype(crate::model::NamedOrList::One(named_role(
+            value,
+            "sh:datatype",
+        )?)));
     }
     if let Some(value) = one(store, node, "nodeKind")? {
         let kind = named(value, "sh:nodeKind")?;
-        result.push(C::NodeKind(NodeKind::from_iri(kind.as_str()).map_err(
-            |_| Error::Invalid(format!("Invalid sh:nodeKind {kind}")),
-        )?));
+        result.push(C::NodeKind(
+            NodeKind::from_iri(kind.as_str())
+                .map_err(|_| Error::Invalid(format!("Invalid sh:nodeKind {kind}")))?
+                .into(),
+        ));
     }
     for name in [
         "minExclusive",
@@ -642,6 +649,15 @@ pub(crate) fn read(
     Ok(result)
 }
 
+fn single_parameter<T>(value: crate::model::NamedOrList<T>, role: &str) -> Result<T> {
+    match value {
+        crate::model::NamedOrList::One(value) => Ok(value),
+        crate::model::NamedOrList::List(_) => Err(Error::Unsupported(format!(
+            "{role} list parameter execution"
+        ))),
+    }
+}
+
 /// Lower an owned Core declaration; source lookups are only for cross-shape relationships.
 pub(crate) fn lower_one(
     store: &(impl GraphRead + ?Sized),
@@ -718,10 +734,11 @@ pub(crate) fn lower_one(
             count: integer_with_policy(value, "maxLength", digits)?,
         },
         C::HasValue(value) => Constraint::HasValue(value),
-        C::Class(value) => Constraint::Class(value.into()),
-        C::Datatype(value) => Constraint::Datatype(value),
+        C::Class(value) => Constraint::Class(single_parameter(value, "sh:class")?.into()),
+        C::Datatype(value) => Constraint::Datatype(single_parameter(value, "sh:datatype")?),
         C::NodeKind(kind) => Constraint::NodeKind(
-            kind.as_iri()
+            single_parameter(kind.into(), "sh:nodeKind")?
+                .as_iri()
                 .strip_prefix(SH)
                 .expect("SHACL node kind IRI")
                 .to_owned(),
