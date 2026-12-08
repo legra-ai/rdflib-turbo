@@ -4,8 +4,8 @@
     "reason": "Module declarations, re-exports, type aliases and derived errors only. The instrumented Rust export from CI run 46554278000 has no file mapping for these exact lib.rs bytes after adding the conditional_shapes module declaration. Both conditional_shapes.rs and execute/results.rs have executable coverage mappings in that export and remain measured. Executable and missing-source mapping checks remain enforced."
   },
   "crates/engine/src/model.rs": {
-    "sha256": "ca8c40f24e9246669de6ebfccd79de5d2d60ea446d7b4599f27867bfb3961944",
-    "reason": "Shared model re-exports and native type aliases only; no executable items. The original instrumented Rust export from CI run 46084988623 at 4a0b5d00 contains 337 mapped files and no file mapping for these exact model.rs bytes. Executable and missing-source mapping checks remain enforced."
+    "sha256": "08eeb9bcd8d1d8de017b166f3d1e5578d6d6618afaab32ee2cf40f8bf0aa5e77",
+    "reason": "Shared model re-exports, native type aliases and documentation/doctests only; no executable items. The original instrumented Rust export from CI run 47961779419 at 90ade4ef contains no mapping for these exact model.rs bytes, including the native named-role SparqlValidator alias. Executable and missing-source mapping checks remain enforced."
   },
   "crates/turbo-store/src/adapter/mod.rs": {
     "sha256": "97169c6a7e02ca65bf768c0c08d467a9816489eee5046dc91a9ae28dff883373",
