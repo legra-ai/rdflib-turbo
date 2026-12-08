@@ -42,7 +42,7 @@ def test_snapshot_accepts_only_successful_main_package_runs():
 
 
 def test_docs_deployment_is_independent_and_coverage_refreshes_after_ci():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/documentation.yml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github/workflows/grapharch.yml").read_text())
     events = workflow.get("on", workflow.get(True))
     assert events["push"]["branches"] == ["main"]
     assert events["workflow_run"] == {"workflows": ["Tests and wheels"], "types": ["completed"]}

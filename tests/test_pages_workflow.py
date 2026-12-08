@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def jobs():
-    return yaml.safe_load((ROOT / ".github/workflows/documentation.yml").read_text())["jobs"]
+    return yaml.safe_load((ROOT / ".github/workflows/grapharch.yml").read_text())["jobs"]
 
 
 def actions(job):
@@ -34,7 +34,7 @@ def test_pages_deploy_job_only_deploys_an_artifact_a_finished_job_uploaded():
         "github.ref == 'refs/heads/main' && github.event_name != 'pull_request'"
     )
     assert workflow["site"]["needs"] == "build"
-    defaults = yaml.safe_load((ROOT / ".github/workflows/documentation.yml").read_text())
+    defaults = yaml.safe_load((ROOT / ".github/workflows/grapharch.yml").read_text())
     assert "pages" not in workflow["site"].get("permissions", defaults["permissions"])
 
 
@@ -44,4 +44,4 @@ def test_documentation_workflow_is_the_only_pages_publisher():
         for name, job in yaml.safe_load(path.read_text())["jobs"].items():
             if "actions/deploy-pages" in actions(job):
                 publishers.append((path.name, name))
-    assert publishers == [("documentation.yml", "deploy")]
+    assert publishers == [("grapharch.yml", "deploy")]
