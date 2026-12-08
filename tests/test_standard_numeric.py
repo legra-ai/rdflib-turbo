@@ -44,20 +44,32 @@ def test_numeric_mode_exact_values_generalized_heads_and_scope(union):
 def test_numeric_nan_zero_and_type_violation():
     graph = Graph()
     nan_a = literal("NaN", XSD.double)
-    nan_b = literal(" NaN ", XSD.double)
+    nan_b = literal("NaN", XSD.float)
     zero = literal("0", XSD.float)
     negative_zero = literal("-0", XSD.float)
     for index, value in enumerate((nan_a, nan_b, zero, negative_zero)):
         graph.add((EX[f"s{index}"], EX.p, value))
     graph.add((zero, RDF.type, XSD.integer))
     graph.infer(inference=MODE)
-    assert (nan_a, OWL.sameAs, nan_b) in graph
+    assert (nan_a, OWL.sameAs, nan_a) in graph
+    assert (nan_b, OWL.sameAs, nan_b) in graph
+    assert (nan_a, OWL.differentFrom, nan_b) in graph
     assert (zero, OWL.differentFrom, negative_zero) in graph
     assert len(graph.last_inference.error_messages) == 1
     assert "numeric/dt-not-type" in graph.last_inference.error_messages[0]
 
 
-@pytest.mark.parametrize("datatype,text", [(XSD.unsignedByte, "256"), (XSD.double, "+NaN")])
+@pytest.mark.parametrize(
+    "datatype,text",
+    [
+        (XSD.unsignedByte, "256"),
+        (XSD.double, "+NaN"),
+        (XSD.double, " NaN "),
+        (XSD.float, "\tNaN\n"),
+        (XSD.integer, " 1 "),
+        (XSD.decimal, "\t1.0\n"),
+    ],
+)
 def test_numeric_lexical_failure_is_atomic(datatype, text):
     graph = Graph()
     graph.add((EX.valid, EX.p, literal("1", XSD.integer)))

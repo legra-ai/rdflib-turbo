@@ -536,13 +536,15 @@ separate from full API compatibility and standards conformance.
 
 `graph.infer(inference="owl2-rl-numeric-core")` selects exactly the shared
 `numeric/dt-eq`, `numeric/dt-diff`, `numeric/dt-type2` and `numeric/dt-not-type`
-clauses from `rdf-reasoning` 2.6.0. This is a restricted standard numeric mode;
+clauses from `rdf-reasoning` 2.18.0. This is a restricted standard numeric mode;
 `rdfs`, `owlrl` and `both` retain their Python-reference contracts.
 
 The selected domain is XML Schema decimal, integer, its twelve built-in derived
 integer types, float and double. Interpretation uses strict shared lexical
-mapping, including signed zero, NaN and infinities. Distinct numeric spaces stay
-disjoint. Malformed or out-of-range literals in that domain abort the entire
+mapping, including signed zero, NaN and infinities. It consumes raw RDF lexical
+forms without [XML Schema pre-lexical whitespace processing](https://www.w3.org/TR/2012/REC-xmlschema11-2-20120405/):
+`NaN` is valid, while ` NaN ` is rejected atomically. Source terms retain their
+original lexical forms. Distinct numeric spaces stay disjoint. Malformed or out-of-range literals in that domain abort the entire
 native operation. Other literal datatypes and nested RDF triple terms are opaque.
 `owl:real` and `owl:rational` are excluded from this OWL-RL numeric selection.
 
