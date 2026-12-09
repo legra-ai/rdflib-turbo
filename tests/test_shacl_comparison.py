@@ -2,16 +2,16 @@
 
 import copy
 import hashlib
+import importlib.util
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from shacl_comparison import summarize, verify_runtime_locks
-from shacl_comparison_worker import timed_call
 
 
 class SummaryTests(unittest.TestCase):
@@ -308,22 +308,31 @@ class RegistryArtifactTests(unittest.TestCase):
 
 
 class PeakMemoryUnitsTests(unittest.TestCase):
+    @staticmethod
+    def worker():
+        spec = importlib.util.spec_from_file_location(
+            "measured_rss_worker",
+            Path(__file__).resolve().parents[1] / "scripts/shacl_comparison_worker.py",
+        )
+        module = importlib.util.module_from_spec(spec)
+        resource = Mock(RUSAGE_SELF=0)
+        resource.getrusage.return_value.ru_maxrss = 4096
+        with patch.dict(sys.modules, {"resource": resource}):
+            spec.loader.exec_module(module)
+        return module
+
     def test_fresh_measurement_normalizes_platform_peak_units(self):
+        worker = self.worker()
         for platform, expected in [("darwin", 4096), ("linux", 4096 * 1024)]:
             with (
                 self.subTest(platform=platform),
-                patch("shacl_comparison_worker.sys.platform", platform),
-                patch("shacl_comparison_worker.resource.getrusage") as usage,
+                patch.object(worker.sys, "platform", platform),
             ):
-                usage.return_value.ru_maxrss = 4096
-                measured = timed_call(lambda: True, self.assertTrue)
+                measured = worker.timed_call(lambda: True, self.assertTrue)
                 self.assertEqual(measured["peak_bytes"], expected)
 
     def test_unknown_peak_units_fail_instead_of_guessing(self):
-        with (
-            patch("shacl_comparison_worker.sys.platform", "unsupported"),
-            patch("shacl_comparison_worker.resource.getrusage") as usage,
-        ):
-            usage.return_value.ru_maxrss = 4096
+        worker = self.worker()
+        with patch.object(worker.sys, "platform", "unsupported"):
             with self.assertRaisesRegex(RuntimeError, "RSS units"):
-                timed_call(lambda: True, self.assertTrue)
+                worker.timed_call(lambda: True, self.assertTrue)
