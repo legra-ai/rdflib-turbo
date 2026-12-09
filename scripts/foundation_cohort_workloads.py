@@ -57,7 +57,7 @@ def nt(measurement, projects):
                 projects["nt"][arm]["project"],
                 ROOT / "benchmark_nt.py",
                 "--arm",
-                "prior" if arm == "base" else "candidate",
+                "candidate",
                 "--scope",
                 "default",
                 "--encoding",

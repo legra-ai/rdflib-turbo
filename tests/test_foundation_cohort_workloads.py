@@ -4,12 +4,40 @@ import copy
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from foundation_cohort_workloads import matched_record, nt_record
+from foundation_cohort_workloads import matched_record, nt, nt_record
 
 
 class FoundationWorkloadTests(unittest.TestCase):
+    def test_both_modern_sdk_arms_use_the_native_serializer_contract(self):
+        measurement = Mock()
+        measurement.invoke.side_effect = lambda *args: {
+            "records": [
+                {
+                    "scope": "default",
+                    "encoding": "str",
+                    "base_rows": 99997,
+                    "total_expected_rows": 100000,
+                    "rdflib_version": "7.6.0",
+                    "pyoxigraph_loaded": False,
+                    "product_native_modules": ["/runtime/native.so"],
+                    "correctness": {"count": 100000},
+                    "fixture_document_sha256": "a" * 64,
+                    "serialize_cpu_ns": 10,
+                    "serialize_wall_ns": 20,
+                    "process_peak_after_serialize_before_audit_bytes": 30,
+                }
+            ]
+        }
+        projects = {"nt": {arm: {"project": f"/runtime/{arm}"} for arm in ("base", "head")}}
+        nt(measurement, projects)
+        self.assertEqual(measurement.invoke.call_count, 10)
+        for call in measurement.invoke.call_args_list:
+            arguments = call.args[0]
+            self.assertEqual(arguments[arguments.index("--arm") + 1], "candidate")
+
     def test_matched_requires_equal_complete_gate_and_native_hash(self):
         value = {
             "gate": {"status": "equal"},
