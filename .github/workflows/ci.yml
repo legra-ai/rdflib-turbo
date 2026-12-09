@@ -10,6 +10,10 @@ on:
         description: Comparison only; skip release graph, informational timing
         type: boolean
         default: false
+      foundation-cohort-comparison:
+        description: Measure the exact foundation cohort using original artifacts only
+        type: boolean
+        default: false
       comparison-base:
         description: Exact public baseline commit
         type: string
@@ -49,7 +53,7 @@ defaults:
 
 jobs:
   plan:
-    if: github.event_name != 'workflow_dispatch' || !inputs['inference-comparison']
+    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'])
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release.outputs.version }}
@@ -94,7 +98,7 @@ jobs:
     # descendant job inherits a skipped ancestor.
     name: Release approval (${{ needs.plan.outputs.bump-level || 'none' }} ${{ needs.plan.outputs.version }})
     needs: plan
-    if: github.event_name != 'workflow_dispatch' || !inputs['inference-comparison']
+    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'])
     runs-on: ubuntu-latest
     environment: ${{ needs.plan.outputs.approval-required == 'true' && 'release-approval' || '' }}
     steps:
@@ -102,7 +106,7 @@ jobs:
         run: python3 -c 'print("Preparation verifies the exact owner approval for minor and major releases.")'
 
   prepare:
-    if: github.event_name != 'workflow_dispatch' || !inputs['inference-comparison']
+    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'])
     needs: [plan, approve-release]
     name: prepare
     runs-on: ubuntu-latest
@@ -374,7 +378,7 @@ jobs:
   test:
     name: test
     needs: [prepare, verify, sdist, wheels, native-coverage, documentation]
-    if: always() && (github.event_name != 'workflow_dispatch' || !inputs['inference-comparison'])
+    if: always() && (github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison']))
     runs-on: ubuntu-latest
     steps:
       - uses: astral-sh/setup-uv@v10.4.2
@@ -463,7 +467,7 @@ jobs:
       - run: gh release edit "v$RELEASE_VERSION" --draft=false
 
   inference-comparison:
-    if: github.event_name == 'workflow_dispatch' && inputs['inference-comparison']
+    if: github.event_name == 'workflow_dispatch' && inputs['inference-comparison'] && !inputs['foundation-cohort-comparison']
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -538,3 +542,38 @@ jobs:
             ${{ runner.temp }}/performance-replay/*-oracles/*.log
             ${{ runner.temp }}/performance-replay/*-runtime/pyproject.toml
             ${{ runner.temp }}/performance-replay/*-runtime/uv.lock
+
+  foundation-cohort-comparison:
+    if: github.event_name == 'workflow_dispatch' && inputs['foundation-cohort-comparison']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.7"
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: 1.99.1
+      - name: Measure original foundation artifacts on one runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --no-project --python 3.13.18 python scripts/foundation_cohort.py --output "$RUNNER_TEMP/foundation-cohort"
+      - name: Retain original inputs and every worker proof
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: foundation-cohort-evidence
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/foundation-cohort/request.json
+            ${{ runner.temp }}/foundation-cohort/originals/
+            ${{ runner.temp }}/foundation-cohort/authority/
+            ${{ runner.temp }}/foundation-cohort/runtime-inputs/
+            ${{ runner.temp }}/foundation-cohort/measurements/
