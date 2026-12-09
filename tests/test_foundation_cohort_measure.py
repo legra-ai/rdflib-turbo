@@ -6,8 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from foundation_cohort_measure import REQUIRED_CASES, acceptance
-from inference_comparison import ARMS
+from foundation_cohort_measure import REQUIRED_CASES, acceptance, schedule
 
 
 class FoundationMeasurementTests(unittest.TestCase):
@@ -28,7 +27,7 @@ class FoundationMeasurementTests(unittest.TestCase):
                 ],
             }
             for case in REQUIRED_CASES
-            for arm in ARMS
+            for arm in schedule(case)
         ]
 
     def test_complete_pair_passes_without_relaxing_existing_budget(self):

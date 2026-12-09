@@ -1,5 +1,6 @@
 """Complete fixed-cohort protocol; retain every oracle, warmup and timed child."""
 
+import statistics
 from pathlib import Path
 
 from foundation_cohort_artifacts import write_json
@@ -17,11 +18,63 @@ REQUIRED_CASES = (
 )
 
 
+def schedule(case):
+    """Preserve matched harness minimum of five samples per arm."""
+    return (*ARMS, "head", "base") if case.startswith("matched-") else ARMS
+
+
+def matched_summary(rows, case):
+    arms = {}
+    complete = True
+    for arm in ("base", "head"):
+        selected = [row for row in rows if row["case"] == case and row["arm"] == arm]
+        records = [record for row in selected for record in row["records"]]
+        complete &= (
+            len(selected) == len(records) == 5
+            and all(not row["guard"] and len(row["records"]) == 1 for row in selected)
+            and all(
+                record.get("oracle") is True and record.get("stage") == "measured"
+                for record in records
+            )
+        )
+        arms[arm] = {}
+        for metric in ("cpu_ns", "wall_ns", "peak_bytes"):
+            values = [record[metric] for record in records]
+            entry = {"values": values}
+            if len(values) > 1 and min(values) > 0:
+                entry.update(
+                    median=statistics.median(values),
+                    cv_percent=100 * statistics.stdev(values) / statistics.mean(values),
+                )
+                complete &= entry["cv_percent"] <= 5
+            else:
+                complete = False
+            arms[arm][metric] = entry
+    result = {"arms": arms, "status": "inconclusive"}
+    if complete:
+        ratios = {
+            metric: arms["head"][metric]["median"] / arms["base"][metric]["median"]
+            for metric in arms["base"]
+        }
+        result.update(
+            ratios=ratios, status="pass" if max(ratios.values()) <= 1.05 else "regression"
+        )
+    return result
+
+
 def acceptance(rows):
     """Missing or additional samples fail; existing CV and ratio limits apply."""
-    summary = summarize(rows, REQUIRED_CASES)
+    summary = summarize(rows, (*SHACL_CASES, REQUIRED_CASES[-1]))
+    summary.update(
+        {
+            case: matched_summary(rows, case)
+            for case in REQUIRED_CASES
+            if case.startswith("matched-")
+        }
+    )
     protocol = all(
-        tuple(row["arm"] for row in rows if row["case"] == case) == ARMS for case in REQUIRED_CASES
+        tuple(row["arm"] for row in rows if row["case"] == case) == schedule(case)
+        for case in REQUIRED_CASES
     ) and all(row["case"] in REQUIRED_CASES for row in rows)
     return {
         "status": "PASS"
