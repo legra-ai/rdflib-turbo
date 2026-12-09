@@ -84,7 +84,7 @@ fn standard_numeric_preserves_nan_identity_and_signed_zero_difference() {
     let mut data = GeneralizedDataset::new();
     for (index, literal) in [
         value("NaN", "double"),
-        value(" NaN ", "double"),
+        value("NaN", "float"),
         value("0", "float"),
         value("-0", "float"),
     ]
@@ -99,7 +99,17 @@ fn standard_numeric_preserves_nan_identity_and_signed_zero_difference() {
             assertion(
                 value("NaN", "double"),
                 "http://www.w3.org/2002/07/owl#sameAs",
-                value(" NaN ", "double")
+                value("NaN", "double")
+            )
+            .as_ref()
+        )
+    );
+    assert!(
+        data.contains(
+            assertion(
+                value("NaN", "double"),
+                "http://www.w3.org/2002/07/owl#differentFrom",
+                value("NaN", "float")
             )
             .as_ref()
         )
@@ -114,4 +124,28 @@ fn standard_numeric_preserves_nan_identity_and_signed_zero_difference() {
             .as_ref()
         )
     );
+}
+
+#[test]
+fn standard_numeric_rejects_raw_whitespace_without_partial_additions() {
+    for (lexical, datatype) in [
+        (" NaN ", "double"),
+        ("\tNaN\n", "float"),
+        (" 1 ", "integer"),
+        ("\t1.0\n", "decimal"),
+    ] {
+        let mut data = GeneralizedDataset::new();
+        // bounded: two asserted triples in each fixed lexical regression.
+        let asserted = [
+            assertion(iri("urn:", "valid"), "urn:p", value("1", "integer")),
+            assertion(iri("urn:", "bad"), "urn:p", value(lexical, datatype)),
+        ];
+        for quad in &asserted {
+            data.insert(quad.as_ref());
+        }
+        let error = expand(&mut data, MODE, InferenceRequest::default()).unwrap_err();
+        assert!(error.to_string().contains("numeric"), "{error}");
+        assert_eq!(data.len(), asserted.len());
+        assert!(asserted.iter().all(|quad| data.contains(quad.as_ref())));
+    }
 }

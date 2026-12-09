@@ -292,3 +292,27 @@ fn public_single_line_reader_preserves_booleans_and_rejects_invalid_parameters()
         }
     }
 }
+
+#[test]
+fn shared_model_list_parameters_require_explicit_execution_support() {
+    let data = Dataset::new();
+    let node: Term = iri("urn:", "shape").into();
+    for component in [
+        C::Class(model::NamedOrList::List(vec![iri("urn:", "Class")])),
+        C::Datatype(model::NamedOrList::List(vec![iri(XSD, "string")])),
+        C::NodeKind(model::NodeKindParameter::try_list(vec![model::NodeKind::Iri]).unwrap()),
+    ] {
+        assert!(matches!(
+            lower_one(
+                &data,
+                &node,
+                true,
+                &HashMap::new(),
+                component,
+                Default::default(),
+                None,
+            ),
+            Err(Error::Unsupported(_))
+        ));
+    }
+}

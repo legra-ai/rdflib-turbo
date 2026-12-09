@@ -2,12 +2,13 @@
 
 import copy
 import hashlib
+import importlib.util
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from shacl_comparison import summarize, verify_runtime_locks
@@ -304,3 +305,34 @@ class RegistryArtifactTests(unittest.TestCase):
                 current[mutation] = "rewritten"
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 verify_registry_package(current, original)
+
+
+class PeakMemoryUnitsTests(unittest.TestCase):
+    @staticmethod
+    def worker():
+        spec = importlib.util.spec_from_file_location(
+            "measured_rss_worker",
+            Path(__file__).resolve().parents[1] / "scripts/shacl_comparison_worker.py",
+        )
+        module = importlib.util.module_from_spec(spec)
+        resource = Mock(RUSAGE_SELF=0)
+        resource.getrusage.return_value.ru_maxrss = 4096
+        with patch.dict(sys.modules, {"resource": resource}):
+            spec.loader.exec_module(module)
+        return module
+
+    def test_fresh_measurement_normalizes_platform_peak_units(self):
+        worker = self.worker()
+        for platform, expected in [("darwin", 4096), ("linux", 4096 * 1024)]:
+            with (
+                self.subTest(platform=platform),
+                patch.object(worker.sys, "platform", platform),
+            ):
+                measured = worker.timed_call(lambda: True, self.assertTrue)
+                self.assertEqual(measured["peak_bytes"], expected)
+
+    def test_unknown_peak_units_fail_instead_of_guessing(self):
+        worker = self.worker()
+        with patch.object(worker.sys, "platform", "unsupported"):
+            with self.assertRaisesRegex(RuntimeError, "RSS units"):
+                worker.timed_call(lambda: True, self.assertTrue)

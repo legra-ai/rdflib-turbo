@@ -3,6 +3,25 @@
 //! Pattern bodies, counts and flags retain their original RDF terms until lowering.
 //! Named roles preserve RDFLib URIRef lexical identity as native NamedNode;
 //! the shared model's default strict RFC IRI domain remains unchanged.
+//!
+//! Valid strict roles use checked construction; caller-owned native named
+//! roles keep the lexical-identity contract above.
+//!
+//! ```
+//! use shacl_structural_model::{DefaultTerm, ShaclPath};
+//! let _: DefaultTerm = DefaultTerm::iri("urn:checked:term".parse().unwrap());
+//! let _: ShaclPath = ShaclPath::Predicate("urn:checked:path".parse().unwrap());
+//! ```
+//!
+//! ```compile_fail
+//! use shacl_structural_model::DefaultTerm;
+//! let _: DefaultTerm = DefaultTerm::iri(Default::default());
+//! ```
+//!
+//! ```compile_fail
+//! use shacl_structural_model::ShaclPath;
+//! let _: ShaclPath = ShaclPath::Predicate(Default::default());
+//! ```
 
 use oxigraph::model::{NamedNode, Term};
 
@@ -31,3 +50,5 @@ pub(crate) type RuleKind<T = Term> = shacl_structural_model::RuleKind<T, NamedNo
 pub(crate) type TripleRule<T = Term> = shacl_structural_model::TripleRule<T, NamedNode>;
 
 pub(crate) type SparqlConstraint<T = Term> = shacl_structural_model::SparqlConstraint<T, NamedNode>;
+
+pub(crate) type SparqlValidator<T = Term> = shacl_structural_model::SparqlValidator<T, NamedNode>;

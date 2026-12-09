@@ -341,7 +341,7 @@ fn shared_aggregate_exports_validate_before_adapter_rejection() {
         vec![
             Literal::Aggregate(AggregateBody {
                 result_var: total.clone(),
-                aggregator: Aggregator::Count,
+                aggregator: Aggregator::CountDistinct,
                 input_var: input.clone(),
                 group_by: vec![],
                 inner_body: vec![Literal::Positive(Atom {
