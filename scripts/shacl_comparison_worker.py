@@ -146,6 +146,21 @@ def timed_call(operation, oracle):
     return measured
 
 
+def ordered_nt_input(graph):
+    """Fix transport order outside timers without rewriting any RDF term bytes."""
+    text = graph.serialize(format="nt")
+    if not isinstance(text, str) or not text.endswith("\n"):
+        raise ValueError("Expected newline-terminated N-Triples fixture input")
+    # bounded: the closed fixture inventory has at most 29,002 input triples.
+    # Split only LF: Unicode line separators can occur inside literal payloads.
+    return "\n".join(sorted(text[:-1].split("\n"))) + "\n"
+
+
+def require_input_identity(expected, text):
+    if expected["input_sha256"] != sha(text.encode()):
+        raise ValueError("Paired input bytes differ from the original reference oracle")
+
+
 def execute(args):
     receipt = json.loads(args.receipt.read_text())
     before = attest(receipt)
@@ -157,12 +172,16 @@ def execute(args):
     matrix = fixture_module(fixture, receipt["fixture_sha256"])
     case = matrix.make_case(args.kind, args.nodes, args.shapes)
     options = case["options"]
+    data_text = ordered_nt_input(case["data"])
+    input_sha256 = sha(data_text.encode())
     if args.phase == "oracle":
         result = matrix.pyshacl.validate(case["data"], shacl_graph=case["shapes"], **options)
         if not isinstance(result[0], bool):
             raise ValueError("Reference did not return a validation result")
         result[1].serialize(destination=args.oracle.with_suffix(".nt"), format="nt")
-        args.oracle.write_text(json.dumps({"conforms": result[0], "text": result[2]}))
+        args.oracle.write_text(
+            json.dumps({"conforms": result[0], "text": result[2], "input_sha256": input_sha256})
+        )
         if attest(receipt) != before:
             raise ValueError("Installed payload changed during reference oracle execution")
         print(json.dumps({"stage": "oracle", "case": case["name"], "complete": True}), flush=True)
@@ -172,9 +191,9 @@ def execute(args):
     from rdflib_turbo import Graph
 
     expected = json.loads(args.oracle.read_text())
+    require_input_identity(expected, data_text)
     oracle_graph = ReferenceGraph().parse(args.oracle.with_suffix(".nt"), format="nt")
     expected_result = (expected["conforms"], oracle_graph, expected["text"])
-    data_text = case["data"].serialize(format="nt")
     data = Graph().parse(data=data_text, format="nt")
     count = len(data)
     shapes = case["shapes"]
@@ -217,6 +236,7 @@ def execute(args):
                 "case": case["name"],
                 "phase": args.phase,
                 "oracle": True,
+                "input_sha256": input_sha256,
                 **measured,
             }
         ),
