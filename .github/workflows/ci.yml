@@ -563,13 +563,14 @@ jobs:
       - name: Measure original foundation artifacts on one runner
         env:
           GH_TOKEN: ${{ github.token }}
-        run: uv run --no-project --python 3.13.18 python scripts/foundation_cohort.py --output "$RUNNER_TEMP/foundation-cohort"
+        run: uv run --no-project --python 3.13.18 python -B scripts/foundation_cohort.py --output "$RUNNER_TEMP/foundation-cohort"
       - name: Retain original inputs and every worker proof
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: foundation-cohort-evidence
           if-no-files-found: error
+          include-hidden-files: true
           retention-days: 30
           path: |
             ${{ runner.temp }}/foundation-cohort/request.json

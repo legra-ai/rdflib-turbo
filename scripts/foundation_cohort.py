@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import subprocess
+import sys
 from pathlib import Path
 
 from foundation_cohort_artifacts import BASE, HEAD, PRODUCER, RUN, prepare, write_json
@@ -12,6 +13,13 @@ from foundation_cohort_measure import ROOT, Measurement
 from foundation_cohort_runtime import ALIASES, command, sha
 from foundation_cohort_runtime import prepare as runtimes
 from foundation_cohort_workloads import matched, nt
+
+
+def require_parent_interpreter():
+    if not sys.dont_write_bytecode:
+        raise ValueError(
+            "Disable parent bytecode writes with python -B before opening original inputs"
+        )
 
 
 def inventory(output):
@@ -47,6 +55,7 @@ def attest(projects, output, phase):
 
 
 def compare(output):
+    require_parent_interpreter()
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise ValueError("Original selected wheels require a clean Linux x86-64 runner")
     output.mkdir()

@@ -23,6 +23,10 @@ class FoundationWorkflowTests(unittest.TestCase):
         self.assertNotIn("uv publish", text)
         self.assertNotIn("cargo build", text)
         self.assertIn("scripts/foundation_cohort.py", text)
+        self.assertIn("python -B scripts/foundation_cohort.py", text)
+        uploads = [step for step in job["steps"] if "upload-artifact" in step.get("uses", "")]
+        self.assertEqual(len(uploads), 1)
+        self.assertIs(uploads[0]["with"].get("include-hidden-files"), True)
 
     def test_manual_foundation_selection_excludes_release_and_historical_controller(self):
         workflow = yaml.safe_load(
