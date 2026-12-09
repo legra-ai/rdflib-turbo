@@ -456,6 +456,8 @@ jobs:
           merge-multiple: true
           path: dist
       - run: uv run --no-project python scripts/release_packages.py stage
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
       - id: pending
         run: uv run --no-project python scripts/release_packages.py filter
       - name: Attest the original tested archives

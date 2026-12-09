@@ -43,9 +43,10 @@ def test_release_api_writes_use_the_existing_scoped_writer():
         if step.get("run")
         in (
             "uv run --no-project python scripts/release_packages.py draft",
+            "uv run --no-project python scripts/release_packages.py stage",
             'gh release edit "v$RELEASE_VERSION" --draft=false',
         )
     ]
-    assert len(commands) == 2
+    assert len(commands) == 3
     for step in commands:
         assert step.get("env", {}).get("GH_TOKEN") == "${{ steps.writer.outputs.token }}"
