@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from shacl_comparison import summarize, verify_runtime_locks
+from shacl_comparison_worker import timed_call
 
 
 class SummaryTests(unittest.TestCase):
@@ -304,3 +305,25 @@ class RegistryArtifactTests(unittest.TestCase):
                 current[mutation] = "rewritten"
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 verify_registry_package(current, original)
+
+
+class PeakMemoryUnitsTests(unittest.TestCase):
+    def test_fresh_measurement_normalizes_platform_peak_units(self):
+        for platform, expected in [("darwin", 4096), ("linux", 4096 * 1024)]:
+            with (
+                self.subTest(platform=platform),
+                patch("shacl_comparison_worker.sys.platform", platform),
+                patch("shacl_comparison_worker.resource.getrusage") as usage,
+            ):
+                usage.return_value.ru_maxrss = 4096
+                measured = timed_call(lambda: True, self.assertTrue)
+                self.assertEqual(measured["peak_bytes"], expected)
+
+    def test_unknown_peak_units_fail_instead_of_guessing(self):
+        with (
+            patch("shacl_comparison_worker.sys.platform", "unsupported"),
+            patch("shacl_comparison_worker.resource.getrusage") as usage,
+        ):
+            usage.return_value.ru_maxrss = 4096
+            with self.assertRaisesRegex(RuntimeError, "RSS units"):
+                timed_call(lambda: True, self.assertTrue)

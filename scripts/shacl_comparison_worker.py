@@ -125,6 +125,14 @@ def fixture_module(path, expected_hash):
     return module
 
 
+def peak_rss_bytes():
+    """Normalize the kernel's peak RSS units on the supported measurement hosts."""
+    if sys.platform not in ("darwin", "linux"):
+        raise RuntimeError(f"Unsupported peak RSS units on {sys.platform}")
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak if sys.platform == "darwin" else peak * 1024
+
+
 def timed_call(operation, oracle):
     wall, cpu = time.perf_counter_ns(), time.process_time_ns()
     result = operation()
@@ -132,7 +140,7 @@ def timed_call(operation, oracle):
     measured = {
         "wall_ns": wall_end - wall,
         "cpu_ns": cpu_end - cpu,
-        "peak_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+        "peak_bytes": peak_rss_bytes(),
     }
     oracle(result)
     return measured
