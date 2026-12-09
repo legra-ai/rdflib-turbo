@@ -155,7 +155,10 @@ class ComparisonTests(unittest.TestCase):
 
     def test_only_explicit_comparison_dispatch_skips_default_graph(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-        condition = "github.event_name != 'workflow_dispatch' || !inputs['inference-comparison']"
+        condition = (
+            "github.event_name != 'workflow_dispatch' || "
+            "(!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'])"
+        )
         self.assertIn("  prepare:\n    if: " + condition, workflow)
         self.assertIn("if: always() && (" + condition + ")", workflow)
 
