@@ -44,6 +44,24 @@ COHORTS = {
 }
 
 
+def host_configuration(system, machine):
+    profiles = {
+        ("Linux", "x86_64"): {
+            "target": "x86_64-unknown-linux-gnu",
+            "artifact": "release-wheel-x86_64-unknown-linux-gnu",
+            "wheel_tag": "manylinux_2_28_x86_64",
+        },
+        ("Darwin", "arm64"): {
+            "target": "aarch64-apple-darwin",
+            "artifact": "release-wheel-aarch64-apple-darwin",
+            "wheel_tag": "macosx_11_0_arm64",
+        },
+    }
+    if (system, machine) not in profiles:
+        raise ValueError("No exact original artifact profile for this measurement host")
+    return profiles[(system, machine)]
+
+
 def run(arguments, cwd=None, log=None):
     if log is None:
         return subprocess.check_output(list(map(str, arguments)), cwd=cwd, text=True)
@@ -158,7 +176,7 @@ def original_models(source, metadata, cohort, output):
     return result
 
 
-def source_authority(arm, archive, checkout_path, output):
+def source_authority(arm, archive, checkout_path, output, target):
     prefix = f"rdflib_turbo-{VERSION}"
     payload = verify_archive_payload(archive, prefix, git_payload(checkout_path))
     extracted = output / "work" / (arm + "-extracted")
@@ -183,7 +201,7 @@ def source_authority(arm, archive, checkout_path, output):
                 "--format-version",
                 "1",
                 "--filter-platform",
-                "x86_64-unknown-linux-gnu",
+                target,
                 "--features",
                 ",".join(project["tool"]["maturin"]["features"]),
             ],
@@ -210,7 +228,7 @@ def source_authority(arm, archive, checkout_path, output):
     return result
 
 
-def prepare(output):
+def prepare(output, host):
     """Retain and authenticate original artifacts; never build or publish replacements."""
     original = output / "originals"
     original.mkdir()
@@ -221,7 +239,7 @@ def prepare(output):
     write_json(output / "authority" / "producer-run.json", record)
     for name, folder in [
         ("release-sdist", "head-source"),
-        ("release-wheel-x86_64-unknown-linux-gnu", "head-wheel"),
+        (host["artifact"], "head-wheel"),
         ("candidate-facade-evidence", "peers"),
     ]:
         run(
@@ -243,10 +261,9 @@ def prepare(output):
     if (
         len(wheels) != 1
         or len(archives) != 1
-        or "x86_64" not in wheels[0].name
-        or "manylinux" not in wheels[0].name
+        or wheels[0].name != f"rdflib_turbo-{VERSION}-cp311-abi3-{host['wheel_tag']}.whl"
     ):
-        raise ValueError("Expected one original Linux x86-64 provider wheel and source")
+        raise ValueError("Expected one exact original host provider wheel and source")
     registry = json.load(urlopen(f"https://pypi.org/pypi/rdflib-turbo/{VERSION}/json"))
     base_files = {}
     for name in (wheels[0].name, archives[0].name):
@@ -267,8 +284,10 @@ def prepare(output):
     ):
         raise ValueError("Original CI merge source differs from the reviewed provider tree")
     sources = {
-        "base": source_authority("base", base_files[archives[0].name], clones["base"], output),
-        "head": source_authority("head", archives[0], clones["head"], output),
+        "base": source_authority(
+            "base", base_files[archives[0].name], clones["base"], output, host["target"]
+        ),
+        "head": source_authority("head", archives[0], clones["head"], output, host["target"]),
     }
     environment = output / "authority" / "verified-peer-environment.txt"
     run(

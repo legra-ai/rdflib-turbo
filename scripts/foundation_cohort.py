@@ -8,7 +8,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-from foundation_cohort_artifacts import BASE, HEAD, PRODUCER, RUN, prepare, write_json
+from foundation_cohort_artifacts import (
+    BASE,
+    HEAD,
+    PRODUCER,
+    RUN,
+    host_configuration,
+    prepare,
+    write_json,
+)
 from foundation_cohort_measure import ROOT, Measurement
 from foundation_cohort_runtime import ALIASES, command, sha
 from foundation_cohort_runtime import prepare as runtimes
@@ -56,8 +64,7 @@ def attest(projects, output, phase):
 
 def compare(output):
     require_parent_interpreter()
-    if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
-        raise ValueError("Original selected wheels require a clean Linux x86-64 runner")
+    host = host_configuration(platform.system(), platform.machine())
     output.mkdir()
     os.environ.update(ALIASES)
     state = {
@@ -67,6 +74,7 @@ def compare(output):
         "original_producer": PRODUCER,
         "original_run": RUN,
         "host": platform.platform(),
+        "artifact_host": host,
         "cpus": os.cpu_count(),
         "harness_sha256": {
             str(path.relative_to(ROOT)): sha(path) for path in sorted(ROOT.glob("*.py"))
@@ -76,7 +84,7 @@ def compare(output):
     write_json(output / "request.json", state)
     measurement = None
     try:
-        inputs = prepare(output)
+        inputs = prepare(output, host)
         projects = runtimes(inputs, output)
         before = attest(projects, output, "start")
         frozen = inventory(output)
