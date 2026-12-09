@@ -1,7 +1,7 @@
 # Documentation website
 
 The public [rdflib-turbo documentation](https://legra-ai.github.io/rdflib-turbo/)
-is rendered by GraphArch and published to GitHub Pages by `documentation.yml`.
+is rendered by GraphArch and published to GitHub Pages by `grapharch.yml`.
 Pull requests build a downloadable preview without deploying. Main-branch docs
 publish independently of package compilation and wheel acceptance. A successful
 package CI run triggers a separate refresh of the measured coverage snapshot.
