@@ -1,0 +1,1512 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "scope": "One qualified physical macOS same-host original-artifact replication; no all-platform timing claim",
+  "controller_commit": "1810666d5b71968caffb34b1d6e56b6e227182a1",
+  "source_request": {
+    "base": "5425a0ee6c980ee0c6459c7524395bd99558a911",
+    "head": "9d86e898d74712308140c72e66ec862760f3cb3e",
+    "original_producer": "e5cc8694b11cc2ecc4cd7ebd3abd3f54c114386e",
+    "original_run": 48198038696,
+    "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "artifact_host": {
+      "target": "aarch64-apple-darwin",
+      "artifact": "release-wheel-aarch64-apple-darwin",
+      "wheel_tag": "macosx_11_0_arm64"
+    },
+    "cpus": 16
+  },
+  "original_sdk_ci_url": "https://github.com/legra-ai/rdflib-turbo/actions/runs/48198038696",
+  "host_selection": {
+    "basis": "Eight predeclared baseline-only fresh children; all retained; candidate timings not used for host selection",
+    "baseline_cv_percent": {
+      "cpu_ns": 3.6280481569614214,
+      "wall_ns": 3.6360874796115135,
+      "peak_bytes": 0.39147754832972576
+    }
+  },
+  "protocol": {
+    "fresh_children": true,
+    "python": "3.13.18",
+    "cases": 14,
+    "oracles": 23,
+    "warmups": 28,
+    "samples": 116,
+    "shacl_and_nt_samples_per_arm": 4,
+    "matched_samples_per_arm": 5,
+    "median_cpu_wall_absolute_rss_max_ratio": 1.05,
+    "max_cv_percent": 5,
+    "child_wall_guard_seconds": 90,
+    "owned_child_rss_guard_mib": 1280,
+    "input_transport": "N-Triples records ordered outside timers; lexical term bytes unchanged; every SHACL sample digest matches its reference oracle",
+    "outlier_removal": false
+  },
+  "integrity": {
+    "original_runtime_input_files": 2771,
+    "all_frozen_files_and_live_locks_unchanged": true,
+    "installed_start_end_attestations_equal": true,
+    "only_original_sdk_artifact_differs_between_paired_locks": true,
+    "raw_request_sha256": "ce0e998d3dc5c4d034533f7b330d167f13c6a4316004f688a58e3f1a8919ed27",
+    "raw_results_sha256": "db6e4e6b9ea8f92e36daf0a9ef32f4d10f21f6a65aca8fc1992bf0296f7f4876",
+    "shacl_input_sha256": {
+      "shapes-1000-10-compile": "491b9d2c2e366b5d217983a1a9ca8988e942456050855f0d0ad269266fe48715",
+      "shapes-1000-100-compile": "491b9d2c2e366b5d217983a1a9ca8988e942456050855f0d0ad269266fe48715",
+      "shapes-10000-1000-compile": "0591734f7120a962650efb58a1a0753a4b7a4fe6a14b6c7d4d26d068621f0df7",
+      "shapes-1000-10-validate": "491b9d2c2e366b5d217983a1a9ca8988e942456050855f0d0ad269266fe48715",
+      "shapes-1000-10-prepared": "491b9d2c2e366b5d217983a1a9ca8988e942456050855f0d0ad269266fe48715",
+      "rules-1000-1-validate": "491b9d2c2e366b5d217983a1a9ca8988e942456050855f0d0ad269266fe48715",
+      "sparql-patterns-1000-1-validate": "59ab6df230f9bca3da6d325ba9957436d43cb1734575748edec0f36c679a26ec",
+      "rdfs-1000-1-validate": "b2062a786c4f98179c7fa72a4555fe23216bb320f8bc8676b00b8d5318375a7c",
+      "owlrl-1000-1-validate": "154464795fdd4a10238617ff95e6e7feb14df842d269ed421118ecf6309db54b",
+      "rdfs-10000-1-pipeline": "a9b4fda821fe43e63e5f07f97637613658cd89ccbac79309592c04c6542e0c42",
+      "owlrl-10000-1-pipeline": "d1e3ea597ac8042773a5ed858c9b9ac6c42c66db2372470a87329593ecdf6a73"
+    }
+  },
+  "sources": {
+    "base": {
+      "revision": "5425a0ee6c980ee0c6459c7524395bd99558a911",
+      "sdist_sha256": "cc9815eea1be5cfc30038ba82bcfa2f15ca054f324b390b2c9ea28b26a402378",
+      "sdk_wheel_filename": "rdflib_turbo-0.2.0a61-cp311-abi3-macosx_11_0_arm64.whl",
+      "sdk_wheel_sha256": "9bf7ea0018351632ff0cf732b964d8ccb1745c6d3f512076a6e6e18c2abb0b3c",
+      "native_sha256": "42799d85e806d4a5379ab439257e094c1cc10c112c1d7c166586eadb10dd911d",
+      "engine_fingerprint": "c7648c2d38d5162c690100fe8414ab5d4f424fe187116f2fb0b0b50619b93b5c",
+      "engine_source_count": 58,
+      "dependency_fingerprints": {
+        "oxigraph": "fd59bc03e3679f69a383ee6aa3693c9311e558e5302be4c67c1835b0f1938d4e",
+        "oxrdf": "dde54f744ec4c465ab08910fcae53ca16a0c9a60d6c868854eb4dc474b32d880",
+        "oxsdatatypes": "817a34c96bc6d35ee42822848364edeafb9d99012cbd4ea3b6ca747cfeda07ba",
+        "spargebra": "221a9a9a8ce57d3f8f2d241881cd550b76952706826ab185b3700e78e3a159f4",
+        "sparopt": "5fbffd5690d9bf4c8ccbcf95dcd9f024ba76ae63d9e2bd332198e70e72f02bda",
+        "spareval": "27dc262740ef86147d034e7969a6e1dda6d45eef0d2e8b6e8902466e605c3293",
+        "fancy-regex": "6c07400d885a7e3cfd2c40a79143f10fc6b16c289997a894bdcdd599dc5600e3"
+      },
+      "locked_models": {
+        "datalog-structural-model": {
+          "version": "3.2.2",
+          "checksum": "90403e39e43aadfd0258571ff6a517e001e4f5f7cd524fa03f12d07e2a8e6b99",
+          "resolved": true
+        },
+        "rdf-reasoning": {
+          "version": "2.17.5",
+          "checksum": "b581ac7718f947dc56c47b6dba23bb3135d670f828e518e7918b05430abe2165",
+          "resolved": true
+        },
+        "rdf-structural-model": {
+          "version": "0.7.1",
+          "checksum": "ba526bb6fd62889c31e3a4b0a83707078c995a5f8e85096f6ae55f491b3e5e76",
+          "resolved": true
+        },
+        "shacl-structural-model": {
+          "version": "6.5.3",
+          "checksum": "1a9f295f0886b54cc1678121f748cd6185ad9e4475b8d847c0b06bb14ebaefc2",
+          "resolved": true
+        },
+        "iri-rfc3987": {
+          "version": "0.3.9",
+          "checksum": "d5eb4a652ba58848093eb06aba4e9b9d1cd0044e63d221c3e7adc40e0333c460",
+          "resolved": true
+        },
+        "inference-engine": {
+          "version": "0.1.0-alpha.14",
+          "checksum": "0f4a92504778d23e9f1a4a8263236e5db777156aa6e98d7845714d8235d9390b",
+          "resolved": false
+        },
+        "store-facade-model": {
+          "version": "0.2.11",
+          "checksum": "c20b762b4af73979c861e5c3b051e2413c48a9938cca84aaa0bea776da151774",
+          "resolved": true
+        }
+      }
+    },
+    "head": {
+      "revision": "e5cc8694b11cc2ecc4cd7ebd3abd3f54c114386e",
+      "sdist_sha256": "f85fd622df16384744d5961e5a4b798f70f1d1f9ecfa041533a3911518886bf5",
+      "sdk_wheel_filename": "rdflib_turbo-0.2.0a61-cp311-abi3-macosx_11_0_arm64.whl",
+      "sdk_wheel_sha256": "65f1a5693f760c5de080bbf824d72254d87ab24df6154a2284bd41d6bab22e89",
+      "native_sha256": "938736e4604cbc5bad67d91fa6e3828ff974e16320f7346fe1cbd8e13cbd3871",
+      "engine_fingerprint": "0c7972ba387280de78c445598b149f6659fa6f21f276a1fb0bd657fb46134ab6",
+      "engine_source_count": 58,
+      "dependency_fingerprints": {
+        "oxigraph": "fd59bc03e3679f69a383ee6aa3693c9311e558e5302be4c67c1835b0f1938d4e",
+        "oxrdf": "dde54f744ec4c465ab08910fcae53ca16a0c9a60d6c868854eb4dc474b32d880",
+        "oxsdatatypes": "817a34c96bc6d35ee42822848364edeafb9d99012cbd4ea3b6ca747cfeda07ba",
+        "spargebra": "221a9a9a8ce57d3f8f2d241881cd550b76952706826ab185b3700e78e3a159f4",
+        "sparopt": "5fbffd5690d9bf4c8ccbcf95dcd9f024ba76ae63d9e2bd332198e70e72f02bda",
+        "spareval": "27dc262740ef86147d034e7969a6e1dda6d45eef0d2e8b6e8902466e605c3293",
+        "fancy-regex": "6c07400d885a7e3cfd2c40a79143f10fc6b16c289997a894bdcdd599dc5600e3"
+      },
+      "locked_models": {
+        "datalog-structural-model": {
+          "version": "3.2.15",
+          "checksum": "d1a6347a5f747cb552c3d53c6d7b8b1f64c686e75a3b1b4ddd0c6584b9fe3647",
+          "resolved": true
+        },
+        "rdf-reasoning": {
+          "version": "2.18.0",
+          "checksum": "d00e001974b21907131f3bc803712b4697668bb0edfe771c772a0ae4af0b0051",
+          "resolved": true
+        },
+        "rdf-structural-model": {
+          "version": "0.7.11",
+          "checksum": "05acca1dd2c6c886ff5e1e43de1d75c58ad51f219d11f8e796ec1e6bc69b1e0a",
+          "resolved": true
+        },
+        "shacl-structural-model": {
+          "version": "6.5.11",
+          "checksum": "660f3ed16be697809783992993a453882f1d0eeae2be28f8606858e065a2784e",
+          "resolved": true
+        },
+        "iri-rfc3987": {
+          "version": "0.3.15",
+          "checksum": "7ef2f667c3bd8372408290bc2acf15aef320901712d83ee523d55f1918a24ef7",
+          "resolved": true
+        },
+        "inference-engine": {
+          "version": "0.1.0-alpha.30",
+          "checksum": "38f032ae1664d21d5d0f7296b3147ba38dabd7514cac445f71438f487ee8e116",
+          "resolved": false
+        },
+        "store-facade-model": {
+          "version": "0.2.21",
+          "checksum": "bf41fd4c1f6188709c74cae4229b6550bb8c8deb76dfc9816e19afecccfdd333",
+          "resolved": true
+        }
+      }
+    }
+  },
+  "runtime_package_versions": {
+    "shacl": [
+      {
+        "name": "html5rdf",
+        "version": "1.2.1"
+      },
+      {
+        "name": "owlrl",
+        "version": "7.6.2"
+      },
+      {
+        "name": "owlrl-turbo",
+        "version": "0.2.0a1"
+      },
+      {
+        "name": "packaging",
+        "version": "26.3"
+      },
+      {
+        "name": "prettytable",
+        "version": "3.18.0"
+      },
+      {
+        "name": "pyoxigraph",
+        "version": "0.5.13"
+      },
+      {
+        "name": "pyparsing",
+        "version": "3.3.3"
+      },
+      {
+        "name": "pyshacl",
+        "version": "0.40.2"
+      },
+      {
+        "name": "pyshacl-turbo",
+        "version": "0.10.12+candidate.fed985791ef7.e5cc8694b11c"
+      },
+      {
+        "name": "rdflib",
+        "version": "7.6.0"
+      },
+      {
+        "name": "rdflib-turbo",
+        "version": "0.2.0a61"
+      },
+      {
+        "name": "shacl-comparison-runtime",
+        "version": "0.1.0"
+      },
+      {
+        "name": "typing-extensions",
+        "version": "4.16.0"
+      },
+      {
+        "name": "wcwidth",
+        "version": "0.9.4"
+      }
+    ],
+    "nt": [
+      {
+        "name": "foundation-nt-runtime",
+        "version": "0.1.0"
+      },
+      {
+        "name": "pyparsing",
+        "version": "3.3.3"
+      },
+      {
+        "name": "rdflib",
+        "version": "7.6.0"
+      },
+      {
+        "name": "rdflib-turbo",
+        "version": "0.2.0a61"
+      }
+    ]
+  },
+  "prior_linux_experiments": [
+    {
+      "run": 48220308297,
+      "result": "Failed historical serializer-contract adapter; corrected regression-first"
+    },
+    {
+      "run": 48221282114,
+      "result": "Failed parent bytecode-write integrity; corrected regression-first; RDFS10k timing also inconclusive"
+    },
+    {
+      "run": 48222549484,
+      "result": "Correctness/integrity passed; OWL-RL10k timing inconclusive"
+    },
+    {
+      "run": 48224363712,
+      "result": "Correctness/integrity passed; small-shape compile baseline CV7.756% inconclusive"
+    }
+  ],
+  "samples_preserved": {
+    "shapes-1000-10-compile": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              1080000,
+              1085000,
+              1091000,
+              1093000
+            ],
+            "median": 1088000.0,
+            "cv_percent": 0.5434842615539461
+          },
+          "wall_ns": {
+            "values": [
+              1083083,
+              1088458,
+              1094958,
+              1095209
+            ],
+            "median": 1091708.0,
+            "cv_percent": 0.5326621961308173
+          },
+          "peak_bytes": {
+            "values": [
+              159481856,
+              159465472,
+              159596544,
+              159481856
+            ],
+            "median": 159481856.0,
+            "cv_percent": 0.03797283654806093
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              1104000,
+              1105000,
+              1106000,
+              1159000
+            ],
+            "median": 1105500.0,
+            "cv_percent": 2.4150507695831527
+          },
+          "wall_ns": {
+            "values": [
+              1107000,
+              1108375,
+              1108000,
+              1165167
+            ],
+            "median": 1108187.5,
+            "cv_percent": 2.557047369183394
+          },
+          "peak_bytes": {
+            "values": [
+              159662080,
+              159481856,
+              159399936,
+              159809536
+            ],
+            "median": 159571968.0,
+            "cv_percent": 0.11508766983762118
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 1.0160845588235294,
+        "wall_ns": 1.0150951536491444,
+        "peak_bytes": 1.00056502979248
+      }
+    },
+    "shapes-1000-100-compile": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              8238000,
+              8350000,
+              8319000,
+              8225000
+            ],
+            "median": 8278500.0,
+            "cv_percent": 0.7368109047990615
+          },
+          "wall_ns": {
+            "values": [
+              8241750,
+              8354916,
+              8320916,
+              8228791
+            ],
+            "median": 8281333.0,
+            "cv_percent": 0.7372841066397097
+          },
+          "peak_bytes": {
+            "values": [
+              161824768,
+              161759232,
+              161824768,
+              161792000
+            ],
+            "median": 161808384.0,
+            "cv_percent": 0.019389946995217216
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              8252000,
+              8227000,
+              8369000,
+              8306000
+            ],
+            "median": 8279000.0,
+            "cv_percent": 0.7598977497013808
+          },
+          "wall_ns": {
+            "values": [
+              8255042,
+              8231916,
+              8374000,
+              8310542
+            ],
+            "median": 8282792.0,
+            "cv_percent": 0.7639422961483509
+          },
+          "peak_bytes": {
+            "values": [
+              161792000,
+              161824768,
+              164134912,
+              161841152
+            ],
+            "median": 161832960.0,
+            "cv_percent": 0.7130515748486377
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 1.0000603974149906,
+        "wall_ns": 1.0001761793662929,
+        "peak_bytes": 1.0001518833535845
+      }
+    },
+    "shapes-10000-1000-compile": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              76735000,
+              77264000,
+              77329000,
+              78219000
+            ],
+            "median": 77296500.0,
+            "cv_percent": 0.7951108206657618
+          },
+          "wall_ns": {
+            "values": [
+              76740541,
+              77269542,
+              77335041,
+              78225667
+            ],
+            "median": 77302291.5,
+            "cv_percent": 0.7956854218175041
+          },
+          "peak_bytes": {
+            "values": [
+              239616000,
+              239206400,
+              239534080,
+              238780416
+            ],
+            "median": 239370240.0,
+            "cv_percent": 0.15865702825017514
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              77147000,
+              76601000,
+              77309000,
+              82223000
+            ],
+            "median": 77228000.0,
+            "cv_percent": 3.3446995234737837
+          },
+          "wall_ns": {
+            "values": [
+              77154834,
+              76606833,
+              77315375,
+              83303458
+            ],
+            "median": 77235104.5,
+            "cv_percent": 4.012349908578131
+          },
+          "peak_bytes": {
+            "values": [
+              241975296,
+              239288320,
+              239484928,
+              240812032
+            ],
+            "median": 240148480.0,
+            "cv_percent": 0.5220157004470086
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 0.9991138020479582,
+        "wall_ns": 0.9991308537082629,
+        "peak_bytes": 1.0032511978097194
+      }
+    },
+    "shapes-1000-10-validate": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              3113000,
+              3059000,
+              3154000,
+              3138000
+            ],
+            "median": 3125500.0,
+            "cv_percent": 1.3343144211208988
+          },
+          "wall_ns": {
+            "values": [
+              3116334,
+              3061875,
+              3158083,
+              3142333
+            ],
+            "median": 3129333.5,
+            "cv_percent": 1.3524650214118539
+          },
+          "peak_bytes": {
+            "values": [
+              160759808,
+              160677888,
+              160579584,
+              160710656
+            ],
+            "median": 160694272.0,
+            "cv_percent": 0.04737094110570022
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              3210000,
+              3104000,
+              3118000,
+              3231000
+            ],
+            "median": 3164000.0,
+            "cv_percent": 2.023344031131693
+          },
+          "wall_ns": {
+            "values": [
+              3213209,
+              3107958,
+              3122584,
+              3235875
+            ],
+            "median": 3167896.5,
+            "cv_percent": 2.0202997938142606
+          },
+          "peak_bytes": {
+            "values": [
+              160677888,
+              160825344,
+              160874496,
+              160677888
+            ],
+            "median": 160751616.0,
+            "cv_percent": 0.06302997211064221
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 1.0123180291153415,
+        "wall_ns": 1.012323071350497,
+        "peak_bytes": 1.0003568515497554
+      }
+    },
+    "shapes-1000-10-prepared": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              2075000,
+              2075000,
+              2040000,
+              2021000
+            ],
+            "median": 2057500.0,
+            "cv_percent": 1.307391245920803
+          },
+          "wall_ns": {
+            "values": [
+              2078792,
+              2078500,
+              2043250,
+              2024708
+            ],
+            "median": 2060875.0,
+            "cv_percent": 1.3070384711713356
+          },
+          "peak_bytes": {
+            "values": [
+              160792576,
+              160645120,
+              160759808,
+              160710656
+            ],
+            "median": 160735232.0,
+            "cv_percent": 0.0399162083740086
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              1938000,
+              2032000,
+              2104000,
+              1973000
+            ],
+            "median": 2002500.0,
+            "cv_percent": 3.6143251730078654
+          },
+          "wall_ns": {
+            "values": [
+              1942042,
+              2035917,
+              2134667,
+              1975083
+            ],
+            "median": 2005500.0,
+            "cv_percent": 4.185151811248264
+          },
+          "peak_bytes": {
+            "values": [
+              160661504,
+              161054720,
+              160776192,
+              160694272
+            ],
+            "median": 160735232.0,
+            "cv_percent": 0.11111283968349145
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 0.9732685297691372,
+        "wall_ns": 0.9731303451203979,
+        "peak_bytes": 1.0
+      }
+    },
+    "rules-1000-1-validate": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              19299000,
+              19233000,
+              19238000,
+              19162000
+            ],
+            "median": 19235500.0,
+            "cv_percent": 0.291382785718283
+          },
+          "wall_ns": {
+            "values": [
+              19304375,
+              19237250,
+              19243708,
+              19166208
+            ],
+            "median": 19240479.0,
+            "cv_percent": 0.2939376772270912
+          },
+          "peak_bytes": {
+            "values": [
+              163463168,
+              163512320,
+              163479552,
+              163577856
+            ],
+            "median": 163495936.0,
+            "cv_percent": 0.031019774411527864
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              19286000,
+              19044000,
+              19275000,
+              19225000
+            ],
+            "median": 19250000.0,
+            "cv_percent": 0.584073188569942
+          },
+          "wall_ns": {
+            "values": [
+              19289875,
+              19047458,
+              19278625,
+              19229583
+            ],
+            "median": 19254104.0,
+            "cv_percent": 0.5849450374685173
+          },
+          "peak_bytes": {
+            "values": [
+              163463168,
+              163528704,
+              163528704,
+              163463168
+            ],
+            "median": 163495936.0,
+            "cv_percent": 0.02314261024910816
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 1.000753814561618,
+        "wall_ns": 1.0007081424532103,
+        "peak_bytes": 1.0
+      }
+    },
+    "sparql-patterns-1000-1-validate": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              20552000,
+              20588000,
+              20538000,
+              21262000
+            ],
+            "median": 20570000.0,
+            "cv_percent": 1.6974391768119954
+          },
+          "wall_ns": {
+            "values": [
+              20557416,
+              20591917,
+              20543958,
+              21267709
+            ],
+            "median": 20574666.5,
+            "cv_percent": 1.6982385311574295
+          },
+          "peak_bytes": {
+            "values": [
+              164872192,
+              164872192,
+              164724736,
+              164757504
+            ],
+            "median": 164814848.0,
+            "cv_percent": 0.046629046225503824
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              20373000,
+              20560000,
+              20460000,
+              21174000
+            ],
+            "median": 20510000.0,
+            "cv_percent": 1.7584066636304865
+          },
+          "wall_ns": {
+            "values": [
+              20377042,
+              20565041,
+              20465041,
+              21179167
+            ],
+            "median": 20515041.0,
+            "cv_percent": 1.7594896246328595
+          },
+          "peak_bytes": {
+            "values": [
+              164937728,
+              164757504,
+              164937728,
+              164954112
+            ],
+            "median": 164937728.0,
+            "cv_percent": 0.056497994963260245
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 0.9970831307729704,
+        "wall_ns": 0.9971019943385231,
+        "peak_bytes": 1.0007455638948257
+      }
+    },
+    "rdfs-1000-1-validate": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              54213000,
+              54692000,
+              54418000,
+              54206000
+            ],
+            "median": 54315500.0,
+            "cv_percent": 0.4205706805077766
+          },
+          "wall_ns": {
+            "values": [
+              54218417,
+              54698292,
+              54421333,
+              54212208
+            ],
+            "median": 54319875.0,
+            "cv_percent": 0.4206902422810056
+          },
+          "peak_bytes": {
+            "values": [
+              166903808,
+              166920192,
+              166952960,
+              166838272
+            ],
+            "median": 166912000.0,
+            "cv_percent": 0.028898795413526544
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              54884000,
+              54050000,
+              54625000,
+              54829000
+            ],
+            "median": 54727000.0,
+            "cv_percent": 0.6984035753806626
+          },
+          "wall_ns": {
+            "values": [
+              54888541,
+              54054792,
+              54629042,
+              54832625
+            ],
+            "median": 54730833.5,
+            "cv_percent": 0.6977671952164495
+          },
+          "peak_bytes": {
+            "values": [
+              167084032,
+              167051264,
+              167018496,
+              167100416
+            ],
+            "median": 167067648.0,
+            "cv_percent": 0.02174571096288862
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 1.0075761062680082,
+        "wall_ns": 1.0075655273507165,
+        "peak_bytes": 1.0009325153374233
+      }
+    },
+    "owlrl-1000-1-validate": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              108753000,
+              106662000,
+              108072000,
+              107565000
+            ],
+            "median": 107818500.0,
+            "cv_percent": 0.817271933371641
+          },
+          "wall_ns": {
+            "values": [
+              108757583,
+              106667000,
+              108079875,
+              107570042
+            ],
+            "median": 107824958.5,
+            "cv_percent": 0.8173945561016397
+          },
+          "peak_bytes": {
+            "values": [
+              168017920,
+              167854080,
+              167952384,
+              168001536
+            ],
+            "median": 167976960.0,
+            "cv_percent": 0.043897085721253504
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              107126000,
+              106315000,
+              106135000,
+              105933000
+            ],
+            "median": 106225000.0,
+            "cv_percent": 0.4916338181677814
+          },
+          "wall_ns": {
+            "values": [
+              107132208,
+              106319625,
+              106141416,
+              105938875
+            ],
+            "median": 106230520.5,
+            "cv_percent": 0.4917251477081503
+          },
+          "peak_bytes": {
+            "values": [
+              168148992,
+              168165376,
+              168067072,
+              168050688
+            ],
+            "median": 168108032.0,
+            "cv_percent": 0.03422722659016857
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 0.9852205326544146,
+        "wall_ns": 0.9852127186304458,
+        "peak_bytes": 1.0007802974884175
+      }
+    },
+    "rdfs-10000-1-pipeline": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              600364000,
+              593412000,
+              594772000,
+              598968000
+            ],
+            "median": 596870000.0,
+            "cv_percent": 0.5553974471578677
+          },
+          "wall_ns": {
+            "values": [
+              600371750,
+              593448458,
+              594755667,
+              598972584
+            ],
+            "median": 596864125.5,
+            "cv_percent": 0.554467744689284
+          },
+          "peak_bytes": {
+            "values": [
+              266207232,
+              265486336,
+              264830976,
+              264437760
+            ],
+            "median": 265158656.0,
+            "cv_percent": 0.2926115086126879
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              600840000,
+              587032000,
+              589683000,
+              596679000
+            ],
+            "median": 593181000.0,
+            "cv_percent": 1.067184284334079
+          },
+          "wall_ns": {
+            "values": [
+              600902833,
+              587016583,
+              589660334,
+              596679250
+            ],
+            "median": 593169792.0,
+            "cv_percent": 1.0729116645234287
+          },
+          "peak_bytes": {
+            "values": [
+              266911744,
+              265076736,
+              264437760,
+              265388032
+            ],
+            "median": 265232384.0,
+            "cv_percent": 0.3953664118402275
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 0.9938194246653375,
+        "wall_ns": 0.9938104279648149,
+        "peak_bytes": 1.0002780523974295
+      }
+    },
+    "owlrl-10000-1-pipeline": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              1136830000,
+              1138270000,
+              1152534000,
+              1151428000
+            ],
+            "median": 1144849000.0,
+            "cv_percent": 0.7306868871745751
+          },
+          "wall_ns": {
+            "values": [
+              1136830541,
+              1138257459,
+              1152525333,
+              1151409000
+            ],
+            "median": 1144833229.5,
+            "cv_percent": 0.7302870323123848
+          },
+          "peak_bytes": {
+            "values": [
+              263487488,
+              264421376,
+              263782400,
+              263847936
+            ],
+            "median": 263815168.0,
+            "cv_percent": 0.14800462480167906
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              1201727000,
+              1139735000,
+              1154211000,
+              1152793000
+            ],
+            "median": 1153502000.0,
+            "cv_percent": 2.340466299802452
+          },
+          "wall_ns": {
+            "values": [
+              1203533833,
+              1139723125,
+              1154191459,
+              1152812916
+            ],
+            "median": 1153502187.5,
+            "cv_percent": 2.415326000565501
+          },
+          "peak_bytes": {
+            "values": [
+              266616832,
+              264650752,
+              263733248,
+              263553024
+            ],
+            "median": 264192000.0,
+            "cv_percent": 0.5304471485055493
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 1.0075582019986915,
+        "wall_ns": 1.007572245263868,
+        "peak_bytes": 1.0014283939883244
+      }
+    },
+    "nt-100000-default-str": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              27038000,
+              27839000,
+              28074000,
+              27710000
+            ],
+            "median": 27774500.0,
+            "cv_percent": 1.6066681170918073
+          },
+          "wall_ns": {
+            "values": [
+              27043750,
+              27845667,
+              28079375,
+              27716709
+            ],
+            "median": 27781188.0,
+            "cv_percent": 1.6064469719004095
+          },
+          "peak_bytes": {
+            "values": [
+              290947072,
+              291192832,
+              290897920,
+              291684352
+            ],
+            "median": 291069952.0,
+            "cv_percent": 0.12356449665066464
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              26814000,
+              27806000,
+              27956000,
+              28209000
+            ],
+            "median": 27881000.0,
+            "cv_percent": 2.206891888614976
+          },
+          "wall_ns": {
+            "values": [
+              26820083,
+              27816917,
+              27960917,
+              28214542
+            ],
+            "median": 27888917.0,
+            "cv_percent": 2.206269340658437
+          },
+          "peak_bytes": {
+            "values": [
+              290996224,
+              291848192,
+              290963456,
+              291045376
+            ],
+            "median": 291020800.0,
+            "cv_percent": 0.14580038490893704
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 1.0038344524653908,
+        "wall_ns": 1.0038777679341861,
+        "peak_bytes": 0.9998311333764881
+      }
+    },
+    "matched-1000-literal-reflexivity": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head",
+        "head",
+        "base"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              21878000,
+              21855000,
+              22196000,
+              22017000,
+              21982000
+            ],
+            "median": 21982000,
+            "cv_percent": 0.6182404653684279
+          },
+          "wall_ns": {
+            "values": [
+              21823291,
+              21812708,
+              22148708,
+              21979750,
+              21931042
+            ],
+            "median": 21931042,
+            "cv_percent": 0.6243041937019578
+          },
+          "peak_bytes": {
+            "values": [
+              90980352,
+              91127808,
+              91127808,
+              91029504,
+              91029504
+            ],
+            "median": 91029504,
+            "cv_percent": 0.07241934505559072
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              22123000,
+              21746000,
+              22635000,
+              22098000,
+              22137000
+            ],
+            "median": 22123000,
+            "cv_percent": 1.4314052070173187
+          },
+          "wall_ns": {
+            "values": [
+              22073791,
+              21704958,
+              22593167,
+              22049042,
+              22081833
+            ],
+            "median": 22073791,
+            "cv_percent": 1.4360076794808883
+          },
+          "peak_bytes": {
+            "values": [
+              90963968,
+              90996736,
+              91504640,
+              90980352,
+              90980352
+            ],
+            "median": 90980352,
+            "cv_percent": 0.2577309365698758
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 1.00641433900464,
+        "wall_ns": 1.0065089930519489,
+        "peak_bytes": 0.9994600431965442
+      }
+    },
+    "matched-1000-literal-type": {
+      "arm_order": [
+        "base",
+        "head",
+        "head",
+        "base",
+        "head",
+        "base",
+        "base",
+        "head",
+        "head",
+        "base"
+      ],
+      "arms": {
+        "base": {
+          "cpu_ns": {
+            "values": [
+              27985000,
+              27883000,
+              27920000,
+              27748000,
+              27553000
+            ],
+            "median": 27883000,
+            "cv_percent": 0.6164954848694897
+          },
+          "wall_ns": {
+            "values": [
+              27945625,
+              27830917,
+              27875666,
+              27690667,
+              27512292
+            ],
+            "median": 27830917,
+            "cv_percent": 0.6195757140046468
+          },
+          "peak_bytes": {
+            "values": [
+              104251392,
+              104366080,
+              104366080,
+              104415232,
+              104349696
+            ],
+            "median": 104366080,
+            "cv_percent": 0.05768934862890199
+          }
+        },
+        "head": {
+          "cpu_ns": {
+            "values": [
+              27797000,
+              28042000,
+              27732000,
+              27951000,
+              27641000
+            ],
+            "median": 27797000,
+            "cv_percent": 0.5847871989316387
+          },
+          "wall_ns": {
+            "values": [
+              27753166,
+              27979125,
+              27691833,
+              27902750,
+              27597958
+            ],
+            "median": 27753166,
+            "cv_percent": 0.558226374824648
+          },
+          "peak_bytes": {
+            "values": [
+              104300544,
+              104529920,
+              104185856,
+              104398848,
+              104415232
+            ],
+            "median": 104398848,
+            "cv_percent": 0.12410822842105099
+          }
+        }
+      },
+      "status": "pass",
+      "ratios": {
+        "cpu_ns": 0.9969156833913138,
+        "wall_ns": 0.9972063083656209,
+        "peak_bytes": 1.000313971742543
+      }
+    }
+  },
+  "published_source_relationship": {
+    "version": "0.2.0a62",
+    "release_url": "https://github.com/legra-ai/rdflib-turbo/releases/tag/v0.2.0a62",
+    "writer_commit": "32bb9c351c7fbedd188d8ff19264aae0c29a6bb4",
+    "sdist_sha256": "194ddc4abf8ff0c7bf8d40d90fd77396203354476be6d72d361b3baa5a5530d1",
+    "scope": "Timing samples use the original reviewed candidate artifacts, not the later version-bumped release binaries. Verified Git comparisons show identical runtime source and build configuration, with benchmark/documentation updates and exact own-version literals only.",
+    "comparisons": [
+      {
+        "base": "9d86e898d74712308140c72e66ec862760f3cb3e",
+        "head": "fd3c8da4a8b5ccffbf33b974a58b7e4be91a19ad",
+        "changed_files": [
+          "scripts/shacl_comparison_worker.py",
+          "tests/test_shacl_comparison.py"
+        ],
+        "diff_sha256": "65329dfec2de405ce95caf07adcd3a98e8afe9a3da7aa87c5929d63046894749",
+        "runtime_and_build_inputs": "All other tracked paths byte-identical; Rust, Python runtime, Cargo manifests/lock and build support unchanged"
+      },
+      {
+        "base": "fd3c8da4a8b5ccffbf33b974a58b7e4be91a19ad",
+        "head": "6489eec83aee99a4679696a1c76d5756d7c1b2f8",
+        "changed_files": [
+          ".github/repository-profile.toml",
+          ".github/workflows/grapharch.yml",
+          "docs/documentation.md",
+          "tests/test_documentation_site.py",
+          "tests/test_documentation_workflow.py",
+          "tests/test_pages_workflow.py"
+        ],
+        "diff_sha256": "728351bbfa649b92a0ad48c842ab95e4ab857b8de8d1e97856d5c6712e42f173",
+        "runtime_and_build_inputs": "All other tracked paths byte-identical; Rust, Python runtime, Cargo manifests/lock and build support unchanged"
+      },
+      {
+        "base": "6489eec83aee99a4679696a1c76d5756d7c1b2f8",
+        "head": "32bb9c351c7fbedd188d8ff19264aae0c29a6bb4",
+        "changed_files": [
+          "Cargo.lock",
+          "Cargo.toml",
+          "pyproject.toml",
+          "uv.lock"
+        ],
+        "only_changes": "Exact own version literals .61 to .62; all other tracked bytes identical",
+        "diff_sha256": "073e9deb5c4cdb92b633b4ae282465140bb5bd904217151d85642ec608f4065e"
+      }
+    ]
+  }
+}
