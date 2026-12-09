@@ -448,6 +448,8 @@ jobs:
           revision: ${{ needs.prepare.outputs.revision }}
           tag-format: pep440
       - run: uv run --no-project python scripts/release_packages.py draft
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
       - uses: actions/download-artifact@v8
         with:
           pattern: release-*
@@ -465,6 +467,8 @@ jobs:
         run: uv publish --trusted-publishing always pending-packages/*
       - run: uv run --no-project python scripts/release_packages.py verify
       - run: gh release edit "v$RELEASE_VERSION" --draft=false
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
 
   inference-comparison:
     if: github.event_name == 'workflow_dispatch' && inputs['inference-comparison'] && !inputs['foundation-cohort-comparison']
