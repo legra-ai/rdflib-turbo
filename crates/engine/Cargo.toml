@@ -27,7 +27,7 @@ oxsdatatypes = "=0.2.4"
 num-bigint = "0.5"
 shacl-structural-model = "=6.5.11"
 # The adapter uses the controller library, not CLI parsers or storage features.
-inference-engine = { version = "=0.1.0-alpha.30", optional = true, default-features = false }
+inference-engine = { version = "=0.1.0-alpha.31", optional = true, default-features = false }
 rdf-structural-model = { version = "=0.7.11", optional = true }
 
 [features]
