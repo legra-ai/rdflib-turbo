@@ -33,3 +33,20 @@ def test_release_tag_checkout_uses_the_scoped_release_writer():
     )
     assert steps.index(writer) < steps.index(checkout) < steps.index(tag)
     assert publish["env"]["GH_TOKEN"] == "${{ github.token }}"
+
+
+def test_release_api_writes_use_the_existing_scoped_writer():
+    publish = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["publish"]
+    commands = [
+        step
+        for step in publish["steps"]
+        if step.get("run")
+        in (
+            "uv run --no-project python scripts/release_packages.py draft",
+            "uv run --no-project python scripts/release_packages.py stage",
+            'gh release edit "v$RELEASE_VERSION" --draft=false',
+        )
+    ]
+    assert len(commands) == 3
+    for step in commands:
+        assert step.get("env", {}).get("GH_TOKEN") == "${{ steps.writer.outputs.token }}"
