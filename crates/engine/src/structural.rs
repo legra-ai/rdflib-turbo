@@ -321,9 +321,9 @@ fn rule(
         let expression = |name| {
             let mut terms = values(graph, node, name)?;
             let n = match terms.len() {
-                0 => return Err(Error::Runtime(format!("No sh:{name}"))),
+                0 => return Err(Error::RuleCardinality(format!("No sh:{name}"))),
                 1 => terms.pop().expect("one TripleRule role term"),
-                _ => return Err(Error::Runtime(format!("Too many sh:{name}"))),
+                _ => return Err(Error::RuleCardinality(format!("Too many sh:{name}"))),
             };
             NodeExpression::read(graph, &n, functions)
         };

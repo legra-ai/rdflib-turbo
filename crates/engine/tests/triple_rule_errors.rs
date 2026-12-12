@@ -26,7 +26,7 @@ fn missing_and_duplicate_rule_roles_are_reference_runtime_errors() {
                 Err(error) => error,
             };
             let prefix = if duplicate { "Too many" } else { "No" };
-            assert!(matches!(error, Error::Runtime(_)), "{error:?}");
+            assert!(matches!(error, Error::RuleCardinality(_)), "{error:?}");
             assert_eq!(error.to_string(), format!("{prefix} sh:{role}"));
         }
     }
