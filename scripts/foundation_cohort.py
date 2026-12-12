@@ -17,6 +17,7 @@ from foundation_cohort_artifacts import (
     prepare,
     write_json,
 )
+from foundation_cohort_host import snapshot
 from foundation_cohort_measure import ROOT, Measurement
 from foundation_cohort_runtime import ALIASES, command, sha
 from foundation_cohort_runtime import prepare as runtimes
@@ -84,6 +85,7 @@ def compare(output):
     write_json(output / "request.json", state)
     measurement = None
     try:
+        write_json(output / "authority" / "host-start.json", snapshot())
         inputs = prepare(output, host)
         projects = runtimes(inputs, output)
         before = attest(projects, output, "start")
@@ -94,6 +96,7 @@ def compare(output):
             for entry in arms.values()
         }
         write_json(output / "authority" / "frozen-input-hashes.json", {**frozen, **locks})
+        write_json(output / "authority" / "host-measurement-start.json", snapshot())
         measurement = Measurement(output / "measurements")
         measurement.shacl(projects)
         matched(measurement, projects, Path(inputs["peers"]["SHACL_SOURCE"]), before["shacl"])
@@ -121,6 +124,7 @@ def compare(output):
         raise
     finally:
         write_json(output / "request.json", state)
+        write_json(output / "authority" / "host-end.json", snapshot())
 
 
 if __name__ == "__main__":
