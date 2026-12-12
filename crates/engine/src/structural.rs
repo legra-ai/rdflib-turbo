@@ -319,8 +319,12 @@ fn rule(
             .collect::<Result<_>>()?
     } else if types.contains(&iri(SH, "TripleRule").into()) {
         let expression = |name| {
-            let n = one(graph, node, name)?
-                .ok_or_else(|| Error::Invalid(format!("TripleRule requires sh:{name}")))?;
+            let mut terms = values(graph, node, name)?;
+            let n = match terms.len() {
+                0 => return Err(Error::Runtime(format!("No sh:{name}"))),
+                1 => terms.pop().expect("one TripleRule role term"),
+                _ => return Err(Error::Runtime(format!("Too many sh:{name}"))),
+            };
             NodeExpression::read(graph, &n, functions)
         };
         vec![model::RuleKind::Triple(Box::new(model::TripleRule {
