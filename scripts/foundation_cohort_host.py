@@ -1,8 +1,8 @@
 """Read-only host context for interpreting retained performance measurements."""
 
+import importlib
 import os
 import platform
-import resource
 import time
 from pathlib import Path
 
@@ -23,10 +23,23 @@ def frequency_policies(root):
     return result
 
 
+def process_usage():
+    """Load Unix telemetry only after the supported collector host is admitted."""
+    resource = importlib.import_module("resource")
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    return {
+        "user_seconds": usage.ru_utime,
+        "system_seconds": usage.ru_stime,
+        "voluntary_context_switches": usage.ru_nvcsw,
+        "involuntary_context_switches": usage.ru_nivcsw,
+    }
+
+
 def snapshot(sys_root=Path("/sys")):
     """Observe conditions without pinning CPUs, changing governors, or admitting samples."""
     system = platform.system()
-    usage = resource.getrusage(resource.RUSAGE_SELF)
+    if system not in {"Linux", "Darwin"}:
+        raise ValueError(f"Unsupported host context collector: {system}")
     policies = frequency_policies(sys_root) if system == "Linux" else []
     return {
         "monotonic_ns": time.monotonic_ns(),
@@ -37,10 +50,5 @@ def snapshot(sys_root=Path("/sys")):
         "frequency_status": ("exposed" if policies else "not-exposed")
         if system == "Linux"
         else f"not-collected-on-{system}",
-        "process": {
-            "user_seconds": usage.ru_utime,
-            "system_seconds": usage.ru_stime,
-            "voluntary_context_switches": usage.ru_nvcsw,
-            "involuntary_context_switches": usage.ru_nivcsw,
-        },
+        "process": process_usage(),
     }

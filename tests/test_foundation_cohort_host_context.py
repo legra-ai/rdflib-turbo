@@ -13,6 +13,22 @@ from foundation_cohort_host import snapshot
 
 
 class HostContextTests(unittest.TestCase):
+    def setUp(self):
+        usage = {
+            "user_seconds": 1.0,
+            "system_seconds": 0.5,
+            "voluntary_context_switches": 3,
+            "involuntary_context_switches": 2,
+        }
+        for patcher in (
+            patch("foundation_cohort_host.process_usage", return_value=usage),
+            patch(
+                "foundation_cohort_host.os.getloadavg", return_value=(0.0, 0.0, 0.0), create=True
+            ),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_linux_retains_affinity_load_and_frequency_policy(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
