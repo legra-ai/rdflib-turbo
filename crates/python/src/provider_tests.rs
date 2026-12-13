@@ -105,7 +105,6 @@ fn registered_compiler_shares_its_actual_program() {
             "parse_rdf",
             "ShapesInput",
             "additions",
-            "infer",
             "inoculate",
             "query",
             "ValidationFailure",
@@ -116,6 +115,8 @@ fn registered_compiler_shares_its_actual_program() {
         ] {
             assert!(module.hasattr(name).unwrap(), "missing capability: {name}");
         }
+        // The provider registers its own reasoner as `infer` (ADR 0079 slice 3).
+        assert!(!module.hasattr("infer").unwrap());
         let shape = "<urn:shape> <http://www.w3.org/ns/shacl#targetNode> <urn:s>.";
         let kwargs = PyDict::new(py);
         kwargs
