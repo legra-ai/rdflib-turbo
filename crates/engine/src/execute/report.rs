@@ -262,7 +262,14 @@ impl CompiledShapes {
                                 }
                             })
                             .expect("node kind violation requires a compiled node kind constraint");
-                        format!("Value is not of Node Kind {}", display.iri(&iri(SH, kind)))
+                        if kind.is_list() {
+                            // bounded: alternatives from the compiled shape declaration.
+                            let names = kind.iter().map(|kind| display.iri(&NamedNode::new_unchecked(kind.as_iri()))).collect::<Vec<_>>();
+                            format!("Value is not of Node Kind in ({})", names.join(", "))
+                        } else {
+                            let single = kind.iter().next().expect("single node-kind parameter has one member");
+                            format!("Value is not of Node Kind {}", display.iri(&NamedNode::new_unchecked(single.as_iri())))
+                        }
                     }
                     "DatatypeConstraintComponent" => {
                         let datatype = shape
@@ -276,10 +283,14 @@ impl CompiledShapes {
                                 }
                             })
                             .expect("datatype violation requires a compiled datatype constraint");
-                        format!(
-                            "Value is not Literal with datatype {}",
-                            display.iri(datatype)
-                        )
+                        match datatype {
+                            crate::model::NamedOrList::One(datatype) => format!("Value is not Literal with datatype {}", display.iri(datatype)),
+                            crate::model::NamedOrList::List(datatypes) => {
+                                // bounded: alternatives from the compiled shape declaration.
+                                let names = datatypes.iter().map(|datatype| display.iri(datatype)).collect::<Vec<_>>();
+                                format!("Value is not Literal with datatype in ({})", names.join(", "))
+                            }
+                        }
                     }
                     "InConstraintComponent" if shape.constraints.iter().any(|constraint| {
                         matches!(constraint, Constraint::In(allowed) if allowed.is_empty())

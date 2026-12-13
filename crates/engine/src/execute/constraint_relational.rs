@@ -29,28 +29,30 @@ impl CompiledShapes {
         match constraint {
             Constraint::Pair {
                 kind,
-                predicate,
-                query,
-                operator,
+                path,
+                ordering,
             } => {
-                let others = objects(data, focus, predicate)?;
-                if let Some(query) = query {
+                let others = match path {
+                    Path::Predicate(predicate) => objects(data, focus, predicate)?,
+                    path => path.values(data, focus)?,
+                };
+                if let Some(ordering) = ordering {
                     for slot in values.slots() {
                         let value = slot.term();
                         for other in &others {
                             if !crate::value::compare(
                                 &evaluation.comparison,
                                 crate::ComparisonRole::PropertyPair,
-                                operator.expect("Ordering pair has operator"),
-                                query,
+                                ordering.operator,
+                                &ordering.query,
                                 data,
                                 value,
                                 other,
                             )? {
                                 results.push(violation(kind, Some(slot))?.with_comparison(
                                     ComparisonMessage::PropertyPair {
-                                        operator: operator.expect("Ordering pair has operator"),
-                                        predicate: predicate.clone(),
+                                        operator: ordering.operator,
+                                        predicate: ordering.predicate.clone(),
                                     },
                                 ));
                             }
