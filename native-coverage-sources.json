@@ -76,15 +76,19 @@
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/lib.rs": {
-    "sha256": "d7f3d743cb07682816b7ccc053fdfc9204a925c80b89d0c0639db872c1c6f549",
-    "reason": "Module declarations and imports only, with no executable items; adding the conformance module does not add an executable mapping to this root. Its registration runs in src/python_module.rs and its implementations in src/conformance.rs, which remain measured. Executable and missing-source mapping checks remain enforced."
+    "sha256": "0b65d6d3b0d07f93fa6e365b10ea54d19befbfea38cc980c1b77242abcf77426",
+    "reason": "Module declarations and imports only, with no executable items; adding the conformance and rdf12 modules does not add an executable mapping to this root. Its registration runs in src/python_module.rs and its implementations in src/conformance.rs, which remain measured. Executable and missing-source mapping checks remain enforced."
+  },
+  "src/rdf12/mod.rs": {
+    "sha256": "1a2c6fdfe09f511c655e96e945c4f5e523ef734cb29f2c87b01cd215e2ec6222",
+    "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/shacl.rs": {
     "sha256": "9324c64b211c18b6a440cf21774a6a986ba1f4ba29d0898ed55cb9fab667fb9e",
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/store/mod.rs": {
-    "sha256": "41e02f6bfa588151c990d955d2e5d1360e0be977c3538eeb874cdd8821b84e6e",
+    "sha256": "c9777d258bcbe62128912c0cb0d0203d84c26d266809115dafdb493424af70e1",
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/store/nt_format.rs": {
