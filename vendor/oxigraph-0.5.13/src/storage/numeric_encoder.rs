@@ -151,7 +151,13 @@ pub enum EncodedTerm {
 }
 
 impl PartialEq for EncodedTerm {
+    #[inline]
     fn eq(&self, other: &Self) -> bool {
+        // TURBO-PATCH: graph-name and IRI comparisons dominate scans; decide
+        // them before the full variant match, which `rdf-12` makes larger.
+        if let (Self::NamedNode { iri_id: a }, Self::NamedNode { iri_id: b }) = (self, other) {
+            return a == b;
+        }
         discriminant(self) == discriminant(other)
             && match (self, other) {
                 (Self::DefaultGraph, Self::DefaultGraph) => true,

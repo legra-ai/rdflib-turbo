@@ -176,3 +176,7 @@ a query's overlay for computed triples). Storage keys hold `TYPE_TRIPLE` and the
 16-byte id. Version 1 inline RDF-star terms are refused with a corruption error
 instead of being migrated. The binary encoder is also built for memory-only
 `rdf-12` stores. `EncodedTerm` has no drop glue; a unit test fixes that.
+
+`EncodedTerm::eq` decides IRI against IRI before its full variant match. The
+`rdf-12` directional-literal variants enlarge that match, and the graph-name
+comparisons of scoped scans otherwise paid for it on every row.
