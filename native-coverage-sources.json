@@ -1,7 +1,7 @@
 {
   "crates/engine/src/lib.rs": {
-    "sha256": "fbc6a99b814cfce8171daae0c3376d78d4f55e3bc6a33476b8de209d4bde01f5",
-    "reason": "Module declarations, re-exports, type aliases and derived errors only. The instrumented Rust export from CI run 46554278000 has no file mapping for these exact lib.rs bytes after adding the conditional_shapes module declaration. Both conditional_shapes.rs and execute/results.rs have executable coverage mappings in that export and remain measured. Executable and missing-source mapping checks remain enforced."
+    "sha256": "20e47bdfbce2f4f6304b84fd380dc7f96283832816e5fd69b02cfaa21d992285",
+    "reason": "Module declarations, re-exports, type aliases and derived errors only. The instrumented Rust export from CI run 46554278000 has no file mapping for these exact lib.rs bytes after adding the conditional_shapes module declaration. Both conditional_shapes.rs and execute/results.rs have executable coverage mappings in that export and remain measured. Executable and missing-source mapping checks remain enforced. The RuleCardinality error variant added in #310 is another derived error variant with no executable item."
   },
   "crates/engine/src/model.rs": {
     "sha256": "08eeb9bcd8d1d8de017b166f3d1e5578d6d6618afaab32ee2cf40f8bf0aa5e77",
