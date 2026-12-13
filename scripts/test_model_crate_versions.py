@@ -22,7 +22,7 @@ MODEL_CRATES = frozenset(
 
 
 class ModelCrateVersionTests(unittest.TestCase):
-    def test_shacl_controller_does_not_enable_external_cli_or_rdf12_storage(self):
+    def test_shacl_controller_shares_rdf12_terms_without_the_external_cli(self):
         root = Path(__file__).resolve().parents[1]
         resolved = json.loads(
             subprocess.check_output(
@@ -45,8 +45,9 @@ class ModelCrateVersionTests(unittest.TestCase):
         features = {names[node["id"]]: node["features"] for node in resolved["resolve"]["nodes"]}
         self.assertIn("shacl12-inference", features["pyshacl-turbo-engine"])
         self.assertNotIn("cli", features["inference-engine"])
-        self.assertNotIn("rdf-12", features["oxrdf"])
-        self.assertNotIn("rdf-12", features["oxrdfio"])
+        # ADR 0086: the engine shares the store's RDF 1.2 term model.
+        self.assertIn("rdf-12", features["oxrdf"])
+        self.assertIn("rdf-12", features["oxrdfio"])
 
     def test_one_release_per_model_crate(self):
         root = Path(__file__).resolve().parents[1]
