@@ -8,7 +8,10 @@ use oxigraph::sparql::{PreparedSparqlQuery, SparqlEvaluator};
 use regex_syntax::hir::{Class, ClassUnicode, HirKind};
 
 use crate::graph::*;
-use crate::path::rdf_list;
+use crate::model::{NamedOrList, NodeKindParameter};
+use crate::path::{Path, rdf_list};
+#[path = "type_parameters.rs"]
+mod type_parameters;
 use crate::{Error, GraphRead, Result};
 
 /// Compiler-local Unicode scalar policy; no Python objects or graph state.
@@ -58,9 +61,9 @@ pub(crate) enum Constraint {
         count: IntegerParameter,
     },
     HasValue(Term),
-    Class(Term),
-    Datatype(NamedNode),
-    NodeKind(String),
+    Class(NamedOrList<Term>),
+    Datatype(NamedOrList<NamedNode>),
+    NodeKind(NodeKindParameter),
     Pattern(crate::pattern::Pattern),
     Range {
         bound: Term,
@@ -84,9 +87,8 @@ pub(crate) enum Constraint {
     In(HashSet<Term>),
     Pair {
         kind: &'static str,
-        predicate: NamedNode,
-        query: Option<Box<PreparedSparqlQuery>>,
-        operator: Option<crate::ComparisonOperator>,
+        path: Path,
+        ordering: Option<PairOrdering>,
     },
     Logical {
         kind: &'static str,
@@ -444,7 +446,7 @@ pub(crate) fn read(
     property: bool,
     digits: DecimalDigitPolicy,
 ) -> Result<Vec<crate::model::Component<Term>>> {
-    use crate::model::{Component as C, LanguageTag, NodeKind, ShaclPath};
+    use crate::model::{Component as C, LanguageTag, ShaclPath};
     use crate::structural::named_role;
     let mut result = Vec::new();
     for value in values(store, node, "memberShape")? {
@@ -483,23 +485,19 @@ pub(crate) fn read(
             .map(C::HasValue),
     );
     for value in values(store, node, "class")? {
-        result.push(C::Class(crate::model::NamedOrList::One(named_role(
-            value, "sh:class",
-        )?)));
+        result.push(C::Class(type_parameters::named_values(
+            store, value, "sh:class",
+        )?));
     }
     if let Some(value) = one(store, node, "datatype")? {
-        result.push(C::Datatype(crate::model::NamedOrList::One(named_role(
+        result.push(C::Datatype(type_parameters::named_values(
+            store,
             value,
             "sh:datatype",
-        )?)));
+        )?));
     }
     if let Some(value) = one(store, node, "nodeKind")? {
-        let kind = named(value, "sh:nodeKind")?;
-        result.push(C::NodeKind(
-            NodeKind::from_iri(kind.as_str())
-                .map_err(|_| Error::Invalid(format!("Invalid sh:nodeKind {kind}")))?
-                .into(),
-        ));
+        result.push(C::NodeKind(type_parameters::node_kinds(store, value)?));
     }
     for name in [
         "minExclusive",
@@ -574,7 +572,11 @@ pub(crate) fn read(
                     "sh:{name} requires a property shape"
                 )));
             }
-            let path = ShaclPath::Predicate(named_role(value, name)?);
+            let path = if ["equals", "disjoint"].contains(&name) {
+                Path::read(store, &value)?
+            } else {
+                ShaclPath::Predicate(named_role(value, name)?)
+            };
             result.push(match name {
                 "equals" => C::Equals(path),
                 "disjoint" => C::Disjoint(path),
@@ -649,15 +651,6 @@ pub(crate) fn read(
     Ok(result)
 }
 
-fn single_parameter<T>(value: crate::model::NamedOrList<T>, role: &str) -> Result<T> {
-    match value {
-        crate::model::NamedOrList::One(value) => Ok(value),
-        crate::model::NamedOrList::List(_) => Err(Error::Unsupported(format!(
-            "{role} list parameter execution"
-        ))),
-    }
-}
-
 /// Lower an owned Core declaration; source lookups are only for cross-shape relationships.
 pub(crate) fn lower_one(
     store: &(impl GraphRead + ?Sized),
@@ -687,23 +680,25 @@ pub(crate) fn lower_one(
         })
     };
     let pair = |path: ShaclPath, kind, operator: Option<&str>| -> Result<Constraint> {
-        let ShaclPath::Predicate(predicate) = path else {
-            return Err(Error::Invalid(
-                "Pair constraints require a predicate IRI".into(),
-            ));
+        let ordering = if let Some(operator) = operator {
+            let ShaclPath::Predicate(predicate) = &path else {
+                return Err(Error::Invalid(
+                    "Ordering pair constraints require a predicate IRI".into(),
+                ));
+            };
+            if !property {
+                return Err(Error::Invalid(
+                    "Comparison requires a property shape".into(),
+                ));
+            }
+            Some(PairOrdering::new(predicate.clone(), operator)?)
+        } else {
+            None
         };
-        if operator.is_some() && !property {
-            return Err(Error::Invalid(
-                "Comparison requires a property shape".into(),
-            ));
-        }
         Ok(Constraint::Pair {
-            operator: operator.map(crate::ComparisonOperator::parse),
             kind,
-            predicate,
-            query: operator
-                .map(|op| expression(&format!("?value {op} ?other")))
-                .transpose()?,
+            path: path.into(),
+            ordering,
         })
     };
     Ok(Some(match declaration {
@@ -734,15 +729,14 @@ pub(crate) fn lower_one(
             count: integer_with_policy(value, "maxLength", digits)?,
         },
         C::HasValue(value) => Constraint::HasValue(value),
-        C::Class(value) => Constraint::Class(single_parameter(value, "sh:class")?.into()),
-        C::Datatype(value) => Constraint::Datatype(single_parameter(value, "sh:datatype")?),
-        C::NodeKind(kind) => Constraint::NodeKind(
-            single_parameter(kind.into(), "sh:nodeKind")?
-                .as_iri()
-                .strip_prefix(SH)
-                .expect("SHACL node kind IRI")
-                .to_owned(),
-        ),
+        C::Class(value) => Constraint::Class(match value {
+            NamedOrList::One(value) => NamedOrList::One(value.into()),
+            NamedOrList::List(values) => {
+                NamedOrList::List(values.into_iter().map(Into::into).collect())
+            }
+        }),
+        C::Datatype(value) => Constraint::Datatype(value),
+        C::NodeKind(kind) => Constraint::NodeKind(kind),
         C::MinExclusive(value) => range(value, "MinExclusiveConstraintComponent", ">")?,
         C::MinInclusive(value) => range(value, "MinInclusiveConstraintComponent", ">=")?,
         C::MaxExclusive(value) => range(value, "MaxExclusiveConstraintComponent", "<")?,
@@ -857,6 +851,22 @@ pub(crate) fn lower_one(
             ));
         }
     }))
+}
+
+/// Ordering-only state; equality and disjointness need no query or predicate.
+pub(crate) struct PairOrdering {
+    pub(crate) predicate: NamedNode,
+    pub(crate) operator: crate::ComparisonOperator,
+    pub(crate) query: Box<PreparedSparqlQuery>,
+}
+impl PairOrdering {
+    fn new(predicate: NamedNode, operator: &str) -> Result<Self> {
+        Ok(Self {
+            predicate,
+            operator: crate::ComparisonOperator::parse(operator),
+            query: expression(&format!("?value {operator} ?other"))?,
+        })
+    }
 }
 
 #[cfg(test)]

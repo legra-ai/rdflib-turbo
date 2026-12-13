@@ -44,17 +44,25 @@ impl CompiledShapes {
                     results.push(violation("HasValueConstraintComponent", None)?);
                 }
             }
-            Constraint::Class(class) => {
+            Constraint::Class(classes) => {
                 for slot in values.slots() {
                     let value = slot.term();
-                    if !evaluation.is_instance(data, value, class)? {
+                    let mut valid = false;
+                    for class in classes {
+                        valid |= evaluation.is_instance(data, value, class)?;
+                    }
+                    if !valid {
                         results.push(violation("ClassConstraintComponent", Some(slot))?);
                     }
                 }
             }
-            Constraint::Datatype(datatype) => {
+            Constraint::Datatype(datatypes) => {
                 for slot in values.slots() {
-                    if !slot.datatype(datatype)? {
+                    let mut valid = false;
+                    for datatype in datatypes {
+                        valid |= slot.datatype(datatype)?;
+                    }
+                    if !valid {
                         results.push(violation("DatatypeConstraintComponent", Some(slot))?);
                     }
                 }
@@ -62,15 +70,26 @@ impl CompiledShapes {
             Constraint::NodeKind(kind) => {
                 for slot in values.slots() {
                     let value = slot.term();
-                    let valid = match value {
-                        Term::NamedNode(_) => {
-                            ["IRI", "BlankNodeOrIRI", "IRIOrLiteral"].contains(&kind.as_str())
-                        }
-                        Term::BlankNode(_) => ["BlankNode", "BlankNodeOrIRI", "BlankNodeOrLiteral"]
-                            .contains(&kind.as_str()),
-                        Term::Literal(_) => ["Literal", "BlankNodeOrLiteral", "IRIOrLiteral"]
-                            .contains(&kind.as_str()),
-                    };
+                    let valid = kind.iter().any(|kind| match value {
+                        Term::NamedNode(_) => matches!(
+                            kind,
+                            crate::model::NodeKind::Iri
+                                | crate::model::NodeKind::BlankNodeOrIri
+                                | crate::model::NodeKind::IriOrLiteral
+                        ),
+                        Term::BlankNode(_) => matches!(
+                            kind,
+                            crate::model::NodeKind::BlankNode
+                                | crate::model::NodeKind::BlankNodeOrIri
+                                | crate::model::NodeKind::BlankNodeOrLiteral
+                        ),
+                        Term::Literal(_) => matches!(
+                            kind,
+                            crate::model::NodeKind::Literal
+                                | crate::model::NodeKind::BlankNodeOrLiteral
+                                | crate::model::NodeKind::IriOrLiteral
+                        ),
+                    });
                     if !valid {
                         results.push(violation("NodeKindConstraintComponent", Some(slot))?);
                     }
