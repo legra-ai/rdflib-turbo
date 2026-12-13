@@ -68,6 +68,14 @@ language tag `ar--rtl`. There is no RDFLib type to map these terms to.
    and directional literals in their N-Quads 1.2 form, with blank nodes inside
    triple terms labelled by the same canonical issuer.
 
+8. **Interned triple terms in storage.** Upstream encodes a stored triple
+   term as `EncodedTerm::Triple(Arc<_>)`; the `Arc` gives every encoded term
+   drop glue and cost about 30% on full scans of RDF 1.1 data. The vendored
+   store instead interns a triple term in its dictionary under the hash of
+   its canonical binary encoding (`vendor/oxigraph-0.5.13/TURBO-PATCH.md`),
+   so `EncodedTerm` stays plain data and RDF 1.1 workloads keep main's speed
+   (ADR 0079's 5% budget).
+
 ## Consequences
 
 - The W3C RDF 1.2 Turtle, TriG, N-Triples and N-Quads suites are graded in

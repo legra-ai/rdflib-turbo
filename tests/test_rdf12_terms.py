@@ -85,9 +85,7 @@ def test_sparql_selects_and_constructs_triple_terms_and_directions():
     assert [row[0] for row in rows] == [DirectionalLiteral("مرحبا", "ar", "rtl")]
     built = graph.query("CONSTRUCT { ?r <urn:t> ?t } WHERE { ?r <%s> ?t }" % REIFIES).graph
     assert set(built) == {(R, URIRef("urn:t"), TripleTerm(S, P, OBJ))}
-    bound = graph.query(
-        "ASK { ?r <%s> ?t }" % REIFIES, initBindings={"t": TripleTerm(S, P, OBJ)}
-    )
+    bound = graph.query("ASK { ?r <%s> ?t }" % REIFIES, initBindings={"t": TripleTerm(S, P, OBJ)})
     assert bound.askAnswer
 
 
@@ -211,3 +209,14 @@ def test_every_literal_form_crosses_inside_triple_terms_and_as_bindings():
     assert list(graph.subjects(R, Literal("dir", lang="ar"))) == []
     bound = graph.query("ASK { ?s ?p ?o }", initBindings={"o": directional})
     assert bound.askAnswer
+
+
+def test_persistent_stores_keep_interned_triple_terms_across_reopen(tmp_path):
+    document = '<urn:s> <urn:p> <<( _:b <urn:q> <<( <urn:a> <urn:b> "x"@ar--rtl )>> )>> .\n'
+    store = rdflib_turbo.Store(tmp_path / "db")
+    store.parse(data=document, format="nt")
+    store.close()
+    reopened = rdflib_turbo.Store(tmp_path / "db")
+    rows = reopened.query("SELECT ?x WHERE { ?s ?p ?o BIND(OBJECT(OBJECT(?o)) AS ?x) }")
+    assert [row[0] for row in rows] == [DirectionalLiteral("x", "ar", "rtl")]
+    reopened.close()
