@@ -42,6 +42,7 @@ fn native_read_filter_binding_does_not_copy_large_input_lexical() {
                 string.clone_ref(py),
                 string,
                 false,
+                None,
             )
             .unwrap(),
         )
@@ -142,6 +143,8 @@ fn native_raw_membership_avoids_rows_and_lexical_copies() {
                 string.clone_ref(py),
                 string.clone_ref(py),
                 string,
+                None,
+                None,
             )
             .unwrap(),
         )

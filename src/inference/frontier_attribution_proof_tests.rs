@@ -35,6 +35,7 @@ fn term(value: TermRef<'_>) -> TermProof {
             value.language().map(str::to_owned),
             value.has_explicit_datatype(),
         ),
+        TermRef::Triple(_) => unreachable!("attribution fixtures hold no triple terms"),
     };
     TermProof {
         kind,
