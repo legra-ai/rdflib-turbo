@@ -3,7 +3,7 @@ use crate::model;
 use crate::model::{Component as C, ShaclPath};
 
 #[test]
-fn lowerer_rejects_unresolved_shape_references_and_non_predicate_pairs() {
+fn lowerer_rejects_unresolved_shapes_and_non_predicate_ordering() {
     let data = Dataset::new();
     let node: Term = iri("urn:", "node").into();
     let missing: Term = iri("urn:", "missing").into();
@@ -55,7 +55,7 @@ fn lowerer_rejects_unresolved_shape_references_and_non_predicate_pairs() {
             &node,
             true,
             &HashMap::new(),
-            C::Equals(ShaclPath::Inverse(Box::new(path))),
+            C::LessThan(ShaclPath::Inverse(Box::new(path))),
             Default::default(),
             None,
         )
@@ -294,7 +294,7 @@ fn public_single_line_reader_preserves_booleans_and_rejects_invalid_parameters()
 }
 
 #[test]
-fn shared_model_list_parameters_require_explicit_execution_support() {
+fn shared_model_list_parameters_lower_without_losing_the_list_form() {
     let data = Dataset::new();
     let node: Term = iri("urn:", "shape").into();
     for component in [
@@ -302,17 +302,22 @@ fn shared_model_list_parameters_require_explicit_execution_support() {
         C::Datatype(model::NamedOrList::List(vec![iri(XSD, "string")])),
         C::NodeKind(model::NodeKindParameter::try_list(vec![model::NodeKind::Iri]).unwrap()),
     ] {
+        let constraint = lower_one(
+            &data,
+            &node,
+            true,
+            &HashMap::new(),
+            component,
+            Default::default(),
+            None,
+        )
+        .unwrap()
+        .unwrap();
         assert!(matches!(
-            lower_one(
-                &data,
-                &node,
-                true,
-                &HashMap::new(),
-                component,
-                Default::default(),
-                None,
-            ),
-            Err(Error::Unsupported(_))
+            constraint,
+            Constraint::Class(model::NamedOrList::List(_))
+                | Constraint::Datatype(model::NamedOrList::List(_))
+                | Constraint::NodeKind(_)
         ));
     }
 }

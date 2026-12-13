@@ -102,6 +102,7 @@ pub const SOURCES: &[(&str, &[u8])] = &[
     ("sparql.rs", include_bytes!("sparql.rs")),
     ("sparql_regex.rs", include_bytes!("sparql_regex.rs")),
     ("structural.rs", include_bytes!("structural.rs")),
+    ("type_parameters.rs", include_bytes!("type_parameters.rs")),
     ("value.rs", include_bytes!("value.rs")),
     ("value/comparison.rs", include_bytes!("value/comparison.rs")),
     ("vocabulary.rs", include_bytes!("vocabulary.rs")),
