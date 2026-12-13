@@ -1,7 +1,3 @@
-#[cfg(all(feature = "rdf-12", not(feature = "exact-term-storage")))]
-use crate::model::vocab::rdf;
-#[cfg(all(feature = "rdf-12", not(feature = "exact-term-storage")))]
-use crate::model::{BlankNode, GraphName, Term, Triple};
 #[cfg(test)]
 use crate::model::QuadRef;
 use crate::model::{GeneralizedQuadRef, GraphNameRef, NamedOrBlankNodeRef, Quad, TermRef};
@@ -23,14 +19,10 @@ use crate::storage::rocksdb_wrapper::{
 };
 use crate::storage::{DEFAULT_BULK_LOAD_BATCH_SIZE, map_thread_result};
 use rustc_hash::{FxBuildHasher, FxHashSet};
-#[cfg(all(feature = "rdf-12", not(feature = "exact-term-storage")))]
-use siphasher::sip128::{Hasher128, SipHasher24};
 use spareval::CancellationToken;
 use std::collections::{HashMap, VecDeque};
 use std::fs::remove_file;
 use std::hash::BuildHasherDefault;
-#[cfg(all(feature = "rdf-12", not(feature = "exact-term-storage")))]
-use std::hash::Hash;
 use std::mem::take;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -253,95 +245,26 @@ impl RocksDbStorage {
         }
         if version == 1 {
             // We migrate to v2
-            #[cfg(feature = "rdf-12")]
-            fn to_rdf12_reified_triple(
-                subject: &EncodedTerm,
-                predicate: &EncodedTerm,
-                object: &EncodedTerm,
-                graph_name: &EncodedTerm,
-                r: &RocksDbStorageReader<'_>,
-                w: &mut RocksDbStorageTransaction<'_>,
-            ) -> Result<EncodedTerm, StorageError> {
-                let subject = if let EncodedTerm::Triple(t) = subject {
-                    to_rdf12_reified_triple(&t.subject, &t.predicate, &t.object, graph_name, r, w)?
-                } else {
-                    subject.clone()
-                };
-                let object = if let EncodedTerm::Triple(t) = object {
-                    to_rdf12_reified_triple(&t.subject, &t.predicate, &t.object, graph_name, r, w)?
-                } else {
-                    object.clone()
-                };
-                // We hash the triple
-                let triple = Triple::new(
-                    r.decode_named_or_blank_node(&subject)?,
-                    r.decode_named_node(predicate)?,
-                    r.decode_term(&object)?,
-                );
-                let mut hasher = SipHasher24::new();
-                triple.hash(&mut hasher);
-                let reifier = BlankNode::new_from_unique_id(hasher.finish128().as_u128());
-                w.insert(QuadRef::new(
-                    &reifier,
-                    rdf::REIFIES,
-                    &Term::from(triple),
-                    &if *graph_name == EncodedTerm::DefaultGraph {
-                        GraphName::DefaultGraph
-                    } else {
-                        r.decode_named_or_blank_node(graph_name)?.into()
-                    },
-                ));
-                Ok(reifier.as_ref().into())
-            }
-
             if !self.db.is_writable() {
                 return Err(StorageError::Other(
                     "It is not possible to upgrade read-only Oxigraph instances to newer Oxigraph versions, please open in read-write regular mode to upgrade.".into(),
                 ));
             }
             let snapshot = self.snapshot();
-            #[cfg_attr(not(feature = "rdf-12"), expect(clippy::never_loop))]
+            // TURBO-PATCH: triple terms are interned (`EncodedTriple::key`), so
+            // version 1 inline RDF-star terms cannot be migrated in place.
+            #[expect(clippy::never_loop)]
             for quad in snapshot
                 .dspo_quads(&[TYPE_STAR_TRIPLE])
                 .chain(snapshot.spog_quads(&[TYPE_STAR_TRIPLE]))
                 .chain(snapshot.dosp_quads(&[TYPE_STAR_TRIPLE]))
                 .chain(snapshot.ospg_quads(&[TYPE_STAR_TRIPLE]))
             {
-                #[cfg_attr(not(feature = "rdf-12"), expect(unused_variables))]
-                let quad = quad?;
-                #[cfg(not(feature = "rdf-12"))]
+                quad?;
                 return Err(CorruptionError::msg(
-                    "You need to enable the rdf-12 Cargo feature to read a database with triple terms",
-                ).into());
-
-                #[cfg(feature = "rdf-12")]
-                {
-                    let mut w = self.start_transaction()?;
-                    let mut new_quad = quad.clone();
-                    if let EncodedTerm::Triple(t) = new_quad.subject {
-                        new_quad.subject = to_rdf12_reified_triple(
-                            &t.subject,
-                            &t.predicate,
-                            &t.object,
-                            &quad.graph_name.into(),
-                            &snapshot,
-                            &mut w,
-                        )?;
-                    }
-                    if let EncodedTerm::Triple(t) = new_quad.object {
-                        new_quad.object = to_rdf12_reified_triple(
-                            &t.subject,
-                            &t.predicate,
-                            &t.object,
-                            &quad.graph_name.into(),
-                            &snapshot,
-                            &mut w,
-                        )?;
-                    }
-                    w.insert(snapshot.decode_generalized_quad(&new_quad)?.as_ref());
-                    w.remove_encoded(&quad);
-                    w.commit()?;
-                }
+                    "Inline RDF-star triple terms (storage version 1) are not supported; dump and reload the store",
+                )
+                .into());
             }
             version = 2;
             self.update_version(version)?;

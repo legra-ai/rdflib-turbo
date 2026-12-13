@@ -161,3 +161,18 @@ term-domain helper; full-Term projection accepts every stored subject/predicate
 kind without copying its dictionary or constructing temporary model strings.
 Mandatory owner regressions cover all roles/masks, strict errors and lexical
 lifetimes after source mutation and drop. No encoded wire/index shape changes.
+
+## Interned RDF 1.2 triple terms (rdflib-turbo ADR 0086)
+
+With `rdf-12`, upstream stores a triple term as `EncodedTerm::Triple(Arc<_>)`.
+The `Arc` gives every encoded term reference counting and drop glue, which cost
+about 30% on full scans of RDF 1.1 data. `EncodedTerm::Triple` instead holds a
+`StrHash`: the id of the triple's dictionary entry, `EncodedTriple::key`, which
+is the hex-encoded binary encoding of its three components behind a NUL-led
+prefix. Encodings are canonical, so equal triples share one id. Insertion
+writes the entry with the component strings; decoding, SPARQL
+externalization and lexical projection resolve it through the dictionary (and
+a query's overlay for computed triples). Storage keys hold `TYPE_TRIPLE` and the
+16-byte id. Version 1 inline RDF-star terms are refused with a corruption error
+instead of being migrated. The binary encoder is also built for memory-only
+`rdf-12` stores. `EncodedTerm` has no drop glue; a unit test fixes that.

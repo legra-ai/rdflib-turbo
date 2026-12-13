@@ -1,4 +1,4 @@
-#[cfg(all(feature = "rdf-12", not(feature = "exact-term-storage")))]
+#[cfg(feature = "rdf-12")]
 use crate::storage::numeric_encoder::EncodedTriple;
 use crate::storage::numeric_encoder::{
     Decoder, EncodedTerm, StrHash, StrHashHasher, StrLookup, insert_term,
@@ -17,8 +17,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::hash::BuildHasherDefault;
-#[cfg(all(feature = "rdf-12", not(feature = "exact-term-storage")))]
-use std::sync::Arc;
 
 pub struct DatasetView<'a> {
     reader: StorageReader<'a>,
@@ -175,13 +173,16 @@ impl<'a> QueryableDataset<'a> for DatasetView<'a> {
                 ExpressionTerm::DayTimeDurationLiteral(value)
             }
             #[cfg(feature = "rdf-12")]
-            EncodedTerm::Triple(t) => ExpressionTriple::new(
-                self.externalize_expression_term(t.subject.clone())?,
-                self.externalize_expression_term(t.predicate.clone())?,
-                self.externalize_expression_term(t.object.clone())?,
-            )
-            .ok_or_else(|| CorruptionError::msg("Invalid triple term in the storage"))?
-            .into(),
+            EncodedTerm::Triple(id) => {
+                let t = EncodedTriple::resolve(self, &id)?;
+                ExpressionTriple::new(
+                    self.externalize_expression_term(t.subject)?,
+                    self.externalize_expression_term(t.predicate)?,
+                    self.externalize_expression_term(t.object)?,
+                )
+                .ok_or_else(|| CorruptionError::msg("Invalid triple term in the storage"))?
+                .into()
+            }
             _ => self.decode_term(&term)?.into(), // No escape
         })
     }
@@ -213,11 +214,18 @@ impl<'a> QueryableDataset<'a> for DatasetView<'a> {
                 EncodedTerm::DayTimeDurationLiteral(value)
             }
             #[cfg(feature = "rdf-12")]
-            ExpressionTerm::Triple(t) => EncodedTerm::Triple(Arc::new(EncodedTriple {
-                subject: self.internalize_expression_term(t.subject.into())?,
-                predicate: self.internalize_expression_term(t.predicate.into())?,
-                object: self.internalize_expression_term(t.object)?,
-            })),
+            ExpressionTerm::Triple(t) => {
+                let triple = EncodedTriple::new(
+                    self.internalize_expression_term(t.subject.into())?,
+                    self.internalize_expression_term(t.predicate.into())?,
+                    self.internalize_expression_term(t.object)?,
+                );
+                let key = triple.key();
+                let id = StrHash::new(&key);
+                // A computed triple is interned in this query's overlay, like strings.
+                self.extra.borrow_mut().entry(id).or_insert(key);
+                EncodedTerm::Triple(id)
+            }
             _ => self.internalize_term(term.into())?, // No fast path
         })
     }

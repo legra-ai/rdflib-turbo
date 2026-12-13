@@ -34,8 +34,11 @@ use std::path::Path;
 #[cfg(not(target_family = "wasm"))]
 use std::{io, thread};
 
-#[cfg(all(not(target_family = "wasm"), feature = "rocksdb"))]
-mod binary_encoder;
+// TURBO-PATCH: interned RDF 1.2 triple terms use the binary term encoding as
+// their dictionary key, so the encoder is also built for memory-only stores.
+#[cfg(any(all(not(target_family = "wasm"), feature = "rocksdb"), feature = "rdf-12"))]
+#[cfg_attr(not(feature = "rocksdb"), allow(dead_code))]
+pub(crate) mod binary_encoder;
 mod error;
 mod memory;
 mod memory_counts;
