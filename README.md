@@ -264,6 +264,45 @@ TURBO_ALIAS=0 python app.py          # every turbo package's alias
 `-turbo` commands always use rdflib-turbo. See
 [ADR 0081](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0081-rdflib-import-alias.md).
 
+## RDF 1.2
+
+Turtle, TriG, N-Triples and N-Quads parse RDF 1.2: triple terms
+`<<( s p o )>>`, reifiers and annotations (`:s :p :o ~ :r {| :src :doc |}`),
+`VERSION` / `@version`, and base-direction literals `"text"@ar--rtl`. They are
+stored, queried with SPARQL 1.2 (`TRIPLE`, `SUBJECT`, `isTRIPLE`, ...) and
+serialized natively. RDFLib 7 has no type for either term, so rdflib-turbo
+returns its own typed RDFLib nodes:
+
+```python
+from rdflib import Literal, URIRef
+from rdflib_turbo import BaseDirection, DirectionalLiteral, Graph, TripleTerm
+
+g = Graph().parse(data="""
+    PREFIX : <http://example.org/>
+    :s :p :o ~ :r .
+    :s :label "مرحبا"@ar--rtl .
+""", format="turtle")
+ex = "http://example.org/"
+reifies = URIRef("http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies")
+assert g.value(URIRef(ex + "r"), reifies) == TripleTerm(
+    URIRef(ex + "s"), URIRef(ex + "p"), URIRef(ex + "o")
+)
+label = g.value(URIRef(ex + "s"), URIRef(ex + "label"))
+assert label == DirectionalLiteral("مرحبا", "ar", BaseDirection.RTL)
+assert label != Literal("مرحبا", lang="ar")
+```
+
+`TripleTerm` is an `rdflib.term.Identifier` whose string is its N-Triples 1.2
+form; `DirectionalLiteral` is an `rdflib.Literal` whose equality includes its
+`direction` (its `datatype` is `None`, like RDFLib's language-tagged literals).
+With the import alias on, RDF 1.2 data read through `import rdflib` yields these
+classes; import them from `rdflib_turbo`, since the alias adds no names to
+`rdflib`. Triple terms nest at most `MAX_TRIPLE_TERM_DEPTH` (32) levels in
+parsing and conversion (`TripleTermNestingError`). A path that cannot carry an
+RDF 1.2 term, such as a SHACL report record, raises `UnrepresentableTermError`
+instead of dropping it. See
+[ADR 0086](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0086-rdf12-term-mapping.md).
+
 ## RDFLib Graph and dataset facades
 
 `rdflib_turbo.Graph` and `rdflib_turbo.Dataset` are the native classes; with

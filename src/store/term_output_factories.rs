@@ -5,8 +5,11 @@ use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyString, PyType};
 
+use rdf_structural_model::NestingDepth;
+
 use super::super::read;
 use super::pointer_batch::PositionCache;
+use crate::rdf12::{Direction, NestingTooDeep, TripleTermNestingError, UnrepresentableTermError};
 
 pub(super) type Row = (Option<Py<PyAny>>, Option<Py<PyAny>>, Option<Py<PyAny>>);
 pub(in crate::store) type QuadRow = (Py<PyAny>, Py<PyAny>, Py<PyAny>, Option<Py<PyAny>>);
@@ -19,12 +22,14 @@ pub(crate) struct NativeTermFactories {
     literal: Py<PyAny>,
     allocate: Py<PyAny>,
     reuse_identifiers: bool,
+    // RDF 1.2 triple terms: called with the three restored components.
+    triple: Option<Py<PyAny>>,
 }
 
 #[pymethods]
 impl NativeTermFactories {
     #[new]
-    #[pyo3(signature = (uri, bnode, literal, allocate, reuse_identifiers=false))]
+    #[pyo3(signature = (uri, bnode, literal, allocate, reuse_identifiers=false, triple=None))]
     pub(in crate::store) fn new(
         py: Python<'_>,
         uri: Py<PyAny>,
@@ -32,6 +37,7 @@ impl NativeTermFactories {
         literal: Py<PyAny>,
         allocate: Py<PyAny>,
         reuse_identifiers: bool,
+        triple: Option<Py<PyAny>>,
     ) -> PyResult<Self> {
         for class in [&uri, &bnode] {
             let class = class.bind(py).cast::<PyType>()?;
@@ -41,7 +47,10 @@ impl NativeTermFactories {
                 ));
             }
         }
-        for callable in [&literal, &allocate] {
+        for callable in [Some(&literal), Some(&allocate), triple.as_ref()]
+            .into_iter()
+            .flatten()
+        {
             if !callable.bind(py).is_callable() {
                 return Err(PyTypeError::new_err(
                     "Term restoration factories must be callable",
@@ -54,6 +63,7 @@ impl NativeTermFactories {
             literal,
             allocate,
             reuse_identifiers,
+            triple,
         })
     }
 
@@ -61,7 +71,11 @@ impl NativeTermFactories {
         visit.call(&self.uri)?;
         visit.call(&self.bnode)?;
         visit.call(&self.literal)?;
-        visit.call(&self.allocate)
+        visit.call(&self.allocate)?;
+        if let Some(triple) = &self.triple {
+            visit.call(triple)?;
+        }
+        Ok(())
     }
 }
 
@@ -138,29 +152,64 @@ impl NativeTermFactories {
     }
 
     fn term(&self, py: Python<'_>, source: Option<LexicalTerm>) -> PyResult<Option<Py<PyAny>>> {
-        let Some(source) = source else {
-            return Ok(None);
-        };
-        let term = match source {
+        source
+            .map(|source| Ok(self.restored(py, source, NestingDepth::ROOT)?.unbind()))
+            .transpose()
+    }
+
+    fn restored<'py>(
+        &self,
+        py: Python<'py>,
+        source: LexicalTerm,
+        depth: NestingDepth,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        match source {
             LexicalTerm::NamedNode(value) => self
                 .allocate
                 .bind(py)
-                .call1((self.uri.bind(py), value.as_str()))?,
+                .call1((self.uri.bind(py), value.as_str())),
             LexicalTerm::BlankNode(value) => self
                 .allocate
                 .bind(py)
-                .call1((self.bnode.bind(py), value.as_str()))?,
+                .call1((self.bnode.bind(py), value.as_str())),
             LexicalTerm::Literal {
                 value,
                 datatype,
                 language,
+                direction: None,
             } => self.literal.bind(py).call1((
                 value.as_str(),
                 datatype.as_ref().map(TermText::as_str),
                 language.as_ref().map(TermText::as_str),
-            ))?,
-        };
-        Ok(Some(term.unbind()))
+            )),
+            LexicalTerm::Literal {
+                value,
+                datatype,
+                language,
+                direction: Some(direction),
+            } => self.literal.bind(py).call1((
+                value.as_str(),
+                datatype.as_ref().map(TermText::as_str),
+                language.as_ref().map(TermText::as_str),
+                Direction::from(direction).word(),
+            )),
+            LexicalTerm::Triple(parts) => {
+                let Some(factory) = &self.triple else {
+                    return Err(UnrepresentableTermError::new_err(
+                        "These term factories cannot restore RDF 1.2 triple terms",
+                    ));
+                };
+                let depth = NestingTooDeep::descend(depth)
+                    .map_err(|error| TripleTermNestingError::new_err(error.to_string()))?;
+                let [subject, predicate, object] = *parts;
+                let components = (
+                    self.restored(py, subject, depth)?,
+                    self.restored(py, predicate, depth)?,
+                    self.restored(py, object, depth)?,
+                );
+                factory.bind(py).call1(components)
+            }
+        }
     }
 
     fn cached_term(

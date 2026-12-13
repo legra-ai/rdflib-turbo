@@ -84,7 +84,7 @@ impl<'a, G: GraphRead + ?Sized> DataList<'a, G> {
         let node = match cursor {
             Term::NamedNode(node) => NamedOrBlankNodeRef::from(node.as_ref()),
             Term::BlankNode(node) => NamedOrBlankNodeRef::from(node.as_ref()),
-            Term::Literal(_) => return Ok(None),
+            Term::Literal(_) | Term::Triple(_) => return Ok(None),
         };
         let first = self.object(node, iri(RDF, "first").as_ref())?;
         let rest = self.object(node, iri(RDF, "rest").as_ref())?;

@@ -19,6 +19,8 @@ pub(super) fn truthy_with_policy(term: &Term, digits: DecimalDigitPolicy) -> boo
         Term::NamedNode(node) => !node.as_str().is_empty(),
         Term::BlankNode(node) => !node.as_str().is_empty(),
         Term::Literal(literal) => literal_truthy(literal, digits),
+        // An RDF 1.2 triple term always has a non-empty `<<( s p o )>>` text.
+        Term::Triple(_) => true,
     }
 }
 

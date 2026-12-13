@@ -8,6 +8,7 @@ mod graph;
 mod inference;
 mod native_dataset;
 mod python_module;
+mod rdf12;
 mod rdf_format;
 mod regex_policy;
 #[cfg(test)]

@@ -5,6 +5,7 @@ use oxigraph::store::Transaction;
 use pyshacl_turbo_engine::{CompiledShapes, Options};
 use std::sync::Arc;
 
+use crate::rdf12::Nesting;
 use crate::{Error, Result};
 
 use super::output::{dump, prepare_query, query_output};
@@ -232,7 +233,9 @@ impl Operation {
                 }
                 let mut reader = parser.for_slice(source.as_bytes());
                 for quad in reader.by_ref() {
-                    transaction.insert(&quad.map_err(invalid)?);
+                    let quad = quad.map_err(invalid)?;
+                    Nesting::check_quad(quad.as_ref())?;
+                    transaction.insert(&quad);
                 }
                 let prefixes = reader.prefixes().collect::<Vec<_>>();
                 serde_json::to_string(&prefixes)
@@ -362,7 +365,9 @@ impl Operation {
                     parser = parser.with_base_iri(base).map_err(invalid)?;
                 }
                 for quad in parser.for_slice(source.as_bytes()) {
-                    transaction.insert(&quad.map_err(invalid)?);
+                    let quad = quad.map_err(invalid)?;
+                    Nesting::check_quad(quad.as_ref())?;
+                    transaction.insert(&quad);
                 }
                 Ok(Reply::Done)
             }

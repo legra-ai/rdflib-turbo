@@ -1,5 +1,5 @@
 //! Checked attached source extraction; no host conversion is repeated.
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::{PyNotImplementedError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString, PyType};
 use pyshacl_turbo_engine::oxigraph::model::*;
@@ -36,6 +36,14 @@ impl<'py> Factories<'py> {
         match term {
             TermRef::NamedNode(n) => self.uri.call1((n.as_str(),)),
             TermRef::BlankNode(n) => self.blank.call1((n.as_str(),)),
+            TermRef::Literal(literal) if literal.direction().is_some() => {
+                Err(PyNotImplementedError::new_err(
+                    "SHACL Boolean operands cannot carry RDF 1.2 directional literals",
+                ))
+            }
+            TermRef::Triple(_) => Err(PyNotImplementedError::new_err(
+                "SHACL Boolean operands cannot carry RDF 1.2 triple terms",
+            )),
             TermRef::Literal(literal) => {
                 // This is a compiled operand, not an attestation of an original
                 // SHAPES receiver. Keep its lexical word without renormalizing.

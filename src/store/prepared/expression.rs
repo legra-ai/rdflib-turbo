@@ -31,6 +31,9 @@ pub(super) fn constant(term: Term) -> Result<Expression> {
         Term::NamedNode(value) => Ok(Expression::NamedNode(value)),
         Term::Literal(value) => Ok(Expression::Literal(value)),
         Term::BlankNode(_) => Err(Error::Invalid("Blank node expression".into())),
+        Term::Triple(_) => Err(Error::Unrepresentable(
+            "RDFLib prepared algebra has no RDF 1.2 triple-term constants".into(),
+        )),
     }
 }
 

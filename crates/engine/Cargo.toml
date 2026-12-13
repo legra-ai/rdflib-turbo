@@ -12,12 +12,13 @@ include = ["src/**", "tests/**", "Cargo.toml", "LICENSE-MIT", "LICENSE-APACHE"]
 
 [dependencies]
 sha2 = "0.11"
-oxigraph.workspace = true
-oxrdf = { version = "=0.3.5", features = ["rdf-10-string-identity"] }
+# RDF 1.2 terms reach SHACL from the rdflib-turbo store (PH-20).
+oxigraph = { workspace = true, features = ["rdf-12"] }
+oxrdf = { version = "=0.3.5", features = ["rdf-10-string-identity", "rdf-12"] }
 thiserror.workspace = true
-spargebra = "=0.4.8"
-sparopt = "=0.3.9"
-spareval = { version = "=0.2.9", features = ["undefined-functions-as-expression-errors", "exact-custom-function-terms", "exact-term-builtins", "rdf-set-union", "cached-query-plans"] }
+spargebra = { version = "=0.4.8", features = ["sparql-12"] }
+sparopt = { version = "=0.3.9", features = ["sparql-12"] }
+spareval = { version = "=0.2.9", features = ["undefined-functions-as-expression-errors", "exact-custom-function-terms", "exact-term-builtins", "rdf-set-union", "cached-query-plans", "sparql-12"] }
 bigdecimal = "0.4"
 fancy-regex = { version = "=0.20.0", default-features = false, features = ["std", "perf", "unicode", "python-re"] }
 regex-syntax = "0.8"

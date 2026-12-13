@@ -25,6 +25,7 @@ from rdflib.collection import Collection
 from rdflib.compare import isomorphic
 from rdflib.graph import DATASET_DEFAULT_GRAPH_ID
 from rdflib.term import Node
+from rdflib_turbo import TripleTerm
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITE_ROOT = ROOT / "vendor" / "w3c-rdf-tests"
@@ -244,16 +245,35 @@ class QuadSet:
 
     @property
     def has_blank_nodes(self) -> bool:
-        return any(isinstance(term, BNode) for quad in self.quads for term in quad)
+        return any(blank_nodes_in(term) for quad in self.quads for term in quad)
 
     def reified(self) -> Graph:
-        """One graph whose isomorphism classes are exactly the dataset's."""
+        """One graph whose isomorphism classes are exactly the dataset's.
+
+        A triple term is a value: each distinct one becomes a single node whose
+        components hang off it, so blank nodes inside triple terms are relabelled
+        consistently with the rest of the document.
+        """
         graph = Graph()
+        # bounded: one node per distinct triple term of a single test document.
+        nodes: dict[TripleTerm, BNode] = {}
+
+        def node(term: Node) -> Node:
+            if not isinstance(term, TripleTerm):
+                return term
+            if term not in nodes:
+                nodes[term] = BNode()
+                graph.add((nodes[term], RDF.type, QUAD.TripleTerm))
+                graph.add((nodes[term], QUAD.subject, node(term.subject)))
+                graph.add((nodes[term], QUAD.predicate, node(term.predicate)))
+                graph.add((nodes[term], QUAD.object, node(term.object)))
+            return nodes[term]
+
         for subject, predicate, obj, name in self.quads:
             statement = BNode()
-            graph.add((statement, QUAD.subject, subject))
-            graph.add((statement, QUAD.predicate, predicate))
-            graph.add((statement, QUAD.object, obj))
+            graph.add((statement, QUAD.subject, node(subject)))
+            graph.add((statement, QUAD.predicate, node(predicate)))
+            graph.add((statement, QUAD.object, node(obj)))
             graph.add((statement, QUAD.graph, name))
         return graph
 
@@ -263,6 +283,13 @@ class QuadSet:
         if not (self.has_blank_nodes or other.has_blank_nodes):
             return self.quads == other.quads
         return isomorphic(self.reified(), other.reified())
+
+
+def blank_nodes_in(term: Node) -> bool:
+    """Whether a term is, or nests inside a triple term, a blank node."""
+    if isinstance(term, TripleTerm):
+        return any(blank_nodes_in(part) for part in (term.subject, term.object))
+    return isinstance(term, BNode)
 
 
 @dataclass(frozen=True)

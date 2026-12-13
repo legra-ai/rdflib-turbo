@@ -199,9 +199,9 @@ fn query(py: Python<'_>, source: &str, rdf_format: &str, query: &str) -> PyResul
                     let row: serde_json::Map<_, _> = solution?
                         .iter()
                         .map(|(variable, value)| {
-                            (variable.as_str().to_owned(), query_result_term(value))
+                            Ok((variable.as_str().to_owned(), query_result_term(value)?))
                         })
-                        .collect();
+                        .collect::<pyshacl_turbo_engine::Result<_>>()?;
                     rows.push(row);
                 }
                 json!({"head": {"vars": variables}, "results": {"bindings": rows}})
@@ -216,11 +216,17 @@ fn query(py: Python<'_>, source: &str, rdf_format: &str, query: &str) -> PyResul
     .map_err(error)
 }
 
-fn query_result_term(term: &Term) -> serde_json::Value {
+fn query_result_term(term: &Term) -> pyshacl_turbo_engine::Result<serde_json::Value> {
     use serde_json::json;
-    match term {
+    Ok(match term {
         Term::NamedNode(value) => json!({"type": "uri", "value": value.as_str()}),
         Term::BlankNode(value) => json!({"type": "bnode", "value": value.as_str()}),
+        // This RDF 1.1 result transport has no RDF 1.2 encoding (ADR 0086).
+        Term::Literal(value) if value.direction().is_some() => {
+            return Err(Error::Unsupported(
+                "SHACL query results cannot carry RDF 1.2 directional literals".into(),
+            ));
+        }
         Term::Literal(value) => {
             let mut result = json!({"type": "literal", "value": value.value()});
             if let Some(language) = value.language() {
@@ -232,7 +238,12 @@ fn query_result_term(term: &Term) -> serde_json::Value {
             }
             result
         }
-    }
+        Term::Triple(_) => {
+            return Err(Error::Unsupported(
+                "SHACL query results cannot carry RDF 1.2 triple terms".into(),
+            ));
+        }
+    })
 }
 
 #[pyclass(frozen, name = "CompiledShapes")]

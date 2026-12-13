@@ -1,7 +1,10 @@
 //! Exact term transport for RDFLib Store operations, without RDF document copies.
 use oxigraph::model::{GeneralizedQuad, GraphName, GraphNameRef, Term};
 use oxigraph::store::{GeneralizedQuadIter, StorageError};
+use rdf_structural_model::NestingDepth;
 use serde::Deserialize;
+
+use super::input_triple::InputTriple;
 
 use super::operations::{invalid, runtime};
 use super::output::OwnedTermOutput;
@@ -18,19 +21,44 @@ pub(super) struct Pattern {
 pub(super) struct InputTerm {
     #[serde(rename = "type")]
     kind: String,
-    value: String,
+    value: InputValue,
     datatype: Option<String>,
     #[serde(rename = "xml:lang")]
     language: Option<String>,
+    #[serde(rename = "its:dir")]
+    direction: Option<String>,
+}
+
+/// A term's value: text, or the components of an RDF 1.2 triple term.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum InputValue {
+    Text(String),
+    Triple(Box<InputTriple>),
 }
 
 impl InputTerm {
     pub(super) fn blank_node_label(&self) -> Option<&str> {
-        (self.kind == "bnode").then_some(self.value.as_str())
+        match &self.value {
+            InputValue::Text(value) if self.kind == "bnode" => Some(value.as_str()),
+            _ => None,
+        }
     }
 
     pub(super) fn term(self) -> Result<Term> {
-        super::typed::term((self.kind, self.value, self.datatype, self.language))
+        match (self.kind.as_str(), self.value, self.direction.as_deref()) {
+            ("triple", InputValue::Triple(triple), None) => triple.term(NestingDepth::ROOT),
+            ("literal", InputValue::Text(value), Some(direction)) => super::typed::term((
+                format!("literal-{direction}"),
+                value,
+                self.datatype,
+                self.language,
+            )),
+            (_, InputValue::Text(value), None) => {
+                super::typed::term((self.kind, value, self.datatype, self.language))
+            }
+            _ => Err(Error::Invalid("Invalid RDF term object".into())),
+        }
     }
 }
 

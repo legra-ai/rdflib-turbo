@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 
 use crate::functions::{Functions, NativeQuery};
@@ -549,12 +550,13 @@ impl SparqlConstraint {
                 let mut text = message.value().to_owned();
                 for (variable, value) in &bindings {
                     let value = match value {
-                        Term::NamedNode(v) => v.as_str(),
-                        Term::BlankNode(v) => v.as_str(),
-                        Term::Literal(v) => v.value(),
+                        Term::NamedNode(v) => Cow::Borrowed(v.as_str()),
+                        Term::BlankNode(v) => Cow::Borrowed(v.as_str()),
+                        Term::Literal(v) => Cow::Borrowed(v.value()),
+                        Term::Triple(v) => Cow::Owned(format!("<<( {v} )>>")),
                     };
                     for sigil in ['?', '$'] {
-                        text = text.replace(&format!("{{{sigil}{variable}}}"), value);
+                        text = text.replace(&format!("{{{sigil}{variable}}}"), &value);
                     }
                 }
                 // pySHACL emits interpolated messages as untagged string literals.

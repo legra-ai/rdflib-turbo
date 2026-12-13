@@ -5,9 +5,12 @@ from rdflib.graph import Graph
 from rdflib.namespace import SH
 
 from ._literal_blank import describe as _describe_blank
+from ._rdf12 import DirectionalLiteral
 
 
-def restore(lexical, datatype, language):
+def restore(lexical, datatype, language, direction=None):
+    if direction is not None:
+        return DirectionalLiteral(lexical, language, direction)
     if datatype is not None:
         return Literal(lexical, lang=language, datatype=datatype, normalize=False)
     literal = str.__new__(Literal, lexical)

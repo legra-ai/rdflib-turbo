@@ -194,6 +194,9 @@ impl QuadKey {
                 left.as_str().cmp(right.as_str())
             }
             (TermRef::Literal(left), TermRef::Literal(right)) => Self::literal(left, right),
+            (TermRef::Triple(left), TermRef::Triple(right)) => {
+                left.to_string().cmp(&right.to_string())
+            }
             _ => Self::rank(left).cmp(&Self::rank(right)),
         }
     }
@@ -203,6 +206,7 @@ impl QuadKey {
             TermRef::NamedNode(_) => 0,
             TermRef::BlankNode(_) => 1,
             TermRef::Literal(_) => 2,
+            TermRef::Triple(_) => 3,
         }
     }
 
@@ -211,6 +215,13 @@ impl QuadKey {
             .as_str()
             .cmp(right.datatype().as_str())
             .then_with(|| left.language().cmp(&right.language()))
+            .then_with(|| {
+                let word = |l: LiteralRef<'_>| {
+                    l.direction()
+                        .map(|d| crate::rdf12::Direction::from(d).word())
+                };
+                word(left).cmp(&word(right))
+            })
             .then_with(|| {
                 left.has_explicit_datatype()
                     .cmp(&right.has_explicit_datatype())

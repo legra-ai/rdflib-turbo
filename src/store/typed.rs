@@ -3,6 +3,7 @@ use oxigraph::model::{
     BlankNode, GeneralizedQuad, GraphName, Literal, NamedNode, NamedOrBlankNode, Term,
 };
 
+use super::input_triple::InputTriple;
 use super::typed_view::{Kind, Position, TermView};
 use crate::Result;
 
@@ -21,6 +22,17 @@ fn term_in_position(
     Ok(match validated {
         Kind::Iri => NamedNode::new_unchecked(value).into(),
         Kind::Blank => BlankNode::new_unchecked(value).into(),
+        Kind::Triple => InputTriple::parse(&value)?,
+        Kind::DirectionalLiteral(direction) => {
+            let mut language = language.expect("validated directional language");
+            language.make_ascii_lowercase();
+            Literal::new_directional_language_tagged_literal_unchecked(
+                value,
+                language,
+                direction.base(),
+            )
+            .into()
+        }
         Kind::Literal => if let Some(mut language) = language {
             language.make_ascii_lowercase();
             Literal::new_language_tagged_literal_unchecked(value, language)

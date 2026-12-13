@@ -112,6 +112,12 @@ if TYPE_CHECKING:
     )
 
     from ._canonical import CanonicalizationBudgetExceeded, HashAlgorithm
+    from ._rdf12 import MAX_TRIPLE_TERM_DEPTH as MAX_TRIPLE_TERM_DEPTH
+    from ._rdf12 import BaseDirection as BaseDirection
+    from ._rdf12 import DirectionalLiteral as DirectionalLiteral
+    from ._rdf12 import TripleTerm as TripleTerm
+    from ._rdf12 import TripleTermNestingError as TripleTermNestingError
+    from ._rdf12 import UnrepresentableTermError as UnrepresentableTermError
     from .graph import Graph, StoreDataset
     from .graph import StoreDataset as Dataset
     from .store import Store, Transaction, ValidationError
@@ -154,6 +160,15 @@ _RDFLIB_EXPORTS = (
     "XSD",
 )
 _RDFLIB_FLAGS = ("NORMALIZE_LITERALS", "DAWG_LITERAL_COLLATION")
+# bounded: the closed RDF 1.2 term export contract (ADR 0086).
+_RDF12_EXPORTS = (
+    "MAX_TRIPLE_TERM_DEPTH",
+    "BaseDirection",
+    "DirectionalLiteral",
+    "TripleTerm",
+    "TripleTermNestingError",
+    "UnrepresentableTermError",
+)
 __all__ = [
     "CanonicalizationBudgetExceeded",
     "ConformanceInfo",
@@ -167,6 +182,7 @@ __all__ = [
     "NORMALIZE_LITERALS",
     "inspect_conformance",
     "resolve_conformance",
+    *_RDF12_EXPORTS,
     *_RDFLIB_EXPORTS,
 ]
 
@@ -184,6 +200,10 @@ def __getattr__(name: str) -> object:
         from . import graph
 
         return graph.StoreDataset if name == "Dataset" else getattr(graph, name)
+    if name in _RDF12_EXPORTS:
+        from . import _rdf12
+
+        return getattr(_rdf12, name)
     if name in {"CanonicalizationBudgetExceeded", "HashAlgorithm"}:
         from . import _canonical
 

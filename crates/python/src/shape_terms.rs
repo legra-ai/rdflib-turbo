@@ -54,7 +54,7 @@ impl DecodedShapes {
                     None => GraphNameRef::DefaultGraph,
                     Some(TermRef::NamedNode(node)) => node.into(),
                     Some(TermRef::BlankNode(node)) => node.into(),
-                    Some(TermRef::Literal(_)) => {
+                    Some(TermRef::Literal(_) | TermRef::Triple(_)) => {
                         return Err(Error::Invalid(
                             "Shapes graph names must be IRIs or blank nodes".into(),
                         ));

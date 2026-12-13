@@ -72,7 +72,7 @@ pub(crate) enum Output {
 impl Output {
     pub fn graph(data: &Dataset, direct: bool) -> Result<Self> {
         if direct {
-            Ok(Self::Terms(encode(data)))
+            Ok(Self::Terms(encode(data)?))
         } else {
             Ok(Self::Text(serialize_graph(data)?))
         }
@@ -118,11 +118,11 @@ impl Output {
         }
     }
 
-    pub fn expanded(data: &Dataset, additions: &Dataset) -> Self {
-        Self::Terms(encode_rows(
+    pub fn expanded(data: &Dataset, additions: &Dataset) -> Result<Self> {
+        Ok(Self::Terms(encode_rows(
             data.iter()
                 .chain(additions.iter().filter(|q| !data.contains(*q))),
-        ))
+        )?))
     }
 
     pub fn into_python(self, py: Python<'_>) -> PyResult<Py<PyAny>> {
@@ -228,45 +228,64 @@ fn decode(batch: Batch) -> Result<Dataset> {
     Ok(result)
 }
 
-fn encode(data: &Dataset) -> Batch {
+fn encode(data: &Dataset) -> Result<Batch> {
     encode_rows(data.iter())
 }
 
-fn encode_rows<'a>(rows: impl Iterator<Item = QuadRef<'a>>) -> Batch {
+/// The RDF 1.1 record a SHACL result term crosses to Python as.
+///
+/// SHACL result records have no RDF 1.2 encoding (ADR 0086): a triple term or
+/// a directional literal fails explicitly rather than losing its structure.
+fn record(term: Term) -> Result<Record> {
+    Ok(match term {
+        Term::NamedNode(node) => (0, node.into_string(), None, None),
+        Term::BlankNode(node) => (1, node.into_string(), None, None),
+        Term::Literal(literal) if literal.direction().is_some() => {
+            return Err(Error::Unsupported(
+                "SHACL results cannot carry RDF 1.2 directional literals".into(),
+            ));
+        }
+        Term::Literal(literal) => (
+            2,
+            literal.value().to_owned(),
+            (literal.language().is_none() && literal.has_explicit_datatype())
+                .then(|| literal.datatype().as_str().to_owned()),
+            literal.language().map(str::to_owned),
+        ),
+        Term::Triple(_) => {
+            return Err(Error::Unsupported(
+                "SHACL results cannot carry RDF 1.2 triple terms".into(),
+            ));
+        }
+    })
+}
+
+fn encode_rows<'a>(rows: impl Iterator<Item = QuadRef<'a>>) -> Result<Batch> {
     let mut records = Vec::new();
     let mut indices = HashMap::new();
-    let mut intern = |term: Term| {
-        *indices.entry(term.clone()).or_insert_with(|| {
-            let record = match term {
-                Term::NamedNode(node) => (0, node.into_string(), None, None),
-                Term::BlankNode(node) => (1, node.into_string(), None, None),
-                Term::Literal(literal) => (
-                    2,
-                    literal.value().to_owned(),
-                    (literal.language().is_none() && literal.has_explicit_datatype())
-                        .then(|| literal.datatype().as_str().to_owned()),
-                    literal.language().map(str::to_owned),
-                ),
-            };
-            let index = records.len();
-            records.push(record);
-            index
-        })
+    let mut intern = |term: Term| -> Result<usize> {
+        if let Some(index) = indices.get(&term) {
+            return Ok(*index);
+        }
+        let index = records.len();
+        records.push(record(term.clone())?);
+        indices.insert(term, index);
+        Ok(index)
     };
     let quads = rows
         .map(|q| {
-            let subject = intern(q.subject.into_owned().into());
-            let predicate = intern(q.predicate.into_owned().into());
-            let object = intern(q.object.into_owned());
+            let subject = intern(q.subject.into_owned().into())?;
+            let predicate = intern(q.predicate.into_owned().into())?;
+            let object = intern(q.object.into_owned())?;
             let graph = match q.graph_name {
                 GraphNameRef::DefaultGraph => None,
-                GraphNameRef::NamedNode(node) => Some(intern(node.into_owned().into())),
-                GraphNameRef::BlankNode(node) => Some(intern(node.into_owned().into())),
+                GraphNameRef::NamedNode(node) => Some(intern(node.into_owned().into())?),
+                GraphNameRef::BlankNode(node) => Some(intern(node.into_owned().into())?),
             };
-            (subject, predicate, object, graph)
+            Ok((subject, predicate, object, graph))
         })
-        .collect();
-    (records, quads)
+        .collect::<Result<_>>()?;
+    Ok((records, quads))
 }
 
 fn encode_observed(
@@ -298,7 +317,7 @@ fn encode_observed(
             "Missing Boolean report value occurrence".into(),
         ));
     }
-    Ok((encode(data), occurrences))
+    Ok((encode(data)?, occurrences))
 }
 
 #[cfg(test)]

@@ -40,6 +40,7 @@ fn lexical_rows_share_dictionary_payloads_and_outlive_the_store() {
                 value,
                 datatype,
                 language,
+                ..
             }) if value.as_str() == expected.value() => Some((value, datatype, language)),
             _ => None,
         });

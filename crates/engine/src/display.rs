@@ -303,6 +303,7 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
         Ok(match term {
             Term::NamedNode(n) => Self::iri_in(n, namespaces),
             Term::Literal(literal) => Self::literal(literal, namespaces),
+            Term::Triple(triple) => format!("<<( {triple} )>>"),
             Term::BlankNode(node) => {
                 // pySHACL guards new expansions before consulting its cache.
                 // Completed subtrees retain their text when reused below the

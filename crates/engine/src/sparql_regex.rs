@@ -107,7 +107,12 @@ impl RegexFunctions {
         let (Some(text), Some(pattern)) = (string(&args[0]), string(&args[1])) else {
             return Ok(None);
         };
-        let flags = args.get(arity).map(flag_text).unwrap_or_default();
+        let flags = match args.get(arity).map(flag_text) {
+            Some(Some(flags)) => flags,
+            // A triple-term flag argument is a SPARQL type error.
+            Some(None) => return Ok(None),
+            None => "",
+        };
         if replace {
             let Some(replacement) = string(&args[2]) else {
                 return Ok(None);
@@ -257,18 +262,19 @@ fn string(term: &Term) -> Option<&Literal> {
         .then_some(value)
 }
 
-fn flag_text(term: &Term) -> &str {
+fn flag_text(term: &Term) -> Option<&str> {
     match term {
         // RDFLib tests the flag term's truth value before iterating its text.
         // Boolean false must not accidentally enable 's' from its spelling.
         Term::Literal(value)
             if value.datatype() == xsd::BOOLEAN && matches!(value.value(), "false" | "0") =>
         {
-            ""
+            Some("")
         }
-        Term::Literal(value) => value.value(),
-        Term::NamedNode(value) => value.as_str(),
-        Term::BlankNode(value) => value.as_str(),
+        Term::Literal(value) => Some(value.value()),
+        Term::NamedNode(value) => Some(value.as_str()),
+        Term::BlankNode(value) => Some(value.as_str()),
+        Term::Triple(_) => None,
     }
 }
 

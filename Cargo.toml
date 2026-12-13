@@ -30,17 +30,19 @@ rdf-reasoning = "=2.18.0"
 pyshacl-turbo-engine = { path = "crates/engine" }
 # ADR 0079 storage boundary. No caller uses it yet (slice 2); depending on it
 # keeps the adapter, and its Cargo.lock entries, in the source distribution.
-turbo-store = { path = "crates/turbo-store" }
+turbo-store = { path = "crates/turbo-store", features = ["rdf-12"] }
 turbo-conformance = { path = "crates/conformance" }
+# MAX_TRIPLE_TERM_DEPTH: parsing and Python conversion share the model's bound.
+rdf-structural-model = "=0.7.11"
 serde = { version = "1", features = ["derive"] }
-oxigraph = { version = "=0.5.13", default-features = false, features = ["exact-term-storage"] }
-oxrdf = { version = "=0.3.5", features = ["rdf-10-string-identity", "rdfc-10"] }
+oxigraph = { version = "=0.5.13", default-features = false, features = ["exact-term-storage", "rdf-12"] }
+oxrdf = { version = "=0.3.5", features = ["rdf-10-string-identity", "rdfc-10", "rdf-12"] }
 pyo3 = { version = "=0.30.1" }
 serde_json = "1"
 oxilangtag = "=0.1.6"
-spargebra = "=0.4.8"
-sparopt = "=0.3.9"
-spareval = { version = "=0.2.9", features = ["exact-custom-function-terms", "exact-term-builtins", "rdf-set-union"] }
+spargebra = { version = "=0.4.8", features = ["sparql-12"] }
+sparopt = { version = "=0.3.9", features = ["sparql-12"] }
+spareval = { version = "=0.2.9", features = ["exact-custom-function-terms", "exact-term-builtins", "rdf-set-union", "sparql-12"] }
 thiserror = "2"
 roxmltree = "=0.21.2"
 

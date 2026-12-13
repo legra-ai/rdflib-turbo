@@ -197,11 +197,14 @@ pub(super) fn term_bytes(term: &LexicalTerm) -> usize {
             value,
             datatype,
             language,
+            ..
         } => {
             64 + value.as_str().len()
                 + datatype.as_ref().map_or(0, |text| text.as_str().len())
                 + language.as_ref().map_or(0, |text| text.as_str().len())
         }
+        // bounded: storage refuses nesting beyond MAX_TRIPLE_TERM_DEPTH.
+        LexicalTerm::Triple(parts) => 64 + parts.iter().map(term_bytes).sum::<usize>(),
     }
 }
 

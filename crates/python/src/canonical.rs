@@ -116,7 +116,7 @@ impl ShapesInput {
                     match graph.as_ref() {
                         TermRef::NamedNode(node) => builder.push_graph(node.into()),
                         TermRef::BlankNode(node) => builder.push_graph(node.into()),
-                        TermRef::Literal(_) => {
+                        TermRef::Literal(_) | TermRef::Triple(_) => {
                             return Err(Error::Invalid(
                                 "Shapes graph names must be IRIs or blank nodes".into(),
                             ));

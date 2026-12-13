@@ -10,6 +10,7 @@ mod import;
 #[cfg(test)]
 mod import_tests;
 mod input_terms;
+mod input_triple;
 mod native_store;
 mod native_store_api;
 mod native_store_inference;

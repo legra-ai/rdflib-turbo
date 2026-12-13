@@ -6,15 +6,21 @@ fn flags_keep_rdflib_truth_and_lexical_semantics() {
     for value in ["false", "0"] {
         assert_eq!(
             flag_text(&Literal::new_typed_literal(value, xsd::BOOLEAN).into()),
-            ""
+            Some("")
         );
     }
-    assert_eq!(flag_text(&Literal::new_simple_literal("ims").into()), "ims");
+    assert_eq!(
+        flag_text(&Literal::new_simple_literal("ims").into()),
+        Some("ims")
+    );
     assert_eq!(
         flag_text(&NamedNode::new("urn:ims").unwrap().into()),
-        "urn:ims"
+        Some("urn:ims")
     );
-    assert_eq!(flag_text(&BlankNode::new("ims").unwrap().into()), "ims");
+    assert_eq!(
+        flag_text(&BlankNode::new("ims").unwrap().into()),
+        Some("ims")
+    );
     assert!(string(&NamedNode::new("urn:s").unwrap().into()).is_none());
     assert!(string(&Literal::from(3).into()).is_none());
     assert!(
