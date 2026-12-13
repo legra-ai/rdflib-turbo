@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyModule};
+use pyshacl_turbo_engine::Error;
 
 use super::{PyCompiledShapes, register};
 
@@ -109,6 +110,7 @@ fn registered_compiler_shares_its_actual_program() {
             "query",
             "ValidationFailure",
             "ShapeLoadFailure",
+            "ReportableRuntimeFailure",
             "SHACL_ENGINE_FINGERPRINT",
             "SHAPES_BATCH_SIZE",
         ] {
@@ -138,6 +140,18 @@ fn registered_compiler_shares_its_actual_program() {
         let shared = compiled.shared_program();
         assert!(Arc::ptr_eq(&compiled.inner, &shared));
         assert_eq!(shared.shape_nodes().count(), 1);
+    });
+}
+
+#[test]
+fn runtime_translation_preserves_plain_rule_cardinality_errors() {
+    Python::initialize();
+    Python::attach(|py| {
+        let plain = super::error(Error::RuleCardinality("No sh:object".into()));
+        let reportable = super::error(Error::Runtime("depth".into()));
+        assert!(plain.is_instance_of::<pyo3::exceptions::PyRuntimeError>(py));
+        assert!(!plain.is_instance_of::<super::ReportableRuntimeFailure>(py));
+        assert!(reportable.is_instance_of::<super::ReportableRuntimeFailure>(py));
     });
 }
 

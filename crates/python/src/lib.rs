@@ -40,6 +40,7 @@ pub use host_unicode::decimal as python_decimal_digit;
 pyo3::create_exception!(_native, ValidationFailure, PyValueError);
 pyo3::create_exception!(_native, ShapeLoadFailure, PyValueError);
 pyo3::create_exception!(_native, ConstraintLoadFailure, PyValueError);
+pyo3::create_exception!(_native, ReportableRuntimeFailure, PyRuntimeError);
 
 fn error(error: Error) -> PyErr {
     match error {
@@ -50,6 +51,7 @@ fn error(error: Error) -> PyErr {
         Error::TypeError(message) => PyTypeError::new_err(message),
         Error::Unsupported(_) => PyNotImplementedError::new_err(error.to_string()),
         Error::Invalid(_) => PyValueError::new_err(error.to_string()),
+        Error::Runtime(_) => ReportableRuntimeFailure::new_err(error.to_string()),
         _ => PyRuntimeError::new_err(error.to_string()),
     }
 }
@@ -719,6 +721,10 @@ pub fn register(
     module.add(
         "ValidationFailure",
         module.py().get_type::<ValidationFailure>(),
+    )?;
+    module.add(
+        "ReportableRuntimeFailure",
+        module.py().get_type::<ReportableRuntimeFailure>(),
     )?;
     Ok(())
 }

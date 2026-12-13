@@ -96,6 +96,8 @@ pub enum Error {
     Invalid(String),
     #[error("{0}")]
     Runtime(String),
+    #[error("{0}")]
+    RuleCardinality(String),
     #[error("SPARQL evaluation failed: {0}")]
     Query(#[from] oxigraph::sparql::QueryEvaluationError),
 }

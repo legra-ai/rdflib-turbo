@@ -90,3 +90,17 @@ fn provider_uses_the_same_typed_shape_load_failure_as_standalone_bindings() {
         assert!(!invalid.is_instance_of::<shacl_bindings::ShapeLoadFailure>(py));
     });
 }
+
+#[test]
+fn plain_rule_errors_are_distinct_from_reportable_runtime_failures() {
+    Python::initialize();
+    Python::attach(|py| {
+        let plain = super::error(pyshacl_turbo_engine::Error::RuleCardinality(
+            "No sh:predicate".into(),
+        ));
+        let reportable = super::error(pyshacl_turbo_engine::Error::Runtime("depth".into()));
+        assert!(plain.is_instance_of::<pyo3::exceptions::PyRuntimeError>(py));
+        assert!(!plain.is_instance_of::<shacl_bindings::ReportableRuntimeFailure>(py));
+        assert!(reportable.is_instance_of::<shacl_bindings::ReportableRuntimeFailure>(py));
+    });
+}
