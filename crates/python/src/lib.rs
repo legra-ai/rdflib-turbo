@@ -56,40 +56,43 @@ fn error(error: Error) -> PyErr {
     }
 }
 
-struct InputFormat {
+/// An RDF syntax name accepted at the Python boundary, resolved before any parse.
+pub struct InputFormat {
     rdf: RdfFormat,
     store_strings: bool,
 }
 
 impl InputFormat {
-    fn parse(&self, source: &str, base: Option<&str>) -> pyshacl_turbo_engine::Result<Dataset> {
+    /// Parse one complete document in this syntax into an exact-term dataset.
+    pub fn parse(&self, source: &str, base: Option<&str>) -> pyshacl_turbo_engine::Result<Dataset> {
         if self.store_strings {
             pyshacl_turbo_engine::parse_store_snapshot(source)
         } else {
             parse_dataset(source, self.rdf, base)
         }
     }
-}
 
-fn format(name: &str) -> PyResult<InputFormat> {
-    let rdf = match name {
-        "turtle" | "ttl" => Ok(RdfFormat::Turtle),
-        "nt" | "ntriples" => Ok(RdfFormat::NTriples),
-        "nquads" | "nq" | "oxigraph-nquads" => Ok(RdfFormat::NQuads),
-        "trig" => Ok(RdfFormat::TriG),
-        "xml" | "rdfxml" => Ok(RdfFormat::RdfXml),
-        "n3" => Ok(RdfFormat::N3),
-        "json-ld" | "jsonld" => Ok(RdfFormat::JsonLd {
-            profile: Default::default(),
-        }),
-        _ => Err(PyNotImplementedError::new_err(format!(
-            "Unsupported RDF format: {name}"
-        ))),
-    }?;
-    Ok(InputFormat {
-        rdf,
-        store_strings: name == "oxigraph-nquads",
-    })
+    /// Resolve a Python-facing syntax name; unknown names are `NotImplementedError`.
+    pub fn named(name: &str) -> PyResult<Self> {
+        let rdf = match name {
+            "turtle" | "ttl" => Ok(RdfFormat::Turtle),
+            "nt" | "ntriples" => Ok(RdfFormat::NTriples),
+            "nquads" | "nq" | "oxigraph-nquads" => Ok(RdfFormat::NQuads),
+            "trig" => Ok(RdfFormat::TriG),
+            "xml" | "rdfxml" => Ok(RdfFormat::RdfXml),
+            "n3" => Ok(RdfFormat::N3),
+            "json-ld" | "jsonld" => Ok(RdfFormat::JsonLd {
+                profile: Default::default(),
+            }),
+            _ => Err(PyNotImplementedError::new_err(format!(
+                "Unsupported RDF format: {name}"
+            ))),
+        }?;
+        Ok(Self {
+            rdf,
+            store_strings: name == "oxigraph-nquads",
+        })
+    }
 }
 
 #[pyfunction]
@@ -99,7 +102,7 @@ fn parse_rdf(
     rdf_format: &str,
     base: Option<&str>,
 ) -> PyResult<(String, Vec<(String, String)>)> {
-    let format = format(rdf_format)?;
+    let format = InputFormat::named(rdf_format)?;
     py.detach(|| {
         let mut parser = RdfParser::from_format(format.rdf);
         if let Some(base) = base {
@@ -161,34 +164,8 @@ fn additions(
 }
 
 #[pyfunction]
-#[pyo3(signature = (source, rdf_format, mode, destination=None))]
-fn infer(
-    py: Python<'_>,
-    source: &str,
-    rdf_format: &str,
-    mode: &str,
-    destination: Option<&str>,
-) -> PyResult<String> {
-    let rdf_format = format(rdf_format)?;
-    let destination = destination
-        .map(NamedNode::new)
-        .transpose()
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
-    py.detach(|| {
-        let mut data = rdf_format.parse(source, None)?;
-        if let Some(destination) = destination {
-            pyshacl_turbo_engine::infer_into(&mut data, mode, destination.into())?;
-        } else {
-            pyshacl_turbo_engine::infer(&mut data, mode)?;
-        }
-        serialize_graph(&data)
-    })
-    .map_err(error)
-}
-
-#[pyfunction]
 fn inoculate(py: Python<'_>, source: &str, rdf_format: &str, ontology: &str) -> PyResult<String> {
-    let rdf_format = format(rdf_format)?;
+    let rdf_format = InputFormat::named(rdf_format)?;
     py.detach(|| {
         let mut data = rdf_format.parse(source, None)?;
         let ontology = parse_graph(ontology, RdfFormat::NTriples, None)?;
@@ -202,7 +179,7 @@ fn inoculate(py: Python<'_>, source: &str, rdf_format: &str, ontology: &str) -> 
 fn query(py: Python<'_>, source: &str, rdf_format: &str, query: &str) -> PyResult<String> {
     use pyshacl_turbo_engine::oxigraph::sparql::QueryResults;
     use serde_json::json;
-    let rdf_format = format(rdf_format)?;
+    let rdf_format = InputFormat::named(rdf_format)?;
     py.detach(|| {
         let mut data = rdf_format.parse(source, None)?;
         let default: Vec<_> = data
@@ -395,7 +372,7 @@ impl PyCompiledShapes {
         let conformance = conformance::resolve(conformance)?;
         let py = _policy.py();
         let policy = compilation_policy(py, _policy.unbind())?;
-        let rdf_format = format(rdf_format)?;
+        let rdf_format = InputFormat::named(rdf_format)?;
         let compile = if conditional_shapes {
             CompiledShapes::compile_conditional_shapes_with_host_policy
         } else {
@@ -707,7 +684,6 @@ pub fn register(
     module.add_function(wrap_pyfunction!(parse_rdf, module)?)?;
     module.add_class::<canonical::ShapesInput>()?;
     module.add_function(wrap_pyfunction!(additions, module)?)?;
-    module.add_function(wrap_pyfunction!(infer, module)?)?;
     module.add_function(wrap_pyfunction!(inoculate, module)?)?;
     module.add_function(wrap_pyfunction!(query, module)?)?;
     module.add(

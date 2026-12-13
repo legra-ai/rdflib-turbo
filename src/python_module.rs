@@ -11,6 +11,7 @@ pub(crate) fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         regex_policy::build(module.py())?,
         std::sync::Arc::new(inference::ComparisonHost::new(module.py())?),
     )?;
+    shacl::register_standalone(&standalone_shacl)?;
     module.add_submodule(&standalone_shacl)?;
     module.add_class::<NativeDataset>()?;
     crate::conformance::register(module)?;
