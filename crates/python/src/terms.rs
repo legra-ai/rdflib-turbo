@@ -32,7 +32,7 @@ impl Input {
         } else {
             Ok(Self::Text(
                 source.extract()?,
-                super::format(format)?,
+                super::InputFormat::named(format)?,
                 base.map(str::to_owned),
             ))
         }

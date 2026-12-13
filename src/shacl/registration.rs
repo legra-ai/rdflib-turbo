@@ -26,3 +26,14 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     Ok(())
 }
+
+/// Provider-owned functions of the standalone `shacl` submodule.
+///
+/// Its reasoner is the provider's (ADR 0079 slice 3); the SHACL bindings crate
+/// registers everything else.
+pub(crate) fn register_standalone(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        super::standalone_inference::infer,
+        module
+    )?)
+}

@@ -20,9 +20,10 @@ mod provider_binding_tests;
 mod registration;
 mod report_terms;
 mod shared_shapes;
+mod standalone_inference;
 
 pub(crate) use failure::error;
-pub(crate) use registration::register;
+pub(crate) use registration::{register, register_standalone};
 pub(crate) use report_terms::Output;
 pub(crate) use shared_shapes::SharedShapes;
 

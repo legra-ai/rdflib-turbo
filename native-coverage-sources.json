@@ -1,7 +1,7 @@
 {
   "crates/engine/src/lib.rs": {
-    "sha256": "20e47bdfbce2f4f6304b84fd380dc7f96283832816e5fd69b02cfaa21d992285",
-    "reason": "Module declarations, re-exports, type aliases and derived errors only. The instrumented Rust export from CI run 46554278000 has no file mapping for these exact lib.rs bytes after adding the conditional_shapes module declaration. Both conditional_shapes.rs and execute/results.rs have executable coverage mappings in that export and remain measured. Executable and missing-source mapping checks remain enforced. The RuleCardinality error variant added in #310 is another derived error variant with no executable item."
+    "sha256": "d6e36b189b0160cab763c8e77c4fb10bf0972c15e7e82d2288c6b4c9911b32ef",
+    "reason": "Module declarations, re-exports, type aliases and derived errors only. The instrumented Rust export from CI run 46554278000 has no file mapping for these exact lib.rs bytes after adding the conditional_shapes module declaration. Both conditional_shapes.rs and execute/results.rs have executable coverage mappings in that export and remain measured. Executable and missing-source mapping checks remain enforced. The RuleCardinality error variant added in #310 is another derived error variant with no executable item. ADR 0079 slice 3 removed the inference module declaration and its re-export; no executable item was added."
   },
   "crates/engine/src/model.rs": {
     "sha256": "08eeb9bcd8d1d8de017b166f3d1e5578d6d6618afaab32ee2cf40f8bf0aa5e77",
@@ -80,7 +80,7 @@
     "reason": "Module declarations and imports only, with no executable items; adding the conformance module does not add an executable mapping to this root. Its registration runs in src/python_module.rs and its implementations in src/conformance.rs, which remain measured. Executable and missing-source mapping checks remain enforced."
   },
   "src/shacl.rs": {
-    "sha256": "d9fb1d1705d02bee7a96fb62ce113dc3641a2af357b40ee252694d227285d83f",
+    "sha256": "9324c64b211c18b6a440cf21774a6a986ba1f4ba29d0898ed55cb9fab667fb9e",
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/store/mod.rs": {
