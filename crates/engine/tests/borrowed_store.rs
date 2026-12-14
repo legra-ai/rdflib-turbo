@@ -133,3 +133,35 @@ fn report_description_storage_errors_are_execution_errors_not_partial_reports() 
     );
     assert_eq!(data.len(), 2);
 }
+
+#[test]
+fn sparql_rule_binds_each_focus_without_a_triple_pattern() {
+    for modifier in ["", " LIMIT 1"] {
+        assert_sparql_rule_focus_binding(modifier);
+    }
+}
+
+fn assert_sparql_rule_focus_binding(modifier: &str) {
+    let shapes = pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
+        &format!(r#"@prefix sh: <http://www.w3.org/ns/shacl#>.
+           <urn:S> sh:targetNode <urn:a>, <urn:b>;
+             sh:rule [a sh:SPARQLRule;
+               sh:construct "CONSTRUCT {{ $this <urn:out> ?label }} WHERE {{ BIND(STR($this) AS ?label) }}{modifier}"]."#),
+        RdfFormat::Turtle,
+        None,
+    )
+    .unwrap();
+    let program = CompiledShapes::compile(shapes, true).unwrap();
+    let data = Dataset::new();
+    let staged = program
+        .validate_delta(&IndexedOnly(&data), Options::default())
+        .unwrap();
+    assert_eq!(staged.additions.len(), 2);
+    for focus in ["urn:a", "urn:b"] {
+        assert!(staged.additions.iter().any(|quad| {
+            quad.subject.to_string() == format!("<{focus}>")
+                && quad.predicate.as_str() == "urn:out"
+                && quad.object == LiteralRef::new_simple_literal(focus).into()
+        }));
+    }
+}
