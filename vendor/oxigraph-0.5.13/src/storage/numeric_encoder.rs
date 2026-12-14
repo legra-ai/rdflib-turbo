@@ -14,8 +14,6 @@ use std::fmt::Debug;
 use std::hash::{Hash, Hasher};
 use std::mem::discriminant;
 use std::str;
-#[cfg(feature = "rdf-12")]
-use std::sync::Arc;
 
 #[derive(Eq, PartialEq, Debug, Clone, Copy)]
 pub struct StrHash {
@@ -148,11 +146,18 @@ pub enum EncodedTerm {
     YearMonthDurationLiteral(YearMonthDuration),
     DayTimeDurationLiteral(DayTimeDuration),
     #[cfg(feature = "rdf-12")]
-    Triple(Arc<EncodedTriple>),
+    /// TURBO-PATCH: an interned triple term, keyed like a string (see `EncodedTriple::key`).
+    Triple(StrHash),
 }
 
 impl PartialEq for EncodedTerm {
+    #[inline]
     fn eq(&self, other: &Self) -> bool {
+        // TURBO-PATCH: graph-name and IRI comparisons dominate scans; decide
+        // them before the full variant match, which `rdf-12` makes larger.
+        if let (Self::NamedNode { iri_id: a }, Self::NamedNode { iri_id: b }) = (self, other) {
+            return a == b;
+        }
         discriminant(self) == discriminant(other)
             && match (self, other) {
                 (Self::DefaultGraph, Self::DefaultGraph) => true,
@@ -685,7 +690,7 @@ impl From<GraphNameRef<'_>> for EncodedTerm {
 #[cfg(feature = "rdf-12")]
 impl From<TripleRef<'_>> for EncodedTerm {
     fn from(triple: TripleRef<'_>) -> Self {
-        Self::Triple(Arc::new(triple.into()))
+        Self::Triple(EncodedTriple::from(triple).id())
     }
 }
 
@@ -699,12 +704,71 @@ pub struct EncodedTriple {
 
 #[cfg(feature = "rdf-12")]
 impl EncodedTriple {
+    /// Prefix of an interned triple's dictionary entry; never a valid RDF lexical form start.
+    const KEY_PREFIX: &'static str = "\u{0}rdf12-triple:";
+
     pub fn new(subject: EncodedTerm, predicate: EncodedTerm, object: EncodedTerm) -> Self {
         Self {
             subject,
             predicate,
             object,
         }
+    }
+
+    /// TURBO-PATCH: the dictionary entry of this triple: its three encoded
+    /// components in the binary term encoding, hex-encoded. Encodings are
+    /// canonical, so equal triples share one key and therefore one id.
+    pub fn key(&self) -> String {
+        let mut bytes = Vec::new();
+        crate::storage::binary_encoder::write_term(&mut bytes, &self.subject);
+        crate::storage::binary_encoder::write_term(&mut bytes, &self.predicate);
+        crate::storage::binary_encoder::write_term(&mut bytes, &self.object);
+        let mut key = String::with_capacity(Self::KEY_PREFIX.len() + 2 * bytes.len());
+        key.push_str(Self::KEY_PREFIX);
+        for byte in bytes {
+            key.push(char::from(b"0123456789abcdef"[usize::from(byte >> 4)]));
+            key.push(char::from(b"0123456789abcdef"[usize::from(byte & 15)]));
+        }
+        key
+    }
+
+    /// The interned id of this triple term.
+    pub fn id(&self) -> StrHash {
+        StrHash::new(&self.key())
+    }
+
+    /// Parses a dictionary entry written by [`Self::key`].
+    pub fn from_key(key: &str) -> Result<Self, StorageError> {
+        use crate::storage::binary_encoder::TermReader;
+        let corrupt = || CorruptionError::msg("Invalid interned triple term entry");
+        let hex = key.strip_prefix(Self::KEY_PREFIX).ok_or_else(corrupt)?;
+        if hex.len() % 2 != 0 {
+            return Err(corrupt().into());
+        }
+        let digit = |c: u8| match c {
+            b'0'..=b'9' => Ok(c - b'0'),
+            b'a'..=b'f' => Ok(c - b'a' + 10),
+            _ => Err(corrupt()),
+        };
+        let bytes = hex
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| Ok((digit(pair[0])? << 4) | digit(pair[1])?))
+            .collect::<Result<Vec<u8>, CorruptionError>>()?;
+        let mut input = bytes.as_slice();
+        let triple = Self::new(input.read_term()?, input.read_term()?, input.read_term()?);
+        if !input.is_empty() {
+            return Err(corrupt().into());
+        }
+        Ok(triple)
+    }
+
+    /// Resolves an interned triple id through a dictionary lookup.
+    pub fn resolve(lookup: &(impl StrLookup + ?Sized), id: &StrHash) -> Result<Self, StorageError> {
+        let key = lookup.get_str(id)?.ok_or_else(|| {
+            CorruptionError::msg("Interned triple term is missing from the dictionary")
+        })?;
+        Self::from_key(&key)
     }
 }
 
@@ -867,16 +931,18 @@ pub fn insert_term<F: FnMut(&StrHash, &str)>(
         },
         #[cfg(feature = "rdf-12")]
         TermRef::Triple(triple) => {
-            let EncodedTerm::Triple(encoded) = encoded else {
+            let EncodedTerm::Triple(id) = encoded else {
                 unreachable!("Invalid triple term encoding: {encoded:?}");
             };
-            insert_term(triple.subject.as_ref().into(), &encoded.subject, insert_str);
+            let nested = EncodedTriple::from(triple.as_ref());
+            insert_term(triple.subject.as_ref().into(), &nested.subject, insert_str);
             insert_term(
                 triple.predicate.as_ref().into(),
-                &encoded.predicate,
+                &nested.predicate,
                 insert_str,
             );
-            insert_term(triple.object.as_ref(), &encoded.object, insert_str);
+            insert_term(triple.object.as_ref(), &nested.object, insert_str);
+            insert_str(id, &nested.key());
         }
     }
 }
@@ -1208,7 +1274,9 @@ impl<S: StrLookup> Decoder for S {
             EncodedTerm::YearMonthDurationLiteral(value) => Ok(Literal::from(*value).into()),
             EncodedTerm::DayTimeDurationLiteral(value) => Ok(Literal::from(*value).into()),
             #[cfg(feature = "rdf-12")]
-            EncodedTerm::Triple(triple) => Ok(self.decode_triple(triple)?.into()),
+            EncodedTerm::Triple(id) => {
+                Ok(self.decode_triple(&EncodedTriple::resolve(self, id)?)?.into())
+            }
         }
     }
 }
@@ -1246,6 +1314,29 @@ impl Hasher for StrHashHasher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// TURBO-PATCH: encoded terms stay plain data, so scans copy rows without
+    /// reference counting or drop glue (interned triples, not `Arc`s).
+    #[test]
+    fn encoded_terms_need_no_drop() {
+        assert!(!std::mem::needs_drop::<EncodedTerm>());
+    }
+
+    #[cfg(feature = "rdf-12")]
+    #[test]
+    fn interned_triple_keys_round_trip_and_identify_equal_triples() {
+        use oxrdf::{Literal, NamedNode, Triple};
+        let inner = Triple::new(
+            NamedNode::new_unchecked("urn:s"),
+            NamedNode::new_unchecked("urn:p"),
+            Literal::new_simple_literal("a long enough literal to need a dictionary entry"),
+        );
+        let outer = Triple::new(NamedNode::new_unchecked("urn:a"), NamedNode::new_unchecked("urn:b"), inner);
+        let encoded = EncodedTriple::from(outer.as_ref());
+        assert_eq!(EncodedTriple::from_key(&encoded.key()).unwrap(), encoded);
+        assert_eq!(EncodedTerm::from(outer.as_ref()), EncodedTerm::Triple(encoded.id()));
+        assert!(EncodedTriple::from_key("not a key").is_err());
+    }
     #[cfg(target_pointer_width = "64")]
     use std::mem::{align_of, size_of};
 

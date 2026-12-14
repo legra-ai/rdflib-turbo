@@ -22,9 +22,9 @@ from `"a"`, travels as the typed `ExactExtension::ExplicitString`. Anything the
 model cannot represent, such as a stored relative IRI, is a typed
 `TermBridgeError`, never a dropped or rewritten term.
 
-The `rdf-12` feature stores triple terms and directional literals. Enable it
-only on this package (`cargo test -p turbo-store --features rdf-12`); the rest
-of the workspace turns RDF 1.2 on in its own deliverable.
+The `rdf-12` feature stores triple terms and directional literals. The
+rdflib-turbo wheel enables it (ADR 0086); `cargo test -p turbo-store` without
+it still verifies the RDF 1.1-only encoding.
 
 No caller uses this crate yet (slice 2); later slices move the engine,
 reasoner and reports onto it.

@@ -12,7 +12,7 @@ pub(crate) struct Report {
 
 impl Report {
     pub(crate) fn try_new(report: ValidationReport) -> Result<Self> {
-        let graph = super::report_terms::ReportTerms::encode(&report.graph);
+        let graph = super::report_terms::ReportTerms::encode(&report.graph)?;
         Ok(Self {
             conforms: report.conforms,
             graph,

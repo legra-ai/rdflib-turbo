@@ -1,13 +1,9 @@
 use crate::storage::error::{CorruptionError, StorageError};
-#[cfg(feature = "rdf-12")]
-use crate::storage::numeric_encoder::EncodedTriple;
 use crate::storage::numeric_encoder::{EncodedGraphName, EncodedQuad, EncodedTerm, StrHash};
 use crate::storage::small_string::SmallString;
 use oxsdatatypes::*;
 use std::io::Read;
 use std::mem::size_of;
-#[cfg(feature = "rdf-12")]
-use std::sync::Arc;
 
 pub const WRITTEN_TERM_MAX_SIZE: usize = size_of::<u8>() + 2 * size_of::<StrHash>();
 
@@ -518,11 +514,16 @@ impl<R: Read> TermReader for R {
                 ))
             }
             #[cfg(feature = "rdf-12")]
-            TYPE_TRIPLE | TYPE_STAR_TRIPLE => Ok(EncodedTerm::Triple(Arc::new(EncodedTriple {
-                subject: self.read_term()?,
-                predicate: self.read_term()?,
-                object: self.read_term()?,
-            }))),
+            TYPE_TRIPLE => {
+                let mut buffer = [0; 16];
+                self.read_exact(&mut buffer)?;
+                Ok(EncodedTerm::Triple(StrHash::from_be_bytes(buffer)))
+            }
+            #[cfg(feature = "rdf-12")]
+            TYPE_STAR_TRIPLE => Err(CorruptionError::msg(
+                "Inline RDF-star triple terms (storage version 1) are not supported; dump and reload the store",
+            )
+            .into()),
             _ => Err(CorruptionError::msg("the term buffer has an invalid type id").into()),
         }
     }
@@ -806,11 +807,9 @@ pub fn write_term(sink: &mut Vec<u8>, term: &EncodedTerm) {
             sink.extend_from_slice(&value.to_be_bytes())
         }
         #[cfg(feature = "rdf-12")]
-        EncodedTerm::Triple(value) => {
+        EncodedTerm::Triple(id) => {
             sink.push(TYPE_TRIPLE);
-            write_term(sink, &value.subject);
-            write_term(sink, &value.predicate);
-            write_term(sink, &value.object);
+            sink.extend_from_slice(&id.to_be_bytes());
         }
     }
 }

@@ -39,12 +39,14 @@ pub(super) fn observed_term(term: &Option<LexicalTerm>) -> Option<ObservedTerm> 
             value,
             datatype,
             language,
+            ..
         } => (
             2,
             value.as_str().into(),
             datatype.as_ref().map(|text| text.as_str().into()),
             language.as_ref().map(|text| text.as_str().into()),
         ),
+        LexicalTerm::Triple(_) => unreachable!("read fixtures store no triple terms"),
     })
 }
 

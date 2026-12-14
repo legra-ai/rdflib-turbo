@@ -21,6 +21,7 @@ pub(crate) fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
             .py()
             .get_type::<crate::canonical::CanonicalizationBudgetExceeded>(),
     )?;
+    crate::rdf12::register(module)?;
     module.add_class::<inference::InferenceOutcome>()?;
     shacl::register(module)?;
     store::register(module)?;

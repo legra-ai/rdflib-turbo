@@ -6,9 +6,9 @@ use oxigraph::model::*;
 use oxigraph::sparql::SparqlEvaluator;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use serde_json::{Value, json};
 
-use crate::dataset_output::{serialize, term};
+use crate::dataset_output::serialize;
+use crate::rdf12::{JsonTerm, Nesting};
 use crate::{DatasetState, Error, error, format, inference, store};
 
 #[pyclass(frozen)]
@@ -99,6 +99,7 @@ impl NativeDataset {
             let mut transaction = state.data.transaction();
             for quad in reader.by_ref() {
                 let quad = quad.map_err(|e| PyValueError::new_err(e.to_string()))?;
+                Nesting::check_quad(quad.as_ref()).map_err(|e| error(e.into()))?;
                 transaction.insert(quad.as_ref());
             }
             let prefixes = reader
@@ -152,23 +153,24 @@ impl NativeDataset {
                 .inner
                 .read()
                 .map_err(|_| PyRuntimeError::new_err("Dataset lock poisoned"))?;
+            // bounded: an explicit materializing call over a query result dataset.
             let quads: Vec<_> = data
                 .iter()
                 .map(|q| {
                     let graph = match q.graph_name {
-                        GraphNameRef::DefaultGraph => Value::Null,
-                        GraphNameRef::NamedNode(n) => term(&n.into_owned().into()),
-                        GraphNameRef::BlankNode(n) => term(&n.into_owned().into()),
+                        GraphNameRef::DefaultGraph => None,
+                        GraphNameRef::NamedNode(n) => Some(JsonTerm::new(n.into())),
+                        GraphNameRef::BlankNode(n) => Some(JsonTerm::new(n.into())),
                     };
-                    json!([
-                        term(&q.subject.into_owned()),
-                        term(&q.predicate.into_owned()),
-                        term(&q.object.into_owned()),
-                        graph
-                    ])
+                    (
+                        JsonTerm::new(q.subject),
+                        JsonTerm::new(q.predicate),
+                        JsonTerm::new(q.object),
+                        graph,
+                    )
                 })
                 .collect();
-            Ok(json!(quads).to_string())
+            serde_json::to_string(&quads).map_err(|e| PyRuntimeError::new_err(e.to_string()))
         })
     }
 

@@ -4,10 +4,12 @@ use std::fmt::Display;
 use oxigraph::model::vocab::xsd;
 use oxigraph::model::{
     BlankNode, Dataset, GeneralizedQuad, GraphName, Literal, NamedOrBlankNode, Quad, QuadRef, Term,
+    Triple,
 };
 use oxigraph::store::Store;
 
 use super::request::{CanonicalRequest, CanonicalScope, TermIdentity};
+use crate::rdf12::Nesting;
 use crate::{Error, Result};
 
 /// The selected quads of one canonicalization, before blank-node labelling.
@@ -34,6 +36,8 @@ impl CanonicalForm {
                         .into(),
                 )
             })?;
+            // Recursion below is bounded by the shared triple-term nesting limit.
+            Nesting::check_quad(quad.as_ref())?;
             if !scope.keeps_graph_names() {
                 quad.graph_name = GraphName::DefaultGraph;
             }
@@ -98,6 +102,14 @@ fn rdf11_term(term: Term) -> Term {
         {
             Literal::new_simple_literal(literal.value()).into()
         }
+        Term::Triple(triple) => {
+            let Triple {
+                subject,
+                predicate,
+                object,
+            } = *triple;
+            Triple::new(subject, predicate, rdf11_term(object)).into()
+        }
         other => other,
     }
 }
@@ -107,13 +119,30 @@ fn relabel_quad(quad: QuadRef<'_>, relabel: &impl Fn(BlankNode) -> BlankNode) ->
         NamedOrBlankNode::BlankNode(node) => relabel(node).into(),
         other => other,
     };
-    let object = match quad.object.into_owned() {
-        Term::BlankNode(node) => relabel(node).into(),
-        other => other,
-    };
+    let object = relabel_term(quad.object.into_owned(), relabel);
     let graph_name = match quad.graph_name.into_owned() {
         GraphName::BlankNode(node) => relabel(node).into(),
         other => other,
     };
     Quad::new(subject, quad.predicate.into_owned(), object, graph_name)
+}
+
+/// Relabels a term, including blank nodes nested inside triple terms.
+fn relabel_term(term: Term, relabel: &impl Fn(BlankNode) -> BlankNode) -> Term {
+    match term {
+        Term::BlankNode(node) => relabel(node).into(),
+        Term::Triple(triple) => {
+            let Triple {
+                subject,
+                predicate,
+                object,
+            } = *triple;
+            let subject = match subject {
+                NamedOrBlankNode::BlankNode(node) => relabel(node).into(),
+                other => other,
+            };
+            Triple::new(subject, predicate, relabel_term(object, relabel)).into()
+        }
+        other => other,
+    }
 }

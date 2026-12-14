@@ -13,20 +13,35 @@ pub(crate) struct NativeInputTerms {
     uri: Py<PyType>,
     bnode: Py<PyType>,
     literal: Py<PyType>,
-    // bounded: five immutable attribute names for every call, never data-dependent.
-    names: [Py<PyString>; 5],
+    // RDF 1.2 (ADR 0086): rdflib_turbo.TripleTerm and DirectionalLiteral.
+    triple: Option<Py<PyType>>,
+    directional: Option<Py<PyType>>,
+    // bounded: seven immutable attribute names for every call, never data-dependent.
+    names: [Py<PyString>; 7],
 }
 
 #[pymethods]
 impl NativeInputTerms {
     #[new]
+    #[pyo3(signature = (uri, bnode, literal, triple=None, directional=None))]
     pub(super) fn new(
         py: Python<'_>,
         uri: Py<PyType>,
         bnode: Py<PyType>,
         literal: Py<PyType>,
+        triple: Option<Py<PyType>>,
+        directional: Option<Py<PyType>>,
     ) -> PyResult<Self> {
-        for class in [&uri, &bnode, &literal] {
+        for class in [
+            Some(&uri),
+            Some(&bnode),
+            Some(&literal),
+            triple.as_ref(),
+            directional.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
             if !class.bind(py).is_subclass_of::<PyString>()? {
                 return Err(PyTypeError::new_err(
                     "Input term classes must be string subclasses",
@@ -39,12 +54,16 @@ impl NativeInputTerms {
             "store",
             "identifier",
             "default_identifier",
+            "_turbo_json",
+            "direction",
         ]
         .map(|name| PyString::new(py, name).unbind());
         Ok(Self {
             uri,
             bnode,
             literal,
+            triple,
+            directional,
             names,
         })
     }
@@ -53,6 +72,9 @@ impl NativeInputTerms {
         visit.call(&self.uri)?;
         visit.call(&self.bnode)?;
         visit.call(&self.literal)?;
+        for class in [&self.triple, &self.directional].into_iter().flatten() {
+            visit.call(class)?;
+        }
         for name in &self.names {
             visit.call(name)?;
         }
@@ -146,7 +168,18 @@ impl NativeInputTerms {
         } else if value.is_instance(self.bnode.bind(py).as_any())? {
             "bnode"
         } else if value.is_instance(self.literal.bind(py).as_any())? {
-            "literal"
+            self.literal_kind(py, &value)?
+        } else if let Some(triple) = &self.triple
+            && value.is_instance(triple.bind(py).as_any())?
+        {
+            // The value crosses as the typed JSON of its components.
+            let json = value.getattr(self.names[5].bind(py))?;
+            return Ok(Some(RawTerm {
+                language: None,
+                datatype: None,
+                value: json,
+                kind: "triple",
+            }));
         } else {
             let name = value.get_type().getattr("__name__")?;
             let message = PyString::new(py, "Unsupported RDF term: {}")
@@ -154,7 +187,7 @@ impl NativeInputTerms {
                 .extract::<String>()?;
             return Err(PyTypeError::new_err(message));
         };
-        let (datatype, language) = if kind == "literal" {
+        let (datatype, language) = if kind.starts_with("literal") {
             let datatype = value.getattr(self.names[0].bind(py))?;
             let language = value.getattr(self.names[1].bind(py))?;
             (Some(datatype), Some(language))
@@ -167,6 +200,24 @@ impl NativeInputTerms {
             value,
             kind,
         }))
+    }
+
+    /// `literal`, or `literal-ltr`/`literal-rtl` for an RDF 1.2 directional literal.
+    fn literal_kind(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<&'static str> {
+        let Some(directional) = &self.directional else {
+            return Ok("literal");
+        };
+        if !value.is_instance(directional.bind(py).as_any())? {
+            return Ok("literal");
+        }
+        let direction = value.getattr(self.names[6].bind(py))?.str()?;
+        match direction.to_str()? {
+            "ltr" => Ok("literal-ltr"),
+            "rtl" => Ok("literal-rtl"),
+            other => Err(PyValueError::new_err(format!(
+                "Base direction must be 'ltr' or 'rtl', not {other:?}"
+            ))),
+        }
     }
 
     fn graph<'py>(

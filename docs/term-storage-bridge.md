@@ -29,7 +29,7 @@ This does not claim the backend stores every generalized shared-model value.
 `make test-store-bridge` runs lexical property tests, exact identity and scope
 tests, owned budget errors, and allocation accounting for borrowed atomic and
 32-level nested reads. The separate manifest follows `tests/store-contract`:
-its opt-in `rdf-12` build verifies triple and directional terms without enabling
-RDF 1.2 in production parser, SPARQL or SHACL callers. The adapter is not linked
+its opt-in `rdf-12` build verifies triple and directional terms. The production
+parser, store and SPARQL callers run with RDF 1.2 since ADR 0086. The adapter is not linked
 into wheels; adoption must align the production model dependencies and pass
 the ADR's compatibility, performance and wheel gates first.

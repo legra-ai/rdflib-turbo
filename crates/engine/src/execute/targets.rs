@@ -167,9 +167,14 @@ fn focus_node_order(left: &Term, right: &Term) -> std::cmp::Ordering {
         }
         (Term::BlankNode(left), Term::BlankNode(right)) => left.as_str().cmp(right.as_str()),
         (Term::Literal(left), Term::Literal(right)) => left.as_ref().cmp_display(right.as_ref()),
-        // The display prefixes are respectively a quote, '<', and '_:'.
-        (Term::Literal(_), _) | (Term::NamedNode(_), Term::BlankNode(_)) => Less,
-        (_, Term::Literal(_)) | (Term::BlankNode(_), Term::NamedNode(_)) => Greater,
+        (Term::Triple(left), Term::Triple(right)) => left.to_string().cmp(&right.to_string()),
+        // The display prefixes are respectively a quote, '<', '<<(' and '_:'.
+        (Term::Literal(_), _)
+        | (Term::NamedNode(_), Term::BlankNode(_) | Term::Triple(_))
+        | (Term::Triple(_), Term::BlankNode(_)) => Less,
+        (_, Term::Literal(_))
+        | (Term::BlankNode(_) | Term::Triple(_), Term::NamedNode(_))
+        | (Term::BlankNode(_), Term::Triple(_)) => Greater,
     }
 }
 

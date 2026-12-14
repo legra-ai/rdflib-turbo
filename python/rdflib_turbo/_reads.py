@@ -7,10 +7,11 @@ from rdflib.paths import Path
 
 from ._literal import restore
 from ._native import NativeInputTerms, NativeTermFactories
+from ._rdf12 import DirectionalLiteral, TripleTerm
 from .store import Store
 
-_TERM_FACTORIES = NativeTermFactories(URIRef, BNode, restore, str.__new__, True)
-_INPUT_TERMS = NativeInputTerms(URIRef, BNode, Literal)
+_TERM_FACTORIES = NativeTermFactories(URIRef, BNode, restore, str.__new__, True, TripleTerm)
+_INPUT_TERMS = NativeInputTerms(URIRef, BNode, Literal, TripleTerm, DirectionalLiteral)
 
 
 def encode(value):
@@ -20,8 +21,12 @@ def encode(value):
         return ("uri", value, None, None)
     if isinstance(value, BNode):
         return ("bnode", value, None, None)
+    if isinstance(value, DirectionalLiteral):
+        return (value.turbo_kind, value, None, value.language)
     if isinstance(value, Literal):
         return ("literal", value, value.datatype, value.language)
+    if isinstance(value, TripleTerm):
+        return ("triple", value._turbo_json, None, None)
     raise TypeError(f"Unsupported RDF term: {type(value).__name__}")
 
 

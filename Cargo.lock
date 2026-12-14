@@ -1073,6 +1073,7 @@ dependencies = [
  "pyshacl-turbo-engine",
  "pyshacl-turbo-python",
  "rdf-reasoning",
+ "rdf-structural-model",
  "roxmltree",
  "serde",
  "serde_json",

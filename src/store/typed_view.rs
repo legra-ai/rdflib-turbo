@@ -1,10 +1,12 @@
 //! Shared validation over borrowed RDF text; input ownership stays with its caller.
 use std::borrow::Cow;
 
-use oxigraph::model::{BlankNodeRef, LiteralRef, NamedNodeRef, NamedOrBlankNodeRef, TermRef};
+use oxigraph::model::{BlankNodeRef, LiteralRef, NamedNodeRef, NamedOrBlankNodeRef, Term, TermRef};
 use oxilangtag::LanguageTag;
 
+use super::input_triple::InputTriple;
 use super::operations::invalid;
+use crate::rdf12::Direction;
 use crate::{Error, Result};
 
 #[derive(Clone, Copy)]
@@ -25,6 +27,10 @@ pub(super) enum Kind {
     Iri,
     Blank,
     Literal,
+    /// An RDF 1.2 language-tagged literal with a base direction.
+    DirectionalLiteral(Direction),
+    /// An RDF 1.2 triple term; the value is its JSON (see `input_triple`).
+    Triple,
 }
 
 impl<'a> TermView<'a> {
@@ -47,25 +53,40 @@ impl<'a> TermView<'a> {
             "uri" if self.datatype.is_none() && self.language.is_none() => Kind::Iri,
             "bnode" if self.datatype.is_none() && self.language.is_none() => Kind::Blank,
             "literal" => {
-                if let Some(language) = self.language {
-                    if self.datatype.is_some() {
-                        return Err(Error::Invalid(
-                            "Literal cannot supply datatype and language".into(),
-                        ));
-                    }
-                    // BCP47 is case insensitive; use the same parser as the model constructor.
-                    LanguageTag::parse(language).map_err(invalid)?;
-                }
+                self.validate_language()?;
                 Kind::Literal
             }
+            "literal-ltr" | "literal-rtl" => {
+                if self.language.is_none() {
+                    return Err(Error::Invalid(
+                        "A directional literal requires a language tag".into(),
+                    ));
+                }
+                self.validate_language()?;
+                Kind::DirectionalLiteral(Direction::parse(&self.kind["literal-".len()..])?)
+            }
+            "triple" if self.datatype.is_none() && self.language.is_none() => Kind::Triple,
             _ => return Err(Error::Invalid("Invalid RDF term tuple".into())),
         };
-        if matches!(position, Position::GraphName) && matches!(kind, Kind::Literal) {
+        if matches!(position, Position::GraphName) && !matches!(kind, Kind::Iri | Kind::Blank) {
             return Err(Error::Invalid(
                 "Graph name must be an IRI or blank node".into(),
             ));
         }
         Ok(kind)
+    }
+
+    fn validate_language(self) -> Result<()> {
+        if let Some(language) = self.language {
+            if self.datatype.is_some() {
+                return Err(Error::Invalid(
+                    "Literal cannot supply datatype and language".into(),
+                ));
+            }
+            // BCP47 is case insensitive; use the same parser as the model constructor.
+            LanguageTag::parse(language).map_err(invalid)?;
+        }
+        Ok(())
     }
 }
 
@@ -73,6 +94,8 @@ pub(super) struct PreparedTerm<'a> {
     source: TermView<'a>,
     kind: Kind,
     language: Option<Cow<'a, str>>,
+    // bounded: one triple term of at most MAX_TRIPLE_TERM_DEPTH levels.
+    triple: Option<Term>,
 }
 
 impl<'a> PreparedTerm<'a> {
@@ -85,10 +108,14 @@ impl<'a> PreparedTerm<'a> {
                 Cow::Borrowed(language)
             }
         });
+        let triple = matches!(kind, Kind::Triple)
+            .then(|| InputTriple::parse(source.value))
+            .transpose()?;
         Ok(Self {
             source,
             kind,
             language,
+            triple,
         })
     }
 
@@ -96,6 +123,17 @@ impl<'a> PreparedTerm<'a> {
         match self.kind {
             Kind::Iri => NamedNodeRef::new_unchecked(self.source.value).into(),
             Kind::Blank => BlankNodeRef::new_unchecked(self.source.value).into(),
+            Kind::DirectionalLiteral(direction) => {
+                LiteralRef::new_directional_language_tagged_literal_unchecked(
+                    self.source.value,
+                    self.language
+                        .as_deref()
+                        .expect("validated directional language"),
+                    direction.base(),
+                )
+                .into()
+            }
+            Kind::Triple => self.triple.as_ref().expect("parsed triple term").as_ref(),
             Kind::Literal => {
                 if let Some(language) = &self.language {
                     LiteralRef::new_language_tagged_literal_unchecked(self.source.value, language)

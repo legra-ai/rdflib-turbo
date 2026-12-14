@@ -8,39 +8,7 @@ use serde::Serialize;
 
 use super::operations::{invalid, runtime};
 use crate::Result;
-
-#[derive(Serialize)]
-struct TermOutput<'a> {
-    #[serde(rename = "type")]
-    kind: &'static str,
-    value: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    datatype: Option<&'a str>,
-    #[serde(rename = "xml:lang", skip_serializing_if = "Option::is_none")]
-    language: Option<&'a str>,
-}
-
-impl<'a> From<&'a Term> for TermOutput<'a> {
-    fn from(term: &'a Term) -> Self {
-        let (kind, value, datatype, language) = match term {
-            Term::NamedNode(node) => ("uri", node.as_str(), None, None),
-            Term::BlankNode(node) => ("bnode", node.as_str(), None, None),
-            Term::Literal(literal) => (
-                "literal",
-                literal.value(),
-                (literal.language().is_none() && literal.has_explicit_datatype())
-                    .then(|| literal.datatype().as_str()),
-                literal.language(),
-            ),
-        };
-        Self {
-            kind,
-            value,
-            datatype,
-            language,
-        }
-    }
-}
+use crate::rdf12::JsonTerm;
 
 pub(super) fn prepare_query(
     source: &str,
@@ -73,26 +41,20 @@ struct Solutions {
 }
 
 // A query explicitly requests materialized output, never a copy of the base store.
-#[derive(Serialize)]
-pub(super) struct OwnedTermOutput {
-    #[serde(rename = "type")]
-    kind: &'static str,
-    value: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    datatype: Option<String>,
-    #[serde(rename = "xml:lang", skip_serializing_if = "Option::is_none")]
-    language: Option<String>,
+pub(super) struct OwnedTermOutput(Term);
+
+impl Serialize for OwnedTermOutput {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        JsonTerm::from(&self.0).serialize(serializer)
+    }
 }
 
 impl From<&Term> for OwnedTermOutput {
     fn from(term: &Term) -> Self {
-        let term = TermOutput::from(term);
-        Self {
-            kind: term.kind,
-            value: term.value.into(),
-            datatype: term.datatype.map(Into::into),
-            language: term.language.map(Into::into),
-        }
+        Self(term.clone())
     }
 }
 

@@ -1,12 +1,13 @@
 //! N-Triples documents of one graph with rdflib's numeric spellings and warnings.
 use std::fmt::Write;
 
-use oxigraph::model::{BlankNodeRef, LiteralRef, NamedNodeRef, TermRef};
+use oxigraph::model::{BlankNodeRef, NamedNodeRef};
 use oxigraph::store::{GeneralizedQuadIter, LexicalTerm};
 
 use super::super::operations::runtime;
 use super::numeric;
 use crate::Result;
+use crate::rdf12::LexicalTermExt;
 
 pub(in crate::store) struct NumericWarning {
     pub(in crate::store) value: String,
@@ -19,30 +20,21 @@ pub(in crate::store) enum GraphNtOutput {
     WithWarnings(Vec<NumericWarning>, Box<GraphNtOutput>),
 }
 
-fn borrowed(term: &LexicalTerm) -> TermRef<'_> {
+/// Writes one stored term in N-Triples, including RDF 1.2 terms.
+fn write_term(text: &mut String, term: &LexicalTerm) -> Result<()> {
     match term {
-        LexicalTerm::NamedNode(value) => NamedNodeRef::new_unchecked(value.as_str()).into(),
-        LexicalTerm::BlankNode(value) => BlankNodeRef::new_unchecked(value.as_str()).into(),
-        LexicalTerm::Literal {
-            value,
-            datatype,
-            language,
-        } => {
-            let literal = if let Some(language) = language {
-                LiteralRef::new_language_tagged_literal_unchecked(value.as_str(), language.as_str())
-            } else if let Some(datatype) = datatype
-                && !datatype.as_str().is_empty()
-            {
-                LiteralRef::new_typed_literal(
-                    value.as_str(),
-                    NamedNodeRef::new_unchecked(datatype.as_str()),
-                )
-            } else {
-                LiteralRef::new_simple_literal(value.as_str())
-            };
-            literal.into()
+        LexicalTerm::NamedNode(value) => {
+            write!(text, "{}", NamedNodeRef::new_unchecked(value.as_str()))
+        }
+        LexicalTerm::BlankNode(value) => {
+            write!(text, "{}", BlankNodeRef::new_unchecked(value.as_str()))
+        }
+        LexicalTerm::Literal { .. } | LexicalTerm::Triple(_) => {
+            write!(text, "{}", term.to_term()?)
         }
     }
+    .expect("String formatting is infallible");
+    Ok(())
 }
 
 fn invalid_uri(term: &LexicalTerm) -> Option<&str> {
@@ -86,8 +78,10 @@ fn n3_literal(term: &LexicalTerm, warnings: &mut Vec<NumericWarning>) -> Option<
         value,
         datatype,
         language,
+        direction: None,
     } = term
     else {
+        // Directional literals and triple terms take the N-Triples 1.2 form.
         return None;
     };
     let mut encoded = n3_quote(value.as_str());
@@ -148,7 +142,7 @@ pub(in crate::store) fn dump_graph_nt(quads: GeneralizedQuadIter<'_>) -> Result<
                 text.push_str(&literal);
                 continue;
             }
-            write!(text, "{}", borrowed(term)).expect("String formatting is infallible");
+            write_term(&mut text, term)?;
         }
         text.push_str(" .\n");
     }

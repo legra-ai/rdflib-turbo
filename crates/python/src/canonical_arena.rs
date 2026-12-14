@@ -194,6 +194,8 @@ impl<'a> EncodedTerm<'a> {
                     (2, value.value(), None)
                 }
             }
+            // Shapes records decode only RDF 1.1 tags (shape_terms::term).
+            TermRef::Triple(_) => unreachable!("shapes records never decode triple terms"),
         };
         Self {
             tag,

@@ -26,6 +26,11 @@ pub(crate) enum Error {
     CanonicalBudget(oxigraph::model::CanonicalizationBudgetExceeded),
     #[error("SPARQL evaluation failed: {0}")]
     Query(#[from] oxigraph::sparql::QueryEvaluationError),
+    #[error(transparent)]
+    Nesting(#[from] crate::rdf12::NestingTooDeep),
+    /// An RDF 1.2 term reached an operation without a lossless representation.
+    #[error("{0}")]
+    Unrepresentable(String),
 }
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 
@@ -37,6 +42,10 @@ pub(crate) fn error(error: Error) -> PyErr {
         Error::Attribute(message) => PyAttributeError::new_err(message),
         Error::Lexical(failure) => lexical_error(failure),
         Error::CanonicalBudget(exceeded) => crate::canonical::budget_error(exceeded),
+        Error::Nesting(_) => crate::rdf12::TripleTermNestingError::new_err(error.to_string()),
+        Error::Unrepresentable(_) => {
+            crate::rdf12::UnrepresentableTermError::new_err(error.to_string())
+        }
         _ => PyRuntimeError::new_err(error.to_string()),
     }
 }

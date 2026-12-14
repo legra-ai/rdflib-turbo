@@ -77,12 +77,15 @@ impl PyCompiledShapes {
                     report.conforms,
                     terms::Output::observed_report(&report.graph, true, &report.boolean_values)?,
                     report.text,
-                    data.as_ref().filter(|_| include_data).map(|data| {
-                        terms::Output::expanded(
-                            data,
-                            additions.as_ref().expect("indexed additions"),
-                        )
-                    }),
+                    data.as_ref()
+                        .filter(|_| include_data)
+                        .map(|data| {
+                            terms::Output::expanded(
+                                data,
+                                additions.as_ref().expect("indexed additions"),
+                            )
+                        })
+                        .transpose()?,
                     report.recursion_warnings,
                 ))
             })

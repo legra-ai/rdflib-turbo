@@ -195,11 +195,16 @@ impl LexicalTerm {
                 language_id,
             } => Self::directional(lookup(value_id)?, lookup(language_id)?, BaseDirection::Rtl),
             #[cfg(feature = "rdf-12")]
-            Triple(triple) => Self::Triple(Box::new([
-                Self::decode_position(reader, &triple.subject, 0)?,
-                Self::decode_position(reader, &triple.predicate, 1)?,
-                Self::decode_position(reader, &triple.object, 2)?,
-            ])),
+            Triple(id) => {
+                let triple = crate::storage::numeric_encoder::EncodedTriple::from_key(
+                    lookup(id)?.as_str(),
+                )?;
+                Self::Triple(Box::new([
+                    Self::decode_position(reader, &triple.subject, 0)?,
+                    Self::decode_position(reader, &triple.predicate, 1)?,
+                    Self::decode_position(reader, &triple.object, 2)?,
+                ]))
+            }
         })
     }
 }

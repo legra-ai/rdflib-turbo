@@ -89,6 +89,8 @@ impl CompiledShapes {
                                 | crate::model::NodeKind::BlankNodeOrLiteral
                                 | crate::model::NodeKind::IriOrLiteral
                         ),
+                        // RDF 1.2 triple terms are none of the six SHACL node kinds.
+                        Term::Triple(_) => false,
                     });
                     if !valid {
                         results.push(violation("NodeKindConstraintComponent", Some(slot))?);

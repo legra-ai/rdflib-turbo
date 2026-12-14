@@ -12,6 +12,7 @@ from rdflib.query import Result
 from ._conformance import _UNSET, _require
 from ._literal import restore
 from ._native import NativeDataset
+from ._rdf12 import DirectionalLiteral, TripleTerm
 
 
 def _encode(value):
@@ -21,6 +22,10 @@ def _encode(value):
         return {"type": "uri", "value": str(value)}
     if isinstance(value, BNode):
         return {"type": "bnode", "value": str(value)}
+    if isinstance(value, DirectionalLiteral):
+        return value.record()
+    if isinstance(value, TripleTerm):
+        return {"type": "triple", "value": value.components_record()}
     if isinstance(value, Literal):
         result = {"type": "literal", "value": str(value)}
         if value.language:
@@ -40,7 +45,14 @@ def _term(value):
     if kind == "bnode":
         return str.__new__(BNode, value["value"])
     if kind == "literal":
-        return restore(value["value"], value.get("datatype"), value.get("xml:lang"))
+        return restore(
+            value["value"], value.get("datatype"), value.get("xml:lang"), value.get("its:dir")
+        )
+    if kind == "triple":
+        parts = value["value"]
+        return TripleTerm(
+            _term(parts["subject"]), _term(parts["predicate"]), _term(parts["object"])
+        )
     raise ValueError(f"Unknown native RDF term: {kind}")
 
 

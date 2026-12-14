@@ -6,5 +6,7 @@ pub(crate) fn truthy(term: &Term, integer_limit: usize) -> bool {
         Term::NamedNode(node) => !node.as_str().is_empty(),
         Term::BlankNode(node) => !node.as_str().is_empty(),
         Term::Literal(literal) => super::truthy(literal, integer_limit),
+        // A triple term's `<<( s p o )>>` text is never empty.
+        Term::Triple(_) => true,
     }
 }

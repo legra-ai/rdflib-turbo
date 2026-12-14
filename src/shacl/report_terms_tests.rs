@@ -31,7 +31,7 @@ fn report_terms_keep_exact_literals_and_all_graph_name_kinds() {
             graph,
         ));
     }
-    let (records, quads) = ReportTerms::encode(&data);
+    let (records, quads) = ReportTerms::encode(&data).unwrap();
     assert_eq!(records.iter().collect::<HashSet<_>>().len(), records.len());
     assert!(records.contains(&(2, "word".into(), None, None)));
     assert!(records.contains(&(

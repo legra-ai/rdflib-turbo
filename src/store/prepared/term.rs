@@ -20,6 +20,11 @@ impl Atom {
                 Term::NamedNode(value) => value.into(),
                 Term::BlankNode(value) => value.into(),
                 Term::Literal(value) => value.into(),
+                Term::Triple(_) => {
+                    return Err(Error::Unrepresentable(
+                        "RDFLib prepared algebra has no RDF 1.2 triple-term constants".into(),
+                    ));
+                }
             },
         })
     }

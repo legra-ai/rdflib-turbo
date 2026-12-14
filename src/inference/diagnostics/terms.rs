@@ -1,16 +1,19 @@
 //! Term readers and lexical predicates shared by the diagnostic checks.
 
+use std::borrow::Cow;
+
 use oxigraph::model::*;
 
 use super::super::backend::Graph;
 use super::super::diagnostic_datatypes::{self, LexicalContext, LexicalResult};
 use crate::{Error, Result};
 
-pub(super) fn text(term: &Term) -> &str {
+pub(super) fn text(term: &Term) -> Cow<'_, str> {
     match term {
-        Term::NamedNode(node) => node.as_str(),
-        Term::BlankNode(node) => node.as_str(),
-        Term::Literal(literal) => literal.value(),
+        Term::NamedNode(node) => Cow::Borrowed(node.as_str()),
+        Term::BlankNode(node) => Cow::Borrowed(node.as_str()),
+        Term::Literal(literal) => Cow::Borrowed(literal.value()),
+        Term::Triple(_) => Cow::Owned(term.to_string()),
     }
 }
 
@@ -61,6 +64,9 @@ pub(in crate::inference) fn cardinality_zero(
         )),
         Term::BlankNode(_) => Err(Error::Attribute(
             "'BNode' object has no attribute 'value'".into(),
+        )),
+        Term::Triple(_) => Err(Error::Attribute(
+            "'TripleTerm' object has no attribute 'value'".into(),
         )),
     }
 }
