@@ -104,7 +104,13 @@ fn query(
     if text.datatype() != iri(XSD, "string").as_ref() {
         return Err(Error::Invalid("SPARQL query must be an xsd:string".into()));
     }
-    let mut parsed = SparqlParser::new()
+    let parser = SparqlParser::new();
+    let parser = if construct {
+        parser.with_external_variable(Variable::new_unchecked("this"))
+    } else {
+        parser
+    };
+    let mut parsed = parser
         .parse_query(&format!(
             "{}\n{}",
             crate::sparql::prefixes(store, declaration.prefixes, namespaces)?,
@@ -119,29 +125,27 @@ fn query(
             if construct { "CONSTRUCT" } else { "SELECT" }
         )));
     }
-    match &mut parsed {
-        Query::Select { pattern, .. } => {
-            let mut has_this = false;
-            pattern.on_in_scope_variable(|v| has_this |= v.as_str() == "this");
-            if !has_this {
-                return Err(Error::Invalid("SPARQL target must project ?this".into()));
-            }
+    if let Query::Select { pattern, .. } = &parsed {
+        let mut has_this = false;
+        pattern.on_in_scope_variable(|v| has_this |= v.as_str() == "this");
+        if !has_this {
+            return Err(Error::Invalid("SPARQL target must project ?this".into()));
         }
-        Query::Construct { pattern, .. } => {
-            // Oxigraph substitutions require a projected variable. Make the
-            // SHACL prebinding explicit in the algebra, even when $this occurs
-            // only in a filter/template or is absent from a constant rule.
-            let mut variables = HashSet::new();
-            pattern.on_in_scope_variable(|v| {
-                variables.insert(v.clone());
-            });
-            variables.insert(Variable::new_unchecked("this"));
-            *pattern = GraphPattern::Project {
-                inner: Box::new(pattern.clone()),
-                variables: variables.into_iter().collect(),
-            };
+    }
+    // CONSTRUCT is parsed with an implicit projection. Retain the
+    // focus binding through that projection for template instantiation.
+    if let Query::Construct { pattern, .. } = &mut parsed {
+        let mut projection = pattern;
+        while let GraphPattern::Slice { inner, .. } = projection {
+            projection = inner;
         }
-        _ => unreachable!("Query kind was checked above"),
+        let GraphPattern::Project { variables, .. } = projection else {
+            unreachable!("CONSTRUCT parser supplies an implicit projection");
+        };
+        let focus = Variable::new_unchecked("this");
+        if !variables.contains(&focus) {
+            variables.push(focus);
+        }
     }
     Ok(NativeQuery::new(parsed))
 }
