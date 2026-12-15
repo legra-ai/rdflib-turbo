@@ -1,6 +1,7 @@
 """Measure the declared published upgrade using only original artifacts."""
 
 import argparse
+import math
 import os
 import platform
 from pathlib import Path
@@ -22,6 +23,27 @@ ROOT = Path(__file__).resolve().parent
 
 def harness_inventory():
     return {path.name: sha(path) for path in sorted(ROOT.glob("*.py"))}
+
+
+def require_host_capacity(record, cpus):
+    """Reject observed oversubscription; the sample CV gate remains mandatory."""
+    loads = record.get("load_average") if isinstance(record, dict) else None
+    if (
+        type(cpus) is not int
+        or cpus <= 0
+        or not isinstance(loads, list)
+        or len(loads) != 3
+        or any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+            for value in loads
+        )
+    ):
+        raise ValueError("Complete finite host capacity evidence is required")
+    if max(loads) > cpus:
+        raise ValueError(f"Host load {loads} exceeds {cpus} logical CPUs: CPU capacity unavailable")
 
 
 def compare(output):
@@ -46,7 +68,9 @@ def compare(output):
     write_json(output / "request.json", state)
     measurement = None
     try:
-        write_json(output / "authority/host-start.json", snapshot())
+        initial_host = snapshot()
+        write_json(output / "authority/host-start.json", initial_host)
+        require_host_capacity(initial_host, state["cpus"])
         inputs = prepare(output, host)
         projects = runtimes(inputs, output)
         before = attest(projects, output, "start")
@@ -57,7 +81,9 @@ def compare(output):
             for entry in arms.values()
         }
         write_json(output / "authority/frozen-input-hashes.json", {**frozen, **locks})
-        write_json(output / "authority/host-measurement-start.json", snapshot())
+        measurement_host = snapshot()
+        write_json(output / "authority/host-measurement-start.json", measurement_host)
+        require_host_capacity(measurement_host, state["cpus"])
         measurement = Measurement(output / "measurements")
         measurement.shacl(projects)
         matched(measurement, projects, Path(inputs["peers"]["SHACL_SOURCE"]), before["shacl"])
@@ -82,7 +108,13 @@ def compare(output):
             measurement.save()
         raise
     finally:
-        finalize(output, state, measurement, snapshot)
+        finalize(
+            output,
+            state,
+            measurement,
+            snapshot,
+            validate_snapshot=lambda record: require_host_capacity(record, state["cpus"]),
+        )
 
 
 if __name__ == "__main__":

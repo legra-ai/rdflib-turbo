@@ -45,7 +45,7 @@ def test_pass_requires_all_stages_and_unchanged_inputs(tmp_path, monkeypatch, de
         snapshots += 1
         if defect == "host-end" and snapshots == 3:
             raise ValueError("Host snapshot failed")
-        return {"host": "fixture"}
+        return {"host": "fixture", "load_average": [0.0, 0.0, 0.0]}
 
     monkeypatch.setattr(controller, "snapshot", snapshot)
 

@@ -3,9 +3,12 @@
 from foundation_cohort_artifacts import write_json
 
 
-def finalize(output, state, measurement, snapshot):
+def finalize(output, state, measurement, snapshot, *, validate_snapshot=None):
     try:
-        write_json(output / "authority/host-end.json", snapshot())
+        record = snapshot()
+        write_json(output / "authority/host-end.json", record)
+        if validate_snapshot is not None:
+            validate_snapshot(record)
     except Exception as error:
         state.update(status="NOT_PASSED", finalization_error=repr(error))
         if measurement is not None:
