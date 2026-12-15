@@ -1,5 +1,6 @@
 use datalog_structural_model::{
-    AggregateBody, Aggregator, Atom, BindExpr, BuiltinFilter, ConstantSymbol, Literal,
+    AggregateBinding, AggregateBody, AggregateComputation, AggregateGrouping, AggregateMode,
+    Aggregator, Atom, BindExpr, BuiltinFilter, ConstantSymbol, EmptyGroupPolicy, Literal,
     PredicateSymbol, Rule, Term, VariableSymbol,
 };
 use oxigraph::model::{GeneralizedQuad, GraphName, NamedNode};
@@ -340,10 +341,17 @@ fn shared_aggregate_exports_validate_before_adapter_rejection() {
         },
         vec![
             Literal::Aggregate(AggregateBody {
-                result_var: total.clone(),
-                aggregator: Aggregator::CountDistinct,
-                input_var: input.clone(),
-                group_by: vec![],
+                bindings: vec![AggregateBinding {
+                    result_var: total.clone(),
+                    computation: AggregateComputation::Fold {
+                        aggregator: Aggregator::CountDistinct,
+                        input: BindExpr::Term(Term::Variable(input.clone())),
+                    },
+                    mode: AggregateMode::Stable,
+                }],
+                grouping: AggregateGrouping::Global {
+                    empty: EmptyGroupPolicy::Emit,
+                },
                 inner_body: vec![Literal::Positive(Atom {
                     predicate: PredicateSymbol::new("urn:shared:input-relation"),
                     terms: vec![
