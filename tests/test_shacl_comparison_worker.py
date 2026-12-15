@@ -2,19 +2,11 @@
 
 import hashlib
 import importlib.util
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
-
-import pytest
-
-if sys.platform == "win32":
-    # The worker measures peak RSS through the POSIX-only resource module, so it
-    # cannot even be imported on Windows; its measurements run on Linux hosts.
-    pytest.skip("The SHACL comparison worker is POSIX-only", allow_module_level=True)
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 spec = importlib.util.spec_from_file_location(
@@ -77,11 +69,15 @@ class WorkerTests(unittest.TestCase):
         with (
             patch.object(worker.time, "perf_counter_ns", side_effect=clock),
             patch.object(worker.time, "process_time_ns", side_effect=clock),
+            patch.object(worker, "peak_rss_bytes", return_value=1024),
         ):
             measurement = worker.timed_call(operation, oracle)
         self.assertEqual(events, ["clock", "clock", "operation", "clock", "clock", "oracle"])
         self.assertGreater(measurement["wall_ns"], 0)
-        with self.assertRaisesRegex(RuntimeError, "mismatch"):
+        with (
+            patch.object(worker, "peak_rss_bytes", return_value=1024),
+            self.assertRaisesRegex(RuntimeError, "mismatch"),
+        ):
             worker.timed_call(
                 operation, lambda result: (_ for _ in ()).throw(RuntimeError("mismatch"))
             )

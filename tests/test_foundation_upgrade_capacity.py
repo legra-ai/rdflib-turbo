@@ -12,7 +12,13 @@ import foundation_upgrade as controller
 from foundation_comparison_finalize import finalize
 
 
-def test_saturated_host_is_rejected_before_preparation(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "system,machine", [("Darwin", "arm64"), ("Linux", "aarch64"), ("Windows", "AMD64")]
+)
+def test_saturated_host_is_rejected_before_preparation(tmp_path, monkeypatch, system, machine):
+    monkeypatch.setattr(controller.platform, "system", lambda: system)
+    monkeypatch.setattr(controller.platform, "machine", lambda: machine)
+    monkeypatch.setattr(controller, "host_configuration", lambda *args: {"test_host": True})
     monkeypatch.setattr(controller, "require_parent_interpreter", lambda: None)
     monkeypatch.setattr(controller.os, "cpu_count", lambda: 16)
     monkeypatch.setattr(controller, "snapshot", lambda: {"load_average": [41.48, 50.11, 39.72]})

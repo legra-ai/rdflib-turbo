@@ -6,7 +6,6 @@ import importlib
 import importlib.util
 import json
 import os
-import resource
 import sys
 import time
 from importlib.metadata import version
@@ -129,6 +128,8 @@ def peak_rss_bytes():
     """Normalize the kernel's peak RSS units on the supported measurement hosts."""
     if sys.platform not in ("darwin", "linux"):
         raise RuntimeError(f"Unsupported peak RSS units on {sys.platform}")
+    import resource
+
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return peak if sys.platform == "darwin" else peak * 1024
 
