@@ -51,6 +51,20 @@ class CurrentFoundationCase(FoundationCase):
         prepared = copy.deepcopy(locks)
         for arm, expected in RANGES.items():
             rows = prepared[arm]["package"]
+            owners = [row for row in rows if row.get("source") == {"virtual": "."}]
+            if len(owners) != 1 or owners[0]["name"] not in {
+                "shacl-comparison-runtime",
+                "foundation-nt-runtime",
+            }:
+                raise ValueError("Expected one declared comparison runtime owner")
+            shacl = owners[0]["name"] == "shacl-comparison-runtime"
+            if not shacl:
+                direct = owners[0].get("metadata", {}).get("requires-dist", [])
+                if any(
+                    row["name"] in PEERS or (row["name"] == "rdflib-turbo" and row.get("extras"))
+                    for row in direct
+                ):
+                    raise ValueError("N-Triples runtime must not activate optional test peers")
             providers = [row for row in rows if row["name"] == "rdflib-turbo"]
             if len(providers) != 1:
                 raise ValueError("Expected one original provider owner")
@@ -58,15 +72,19 @@ class CurrentFoundationCase(FoundationCase):
             requirements = providers[0].get("metadata", {}).get("requires-dist", [])
             for name, specifier in expected.items():
                 peers = [row for row in rows if row["name"] == name]
-                if len(peers) != 1 or peers[0]["version"] != PEERS[name]:
-                    raise ValueError("Expected the exact common compatible test peer")
+                if shacl:
+                    if len(peers) != 1 or peers[0]["version"] != PEERS[name]:
+                        raise ValueError("Expected the exact common compatible test peer")
+                elif peers:
+                    raise ValueError("N-Triples runtime must omit optional test peers")
                 declarations = [row for row in requirements if row["name"] == name]
                 declaration = {"name": name, "marker": "extra == 'test'", "specifier": specifier}
                 if len(declarations) != 1 or declarations[0] != declaration:
                     raise ValueError("Locked provider test requirement differs from its original")
-                # Both original ranges admit this one exact peer version. Only
-                # these declared inactive test-extra ranges are projected; peer
-                # bytes, markers, dependencies and all other settings stay exact.
+                # Both original ranges admit the exact SHACL peer; the NT
+                # runtime must leave both peers absent. Only these declared
+                # inactive test-extra ranges are projected. Peer bytes, markers,
+                # dependencies and all other settings stay exact.
                 declarations[0]["specifier"] = "==" + PEERS[name]
         # Retain original wheel hashing and every historical comparison check.
         super().verify_runtimes(prepared, receipts)

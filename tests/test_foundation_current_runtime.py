@@ -52,7 +52,8 @@ def runtime_pair(tmp_path):
                 *({"name": name, "version": value} for name, value in PEERS.items()),
                 {"name": "rdflib", "version": "7.6.0"},
                 {
-                    "name": "measurement",
+                    "name": "shacl-comparison-runtime",
+                    "source": {"virtual": "."},
                     "metadata": {"requires-dist": [{"name": "rdflib-turbo", "path": str(wheel)}]},
                 },
             ]
@@ -152,4 +153,36 @@ def test_current_case_retains_original_wheel_checksum_verification(tmp_path):
     with ZipFile(receipts["head"]["sdk"], "a") as bundle:
         bundle.writestr("unexpected.txt", "changed original")
     with pytest.raises(ValueError, match="checksum"):
+        CASE.verify_runtimes(locks, receipts)
+
+
+def test_nt_runtime_keeps_both_optional_companion_packages_absent(tmp_path):
+    locks, receipts = runtime_pair(tmp_path)
+    for lock in locks.values():
+        lock["package"] = [row for row in lock["package"] if row["name"] not in PEERS]
+        owner = next(row for row in lock["package"] if row.get("source") == {"virtual": "."})
+        owner["name"] = "foundation-nt-runtime"
+    CASE.verify_runtimes(locks, receipts)
+
+
+def test_shacl_runtime_cannot_omit_both_declared_companions(tmp_path):
+    locks, receipts = runtime_pair(tmp_path)
+    for lock in locks.values():
+        lock["package"] = [row for row in lock["package"] if row["name"] not in PEERS]
+    with pytest.raises(ValueError):
+        CASE.verify_runtimes(locks, receipts)
+
+
+@pytest.mark.parametrize("defect", ["unknown-owner", "nt-peer-leak", "nt-test-extra"])
+def test_runtime_profiles_cannot_hide_optional_peer_activation(tmp_path, defect):
+    locks, receipts = runtime_pair(tmp_path)
+    for lock in locks.values():
+        owner = next(row for row in lock["package"] if row.get("source") == {"virtual": "."})
+        owner["name"] = (
+            "unexpected-runtime" if defect == "unknown-owner" else "foundation-nt-runtime"
+        )
+        if defect == "nt-test-extra":
+            lock["package"] = [row for row in lock["package"] if row["name"] not in PEERS]
+            owner["metadata"]["requires-dist"][0]["extras"] = ["test"]
+    with pytest.raises(ValueError):
         CASE.verify_runtimes(locks, receipts)
