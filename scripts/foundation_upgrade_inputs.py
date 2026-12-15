@@ -11,8 +11,8 @@ from pathlib import Path
 from foundation_cohort_inputs import normalized_runtime, verify_locked_cohort
 
 BASE = "fe49fb44f0fc9c5daed220deb86153a545b50c02"
-HEAD = "fd062790b6c511fd800f5b9675a0833341965398"
-RUN = 49448784654
+HEAD = "62b72298844e826dec50e7b3a5825a244f357998"
+RUN = 49452877795
 VERSIONS = {"base": "0.2.0a71", "head": "0.2.1"}
 COHORTS = {
     "base": {
