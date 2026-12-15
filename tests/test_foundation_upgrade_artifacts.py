@@ -69,3 +69,49 @@ def test_pending_producer_is_rejected_before_output_or_download(tmp_path, monkey
         artifacts.prepare(output, HOST)
     assert not output.exists()
     assert calls == [["gh", "api", f"repos/legra-ai/rdflib-turbo/actions/runs/{RUN}"]]
+
+
+@pytest.mark.parametrize("same_tree", [True, False])
+def test_ci_producer_must_have_the_exact_reviewed_source_tree(tmp_path, monkeypatch, same_tree):
+    import json
+
+    producer = "a" * 40
+    bundle = tmp_path / "peers"
+    bundle.mkdir()
+    (bundle / "candidate-inputs.json").write_text(
+        json.dumps({"provider_input": {"revision": producer}})
+    )
+    checkout = tmp_path / "source"
+    calls = []
+
+    def run(arguments, *args, **kwargs):
+        calls.append(arguments)
+        if "fetch" in arguments or "checkout" in arguments:
+            return ""
+        if arguments[-1] == HEAD + "^{tree}":
+            return "c" * 40 + "\n"
+        if arguments[-1] == producer + "^{tree}":
+            return ("c" if same_tree else "d") * 40 + "\n"
+        if arguments[-1] == "HEAD":
+            return producer + "\n"
+        raise AssertionError(arguments)
+
+    monkeypatch.setattr(artifacts, "run", run)
+    if same_tree:
+        assert artifacts.bind_producer(checkout, bundle) == producer
+        assert any("checkout" in call for call in calls)
+    else:
+        with pytest.raises(ValueError, match="tree"):
+            artifacts.bind_producer(checkout, bundle)
+        assert not any("checkout" in call for call in calls)
+
+
+def test_invalid_producer_identity_fails_before_git(tmp_path, monkeypatch):
+    import json
+
+    (tmp_path / "candidate-inputs.json").write_text(
+        json.dumps({"provider_input": {"revision": "main"}})
+    )
+    monkeypatch.setattr(artifacts, "run", lambda *args, **kwargs: pytest.fail("Git must not run"))
+    with pytest.raises(ValueError, match="revision"):
+        artifacts.bind_producer(tmp_path / "source", tmp_path)

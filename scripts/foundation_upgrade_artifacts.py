@@ -7,6 +7,7 @@ archive or wheel is rebuilt, and this stage does not claim native attestation.
 import argparse
 import json
 import platform
+import re
 import subprocess
 import tarfile
 import tomllib
@@ -46,6 +47,33 @@ def registry_entry(record, arm, kind, host):
     if len(selected) != 1 or selected[0]["packagetype"] != expected_kind:
         raise ValueError("Expected one exact original registry artifact for this host")
     return selected[0]
+
+
+def bind_producer(checkout, bundle):
+    record = json.loads((bundle / "candidate-inputs.json").read_text())
+    owner = record.get("provider_input")
+    revision = owner.get("revision") if isinstance(owner, dict) else None
+    if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
+        raise ValueError("Original CI receipt requires an immutable producer revision")
+    run(
+        [
+            "git",
+            "-C",
+            checkout,
+            "fetch",
+            "--no-tags",
+            f"https://github.com/{REPOSITORY}.git",
+            revision,
+        ]
+    )
+    reviewed_tree = run(["git", "-C", checkout, "rev-parse", HEAD + "^{tree}"]).strip()
+    producer_tree = run(["git", "-C", checkout, "rev-parse", revision + "^{tree}"]).strip()
+    if producer_tree != reviewed_tree:
+        raise ValueError("Original CI producer tree differs from the reviewed source tree")
+    run(["git", "-C", checkout, "checkout", "--detach", revision])
+    if run(["git", "-C", checkout, "rev-parse", "HEAD"]).strip() != revision:
+        raise ValueError("Original source checkout differs from its CI producer revision")
+    return revision
 
 
 def source_authority(arm, archive, checkout, output, host):
@@ -88,7 +116,8 @@ def source_authority(arm, archive, checkout, output, host):
     models = original_models(source, metadata, COHORTS[arm], output / "originals" / "models" / arm)
     verify_tree(source, archive, sha(archive))
     result = {
-        "revision": BASE if arm == "base" else HEAD,
+        "revision": run(["git", "-C", checkout, "rev-parse", "HEAD"]).strip(),
+        "reviewed_revision": BASE if arm == "base" else HEAD,
         "version": VERSIONS[arm],
         "checkout": str(checkout),
         "source": str(source),
@@ -156,6 +185,8 @@ def prepare(output, host):
         run(["git", "-C", checkout, "checkout", "--detach", revision])
         if run(["git", "-C", checkout, "rev-parse", "HEAD"]).strip() != revision:
             raise ValueError("Source snapshot differs from the declared immutable revision")
+        if arm == "head":
+            bind_producer(checkout, original / "peers")
         clones[arm] = checkout
         sources[arm] = source_authority(arm, files["source"], checkout, output, host)
     verify_models(
