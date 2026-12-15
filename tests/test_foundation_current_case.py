@@ -115,3 +115,59 @@ def test_current_case_has_exact_models_and_rejects_other_arms():
             changed["other"] = changed["head"]
         with pytest.raises(ValueError):
             case.verify_models(changed)
+
+
+@pytest.mark.parametrize("same_tree", [True, False])
+def test_current_original_producer_must_match_the_current_tree(tmp_path, monkeypatch, same_tree):
+    case = current_case()
+    revision = "f" * 40
+    (tmp_path / "candidate-inputs.json").write_text(
+        json.dumps({"provider_input": {"revision": revision}})
+    )
+    calls = []
+
+    def run(arguments, *args, **kwargs):
+        calls.append(arguments)
+        if arguments[-1] == HEAD + "^{tree}":
+            return "reviewed-tree"
+        if arguments[-1] == revision + "^{tree}":
+            return "reviewed-tree" if same_tree else "different-tree"
+        if arguments[-1] == "HEAD":
+            return revision
+        return ""
+
+    monkeypatch.setattr(artifacts, "run", run)
+    if same_tree:
+        assert artifacts.bind_producer(tmp_path / "checkout", tmp_path, case=case) == revision
+    else:
+        with pytest.raises(ValueError, match="reviewed source tree"):
+            artifacts.bind_producer(tmp_path / "checkout", tmp_path, case=case)
+    assert any(arguments[-1] == HEAD + "^{tree}" for arguments in calls)
+
+
+def test_current_controller_preserves_case_identity_on_preparation_failure(tmp_path, monkeypatch):
+    import foundation_upgrade as controller
+
+    case = current_case()
+    monkeypatch.setattr(controller, "require_parent_interpreter", lambda: None)
+    monkeypatch.setattr(controller, "host_configuration", lambda *args: {"target": "fixture"})
+    monkeypatch.setattr(controller, "snapshot", lambda: {"load_average": [0, 0, 0]})
+    monkeypatch.setattr(controller.os, "cpu_count", lambda: 2)
+
+    def prepare(output, host, *, case):
+        assert case is current_case()
+        raise ValueError("controlled preparation failure")
+
+    def finalize(output, state, *args, **kwargs):
+        controller.write_json(output / "final.json", state)
+
+    monkeypatch.setattr(controller, "prepare", prepare)
+    monkeypatch.setattr(controller, "finalize", finalize)
+    output = tmp_path / "comparison"
+    with pytest.raises(ValueError, match="controlled preparation failure"):
+        controller.compare(output, case=case)
+    request = json.loads((output / "request.json").read_text())
+    assert request["head"] == HEAD
+    assert request["original_run"] == RUN
+    assert request["model_cohorts"]["head"]["rdf-reasoning"] == "2.23.5"
+    assert json.loads((output / "final.json").read_text())["status"] == "NOT_PASSED"
