@@ -158,7 +158,7 @@ class ComparisonTests(unittest.TestCase):
         condition = (
             "github.event_name != 'workflow_dispatch' || "
             "(!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] "
-            "&& !inputs['foundation-upgrade-comparison'])"
+            "&& !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'])"
         )
         self.assertIn("  prepare:\n    if: " + condition, workflow)
         self.assertIn("if: always() && (" + condition + ")", workflow)

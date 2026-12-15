@@ -25,7 +25,8 @@ def test_upgrade_measurement_is_manual_isolated_and_keeps_complete_evidence():
     assert selection["type"] == "boolean" and selection["default"] == "false"
     job = document["jobs"]["foundation-upgrade-comparison"]
     assert job["if"] == (
-        "github.event_name == 'workflow_dispatch' && inputs['foundation-upgrade-comparison']"
+        "github.event_name == 'workflow_dispatch' && inputs['foundation-upgrade-comparison'] "
+        "&& !inputs['foundation-current-comparison']"
     )
     assert job["runs-on"] == "macos-15"
     assert job["permissions"] == {"contents": "read", "actions": "read"}
@@ -93,13 +94,15 @@ def workflow_bash():
 
 
 @pytest.mark.parametrize(
-    "other_mode", [None, "inference-comparison", "foundation-cohort-comparison"]
+    "other_mode",
+    [None, "inference-comparison", "foundation-cohort-comparison", "foundation-current-comparison"],
 )
 def test_actual_selection_script_rejects_mixed_modes_and_always_retains_context(
     tmp_path, other_mode
 ):
     selected = {
         "foundation-upgrade-comparison": True,
+        "foundation-current-comparison": False,
         "inference-comparison": False,
         "foundation-cohort-comparison": False,
     }

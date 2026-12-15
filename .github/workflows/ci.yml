@@ -18,6 +18,10 @@ on:
         description: Measure the declared published upgrade on an isolated runner
         type: boolean
         default: false
+      foundation-current-comparison:
+        description: Measure the current closed upgrade case using original artifacts only
+        type: boolean
+        default: false
       comparison-base:
         description: Exact public baseline commit
         type: string
@@ -57,7 +61,7 @@ defaults:
 
 jobs:
   plan:
-    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'])
+    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'])
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release.outputs.version }}
@@ -102,7 +106,7 @@ jobs:
     # descendant job inherits a skipped ancestor.
     name: Release approval (${{ needs.plan.outputs.bump-level || 'none' }} ${{ needs.plan.outputs.version }})
     needs: plan
-    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'])
+    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'])
     runs-on: ubuntu-latest
     environment: ${{ needs.plan.outputs.approval-required == 'true' && 'release-approval' || '' }}
     steps:
@@ -110,7 +114,7 @@ jobs:
         run: python3 -c 'print("Preparation verifies the exact owner approval for minor and major releases.")'
 
   prepare:
-    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'])
+    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'])
     needs: [plan, approve-release]
     name: prepare
     runs-on: ubuntu-latest
@@ -380,7 +384,7 @@ jobs:
   test:
     name: test
     needs: [prepare, verify, sdist, wheels, native-coverage, documentation]
-    if: always() && (github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison']))
+    if: always() && (github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison']))
     runs-on: ubuntu-latest
     steps:
       - uses: astral-sh/setup-uv@v10.4.2
@@ -475,7 +479,7 @@ jobs:
           GH_TOKEN: ${{ steps.writer.outputs.token }}
 
   inference-comparison:
-    if: github.event_name == 'workflow_dispatch' && inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison']
+    if: github.event_name == 'workflow_dispatch' && inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison']
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -552,7 +556,7 @@ jobs:
             ${{ runner.temp }}/performance-replay/*-runtime/uv.lock
 
   foundation-cohort-comparison:
-    if: github.event_name == 'workflow_dispatch' && inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison']
+    if: github.event_name == 'workflow_dispatch' && inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison']
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -588,7 +592,7 @@ jobs:
             ${{ runner.temp }}/foundation-cohort/measurements/
 
   foundation-upgrade-comparison:
-    if: github.event_name == 'workflow_dispatch' && inputs['foundation-upgrade-comparison']
+    if: github.event_name == 'workflow_dispatch' && inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison']
     runs-on: macos-15
     timeout-minutes: 120
     permissions:
@@ -606,7 +610,7 @@ jobs:
           import os
           from pathlib import Path
           selected = json.loads(os.environ['COMPARISON_SELECTION'])
-          names = ('foundation-upgrade-comparison', 'foundation-cohort-comparison', 'inference-comparison')
+          names = ('foundation-upgrade-comparison', 'foundation-cohort-comparison', 'inference-comparison', 'foundation-current-comparison')
           context = {
               'harness_revision': os.environ['GITHUB_SHA'],
               'repository': os.environ['GITHUB_REPOSITORY'],
@@ -661,3 +665,79 @@ jobs:
             ${{ runner.temp }}/foundation-upgrade-${{ github.run_id }}-${{ github.run_attempt }}/authority/
             ${{ runner.temp }}/foundation-upgrade-${{ github.run_id }}-${{ github.run_attempt }}/runtime-inputs/
             ${{ runner.temp }}/foundation-upgrade-${{ github.run_id }}-${{ github.run_attempt }}/measurements/
+
+  foundation-current-comparison:
+    if: github.event_name == 'workflow_dispatch' && inputs['foundation-current-comparison']
+    runs-on: macos-15
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    env:
+      TURBO_ALIAS: '0'
+    steps:
+      - name: Validate comparison-only selection and retain run context
+        env:
+          COMPARISON_SELECTION: ${{ toJSON(inputs) }}
+        run: |
+          if python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          selected = json.loads(os.environ['COMPARISON_SELECTION'])
+          names = ('foundation-current-comparison', 'foundation-upgrade-comparison', 'foundation-cohort-comparison', 'inference-comparison')
+          context = {
+              'harness_revision': os.environ['GITHUB_SHA'],
+              'repository': os.environ['GITHUB_REPOSITORY'],
+              'run_id': os.environ['GITHUB_RUN_ID'],
+              'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
+              'selection': {name: selected[name] for name in names},
+          }
+          destination = Path(os.environ['RUNNER_TEMP']) / (
+              f"foundation-current-context-{context['run_id']}-{context['run_attempt']}.json"
+          )
+          destination.write_text(json.dumps(context, indent=2) + '\n')
+          if selected[names[0]] is not True or any(selected[name] is not False for name in names[1:]):
+              raise SystemExit('Select only the current foundation comparison')
+          PY
+          then
+              :
+          else
+              printf 'Current foundation selection validation failed\n' >&2
+              exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.7"
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: 1.99.1
+      - name: Measure the declared original artifacts on this runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if uv run --no-project --python 3.13.18 python -B scripts/foundation_current.py --output "$RUNNER_TEMP/foundation-current-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"; then
+              :
+          else
+              printf 'Current foundation acceptance failed; retain every worker proof\n' >&2
+              exit 1
+          fi
+      - name: Retain original inputs and every accepted or rejected worker proof
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: foundation-current-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/foundation-current-context-${{ github.run_id }}-${{ github.run_attempt }}.json
+            ${{ runner.temp }}/foundation-current-${{ github.run_id }}-${{ github.run_attempt }}/request.json
+            ${{ runner.temp }}/foundation-current-${{ github.run_id }}-${{ github.run_attempt }}/originals/
+            ${{ runner.temp }}/foundation-current-${{ github.run_id }}-${{ github.run_attempt }}/authority/
+            ${{ runner.temp }}/foundation-current-${{ github.run_id }}-${{ github.run_attempt }}/runtime-inputs/
+            ${{ runner.temp }}/foundation-current-${{ github.run_id }}-${{ github.run_attempt }}/measurements/
+
