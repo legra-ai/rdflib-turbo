@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import foundation_upgrade_artifacts as artifacts
 from foundation_upgrade_inputs import verify_run as historical_run
 
-HEAD = "4234eb1401cff76f171000834a6153068824db2c"
-RUN = 49623661113
+HEAD = "9522b11d20907a2dc102bf565fdd99c8692d72ee"
+RUN = 49655177762
 
 
 def current_case():
@@ -44,6 +44,8 @@ def test_current_case_requires_its_own_successful_original_run():
     for key, value in [
         ("id", RUN - 1),
         ("id", 49607040916),
+        ("id", 49623661113),
+        ("head_sha", "4234eb1401cff76f171000834a6153068824db2c"),
         ("head_sha", "dbf345967e4154bdc0433cf2c36f31d01f05a70b"),
         ("head_sha", "01ee592f64195dca39dcd895cb2b69357d45a389"),
         ("status", "in_progress"),
