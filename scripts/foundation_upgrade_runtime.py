@@ -5,6 +5,7 @@ from pathlib import Path
 
 from foundation_cohort_artifacts import write_json
 from foundation_cohort_runtime import nt_runtime, pin, retain_runtime, sha
+from foundation_published_worker import SOURCES
 from foundation_upgrade_inputs import verify_runtimes
 from shacl_comparison import runtime as original_runtime
 
@@ -23,6 +24,7 @@ def prepare(inputs, output):
         "fixture": str(source / "benchmarks/matrix.py"),
         "fixture_sha256": sha(source / "benchmarks/matrix.py"),
         "rules_fixture_sha256": sha(source / "tests/fixtures/pipeline-shapes.ttl"),
+        "published_sources": {name: sha(source / name) for name in SOURCES},
     }
     projects = {}
     for suite, builder in (("shacl", original_runtime), ("nt", nt_runtime)):

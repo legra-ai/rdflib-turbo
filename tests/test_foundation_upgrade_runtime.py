@@ -18,7 +18,13 @@ def test_paired_runtime_creation_preserves_peers_and_rejects_drift(tmp_path, mon
     peer = tmp_path / "peer"
     (peer / "benchmarks").mkdir(parents=True)
     (peer / "tests/fixtures").mkdir(parents=True)
-    for name in ["uv.lock", "benchmarks/matrix.py", "tests/fixtures/pipeline-shapes.ttl"]:
+    for name in [
+        "uv.lock",
+        "benchmarks/matrix.py",
+        "tests/fixtures/pipeline-shapes.ttl",
+        "benchmarks/companions.py",
+        "benchmarks/inference_fanout.py",
+    ]:
         (peer / name).write_text(name)
     facade, owl = tmp_path / "facade.whl", tmp_path / "owl.whl"
     facade.write_bytes(b"same facade")
