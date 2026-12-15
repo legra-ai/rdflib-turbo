@@ -119,3 +119,6 @@ pub use selected_values::{
     BooleanObservation, ReportTermRole, SelectedLiteral, SelectedLiteralOwner, SelectedPathRef,
     SelectedSlot, SelectedTerm, SelectedValueFrame, SelectedValueSource,
 };
+
+#[cfg(test)]
+mod unique_values_tests;

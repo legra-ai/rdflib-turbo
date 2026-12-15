@@ -543,6 +543,13 @@ and commit only after success when inplace=True is requested. See
 [the runtime ADR](docs/adr/0001-shared-native-runtime.md) and
 [source provenance](vendor/README.md).
 
+`sh:uniqueValuesFor` accepts a property IRI or a list of property IRIs. It checks
+exact, complete property-value sets against the shape's declared targets, including
+nested validation and explicitly supplied focus nodes. Nodes with no values for
+any listed property are exempt. Each duplicate produces one result per constraint;
+malformed property declarations fail during compilation. Validation uses bound
+property/object reads against the borrowed input and retains its graph scope.
+
 Shape-level `sh:condition` declarations remain annotations in the pySHACL
 compatibility profile: they do not suppress validation of the shape's constraints.
 Their native IRI, blank-node and literal metadata is retained by the shared

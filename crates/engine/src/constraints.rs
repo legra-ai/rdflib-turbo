@@ -77,6 +77,7 @@ pub(crate) enum Constraint {
     },
     LanguageIn(Vec<String>),
     UniqueLang,
+    UniqueValuesFor(Vec<NamedNode>),
     SingleLine,
     MemberShape(usize),
     ListLength {
@@ -449,6 +450,13 @@ pub(crate) fn read(
     use crate::model::{Component as C, LanguageTag, ShaclPath};
     use crate::structural::named_role;
     let mut result = Vec::new();
+    for value in values(store, node, "uniqueValuesFor")? {
+        result.push(C::UniqueValuesFor(type_parameters::named_values(
+            store,
+            value,
+            "sh:uniqueValuesFor",
+        )?));
+    }
     for value in values(store, node, "memberShape")? {
         subject(&value)?;
         result.push(C::MemberShape(value));
@@ -763,6 +771,15 @@ pub(crate) fn lower_one(
                 .map(|v| v.as_str().to_ascii_lowercase())
                 .collect(),
         ),
+        C::UniqueValuesFor(properties) => {
+            let mut properties = match properties {
+                NamedOrList::One(property) => vec![property],
+                NamedOrList::List(properties) => properties,
+            };
+            properties.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+            properties.dedup();
+            Constraint::UniqueValuesFor(properties)
+        }
         C::UniqueLang(true) => Constraint::UniqueLang,
         C::UniqueLang(false) => return Ok(None),
         C::SingleLine(true) => Constraint::SingleLine,
@@ -841,7 +858,6 @@ pub(crate) fn lower_one(
         | C::SomeValue(_)
         | C::ReifierShape { .. }
         | C::RootClass(_)
-        | C::UniqueValuesFor(_)
         | C::NodeByExpression(_) => {
             return Err(Error::Unsupported("SHACL 1.2 constraint execution".into()));
         }

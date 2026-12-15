@@ -223,6 +223,7 @@ mod constraint_advanced;
 mod constraint_list;
 mod constraint_relational;
 mod constraint_scalar;
+mod constraint_unique;
 mod constraints;
 mod data_list;
 mod evaluation;

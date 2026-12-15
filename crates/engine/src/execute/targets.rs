@@ -95,33 +95,45 @@ impl CompiledShapes {
                     if !advanced {
                         continue;
                     }
-                    let functions = self.functions.clone();
-                    let mut evaluation = query.prepare(&functions).on_queryable_dataset(data);
-                    for (variable, value) in bindings {
-                        evaluation =
-                            evaluation.substitute_variable(variable.clone(), value.clone());
-                    }
-                    let QueryResults::Solutions(solutions) = evaluation.execute()? else {
-                        return Err(Error::Invalid(
-                            "SPARQL target did not return SELECT results".into(),
-                        ));
-                    };
-                    if !solutions.variables().iter().any(|v| v.as_str() == "this") {
-                        return Err(Error::Invalid("SPARQL target must project ?this".into()));
-                    }
-                    for solution in solutions {
-                        let solution = solution?;
-                        let node = solution.get("this").ok_or_else(|| {
-                            Error::Invalid("SPARQL target returned an unbound ?this".into())
-                        })?;
+                    self.visit_sparql_target(query, bindings, data, |node| {
                         nodes.insert(node.clone());
-                    }
+                    })?;
                 }
             }
         }
         let mut nodes: Vec<_> = nodes.into_iter().collect();
         nodes.sort_by(focus_node_order);
         Ok(nodes)
+    }
+
+    pub(super) fn visit_sparql_target(
+        &self,
+        query: &crate::functions::NativeQuery,
+        bindings: &[(Variable, Term)],
+        data: &(impl GraphRead + ?Sized),
+        mut visit: impl FnMut(&Term),
+    ) -> Result<()> {
+        let functions = self.functions.clone();
+        let mut evaluation = query.prepare(&functions).on_queryable_dataset(data);
+        for (variable, value) in bindings {
+            evaluation = evaluation.substitute_variable(variable.clone(), value.clone());
+        }
+        let QueryResults::Solutions(solutions) = evaluation.execute()? else {
+            return Err(Error::Invalid(
+                "SPARQL target did not return SELECT results".into(),
+            ));
+        };
+        if !solutions.variables().iter().any(|v| v.as_str() == "this") {
+            return Err(Error::Invalid("SPARQL target must project ?this".into()));
+        }
+        for solution in solutions {
+            let solution = solution?;
+            let node = solution
+                .get("this")
+                .ok_or_else(|| Error::Invalid("SPARQL target returned an unbound ?this".into()))?;
+            visit(node);
+        }
+        Ok(())
     }
 
     pub(super) fn selected_focus_nodes(

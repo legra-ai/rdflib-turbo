@@ -4,6 +4,7 @@ import tomllib
 from pathlib import Path
 
 from packaging.requirements import Requirement
+from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,7 +35,11 @@ def test_provider_test_extra_accepts_the_current_owl_maintenance_wheel():
     requirement = next(
         Requirement(value) for value in requirements if Requirement(value).name == "owlrl-turbo"
     )
-    for supported in ("0.2.0a1", "0.2.0a2"):
+    lock = tomllib.loads((ROOT / "uv.lock").read_text())
+    (owl,) = [package for package in lock["package"] if package["name"] == "owlrl-turbo"]
+    version = Version(owl["version"])
+    major, minor, patch = version.release
+    for supported in (owl["version"], f"{major}.{minor}.{patch + 1}"):
         assert requirement.specifier.contains(supported, prereleases=True)
-    for unsupported in ("0.2.0a0", "0.3.0"):
+    for unsupported in ("0.0.0", f"{major}.{minor + 1}.0"):
         assert not requirement.specifier.contains(unsupported, prereleases=True)

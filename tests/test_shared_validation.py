@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from packaging.requirements import Requirement
+from packaging.version import Version
 from rdflib import BNode, Graph, Literal, URIRef
 from rdflib.compare import isomorphic
 from rdflib_turbo import Dataset
@@ -184,9 +185,15 @@ def test_unknown_settings_and_invalid_focus_iris_are_hard_errors():
             program.validate(data, settings, False)
 
 
-def test_python_test_companion_allows_the_next_minor_release():
+def test_python_test_companion_accepts_locked_and_compatible_patch_releases():
     root = Path(__file__).resolve().parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text())
     requirements = map(Requirement, project["project"]["optional-dependencies"]["test"])
     companion = next(item for item in requirements if item.name == "pyshacl-turbo")
-    assert "0.6.0" in companion.specifier
+    lock = tomllib.loads((root / "uv.lock").read_text())
+    (facade,) = [package for package in lock["package"] if package["name"] == "pyshacl-turbo"]
+    version = Version(facade["version"])
+    major, minor, patch = version.release
+    assert companion.specifier.contains(facade["version"], prereleases=True)
+    assert companion.specifier.contains(f"{major}.{minor}.{patch + 1}", prereleases=True)
+    assert not companion.specifier.contains(f"{major}.{minor + 1}.0", prereleases=True)
