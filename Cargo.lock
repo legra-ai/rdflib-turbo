@@ -402,9 +402,9 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.0-alpha.38"
+version = "0.1.0-alpha.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2e7f5ea660addc3b1cb8d9fb2f645bca093c2603d551d6f94b00ef1b2b1ddeb"
+checksum = "1e1b81332b64051a8bcc3ee42aafdd8d1022d7353647d03ef6fca3da9a05b73e"
 dependencies = [
  "datalog-structural-model",
  "rdf-reasoning",
@@ -1348,9 +1348,9 @@ dependencies = [
 
 [[package]]
 name = "store-facade-model"
-version = "0.2.33"
+version = "0.2.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33259d573351a5b19d8e4ede18e35440276b8dd92064688819341008fd078ed6"
+checksum = "e82f6fd59ed168ccd56c35c4a07f6dc1e52f75afb2ca6d47d649fd7e526c57eb"
 dependencies = [
  "blake3",
  "futures-core",

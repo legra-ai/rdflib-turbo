@@ -21,5 +21,5 @@ oxigraph.workspace = true
 borrow-or-share = "0.2.4"
 iri-rfc3987 = "0.3.21"
 rdf-structural-model = "0.7.30"
-store-facade-model = "0.2.33"
+store-facade-model = "0.2.34"
 thiserror.workspace = true
