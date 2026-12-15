@@ -857,14 +857,14 @@ wheels = [
 
 [[package]]
 name = "owlrl-turbo"
-version = "0.2.0a1"
+version = "0.2.0a13"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "rdflib-turbo" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/67/bc/ef65d230df90ef746343de42b47c9fb2b75f7c231df03c0b2113d36f9e96/owlrl_turbo-0.2.0a1.tar.gz", hash = "sha256:3e08ccd6b7f77e1370060c17529303e82b37233145e85362450c7053cf6c2a3a", size = 166103, upload-time = "2026-10-31T01:45:01.83Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/65/2e/7c4167dd04fb2f6dd4f037b444b4a587eea1688e3b65d7f9d14f2a8defbd/owlrl_turbo-0.2.0a13.tar.gz", hash = "sha256:ad74adb90fe20f80af0f92a2e5d81ee9e3fbf8b6f28c4b6838efaf8e0edf34ff", size = 192263, upload-time = "2026-12-14T11:54:09.96Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7f/c9/a874cae74288557f3ce24ee9dac591be53f9a5d5a986ace813b32552adc0/owlrl_turbo-0.2.0a1-py3-none-any.whl", hash = "sha256:4dfb52ab8d71b7c6729f076210171537d17fee8a74e27810dce61e811fe4d0ab", size = 15790, upload-time = "2026-10-31T01:45:00.667Z" },
+    { url = "https://files.pythonhosted.org/packages/e0/9c/c1220d6e6b84fe06be6222fa6deade592c80638de0f37c394ca7a85d058a/owlrl_turbo-0.2.0a13-py3-none-any.whl", hash = "sha256:7c6ff6620c4cc6359f1d0c608d4fadfa8080d9163204d1184ee40b42386daf31", size = 23291, upload-time = "2026-12-14T11:54:08.809Z" },
 ]
 
 [[package]]
@@ -975,7 +975,7 @@ wheels = [
 
 [[package]]
 name = "pyshacl"
-version = "0.40.1"
+version = "0.40.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "importlib-metadata", marker = "python_full_version < '3.12'" },
@@ -984,9 +984,9 @@ dependencies = [
     { name = "prettytable" },
     { name = "rdflib", extra = ["html"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1f/b8/f92465fead905b7c5365631a3997107c896cf1e32f4f9a163bdaee54e4fb/pyshacl-0.40.1.tar.gz", hash = "sha256:011e3cf1a68b31747cb762ba3d755ae1bdcc464c8fad0dc212a9adc550719552", size = 1444205, upload-time = "2026-07-28T01:37:36.499Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b8/1d/c9b408e6d60ce6594a3301333875b2be1f60d55331d51fcfd871c08c01da/pyshacl-0.40.2.tar.gz", hash = "sha256:3b089fcfe82dccca2a9d560d88665ca0345f828b9cf21de554e611a55c2c7277", size = 1447035, upload-time = "2026-10-28T22:09:27.082Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/03/90/7f35a79db93032ef20db5b740062b54afba32a2c2475a6f0a43c141a69de/pyshacl-0.40.1-py3-none-any.whl", hash = "sha256:27dd58c8ddfa103303b4a8c40b2c666332ffc912dbcd3137f7adc7b7bc5e6bda", size = 1306209, upload-time = "2026-07-28T01:37:34.298Z" },
+    { url = "https://files.pythonhosted.org/packages/21/82/bda70658932e3129f591f26174d432c72a9aca809e0848ea7a2e48fe5f6e/pyshacl-0.40.2-py3-none-any.whl", hash = "sha256:edf0a7c15074902a1a420e8cfb89a764a9eed990b6ea15b8c30c40f2220eef61", size = 1306905, upload-time = "2026-10-28T22:09:24.829Z" },
 ]
 
 [package.optional-dependencies]
@@ -996,15 +996,16 @@ oxigraph = [
 
 [[package]]
 name = "pyshacl-turbo"
-version = "0.7.0"
+version = "0.10.25"
 source = { editable = "../pyshacl-turbo" }
 dependencies = [
-    { name = "rdflib" },
+    { name = "rdflib", extra = ["html"] },
     { name = "rdflib-turbo" },
 ]
 
 [package.optional-dependencies]
 test = [
+    { name = "owlrl-turbo" },
     { name = "pyshacl", extra = ["oxigraph"] },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -1015,14 +1016,15 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "owlrl-turbo", marker = "extra == 'test'", specifier = ">=0.2.0a13,<0.3" },
     { name = "pyoxigraph", marker = "extra == 'oxigraph'", specifier = ">=0.5,<0.6" },
-    { name = "pyshacl", extras = ["oxigraph"], marker = "extra == 'test'", specifier = "==0.40.1" },
-    { name = "pytest", marker = "extra == 'test'", specifier = ">=8,<10" },
+    { name = "pyshacl", extras = ["oxigraph"], marker = "extra == 'test'", specifier = "==0.40.2" },
+    { name = "pytest", marker = "extra == 'test'", specifier = ">=9.2,<10" },
     { name = "pytest-cov", marker = "extra == 'test'", specifier = ">=7.1,<8" },
     { name = "pyyaml", marker = "extra == 'test'", specifier = ">=6,<7" },
-    { name = "rdflib", specifier = ">=7.3,<8" },
-    { name = "rdflib-turbo", editable = "." },
-    { name = "rdflib-turbo", marker = "extra == 'test'", editable = "." },
+    { name = "rdflib", extras = ["html"], specifier = ">=7.3,<8" },
+    { name = "rdflib-turbo", specifier = ">=0.2.0a71,<0.3" },
+    { name = "rdflib-turbo", marker = "extra == 'test'", specifier = ">=0.2.0a71,<0.3" },
     { name = "ruff", marker = "extra == 'test'", specifier = ">=0.12" },
 ]
 provides-extras = ["oxigraph", "test"]
@@ -1147,7 +1149,7 @@ html = [
 
 [[package]]
 name = "rdflib-turbo"
-version = "0.2.0a71"
+version = "0.2.1"
 source = { editable = "." }
 dependencies = [
     { name = "rdflib" },
@@ -1199,8 +1201,8 @@ provides-extras = ["test"]
 [package.metadata.requires-dev]
 coverage = [
     { name = "owlrl", specifier = "==7.6.2" },
-    { name = "owlrl-turbo", specifier = "==0.2.0a1" },
-    { name = "pyshacl", specifier = "==0.40.1" },
+    { name = "owlrl-turbo", specifier = ">=0.2.0a13,<0.3" },
+    { name = "pyshacl", specifier = "==0.40.2" },
     { name = "pyshacl-turbo", extras = ["test"], editable = "../pyshacl-turbo" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-cov", specifier = "==7.1.0" },
