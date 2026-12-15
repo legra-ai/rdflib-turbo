@@ -26,10 +26,10 @@ unicode-ident = "1"
 unicode_names2 = "4"
 oxsdatatypes = "=0.2.4"
 num-bigint = "0.5"
-shacl-structural-model = "=6.5.11"
+shacl-structural-model = "6.5.20"
 # The adapter uses the controller library, not CLI parsers or storage features.
-inference-engine = { version = "=0.1.0-alpha.33", optional = true, default-features = false }
-rdf-structural-model = { version = "=0.7.11", optional = true }
+inference-engine = { version = "0.1.0-alpha.38", optional = true, default-features = false }
+rdf-structural-model = { version = "0.7.30", optional = true }
 
 [features]
 # Native adapter verification only; published wheels do not enable this feature.

@@ -25,15 +25,15 @@ persistence = ["oxigraph/rocksdb"]
 
 [dependencies]
 shacl-bindings = { package = "pyshacl-turbo-python", path = "crates/python" }
-datalog-structural-model = "=3.2.15"
-rdf-reasoning = "=2.18.0"
+datalog-structural-model = "3.2.39"
+rdf-reasoning = "2.23.0"
 pyshacl-turbo-engine = { path = "crates/engine" }
 # ADR 0079 storage boundary. No caller uses it yet (slice 2); depending on it
 # keeps the adapter, and its Cargo.lock entries, in the source distribution.
 turbo-store = { path = "crates/turbo-store", features = ["rdf-12"] }
 turbo-conformance = { path = "crates/conformance" }
 # MAX_TRIPLE_TERM_DEPTH: parsing and Python conversion share the model's bound.
-rdf-structural-model = "=0.7.11"
+rdf-structural-model = "0.7.30"
 serde = { version = "1", features = ["derive"] }
 oxigraph = { version = "=0.5.13", default-features = false, features = ["exact-term-storage", "rdf-12"] }
 oxrdf = { version = "=0.3.5", features = ["rdf-10-string-identity", "rdfc-10", "rdf-12"] }
