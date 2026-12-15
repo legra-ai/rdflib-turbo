@@ -21,6 +21,14 @@ SOURCES = (
     "benchmarks/inference_fanout.py",
     "benchmarks/matrix.py",
     "tests/fixtures/pipeline-shapes.ttl",
+    "benchmarks/matched_graph_driver.py",
+    "benchmarks/matched_graph_worker.py",
+    "benchmarks/matched_graph_sampling.py",
+    "benchmarks/matched_graph_authority.py",
+    "benchmarks/matched_graph_fanout.py",
+    "benchmarks/releases.py",
+    "scripts/provider_registry.py",
+    "tests/upstream_support/process_launch.py",
 )
 
 

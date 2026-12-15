@@ -111,6 +111,13 @@ def test_pass_requires_all_stages_and_unchanged_inputs(tmp_path, monkeypatch, de
         elif defect == "harness":
             (scripts / "controller.py").write_text("changed")
 
+    def published(*args):
+        calls.append("published")
+        return {"status": "NOT_PASSED" if defect == "published" else "PASS"}
+
+    if controller.__name__ == "foundation_upgrade":
+        monkeypatch.setattr(controller, "published", published, raising=False)
+
     for name, value in {
         "prepare": prepare,
         "runtimes": runtimes,
@@ -129,6 +136,7 @@ def test_pass_requires_all_stages_and_unchanged_inputs(tmp_path, monkeypatch, de
             "shacl",
             "matched",
             "nt",
+            *(["published"] if controller.__name__ == "foundation_upgrade" else []),
             "attest-end",
             "finish",
         ]
@@ -144,5 +152,12 @@ def test_pass_requires_all_stages_and_unchanged_inputs(tmp_path, monkeypatch, de
     elif defect is not None:
         result = json.loads((output / "measurements/results.json").read_text())
         assert result["status"] == "NOT_PASSED"
-        if defect not in {"budget", "host-end"}:
+        if defect not in {"budget", "host-end", "published"}:
             assert "finish" not in calls
+
+
+def test_relative_pass_cannot_ignore_failed_published_acceptance(tmp_path, monkeypatch):
+    controller = importlib.import_module("foundation_upgrade")
+    test_pass_requires_all_stages_and_unchanged_inputs(
+        tmp_path, monkeypatch, "published", controller
+    )

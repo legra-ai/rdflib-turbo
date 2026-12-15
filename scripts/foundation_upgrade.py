@@ -13,6 +13,8 @@ from foundation_cohort_measure import Measurement
 from foundation_cohort_runtime import ALIASES, sha
 from foundation_cohort_workloads import matched, nt
 from foundation_comparison_finalize import finalize
+from foundation_published import run as published
+from foundation_published_acceptance import CASES as PUBLISHED_CASES
 from foundation_upgrade_artifacts import prepare
 from foundation_upgrade_facade import FACADE
 from foundation_upgrade_inputs import BASE, COHORTS, HEAD, RUN, VERSIONS
@@ -59,6 +61,8 @@ def compare(output):
         "provider_versions": VERSIONS,
         "model_cohorts": COHORTS,
         "comparison_facade": FACADE,
+        "published_cases": PUBLISHED_CASES,
+        "published_acceptance": "NOT_MEASURED",
         "host": platform.platform(),
         "artifact_host": host,
         "cpus": os.cpu_count(),
@@ -88,6 +92,8 @@ def compare(output):
         measurement.shacl(projects)
         matched(measurement, projects, Path(inputs["peers"]["SHACL_SOURCE"]), before["shacl"])
         nt(measurement, projects)
+        published_result = published(measurement, projects, inputs, before)
+        state["published_acceptance"] = published_result["status"]
         after = attest(projects, output, "end")
         if (
             before != after
@@ -100,6 +106,8 @@ def compare(output):
         if harness_inventory() != state["harness_sha256"]:
             raise ValueError("Measurement harness changed during the experiment")
         measurement.finish()
+        if published_result["status"] != "PASS":
+            raise ValueError("Published speedup acceptance is not established")
         state["status"] = "PASS"
     except Exception as error:
         state.update(status="NOT_PASSED", error=repr(error))
