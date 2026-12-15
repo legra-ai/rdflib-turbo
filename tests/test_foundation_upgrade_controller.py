@@ -1,5 +1,6 @@
 """A successful comparison requires every workload and final integrity guard."""
 
+import importlib
 import json
 import sys
 from pathlib import Path
@@ -7,10 +8,14 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import foundation_upgrade as controller
 
 
-def test_parent_bytecode_guard_runs_before_preparation(tmp_path, monkeypatch):
+@pytest.fixture(params=["foundation_upgrade", "foundation_cohort"])
+def controller(request):
+    return importlib.import_module(request.param)
+
+
+def test_parent_bytecode_guard_runs_before_preparation(tmp_path, monkeypatch, controller):
     monkeypatch.setattr(sys, "dont_write_bytecode", False)
     monkeypatch.setattr(
         controller, "prepare", lambda *args: pytest.fail("Preparation must not run")
@@ -24,7 +29,7 @@ def test_parent_bytecode_guard_runs_before_preparation(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "defect", [None, "producer", "payload", "lock", "harness", "attestation", "budget", "host-end"]
 )
-def test_pass_requires_all_stages_and_unchanged_inputs(tmp_path, monkeypatch, defect):
+def test_pass_requires_all_stages_and_unchanged_inputs(tmp_path, monkeypatch, defect, controller):
     calls = []
     output = tmp_path / "comparison"
     scripts = tmp_path / "scripts"

@@ -11,6 +11,7 @@ from foundation_cohort_host import snapshot
 from foundation_cohort_measure import Measurement
 from foundation_cohort_runtime import ALIASES, sha
 from foundation_cohort_workloads import matched, nt
+from foundation_comparison_finalize import finalize
 from foundation_upgrade_artifacts import prepare
 from foundation_upgrade_inputs import BASE, COHORTS, HEAD, RUN, VERSIONS
 from foundation_upgrade_runtime import prepare as runtimes
@@ -79,16 +80,7 @@ def compare(output):
             measurement.save()
         raise
     finally:
-        try:
-            write_json(output / "authority/host-end.json", snapshot())
-        except Exception as error:
-            state.update(status="NOT_PASSED", finalization_error=repr(error))
-            if measurement is not None:
-                measurement.state.update(status="NOT_PASSED", finalization_error=repr(error))
-                measurement.save()
-            raise
-        finally:
-            write_json(output / "request.json", state)
+        finalize(output, state, measurement, snapshot)
 
 
 if __name__ == "__main__":

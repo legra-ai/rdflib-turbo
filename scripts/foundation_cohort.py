@@ -22,6 +22,7 @@ from foundation_cohort_measure import ROOT, Measurement
 from foundation_cohort_runtime import ALIASES, command, sha
 from foundation_cohort_runtime import prepare as runtimes
 from foundation_cohort_workloads import matched, nt
+from foundation_comparison_finalize import finalize
 
 
 def require_parent_interpreter():
@@ -123,8 +124,7 @@ def compare(output):
             measurement.save()
         raise
     finally:
-        write_json(output / "request.json", state)
-        write_json(output / "authority" / "host-end.json", snapshot())
+        finalize(output, state, measurement, snapshot)
 
 
 if __name__ == "__main__":
