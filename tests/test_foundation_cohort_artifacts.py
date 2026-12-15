@@ -36,3 +36,23 @@ def test_only_the_exact_successful_original_run_is_accepted():
         changed[key] = value
         with pytest.raises(ValueError):
             verify_run(changed)
+
+
+def test_controller_host_snapshot_survives_until_producer_admission(tmp_path, monkeypatch):
+    import foundation_cohort_artifacts as artifacts
+
+    output = tmp_path / "comparison"
+    authority = output / "authority"
+    authority.mkdir(parents=True)
+    host = authority / "host-start.json"
+    host.write_text('{"host":"original"}\n')
+    before = host.read_bytes()
+
+    def run(arguments, *args, **kwargs):
+        assert arguments == ["gh", "api", f"repos/legra-ai/rdflib-turbo/actions/runs/{RUN}"]
+        raise RuntimeError("producer admission reached")
+
+    monkeypatch.setattr(artifacts, "run", run)
+    with pytest.raises(RuntimeError, match="producer admission reached"):
+        artifacts.prepare(output, {})
+    assert host.read_bytes() == before

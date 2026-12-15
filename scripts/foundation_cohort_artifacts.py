@@ -232,7 +232,8 @@ def prepare(output, host):
     """Retain and authenticate original artifacts; never build or publish replacements."""
     original = output / "originals"
     original.mkdir()
-    (output / "authority").mkdir()
+    # The controller has already retained its initial host snapshot here.
+    (output / "authority").mkdir(exist_ok=True)
     (output / "work").mkdir()
     record = json.loads(run(["gh", "api", f"repos/{REPOSITORY}/actions/runs/{RUN}"]))
     verify_run(record)
