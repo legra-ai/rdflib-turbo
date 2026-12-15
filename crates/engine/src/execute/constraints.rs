@@ -291,7 +291,8 @@ impl CompiledShapes {
             | Constraint::In(_) => self.evaluate_scalar_constraint(
                 index, focus, values, data, constraint, results, evaluation, inherited,
             )?,
-            Constraint::Pair { .. }
+            Constraint::UniqueValuesFor(_)
+            | Constraint::Pair { .. }
             | Constraint::Node(_)
             | Constraint::Logical { .. }
             | Constraint::Qualified { .. }

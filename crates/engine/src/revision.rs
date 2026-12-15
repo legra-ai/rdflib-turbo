@@ -1,6 +1,8 @@
 //! Source identity for the provider-owned engine and its semantic dependencies.
 use sha2::{Digest, Sha256};
 
+pub const FINGERPRINT_FORMAT: u8 = 2;
+
 pub const SOURCES: &[(&str, &[u8])] = &[
     ("boolean_state.rs", include_bytes!("boolean_state.rs")),
     ("compile.rs", include_bytes!("compile.rs")),
@@ -41,6 +43,10 @@ pub const SOURCES: &[(&str, &[u8])] = &[
     (
         "execute/constraint_scalar.rs",
         include_bytes!("execute/constraint_scalar.rs"),
+    ),
+    (
+        "execute/constraint_unique.rs",
+        include_bytes!("execute/constraint_unique.rs"),
     ),
     (
         "execute/constraints.rs",
@@ -118,7 +124,15 @@ fn update_source(digest: &mut Sha256, source: &[u8]) {
 }
 
 pub fn fingerprint() -> String {
+    fingerprint_for_lock(include_bytes!("../../../Cargo.lock"))
+}
+
+fn fingerprint_for_lock(lock: &[u8]) -> String {
     let mut digest = Sha256::new();
+    digest.update([FINGERPRINT_FORMAT]);
+    digest.update(b"owned-workspace-lock\0");
+    update_source(&mut digest, lock);
+    digest.update([0]);
     update_source(&mut digest, include_bytes!("../Cargo.toml"));
     for (name, source) in SOURCES {
         digest.update(name.as_bytes());
@@ -162,6 +176,18 @@ mod tests {
         super::update_source(&mut bare, b"\r");
         super::update_source(&mut empty, b"");
         assert_ne!(bare.finalize(), empty.finalize());
+    }
+
+    #[test]
+    fn resolved_dependency_versions_are_part_of_the_engine_identity() {
+        assert_ne!(
+            super::fingerprint_for_lock(b"sdk = 6.5.20\n"),
+            super::fingerprint_for_lock(b"sdk = 6.5.21\n"),
+        );
+        assert_eq!(
+            super::fingerprint_for_lock(b"sdk = 6.5.20\n"),
+            super::fingerprint_for_lock(b"sdk = 6.5.20\r\n"),
+        );
     }
 
     #[test]

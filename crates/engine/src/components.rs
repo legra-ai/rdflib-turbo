@@ -70,6 +70,7 @@ impl Component {
                 "QualifiedValueShapeConstraintComponent",
                 "SPARQLConstraintComponent",
                 "UniqueLangConstraintComponent",
+                "UniqueValuesForConstraintComponent",
                 "XoneConstraintComponent",
                 "sourceConstraintComponent",
             ];

@@ -86,3 +86,27 @@ def test_seventh_fork_bytes_and_semantic_features_are_bound(owner):
         helper.derive(owner["source"], owner["metadata"])["engine_fingerprint"]
         != original["engine_fingerprint"]
     )
+
+
+def test_resolved_sdk_lock_changes_format_two_identity(owner):
+    root = owner["source"]
+    revision = root / "crates/engine/src/revision.rs"
+    revision.write_text("pub const FINGERPRINT_FORMAT: u8 = 2;\n" + revision.read_text())
+    lock = root / "Cargo.lock"
+    lock.write_text("version=4\n# sdk 6.5.20\n")
+    helper = load("comparison_identity")
+    original = helper.derive(root, owner["metadata"])
+    lock.write_text("version=4\n# sdk 6.5.21\n")
+    assert (
+        helper.derive(root, owner["metadata"])["engine_fingerprint"]
+        != original["engine_fingerprint"]
+    )
+    lock.write_bytes(b"version=4\r\n# sdk 6.5.20\r\n")
+    assert helper.derive(root, owner["metadata"]) == original
+
+
+def test_unknown_identity_format_fails_before_measurement(owner):
+    revision = owner["source"] / "crates/engine/src/revision.rs"
+    revision.write_text("pub const FINGERPRINT_FORMAT: u8 = 3;\n" + revision.read_text())
+    with pytest.raises(ValueError, match="fingerprint format"):
+        load("comparison_identity").derive(owner["source"], owner["metadata"])

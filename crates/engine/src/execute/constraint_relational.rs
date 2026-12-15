@@ -27,6 +27,19 @@ impl CompiledShapes {
             .with_observations(focus_observation, value.and_then(|slot| slot.observation()))
         };
         match constraint {
+            Constraint::UniqueValuesFor(properties) => {
+                for slot in values.slots() {
+                    if self.unique_values_conflict(
+                        index,
+                        slot.term(),
+                        properties,
+                        data,
+                        evaluation,
+                    )? {
+                        results.push(violation("UniqueValuesForConstraintComponent", None)?);
+                    }
+                }
+            }
             Constraint::Pair {
                 kind,
                 path,

@@ -84,7 +84,15 @@ def derive(source, metadata):
         raise ValueError("Engine declaration must name the exact archive-owned engine")
     root = source / "crates/engine"
     paths = engine_inputs(root)
-    digest = hashlib.sha256(canonical((root / "Cargo.toml").read_bytes()))
+    revision = (root / "src/revision.rs").read_text()
+    formats = re.findall(r"(?m)^pub const FINGERPRINT_FORMAT: u8 = ([0-9]+);$", revision)
+    if "FINGERPRINT_FORMAT" in revision and formats != ["2"]:
+        raise ValueError("Unsupported or ambiguous engine fingerprint format")
+    digest = hashlib.sha256()
+    if formats == ["2"]:
+        digest.update(b"\x02owned-workspace-lock\0")
+        digest.update(canonical((source / "Cargo.lock").read_bytes()) + b"\0")
+    digest.update(canonical((root / "Cargo.toml").read_bytes()))
     for name in paths:
         digest.update(name.encode() + b"\0" + canonical((root / "src" / name).read_bytes()) + b"\0")
     nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
