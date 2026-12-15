@@ -12,6 +12,7 @@ struct Source {
     data: Dataset,
     calls: Cell<usize>,
     fail: Cell<bool>,
+    fail_metadata: Cell<bool>,
 }
 
 impl GraphRead for Source {
@@ -63,7 +64,10 @@ impl GraphRead for Source {
     fn named_graphs(
         &self,
     ) -> impl Iterator<Item = pyshacl_turbo_engine::Result<NamedOrBlankNode>> + '_ {
-        std::iter::empty()
+        self.fail_metadata
+            .get()
+            .then(|| Err(ReadError::Runtime("scope metadata failure".into())))
+            .into_iter()
     }
     fn contains_named_graph(&self, _: &NamedOrBlankNode) -> pyshacl_turbo_engine::Result<bool> {
         Ok(false)
@@ -83,6 +87,7 @@ fn source(data: Dataset) -> Source {
         data,
         calls: Cell::new(0),
         fail: Cell::new(false),
+        fail_metadata: Cell::new(false),
     }
 }
 
@@ -194,4 +199,61 @@ fn borrowed_overlay_boolean_does_not_materialize_overlay_lexical_terms() {
         allocated, 0,
         "overlay destination boolean cloned lexical payload or constructed union adapters"
     );
+}
+
+#[test]
+fn scoped_default_reads_do_not_reconstruct_union_representatives() {
+    let original = row();
+    let source = source(Dataset::from_iter([&original]));
+    let scoped = pyshacl_turbo_engine::ScopedGraph::new(&source, GraphName::DefaultGraph);
+    let mut data = BorrowedInference::new_scoped(&scoped).unwrap();
+    let mut derived = row();
+    derived.subject = NamedNode::new("urn:derived").unwrap().into();
+    data.insert(derived.into()).unwrap();
+    source.calls.set(0);
+    let count = data.quads(None, None, None).fold(0, |count, row| {
+        row.unwrap();
+        count + 1
+    });
+    assert_eq!(count, 2, "source and derived rows remain visible");
+    assert_eq!(
+        source.calls.get(),
+        1,
+        "a single scoped default graph needs no per-row union representative probe"
+    );
+}
+
+#[test]
+fn scoped_inference_rejects_named_graphs_and_metadata_failures() {
+    let store = Store::new().unwrap();
+    let mut transaction = store.start_transaction().unwrap();
+    transaction.insert_named_graph(&NamedNode::new("urn:named").unwrap());
+    let error = BorrowedInference::new_scoped(&transaction).err().unwrap();
+    assert_eq!(
+        error.to_string(),
+        "Scoped inference source exposes a named graph"
+    );
+    let source = source(Dataset::new());
+    source.fail_metadata.set(true);
+    let error = BorrowedInference::new_scoped(&source).err().unwrap();
+    assert_eq!(error.to_string(), "scope metadata failure");
+}
+
+#[test]
+fn scoped_reads_preserve_errors_and_do_not_repeat_a_named_graph_scan() {
+    let source = source(Dataset::new());
+    let mut data = BorrowedInference::new_scoped(&source).unwrap();
+    data.insert(row().into()).unwrap();
+    source.calls.set(0);
+    let count = data
+        .matching_quads(None, None, None, None)
+        .fold(0, |count, row| {
+            row.unwrap();
+            count + 1
+        });
+    assert_eq!(count, 1);
+    assert_eq!(source.calls.get(), 1);
+    source.fail.set(true);
+    let error = data.quads(None, None, None).next().unwrap().unwrap_err();
+    assert_eq!(error.to_string(), "boolean source failure");
 }

@@ -12,10 +12,17 @@ use crate::Result;
 
 type Matches<'a> = Box<dyn Iterator<Item = pyshacl_turbo_engine::Result<GeneralizedQuad>> + 'a>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DefaultRead {
+    Union,
+    SingleGraph,
+}
+
 pub(crate) struct BorrowedInference<'a, G: GraphRead + ?Sized> {
     source: &'a G,
     delta: InferenceDelta,
     destination: GraphName,
+    default_read: DefaultRead,
 }
 
 impl<'a, G: GraphRead + ?Sized> BorrowedInference<'a, G> {
@@ -24,7 +31,21 @@ impl<'a, G: GraphRead + ?Sized> BorrowedInference<'a, G> {
             source,
             delta: InferenceDelta::default(),
             destination,
+            default_read: DefaultRead::Union,
         }
+    }
+
+    /// A scoped preparation exposes only the default graph, including inoculation.
+    /// Check that invariant once; never enumerate graph metadata per query or row.
+    pub(crate) fn new_scoped(source: &'a G) -> Result<Self> {
+        if source.named_graphs().next().transpose()?.is_some() {
+            return Err(crate::Error::Runtime(
+                "Scoped inference source exposes a named graph".into(),
+            ));
+        }
+        let mut result = Self::new(source, GraphName::DefaultGraph);
+        result.default_read = DefaultRead::SingleGraph;
+        Ok(result)
     }
 
     pub(crate) fn expand(
@@ -72,6 +93,16 @@ impl<'a, G: GraphRead + ?Sized> BorrowedInference<'a, G> {
         predicate: Option<TermRef<'_>>,
         object: Option<TermRef<'_>>,
     ) -> Matches<'b> {
+        if self.default_read == DefaultRead::SingleGraph {
+            // Source and additions share one physical graph. Insert already rejects
+            // source duplicates, so no cross-graph representative can be needed.
+            return self.physical_matches(
+                subject,
+                predicate,
+                object,
+                Some(GraphNameRef::DefaultGraph),
+            );
+        }
         Box::new(
             self.physical_matches(subject, predicate, object, None)
                 .filter_map(|quad| {
@@ -249,6 +280,9 @@ impl<'source, G: GraphRead + ?Sized> GraphRead for BorrowedInference<'source, G>
         let matches: Matches<'a> = match graph {
             Some(GraphNameRef::DefaultGraph) => self.default_matches(subject, predicate, object),
             Some(_) => self.physical_matches(subject, predicate, object, graph),
+            None if self.default_read == DefaultRead::SingleGraph => {
+                self.default_matches(subject, predicate, object)
+            }
             None => Box::new(
                 self.default_matches(subject, predicate, object).chain(
                     self.physical_matches(subject, predicate, object, None)

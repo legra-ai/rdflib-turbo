@@ -191,7 +191,13 @@ fn infer<G: GraphRead + ?Sized, P: Phase>(
         let (output, additions) = phase.run(shapes, source, options, false)?;
         return Ok((output, additions, InferenceDelta::default()));
     };
-    let mut source = BorrowedInference::new(source, destination);
+    // Preparation uses the default destination only for an exact scoped source.
+    // Inoculation retains that scope; dataset unions keep their separate context.
+    let mut source = if destination.is_default_graph() {
+        BorrowedInference::new_scoped(source)?
+    } else {
+        BorrowedInference::new(source, destination)
+    };
     let outcome = source.expand(inference.mode.name(), inference.request)?;
     outcome.bind_namespace(&mut options.namespaces);
     let (output, additions) =

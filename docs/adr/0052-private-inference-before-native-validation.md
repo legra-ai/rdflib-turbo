@@ -14,6 +14,14 @@ Do not copy Dataset-index adjacent deduplication into Store iteration: stable
 exact representative probes must preserve RDF-set semantics without assuming
 storage order or retaining a source-sized visited set.
 
+An exact scoped preparation exposes only the logical default graph, including
+its inoculation and derived facts. Check that source invariant once before
+inference; metadata failures or exposed named graphs fail explicitly. In this
+case insertion already excludes source duplicates and all additions share the
+default graph, so reads need no cross-graph representative probes or second
+named-graph scan. Dataset-union preparation keeps the existing representative
+algorithm. Never discover scope by scanning graph metadata for every query.
+
 The private reasoner Graph insertion boundary returns Result. Testing whether a
 derived quad already belongs to a borrowed source can fail. Propagate insertion
 errors through axioms, literal substitution, rule rounds and diagnostic nodes;
