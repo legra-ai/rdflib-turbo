@@ -5,8 +5,8 @@ from foundation_upgrade_inputs import BASE, COHORTS, VERSIONS
 
 CASE = FoundationCase(
     base=BASE,
-    head="dbf345967e4154bdc0433cf2c36f31d01f05a70b",
-    run=49607040916,
+    head="4234eb1401cff76f171000834a6153068824db2c",
+    run=49623661113,
     versions=VERSIONS,
     cohorts={
         "base": COHORTS["base"],
