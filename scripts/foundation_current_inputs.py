@@ -1,9 +1,9 @@
 """Closed current-upgrade case; historical comparisons retain their own guards."""
 
-from foundation_case import FoundationCase
+from foundation_current_runtime import CurrentFoundationCase
 from foundation_upgrade_inputs import BASE, COHORTS, VERSIONS
 
-CASE = FoundationCase(
+CASE = CurrentFoundationCase(
     base=BASE,
     head="4234eb1401cff76f171000834a6153068824db2c",
     run=49623661113,
