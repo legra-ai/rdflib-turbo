@@ -13,6 +13,7 @@ from foundation_cohort_runtime import ALIASES, sha
 from foundation_cohort_workloads import matched, nt
 from foundation_comparison_finalize import finalize
 from foundation_upgrade_artifacts import prepare
+from foundation_upgrade_facade import FACADE
 from foundation_upgrade_inputs import BASE, COHORTS, HEAD, RUN, VERSIONS
 from foundation_upgrade_runtime import prepare as runtimes
 
@@ -35,6 +36,7 @@ def compare(output):
         "original_run": RUN,
         "provider_versions": VERSIONS,
         "model_cohorts": COHORTS,
+        "comparison_facade": FACADE,
         "host": platform.platform(),
         "artifact_host": host,
         "cpus": os.cpu_count(),

@@ -26,6 +26,7 @@ from foundation_cohort_artifacts import (
     write_json,
 )
 from foundation_cohort_inputs import verify_archive_payload
+from foundation_upgrade_facade import prepare as comparison_facade
 from foundation_upgrade_inputs import BASE, COHORTS, HEAD, RUN, VERSIONS, verify_models, verify_run
 
 REPOSITORY = "legra-ai/rdflib-turbo"
@@ -215,9 +216,15 @@ def prepare(output, host):
         cwd=clones["head"],
         log=output / "authority" / "peer-consumption.log",
     )
+    ci_peers = dict(line.split("=", 1) for line in environment.read_text().splitlines())
+    peers = {
+        **ci_peers,
+        **comparison_facade(original / "peers", clones["head"].parent / "pyshacl-turbo", output),
+    }
     result = {
         "sources": sources,
-        "peers": dict(line.split("=", 1) for line in environment.read_text().splitlines()),
+        "ci_peers": ci_peers,
+        "peers": peers,
         "wheels": {"base": str(base_files["wheel"]), "head": str(head_files["wheel"])},
         "native_attestation": "PENDING",
         "performance": "NOT_MEASURED",
