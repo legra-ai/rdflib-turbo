@@ -28,7 +28,7 @@ def test_current_case_has_an_isolated_artifact_only_dispatch():
     }
     job = document["jobs"][MODE]
     assert job["if"] == f"github.event_name == 'workflow_dispatch' && inputs['{MODE}']"
-    assert job["runs-on"] == "macos-15"
+    assert job["runs-on"] == "ubuntu-24.04"
     assert job["permissions"] == {"contents": "read", "actions": "read"}
     text = str(job)
     assert "python -B scripts/foundation_current.py" in text
