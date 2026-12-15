@@ -17,7 +17,7 @@ from foundation_published import run as published
 from foundation_published_acceptance import CASES as PUBLISHED_CASES
 from foundation_upgrade_artifacts import prepare
 from foundation_upgrade_facade import FACADE
-from foundation_upgrade_inputs import BASE, COHORTS, HEAD, RUN, VERSIONS
+from foundation_upgrade_inputs import CASE
 from foundation_upgrade_runtime import prepare as runtimes
 
 ROOT = Path(__file__).resolve().parent
@@ -48,18 +48,18 @@ def require_host_capacity(record, cpus):
         raise ValueError(f"Host load {loads} exceeds {cpus} logical CPUs: CPU capacity unavailable")
 
 
-def compare(output):
+def compare(output, *, case=CASE):
     require_parent_interpreter()
     host = host_configuration(platform.system(), platform.machine())
     output.mkdir()
     os.environ.update(ALIASES)
     state = {
         "status": "RUNNING_NOT_PASSED",
-        "base": BASE,
-        "head": HEAD,
-        "original_run": RUN,
-        "provider_versions": VERSIONS,
-        "model_cohorts": COHORTS,
+        "base": case.base,
+        "head": case.head,
+        "original_run": case.run,
+        "provider_versions": dict(case.versions),
+        "model_cohorts": {arm: dict(models) for arm, models in case.cohorts.items()},
         "comparison_facade": FACADE,
         "published_cases": PUBLISHED_CASES,
         "published_acceptance": "NOT_MEASURED",
@@ -75,8 +75,12 @@ def compare(output):
         initial_host = snapshot()
         write_json(output / "authority/host-start.json", initial_host)
         require_host_capacity(initial_host, state["cpus"])
-        inputs = prepare(output, host)
-        projects = runtimes(inputs, output)
+        if case is CASE:
+            inputs = prepare(output, host)
+            projects = runtimes(inputs, output)
+        else:
+            inputs = prepare(output, host, case=case)
+            projects = runtimes(inputs, output, case=case)
         before = attest(projects, output, "start")
         frozen = inventory(output)
         locks = {

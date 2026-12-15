@@ -19,9 +19,9 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "async-fs-io"
-version = "0.2.20"
+version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35531ed670a1bdee0668fb216a872565840e76ddc834d6caf5ba425119ed4e37"
+checksum = "8925762ce1081661b85db6f44b95f2bcbb4f04335245118dded2e9f335fa6c88"
 dependencies = [
  "fs2",
  "tempfile",
@@ -64,7 +64,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "shlex",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -221,9 +221,9 @@ dependencies = [
 
 [[package]]
 name = "datalog-structural-model"
-version = "3.2.41"
+version = "3.2.42"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "431c26f1aac8e471a87b8775f834c2f76b90ce542773d62c9d5369965cd3247a"
+checksum = "cacb8684a90795d8dc1a8300ceaba6e2ef3220b002b8b9f7620f0f940bc643f2"
 dependencies = [
  "blake3",
  "rhusky",
@@ -402,9 +402,9 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.0-alpha.39"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e1b81332b64051a8bcc3ee42aafdd8d1022d7353647d03ef6fca3da9a05b73e"
+checksum = "186701f5bf941fe8dc4a348c71e684259c4bea73d24749f3bffbc6ecb6f597e6"
 dependencies = [
  "datalog-structural-model",
  "rdf-reasoning",
@@ -1012,9 +1012,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-reasoning"
-version = "2.23.4"
+version = "2.23.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d365801fadd0ba4bfc6235e46a8dd74cee1b57e883317c8d12b22e4704d9a61"
+checksum = "f2462eb226d006616b0bd1a995b19cf67a543c57933f31364a5019c336f08c98"
 dependencies = [
  "datalog-structural-model",
  "iri-rfc3987",
@@ -1027,9 +1027,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-structural-model"
-version = "0.7.30"
+version = "0.7.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4941c3a12e6f803a7fea4ab02ca029d880885034b8d9e3e5826cce3d92e3dc48"
+checksum = "f230f1eb9617d981903a64fd707076d700b0f66cbc1290dea80789fa6d2a8cbc"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -1397,7 +1397,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys",

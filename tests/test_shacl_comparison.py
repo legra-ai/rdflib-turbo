@@ -315,18 +315,18 @@ class PeakMemoryUnitsTests(unittest.TestCase):
             Path(__file__).resolve().parents[1] / "scripts/shacl_comparison_worker.py",
         )
         module = importlib.util.module_from_spec(spec)
-        resource = Mock(RUSAGE_SELF=0)
-        resource.getrusage.return_value.ru_maxrss = 4096
-        with patch.dict(sys.modules, {"resource": resource}):
-            spec.loader.exec_module(module)
+        spec.loader.exec_module(module)
         return module
 
     def test_fresh_measurement_normalizes_platform_peak_units(self):
         worker = self.worker()
+        resource = Mock(RUSAGE_SELF=0)
+        resource.getrusage.return_value.ru_maxrss = 4096
         for platform, expected in [("darwin", 4096), ("linux", 4096 * 1024)]:
             with (
                 self.subTest(platform=platform),
                 patch.object(worker.sys, "platform", platform),
+                patch.dict(sys.modules, {"resource": resource}),
             ):
                 measured = worker.timed_call(lambda: True, self.assertTrue)
                 self.assertEqual(measured["peak_bytes"], expected)

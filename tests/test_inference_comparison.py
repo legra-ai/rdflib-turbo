@@ -157,7 +157,8 @@ class ComparisonTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         condition = (
             "github.event_name != 'workflow_dispatch' || "
-            "(!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'])"
+            "(!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] "
+            "&& !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'])"
         )
         self.assertIn("  prepare:\n    if: " + condition, workflow)
         self.assertIn("if: always() && (" + condition + ")", workflow)

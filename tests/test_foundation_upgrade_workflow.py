@@ -3,6 +3,7 @@
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -24,7 +25,8 @@ def test_upgrade_measurement_is_manual_isolated_and_keeps_complete_evidence():
     assert selection["type"] == "boolean" and selection["default"] == "false"
     job = document["jobs"]["foundation-upgrade-comparison"]
     assert job["if"] == (
-        "github.event_name == 'workflow_dispatch' && inputs['foundation-upgrade-comparison']"
+        "github.event_name == 'workflow_dispatch' && inputs['foundation-upgrade-comparison'] "
+        "&& !inputs['foundation-current-comparison']"
     )
     assert job["runs-on"] == "macos-15"
     assert job["permissions"] == {"contents": "read", "actions": "read"}
@@ -77,14 +79,30 @@ def test_download_steps_do_not_use_the_upload_only_hidden_file_setting():
         assert "include-hidden-files" not in step.get("with", {})
 
 
+def workflow_bash():
+    if sys.platform == "win32":
+        # PATH can resolve bash.exe to WSL; this test needs Git for Windows' shell.
+        git_exec = Path(subprocess.check_output(["git", "--exec-path"], text=True).strip())
+        executable = git_exec.parents[2] / "bin" / "bash.exe"
+        if not executable.is_file():
+            raise RuntimeError(f"Git for Windows Bash is required: {executable}")
+        return str(executable)
+    executable = shutil.which("bash")
+    if executable is None:
+        raise RuntimeError("Bash is required for the actual workflow selection script")
+    return executable
+
+
 @pytest.mark.parametrize(
-    "other_mode", [None, "inference-comparison", "foundation-cohort-comparison"]
+    "other_mode",
+    [None, "inference-comparison", "foundation-cohort-comparison", "foundation-current-comparison"],
 )
 def test_actual_selection_script_rejects_mixed_modes_and_always_retains_context(
     tmp_path, other_mode
 ):
     selected = {
         "foundation-upgrade-comparison": True,
+        "foundation-current-comparison": False,
         "inference-comparison": False,
         "foundation-cohort-comparison": False,
     }
@@ -93,7 +111,10 @@ def test_actual_selection_script_rejects_mixed_modes_and_always_retains_context(
     script = workflow()["jobs"]["foundation-upgrade-comparison"]["steps"][0]["run"]
     # Exercise the job's control flow with the selected test interpreter on every OS.
     script = script.replace("python3 -", f"{shlex.quote(Path(sys.executable).as_posix())} -")
-    subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+    script_path = tmp_path / "selection.sh"
+    script_path.write_text(script, encoding="utf-8", newline="\n")
+    bash = workflow_bash()
+    subprocess.run([bash, "-n", script_path.as_posix()], check=True)
     environment = {
         **os.environ,
         "RUNNER_TEMP": str(tmp_path),
@@ -103,8 +124,34 @@ def test_actual_selection_script_rejects_mixed_modes_and_always_retains_context(
         "GITHUB_RUN_ATTEMPT": "2",
         "COMPARISON_SELECTION": json.dumps(selected),
     }
-    result = subprocess.run(["bash"], input=script, text=True, capture_output=True, env=environment)
+    result = subprocess.run(
+        [bash, script_path.as_posix()], text=True, capture_output=True, env=environment
+    )
     assert (result.returncode == 0) is (other_mode is None), result.stderr
     context = json.loads((tmp_path / "foundation-upgrade-context-123-2.json").read_text())
     assert context["selection"] == selected
     assert context["harness_revision"] == "a" * 40
+
+
+def test_windows_selects_git_bash_instead_of_the_path_wsl_launcher(monkeypatch):
+    executable = Path("C:/Program Files/Git/bin/bash.exe")
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(
+        subprocess,
+        "check_output",
+        lambda *args, **kwargs: "C:/Program Files/Git/mingw64/libexec/git-core\n",
+    )
+    monkeypatch.setattr(Path, "is_file", lambda path: path == executable)
+    assert workflow_bash() == str(executable)
+
+
+def test_missing_git_bash_fails_explicitly(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(
+        subprocess,
+        "check_output",
+        lambda *args, **kwargs: "C:/Program Files/Git/mingw64/libexec/git-core\n",
+    )
+    monkeypatch.setattr(Path, "is_file", lambda path: False)
+    with pytest.raises(RuntimeError, match="Git for Windows Bash"):
+        workflow_bash()
