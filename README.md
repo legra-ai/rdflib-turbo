@@ -220,6 +220,30 @@ copy data and explicitly preserve caller blank-node identifiers. Query results a
 eagerly materialized. Performance results apply to their recorded versions and
 workloads; complete conformance is not claimed.
 
+## Command line
+
+rdflib-turbo ships native-backed counterparts of RDFLib's utility scripts:
+`rdfpipe-turbo`, `sparqlquery-turbo`, `csv2rdf-turbo`, `rdf2dot-turbo`,
+`rdfs2dot-turbo` and `rdfgraphisomorphism-turbo`. They take the same arguments
+as the RDFLib originals.
+
+Run one in an isolated [uv tool environment](https://docs.astral.sh/uv/guides/tools/):
+
+```sh
+uv tool run --from rdflib-turbo rdfpipe-turbo -i nt -o turtle data.nt
+```
+
+Or install them all on your `PATH`:
+
+```sh
+uv tool install rdflib-turbo
+rdfpipe-turbo -i nt -o turtle data.nt
+```
+
+If the commands are not found, run `uv tool update-shell` and restart your
+shell. Tool environments are isolated: the drop-in import redirect below applies
+only inside that environment, so use `uv add` for Python imports in your project.
+
 ## Drop-in for `import rdflib`
 
 Installing rdflib-turbo makes existing RDFLib code build native graphs without
