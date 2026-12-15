@@ -1,4 +1,4 @@
-# ADR 0031: Automatic tested prereleases
+# ADR 0031: Automatic tested patch releases
 
 Status: Accepted
 
@@ -6,13 +6,23 @@ Main CI is the sole publisher. Manual dispatch and the daily recovery schedule
 resume that same pipeline; neither opts into an alternative publisher. PRs run
 the complete validation graph without release writes.
 
-Version selection and immutable tagging use the shared actions pinned at
-`4225546e92bf7ca66814a00070db2193051473eb`. The planner considers scoped
-Conventional Commits since the latest reachable release and rejects invalid
-unreleased headers. Numeric alpha, beta and rc candidates advance within their
-intended version for releasable changes; stable promotion is an explicit manifest
-change. Historical PEP 440 tags remain unchanged (`v0.2.0a1` corresponds to
-Cargo `0.2.0-alpha.1`). No parallel local version planner or tagger remains.
+Version selection and immutable tagging use the shared actions pinned in
+`ci.yml`. Publication versions contain exactly three numeric components:
+`major.minor.patch`. Both the read-only plan and release preparation select
+`release-bump: patch`. Every automatically selected publication increments the
+patch component, including releases containing features or breaking changes.
+Scoped Conventional Commits and accurate breaking-change footers are mandatory;
+they describe the change without selecting a minor or major publication.
+The planner rejects invalid unreleased headers. Minor and major changes require
+an explicit version decision and the release approval gate.
+
+Cargo and Python declare the same stable version. New publications do not use
+alpha, beta, release-candidate, development, or local-version suffixes. Immutable
+tags and archives retain their original identities, including historical PEP 440
+tags such as `v0.2.0a1`. Retrying an interrupted publication restores its exact
+tested version and archives rather than allocating another patch. Documentation
+deployments that publish no package do not consume package versions. There is
+one shared release planner and one tested publication pipeline.
 
 The repository-scoped release-writer App records GitHub-verified version commits
 with an expected-head guard. `cargo version-info` invokes the declared companion
