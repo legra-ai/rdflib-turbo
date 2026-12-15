@@ -2,6 +2,7 @@
 
 import copy
 import hashlib
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,17 @@ def complete_observation():
         "closure": {"ordinary": "complete", "full": "complete", "generalized_triples": 0},
         "report": {"conforms": True, "graph": "complete", "text": "complete"},
     }
+
+
+def test_worker_cli_starts_under_the_actual_isolated_interpreter_contract():
+    script = Path(__file__).resolve().parents[1] / "scripts/foundation_published_worker.py"
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", str(script), "--help"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--receipt" in result.stdout and "--oracle" in result.stdout
 
 
 @pytest.mark.parametrize("backend", ["reference", "turbo_shared"])

@@ -6,6 +6,9 @@ import json
 import sys
 from pathlib import Path
 
+# Isolated children explicitly load this frozen harness alongside installed wheels.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from foundation_cohort_runtime import sha
 from foundation_published_acceptance import CASES
 from shacl_comparison_worker import (
