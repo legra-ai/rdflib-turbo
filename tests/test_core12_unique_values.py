@@ -5,7 +5,7 @@ import pytest
 from rdflib import Graph as ReferenceGraph
 from rdflib import Literal, URIRef
 from rdflib.namespace import RDF, SH
-from rdflib_turbo import Graph, StoreDataset
+from rdflib_turbo import Graph, Store, StoreDataset
 
 SHAPES = """@prefix sh: <http://www.w3.org/ns/shacl#>.
 <urn:S> a sh:NodeShape; sh:targetClass <urn:C>; sh:uniqueValuesFor <urn:id>.
@@ -61,3 +61,24 @@ def test_unique_values_uses_complete_sets_and_does_not_cache_across_calls():
     assert turbo.validate(source, shacl_graph=shapes())[0]
     source.remove(extra)
     assert not turbo.validate(source, shacl_graph=shapes())[0]
+
+
+def test_unique_values_reads_committed_and_pending_store_without_mutation():
+    from rdflib_turbo._native import SharedShapes
+    from rdflib_turbo._native import shacl as native_shacl
+
+    program = SharedShapes(
+        SHAPES,
+        False,
+        [],
+        _policy=native_shacl._REGEX_POLICY,
+        _comparison_policy=native_shacl._VALUE_COMPARISON_POLICY,
+    )
+    with Store() as store:
+        with store.transaction() as pending:
+            pending.parse(data=DATA)
+            assert not program.validate_transaction(pending._native, "{}", False)[0]
+            assert len(pending) == 4
+            assert len(store) == 0
+        assert not program.validate_store(store._native, "{}", False)[0]
+        assert len(store) == 4
