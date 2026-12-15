@@ -14,7 +14,8 @@ class FoundationWorkflowTests(unittest.TestCase):
         job = workflow["jobs"]["foundation-cohort-comparison"]
         self.assertEqual(
             job["if"],
-            "github.event_name == 'workflow_dispatch' && inputs['foundation-cohort-comparison']",
+            "github.event_name == 'workflow_dispatch' && inputs['foundation-cohort-comparison'] "
+            "&& !inputs['foundation-upgrade-comparison']",
         )
         self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
         self.assertEqual(job["runs-on"], "ubuntu-24.04")
