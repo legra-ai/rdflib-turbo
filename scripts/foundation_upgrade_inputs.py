@@ -11,8 +11,8 @@ from pathlib import Path
 from foundation_cohort_inputs import normalized_runtime, verify_locked_cohort
 
 BASE = "fe49fb44f0fc9c5daed220deb86153a545b50c02"
-HEAD = "2ac5d1d1950f7da17435ae8ab0d12c3b1318374b"
-RUN = 49470412945
+HEAD = "01ee592f64195dca39dcd895cb2b69357d45a389"
+RUN = 49472275432
 VERSIONS = {"base": "0.2.0a71", "head": "0.2.1"}
 COHORTS = {
     "base": {
@@ -26,7 +26,7 @@ COHORTS = {
     },
     "head": {
         "datalog-structural-model": "3.2.41",
-        "rdf-reasoning": "2.23.2",
+        "rdf-reasoning": "2.23.3",
         "rdf-structural-model": "0.7.30",
         "shacl-structural-model": "6.5.21",
         "iri-rfc3987": "0.3.21",
