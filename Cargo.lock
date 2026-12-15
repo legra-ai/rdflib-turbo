@@ -402,9 +402,9 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.0-alpha.39"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e1b81332b64051a8bcc3ee42aafdd8d1022d7353647d03ef6fca3da9a05b73e"
+checksum = "186701f5bf941fe8dc4a348c71e684259c4bea73d24749f3bffbc6ecb6f597e6"
 dependencies = [
  "datalog-structural-model",
  "rdf-reasoning",
