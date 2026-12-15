@@ -8,7 +8,7 @@ import argparse
 import json
 from pathlib import Path
 
-from foundation_cohort_inputs import normalized_runtime, verify_locked_cohort
+from foundation_case import FoundationCase
 
 BASE = "fe49fb44f0fc9c5daed220deb86153a545b50c02"
 HEAD = "01ee592f64195dca39dcd895cb2b69357d45a389"
@@ -37,58 +37,19 @@ COHORTS = {
 }
 
 
+CASE = FoundationCase(BASE, HEAD, RUN, VERSIONS, COHORTS)
+
+
 def verify_run(record):
-    expected = {
-        "id": RUN,
-        "head_sha": HEAD,
-        "status": "completed",
-        "conclusion": "success",
-        "event": "pull_request",
-        "name": "Tests and wheels",
-    }
-    if not isinstance(record, dict) or any(
-        record.get(key) != value for key, value in expected.items()
-    ):
-        raise ValueError("Expected the exact successful published-upgrade candidate run")
-    for key in ("repository", "head_repository"):
-        repository = record.get(key)
-        if (
-            not isinstance(repository, dict)
-            or repository.get("full_name") != "legra-ai/rdflib-turbo"
-        ):
-            raise ValueError("Candidate inputs must belong to the declared public repository")
+    CASE.verify_run(record)
 
 
 def verify_models(locks):
-    if set(locks) != set(COHORTS):
-        raise ValueError("Expected exactly the declared base and head model locks")
-    shared = set().union(*COHORTS.values())
-    for arm, expected in COHORTS.items():
-        verify_locked_cohort(locks[arm], expected)
-        if any(row["name"] in shared - expected.keys() for row in locks[arm]["package"]):
-            raise ValueError("Unexpected shared owner outside the declared arm cohort")
+    CASE.verify_models(locks)
 
 
 def verify_runtimes(locks, receipts):
-    if set(locks) != set(VERSIONS) or set(receipts) != set(VERSIONS):
-        raise ValueError("Expected exactly the declared base and head runtime roles")
-    normalized = []
-    for arm, version in VERSIONS.items():
-        lock = normalized_runtime(locks[arm], receipts[arm], version)
-        provider = next(row for row in lock["package"] if row["name"] == "rdflib-turbo")
-        # Only the independently checked provider version joins its artifact
-        # path/hash in normalization. All dependencies and settings stay exact.
-        provider["version"] = "@verified-original-provider-version"
-        wheel = provider["wheels"][0]
-        prefix = f"rdflib_turbo-{version}-"
-        if not wheel["filename"].startswith(prefix):
-            raise ValueError("Original provider wheel name differs from its declared version")
-        wheel["filename"] = wheel["filename"].replace(
-            prefix, "rdflib_turbo-@verified-original-provider-version-", 1
-        )
-        normalized.append(lock)
-    if normalized[0] != normalized[1]:
-        raise ValueError("Unrelated runtime dependencies or settings differ")
+    CASE.verify_runtimes(locks, receipts)
 
 
 def main():
