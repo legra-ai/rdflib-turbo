@@ -6,11 +6,11 @@ from pathlib import Path
 from foundation_cohort_artifacts import write_json
 from foundation_cohort_runtime import nt_runtime, pin, retain_runtime, sha
 from foundation_published_worker import SOURCES
-from foundation_upgrade_inputs import verify_runtimes
+from foundation_upgrade_inputs import CASE
 from shacl_comparison import runtime as original_runtime
 
 
-def prepare(inputs, output):
+def prepare(inputs, output, *, case=CASE):
     peers = inputs["peers"]
     source = Path(peers["SHACL_SOURCE"])
     frozen = source / "uv.lock"
@@ -51,6 +51,6 @@ def prepare(inputs, output):
             }
         # Versions differ only for the declared provider; every peer, reference
         # package and setting must still compare exactly before measurement.
-        verify_runtimes(locks, receipts)
+        case.verify_runtimes(locks, receipts)
     write_json(output / "authority/paired-runtime-inputs.json", projects)
     return projects
