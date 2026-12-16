@@ -1348,9 +1348,9 @@ dependencies = [
 
 [[package]]
 name = "store-facade-model"
-version = "0.2.34"
+version = "0.2.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e82f6fd59ed168ccd56c35c4a07f6dc1e52f75afb2ca6d47d649fd7e526c57eb"
+checksum = "a65d3d800c8cd381b685b4e9509a3bdeed26f2f8b06a1263c3ff001288fc35b0"
 dependencies = [
  "blake3",
  "futures-core",
