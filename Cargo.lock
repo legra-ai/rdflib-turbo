@@ -64,7 +64,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "shlex",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -221,9 +221,9 @@ dependencies = [
 
 [[package]]
 name = "datalog-structural-model"
-version = "3.2.42"
+version = "3.2.43"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cacb8684a90795d8dc1a8300ceaba6e2ef3220b002b8b9f7620f0f940bc643f2"
+checksum = "9c948d02c5d45fb7e74e27d7ba24ef079d8472d189ca2446951cd404baaf3a37"
 dependencies = [
  "blake3",
  "rhusky",
@@ -1397,7 +1397,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys",

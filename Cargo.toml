@@ -25,7 +25,7 @@ persistence = ["oxigraph/rocksdb"]
 
 [dependencies]
 shacl-bindings = { package = "pyshacl-turbo-python", path = "crates/python" }
-datalog-structural-model = "3.2.42"
+datalog-structural-model = "3.2.43"
 rdf-reasoning = "2.23.6"
 pyshacl-turbo-engine = { path = "crates/engine" }
 # ADR 0079 storage boundary. No caller uses it yet (slice 2); depending on it
