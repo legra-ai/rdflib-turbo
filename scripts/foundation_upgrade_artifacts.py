@@ -135,7 +135,7 @@ def source_authority(arm, archive, checkout, output, host, *, case=CASE):
     return result
 
 
-def prepare(output, host, *, case=CASE):
+def prepare(output, host, *, case=CASE, peer_preparer=comparison_facade):
     record = json.loads(run(["gh", "api", f"repos/{REPOSITORY}/actions/runs/{case.run}"]))
     case.verify_run(record)
     original = output / "originals"
@@ -221,7 +221,7 @@ def prepare(output, host, *, case=CASE):
     ci_peers = dict(line.split("=", 1) for line in environment.read_text().splitlines())
     peers = {
         **ci_peers,
-        **comparison_facade(original / "peers", clones["head"].parent / "pyshacl-turbo", output),
+        **peer_preparer(original / "peers", clones["head"].parent / "pyshacl-turbo", output),
     }
     result = {
         "sources": sources,

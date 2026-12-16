@@ -48,7 +48,7 @@ def require_host_capacity(record, cpus):
         raise ValueError(f"Host load {loads} exceeds {cpus} logical CPUs: CPU capacity unavailable")
 
 
-def compare(output, *, case=CASE):
+def compare(output, *, case=CASE, peer_preparer=None):
     require_parent_interpreter()
     host = host_configuration(platform.system(), platform.machine())
     output.mkdir()
@@ -75,7 +75,10 @@ def compare(output, *, case=CASE):
         initial_host = snapshot()
         write_json(output / "authority/host-start.json", initial_host)
         require_host_capacity(initial_host, state["cpus"])
-        if case is CASE:
+        if peer_preparer is not None:
+            inputs = prepare(output, host, case=case, peer_preparer=peer_preparer)
+            projects = runtimes(inputs, output, case=case)
+        elif case is CASE:
             inputs = prepare(output, host)
             projects = runtimes(inputs, output)
         else:
