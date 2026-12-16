@@ -1,14 +1,14 @@
 {
   "facade": {
     "repository": "https://github.com/legra-ai/pyshacl-turbo",
-    "revision": "135acbfae46900743b1c5dfd3bcf8a9e60918ddd"
+    "revision": "cb30d56fad82cc168ce39dbd5bbf31032b5e7e1b"
   },
   "owlrl": {
     "repository": "https://github.com/legra-ai/owlrl-turbo",
-    "revision": "02fbf504b8ee1a9ec5b6eb2197ec4a9b5aa58230"
+    "revision": "15f2a66e7c139fa33118fb6baa5d4f80e419505e"
   },
   "declaration": {
     "repository": "https://github.com/legra-ai/pyshacl-turbo",
-    "revision": "2c22bdb84c637a653c7e14a60253db3b1a4d7fe1"
+    "revision": "11f5c6bc8c53c048e14ff3101ff109749c48cfd1"
   }
 }

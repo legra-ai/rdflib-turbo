@@ -857,14 +857,14 @@ wheels = [
 
 [[package]]
 name = "owlrl-turbo"
-version = "0.2.0a13"
+version = "0.2.0a14"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "rdflib-turbo" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/65/2e/7c4167dd04fb2f6dd4f037b444b4a587eea1688e3b65d7f9d14f2a8defbd/owlrl_turbo-0.2.0a13.tar.gz", hash = "sha256:ad74adb90fe20f80af0f92a2e5d81ee9e3fbf8b6f28c4b6838efaf8e0edf34ff", size = 192263, upload-time = "2026-12-14T11:54:09.96Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/63/29/903dac748a07cdb6faabd2d8b6232e091e09fe61911cec9a1d75b07f32d4/owlrl_turbo-0.2.0a14.tar.gz", hash = "sha256:d333f23b9de7d8a6ba5c88688593a5b3d8d545394cc2bae4bd12b989de92a114", size = 192388, upload-time = "2026-12-15T11:12:50.978Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e0/9c/c1220d6e6b84fe06be6222fa6deade592c80638de0f37c394ca7a85d058a/owlrl_turbo-0.2.0a13-py3-none-any.whl", hash = "sha256:7c6ff6620c4cc6359f1d0c608d4fadfa8080d9163204d1184ee40b42386daf31", size = 23291, upload-time = "2026-12-14T11:54:08.809Z" },
+    { url = "https://files.pythonhosted.org/packages/20/16/99feac84cbec604acc1579414a2ef7cad213ca47ae7ba6607d91ccb5827e/owlrl_turbo-0.2.0a14-py3-none-any.whl", hash = "sha256:9742f3b61574634161bbb556c4a7daccb24142ec8f53fb82542be96d5e15d2f2", size = 23291, upload-time = "2026-12-15T11:12:49.673Z" },
 ]
 
 [[package]]
@@ -996,7 +996,7 @@ oxigraph = [
 
 [[package]]
 name = "pyshacl-turbo"
-version = "0.10.25"
+version = "0.10.26"
 source = { editable = "../pyshacl-turbo" }
 dependencies = [
     { name = "rdflib", extra = ["html"] },
@@ -1188,7 +1188,7 @@ packaging = [
 [package.metadata]
 requires-dist = [
     { name = "owlrl", marker = "extra == 'test'", specifier = "==7.6.2" },
-    { name = "owlrl-turbo", marker = "extra == 'test'", specifier = ">=0.2.0a13,<0.3" },
+    { name = "owlrl-turbo", marker = "extra == 'test'", specifier = ">=0.2.0a14,<0.3" },
     { name = "packaging", marker = "extra == 'test'", specifier = ">=26.3" },
     { name = "pyshacl-turbo", marker = "extra == 'test'", editable = "../pyshacl-turbo" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8,<10" },
@@ -1201,7 +1201,7 @@ provides-extras = ["test"]
 [package.metadata.requires-dev]
 coverage = [
     { name = "owlrl", specifier = "==7.6.2" },
-    { name = "owlrl-turbo", specifier = ">=0.2.0a13,<0.3" },
+    { name = "owlrl-turbo", specifier = ">=0.2.0a14,<0.3" },
     { name = "pyshacl", specifier = "==0.40.2" },
     { name = "pyshacl-turbo", extras = ["test"], editable = "../pyshacl-turbo" },
     { name = "pytest", specifier = "==9.2.0" },

@@ -44,3 +44,4 @@ class PinnedPeerCheckout(unittest.TestCase):
 
             self.assertEqual(git("-C", destination, "rev-parse", "HEAD"), revision)
             self.assertEqual((destination / "input").read_text(), "pinned\n")
+            self.assertEqual(git("-C", destination, "rev-parse", "--is-shallow-repository"), "true")
