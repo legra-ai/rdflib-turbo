@@ -1,0 +1,47 @@
+name: Foundation phase attribution
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TURBO_ALIAS: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.7"
+      - name: Profile the closed original-wheel pair without acceptance measurements
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash {0}
+        run: |
+          if uv run --no-project --python 3.13.18 python -B scripts/foundation_attribution.py --output "$RUNNER_TEMP/foundation-attribution-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"; then
+              :
+          else
+              printf 'Phase attribution failed; retain incomplete diagnostic evidence\n' >&2
+              exit 1
+          fi
+      - name: Retain original inputs and complete or incomplete profiles
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: foundation-attribution-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/foundation-attribution-${{ github.run_id }}-${{ github.run_attempt }}/diagnostic.json
+            ${{ runner.temp }}/foundation-attribution-${{ github.run_id }}-${{ github.run_attempt }}/profiles/
+            ${{ runner.temp }}/foundation-attribution-${{ github.run_id }}-${{ github.run_attempt }}/authority/
+            ${{ runner.temp }}/foundation-attribution-${{ github.run_id }}-${{ github.run_attempt }}/originals/
+            ${{ runner.temp }}/foundation-attribution-${{ github.run_id }}-${{ github.run_attempt }}/runtime-inputs/
