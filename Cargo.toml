@@ -44,7 +44,7 @@ spargebra = { version = "=0.4.8", features = ["sparql-12"] }
 sparopt = { version = "=0.3.9", features = ["sparql-12"] }
 spareval = { version = "=0.2.9", features = ["exact-custom-function-terms", "exact-term-builtins", "rdf-set-union", "sparql-12"] }
 thiserror = "2"
-roxmltree = "=0.21.2"
+roxmltree = "0.21.3"
 
 [build-dependencies]
 serde = { version = "1", features = ["derive"] }

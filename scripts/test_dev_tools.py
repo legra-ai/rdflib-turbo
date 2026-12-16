@@ -2,6 +2,7 @@
 
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -28,7 +29,9 @@ class DevelopmentToolTests(unittest.TestCase):
                 check=False,
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(result.stdout.strip(), "ruff 0.17.4")
+        lock = tomllib.loads((root / "tools/dev/uv.lock").read_text())
+        (ruff,) = [package for package in lock["package"] if package["name"] == "ruff"]
+        self.assertEqual(result.stdout.strip(), f"ruff {ruff['version']}")
 
 
 if __name__ == "__main__":
