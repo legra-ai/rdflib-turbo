@@ -22,13 +22,13 @@ RANGES = {
 PEERS = {"owlrl-turbo": "0.2.0a13", "pyshacl-turbo": "0.10.25"}
 
 
-def runtime_pair(tmp_path):
+def runtime_pair(tmp_path, *, case=CASE, ranges=RANGES):
     locks, receipts = {}, {}
-    for arm, version in CASE.versions.items():
+    for arm, version in case.versions.items():
         wheel = tmp_path / f"rdflib_turbo-{version}-cp311-abi3-manylinux_2_28_x86_64.whl"
         fields = Message()
         fields["Name"], fields["Version"] = "rdflib-turbo", version
-        for name, specifier in RANGES[arm].items():
+        for name, specifier in ranges[arm].items():
             fields["Requires-Dist"] = f"{name}{specifier} ; extra == 'test'"
         with ZipFile(wheel, "w") as bundle:
             bundle.writestr(f"rdflib_turbo-{version}.dist-info/METADATA", str(fields))
@@ -44,7 +44,7 @@ def runtime_pair(tmp_path):
                     "metadata": {
                         "requires-dist": [
                             {"name": name, "marker": "extra == 'test'", "specifier": specifier}
-                            for name, specifier in RANGES[arm].items()
+                            for name, specifier in ranges[arm].items()
                         ]
                         + [{"name": "rdflib", "specifier": ">=7.3,<8"}]
                     },

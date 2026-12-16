@@ -45,11 +45,15 @@ def verify_original_metadata(wheel, version, expected):
 class CurrentFoundationCase(FoundationCase):
     """The current pair alone declares two provider-owned test-extra changes."""
 
+    def declared_ranges(self):
+        return RANGES
+
     def verify_runtimes(self, locks, receipts):
-        if set(locks) != set(RANGES) or set(receipts) != set(RANGES):
+        ranges = self.declared_ranges()
+        if set(locks) != set(ranges) or set(receipts) != set(ranges):
             raise ValueError("Expected exactly the declared base and head runtime roles")
         prepared = copy.deepcopy(locks)
-        for arm, expected in RANGES.items():
+        for arm, expected in ranges.items():
             rows = prepared[arm]["package"]
             owners = [row for row in rows if row.get("source") == {"virtual": "."}]
             if len(owners) != 1 or owners[0]["name"] not in {
@@ -81,10 +85,10 @@ class CurrentFoundationCase(FoundationCase):
                 declaration = {"name": name, "marker": "extra == 'test'", "specifier": specifier}
                 if len(declarations) != 1 or declarations[0] != declaration:
                     raise ValueError("Locked provider test requirement differs from its original")
-                # Both original ranges admit the exact SHACL peer; the NT
-                # runtime must leave both peers absent. Only these declared
-                # inactive test-extra ranges are projected. Peer bytes, markers,
-                # dependencies and all other settings stay exact.
+                # Only these exact declarations are projected. A derived case
+                # with higher test-extra floors must separately prove those
+                # extras inactive. Peer bytes, markers, dependencies and all
+                # other settings stay exact.
                 declarations[0]["specifier"] = "==" + PEERS[name]
         # Retain original wheel hashing and every historical comparison check.
         super().verify_runtimes(prepared, receipts)
