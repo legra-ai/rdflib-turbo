@@ -4,8 +4,10 @@ Small identity-prefix projections reuse their owned child tuple when there are
 no outer bindings and the RDFLib initial-binding policy is inactive. Truncation
 drops private body variables without copying the retained terms into a second
 heap allocation per row. Reuse is limited to buffers of at most four slots so
-narrow projections cannot retain wide child buffers. Other variable mappings
-and binding policies retain their existing projection semantics. The native
+narrow projections cannot retain wide child buffers. Trailing unbound slots are
+trimmed to match the copied projection's canonical row domain, preserving
+equality and hashing for DISTINCT. Other variable mappings and binding policies
+retain their existing projection semantics. The native
 RDF1 allocation regression runs in the isolated allocation-budget inventory;
 SELECT bag, variable-order and correlated-binding controls cover the same path.
 

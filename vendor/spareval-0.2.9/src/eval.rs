@@ -2002,6 +2002,12 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                 // Do not retain wide child buffers downstream.
                                 if reusable_prefix && tuple.inner.capacity() <= 4 {
                                     tuple.inner.truncate(mapping.len());
+                                    // Match the copied projection's canonical
+                                    // domain: trailing unbound slots are absent.
+                                    // DISTINCT hashes the internal tuple itself.
+                                    while tuple.inner.last().is_some_and(Option::is_none) {
+                                        tuple.inner.pop();
+                                    }
                                     return Some(Ok(tuple));
                                 }
                                 let mut output_tuple = if rdflib {

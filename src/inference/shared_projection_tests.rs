@@ -6,6 +6,47 @@ use rdf_reasoning::RuleId;
 use super::CompiledRule;
 
 #[test]
+fn projection_reuse_canonicalizes_unbound_suffixes_before_distinct() {
+    use oxigraph::model::Term;
+    use oxigraph::sparql::{QueryResults, SparqlEvaluator};
+
+    let store = Store::new().unwrap();
+    let QueryResults::Solutions(rows) = SparqlEvaluator::new()
+        .parse_query(
+            "SELECT DISTINCT ?x ?y WHERE { \
+             VALUES (?x ?y ?z) { (1 UNDEF 9) (1 UNDEF UNDEF) (2 2 9) } \
+             FILTER(?z = 9 || !BOUND(?z)) }",
+        )
+        .unwrap()
+        .on_store(&store)
+        .execute()
+        .unwrap()
+    else {
+        panic!("expected SELECT solutions");
+    };
+    let value = |term: Option<&Term>| match term {
+        None => None,
+        Some(Term::Literal(literal)) => Some(literal.value().to_owned()),
+        Some(_) => panic!("expected the numeric VALUES term"),
+    };
+    let mut actual = rows
+        .map(|row| {
+            let row = row.unwrap();
+            (value(row.get("x")), value(row.get("y")))
+        })
+        .collect::<Vec<_>>();
+    actual.sort();
+    assert_eq!(
+        actual,
+        vec![
+            (Some("1".to_owned()), None),
+            (Some("2".to_owned()), Some("2".to_owned())),
+        ],
+        "private body bindings must not distinguish equal projected mappings"
+    );
+}
+
+#[test]
 fn projection_reuse_preserves_bags_variable_order_and_outer_bindings() {
     use oxigraph::sparql::{QueryResults, SparqlEvaluator};
 
