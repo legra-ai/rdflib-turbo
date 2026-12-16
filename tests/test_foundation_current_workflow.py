@@ -27,11 +27,15 @@ def test_current_case_has_an_isolated_artifact_only_dispatch():
         "default": "false",
     }
     job = document["jobs"][MODE]
-    assert job["if"] == f"github.event_name == 'workflow_dispatch' && inputs['{MODE}']"
+    assert job["if"] == (
+        f"github.event_name == 'workflow_dispatch' && inputs['{MODE}']"
+        " && !inputs['foundation-phase-attribution']"
+        " && !inputs['foundation-floor-attribution']"
+    )
     assert job["runs-on"] == "ubuntu-24.04"
     assert job["permissions"] == {"contents": "read", "actions": "read"}
     text = str(job)
-    assert "python -B scripts/foundation_current.py" in text
+    assert "python -B scripts/foundation_final.py" in text
     assert "--python 3.13.18" in text
     assert all(command not in text for command in ("cargo build", "uv build", "uv publish"))
     (upload,) = [step for step in job["steps"] if "upload-artifact" in step.get("uses", "")]
