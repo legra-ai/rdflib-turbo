@@ -17,8 +17,8 @@ class PresentFoundationCase(FinalFoundationCase):
 
 CASE = PresentFoundationCase(
     base="62c72f63f76f1117dcc932ff084cd0c7d67d4fdf",
-    head="951d2f158f73c00d084abe28d7afb6378349e983",
-    run=49772855245,
+    head="c8d7bcb9923b9a62d4f4ae9218f93d714eef0687",
+    run=49778696461,
     versions={"base": "0.2.2", "head": "0.2.2"},
     cohorts={
         "base": {
@@ -34,7 +34,7 @@ CASE = PresentFoundationCase(
         "head": {
             "datalog-structural-model": "3.2.45",
             "rdf-reasoning": "2.23.11",
-            "rdf-structural-model": "0.7.31",
+            "rdf-structural-model": "0.7.32",
             "shacl-structural-model": "6.5.23",
             "iri-rfc3987": "0.3.22",
             "inference-engine": "0.1.3",
