@@ -13,11 +13,11 @@ def test_present_case_names_the_actual_main_and_candidate():
     module = importlib.import_module("foundation_present_inputs")
     case = module.CASE
     assert case.base == "62c72f63f76f1117dcc932ff084cd0c7d67d4fdf"
-    assert case.head == "1c817d067c1ecda75644b35d1d5807448a779802"
-    assert case.run == 49762568709
+    assert case.head == "40ebef79f2f03140c439d2583882d9746e25ee28"
+    assert case.run == 49768988738
     assert dict(case.versions) == {"base": "0.2.2", "head": "0.2.2"}
     assert case.cohorts["base"]["datalog-structural-model"] == "3.2.42"
-    assert case.cohorts["head"]["datalog-structural-model"] == "3.2.44"
+    assert case.cohorts["head"]["datalog-structural-model"] == "3.2.45"
     assert case.cohorts["base"]["inference-engine"] == "0.1.2"
     assert case.cohorts["head"]["inference-engine"] == "0.1.3"
     assert case.cohorts["head"]["xsd-datatypes"] == "0.1.0-alpha.5"
