@@ -996,7 +996,7 @@ oxigraph = [
 
 [[package]]
 name = "pyshacl-turbo"
-version = "0.10.26"
+version = "0.10.27"
 source = { editable = "../pyshacl-turbo" }
 dependencies = [
     { name = "rdflib", extra = ["html"] },
@@ -1016,15 +1016,15 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "owlrl-turbo", marker = "extra == 'test'", specifier = ">=0.2.0a13,<0.3" },
+    { name = "owlrl-turbo", marker = "extra == 'test'", specifier = ">=0.2.0a14,<0.3" },
     { name = "pyoxigraph", marker = "extra == 'oxigraph'", specifier = ">=0.5,<0.6" },
     { name = "pyshacl", extras = ["oxigraph"], marker = "extra == 'test'", specifier = "==0.40.2" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=9.2,<10" },
     { name = "pytest-cov", marker = "extra == 'test'", specifier = ">=7.1,<8" },
     { name = "pyyaml", marker = "extra == 'test'", specifier = ">=6,<7" },
     { name = "rdflib", extras = ["html"], specifier = ">=7.3,<8" },
-    { name = "rdflib-turbo", specifier = ">=0.2.0a71,<0.3" },
-    { name = "rdflib-turbo", marker = "extra == 'test'", specifier = ">=0.2.0a71,<0.3" },
+    { name = "rdflib-turbo", specifier = ">=0.2.1,<0.3" },
+    { name = "rdflib-turbo", marker = "extra == 'test'", specifier = ">=0.2.1,<0.3" },
     { name = "ruff", marker = "extra == 'test'", specifier = ">=0.12" },
 ]
 provides-extras = ["oxigraph", "test"]
