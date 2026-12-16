@@ -37,7 +37,11 @@ def final_runtime(tmp_path):
     from tests.test_foundation_current_runtime import runtime_pair
 
     module = importlib.import_module("foundation_final_inputs")
-    return module, runtime_pair(tmp_path, case=module.CASE, ranges=module.RANGES)
+    locks, receipts = runtime_pair(tmp_path, case=module.CASE, ranges=module.RANGES)
+    for lock in locks.values():
+        owner = next(row for row in lock["package"] if row.get("source") == {"virtual": "."})
+        owner["dependencies"] = [{"name": "rdflib-turbo"}]
+    return module, (locks, receipts)
 
 
 def test_final_inactive_declarations_preserve_exact_frozen_peers(tmp_path):
@@ -89,3 +93,29 @@ def test_final_cohort_matches_the_actual_candidate_lock():
     ]
     for name, version in case.cohorts["head"].items():
         assert [row["version"] for row in rows if row["name"] == name] == [version]
+
+
+@pytest.mark.parametrize("defect", ["extra", "missing", "duplicate"])
+def test_resolved_provider_edges_cannot_contradict_inactive_metadata(tmp_path, defect):
+    module, (locks, receipts) = final_runtime(tmp_path)
+    for lock in locks.values():
+        owner = next(row for row in lock["package"] if row.get("source") == {"virtual": "."})
+        if defect == "extra":
+            owner["dependencies"][0]["extra"] = ["test"]
+        elif defect == "missing":
+            owner["dependencies"].clear()
+        else:
+            owner["dependencies"].append({"name": "rdflib-turbo"})
+    with pytest.raises(ValueError, match="inactive"):
+        module.CASE.verify_runtimes(locks, receipts)
+
+
+def test_final_nt_runtime_retains_its_absent_peer_profile(tmp_path):
+    module, (locks, receipts) = final_runtime(tmp_path)
+    for lock in locks.values():
+        owner = next(row for row in lock["package"] if row.get("source") == {"virtual": "."})
+        owner["name"] = "foundation-nt-runtime"
+        lock["package"] = [
+            row for row in lock["package"] if row["name"] not in {"owlrl-turbo", "pyshacl-turbo"}
+        ]
+    module.CASE.verify_runtimes(locks, receipts)

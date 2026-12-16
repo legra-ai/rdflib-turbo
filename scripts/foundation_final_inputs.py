@@ -34,6 +34,11 @@ class FinalFoundationCase(CurrentFoundationCase):
             ]
             if len(providers) != 1 or set(providers[0]) != {"name", "path"}:
                 raise ValueError("Provider test extras must remain inactive in both runtimes")
+            resolved = [
+                row for row in owners[0].get("dependencies", []) if row["name"] == "rdflib-turbo"
+            ]
+            if resolved != [{"name": "rdflib-turbo"}]:
+                raise ValueError("Resolved provider test extras must remain inactive")
         super().verify_runtimes(locks, receipts)
 
 
