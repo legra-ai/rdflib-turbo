@@ -33,7 +33,7 @@ pyshacl-turbo-engine = { path = "crates/engine" }
 turbo-store = { path = "crates/turbo-store", features = ["rdf-12"] }
 turbo-conformance = { path = "crates/conformance" }
 # MAX_TRIPLE_TERM_DEPTH: parsing and Python conversion share the model's bound.
-rdf-structural-model = "0.7.31"
+rdf-structural-model = "0.7.32"
 serde = { version = "1", features = ["derive"] }
 oxigraph = { version = "=0.5.13", default-features = false, features = ["exact-term-storage", "rdf-12"] }
 oxrdf = { version = "=0.3.5", features = ["rdf-10-string-identity", "rdfc-10", "rdf-12"] }
