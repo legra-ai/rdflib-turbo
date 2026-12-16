@@ -17,8 +17,8 @@ class PresentFoundationCase(FinalFoundationCase):
 
 CASE = PresentFoundationCase(
     base="62c72f63f76f1117dcc932ff084cd0c7d67d4fdf",
-    head="8ce90290ed82d1d94e29aff529883aee29b95974",
-    run=49738977074,
+    head="3dfa78a55d588e5260b18990dca65fa768ea5283",
+    run=49746935303,
     versions={"base": "0.2.2", "head": "0.2.2"},
     cohorts={
         "base": {
@@ -39,7 +39,7 @@ CASE = PresentFoundationCase(
             "iri-rfc3987": "0.3.22",
             "inference-engine": "0.1.3",
             "store-facade-model": "0.2.35",
-            "xsd-datatypes": "0.1.0-alpha.4",
+            "xsd-datatypes": "0.1.0-alpha.5",
         },
     },
 )
