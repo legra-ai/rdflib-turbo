@@ -18,8 +18,26 @@ updates:
     commit-message:
       prefix: build
       include: scope
+  # The root lock requires an adjacent pyshacl-turbo checkout. Keep its
+  # fetch independent of the three self-contained tool projects.
   - package-ecosystem: uv
-    directories: [/, /tools/dev, /tools/packaging, /tools/docs]
+    directory: /
+    schedule:
+      interval: cron
+      cronjob: "45 17 * * *"
+      timezone: Etc/UTC
+    groups:
+      compatible:
+        update-types: [minor, patch]
+        patterns: ['*']
+      security:
+        applies-to: security-updates
+        patterns: ['*']
+    commit-message:
+      prefix: build
+      include: scope
+  - package-ecosystem: uv
+    directories: [/tools/dev, /tools/packaging, /tools/docs]
     schedule:
       interval: cron
       cronjob: "45 17 * * *"

@@ -19,6 +19,16 @@ class DependabotPolicyTests(unittest.TestCase):
         self.assertNotIn("update-types", shared)
         self.assertIn("legra-ai/github-actions*", groups["compatible"]["exclude-patterns"])
 
+    def test_adjacent_facade_fetch_cannot_block_independent_uv_tool_locks(self):
+        updates = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())["updates"]
+        jobs = [
+            sorted(update.get("directories", [update.get("directory")]))
+            for update in updates
+            if update["package-ecosystem"] == "uv"
+        ]
+        tools = sorted(f"/tools/{lock.parent.name}" for lock in (ROOT / "tools").glob("*/uv.lock"))
+        self.assertCountEqual(jobs, [["/"], tools])
+
     def test_daily_security_and_commit_contracts_remain_covered(self):
         updates = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())["updates"]
         self.assertEqual(
