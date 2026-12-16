@@ -217,6 +217,12 @@ impl CompiledRule {
             .collect()
     }
 
+    pub(in crate::inference) fn resource_initialization() -> Result<Vec<PreparedSparqlQuery>> {
+        // bounded: the two fixed resource clauses share one body and one query.
+        Self::compiled_catalogue(&[Rdfs4a.definition(), Rdfs4b.definition()])
+            .map(|rules| rules.into_iter().map(Self::into_query).collect())
+    }
+
     #[cfg(test)]
     pub(in crate::inference) fn try_catalogue(rules: &[Rule]) -> Result<Vec<PreparedSparqlQuery>> {
         Self::compiled_catalogue(rules)

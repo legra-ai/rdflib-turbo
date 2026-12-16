@@ -1,6 +1,7 @@
 """The final candidate has its own exact, inactive-extra input boundary."""
 
 import copy
+import hashlib
 import importlib
 import sys
 from pathlib import Path
@@ -88,9 +89,12 @@ def test_final_cohort_matches_the_actual_candidate_lock():
     import tomllib
 
     case = importlib.import_module("foundation_final_inputs").CASE
-    rows = tomllib.loads((Path(__file__).resolve().parents[1] / "Cargo.lock").read_text())[
-        "package"
-    ]
+    authority = Path(__file__).parent / "fixtures/foundation-final" / case.head / "Cargo.lock"
+    raw = authority.read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == (
+        "4ffac6cd6155c5824a841c04364ab793daebf654dde81a97dc14eb43df569f83"
+    )
+    rows = tomllib.loads(raw.decode())["package"]
     for name, version in case.cohorts["head"].items():
         assert [row["version"] for row in rows if row["name"] == name] == [version]
 

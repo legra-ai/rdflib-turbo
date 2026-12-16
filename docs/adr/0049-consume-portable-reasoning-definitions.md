@@ -30,6 +30,21 @@ Tests execute the real shared domain clause against backend terms and reject
 unsupported or invalid rule forms. Existing native and installed-wheel suites
 continue to guard the externally observable closure and transaction behavior.
 
+## Resource initialization
+
+The initialization stage compiles [Rdfs4a and Rdfs4b](https://docs.rs/rdf-reasoning/2.23.7/rdf_reasoning/enum.RuleId.html)
+from the shared catalog. These clauses assign `rdfs:Resource` to each input
+subject and object. Their common body produces one prepared query, executed
+once over the operation's graph view before the first fixed-point round.
+Its missing heads enter the pending frontier and publish with that round.
+The initialization clauses do not iterate over their own output.
+
+Native resource heads hold independent lexical leases, preserving full-term
+identity after the query and source owner are dropped. Resource initialization
+must share repeated source lexical payloads instead of copying each occurrence.
+Head admission, graph scope, publication and query error propagation use the
+native adapter's transaction and frontier contracts.
+
 ## Extended relational adoption
 
 The runtime now consumes rdf-reasoning 0.2.0 for functional properties,
