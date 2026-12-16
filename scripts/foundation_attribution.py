@@ -1,6 +1,7 @@
 """Profile the retained small-shape pair; never produce acceptance evidence."""
 
 import argparse
+import json
 import os
 import platform
 import pstats
@@ -18,6 +19,20 @@ from foundation_upgrade_runtime import prepare as runtimes
 
 ROOT = Path(__file__).resolve().parent
 PHASES = ("compile", "prepared", "validate")
+MODES = (
+    "foundation-phase-attribution",
+    "foundation-current-comparison",
+    "foundation-upgrade-comparison",
+    "foundation-cohort-comparison",
+    "inference-comparison",
+)
+
+
+def require_selection(selected):
+    if selected.get(MODES[0]) is not True or any(
+        selected.get(name) is not False for name in MODES[1:]
+    ):
+        raise ValueError("Select only phase attribution; acceptance and release are separate")
 
 
 def invocation(entry, phase, oracle, profile=None):
@@ -68,7 +83,8 @@ def export_profile(path):
     ]
 
 
-def diagnose(output):
+def diagnose(output, *, selection):
+    require_selection(selection)
     require_parent_interpreter()
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise ValueError("This retained regression requires the Linux x86_64 diagnostic host")
@@ -78,6 +94,7 @@ def diagnose(output):
     state = {
         "status": "INCOMPLETE_DIAGNOSTIC",
         "performance_eligible": False,
+        "selection": {name: selection[name] for name in MODES},
         "base": CASE.base,
         "head": CASE.head,
         "original_run": CASE.run,
@@ -139,4 +156,7 @@ def diagnose(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
-    diagnose(parser.parse_args().output.resolve())
+    diagnose(
+        parser.parse_args().output.resolve(),
+        selection=json.loads(os.environ["FOUNDATION_SELECTION"]),
+    )
