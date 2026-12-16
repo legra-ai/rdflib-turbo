@@ -12,6 +12,7 @@ TESTS = (
     "store::read::membership_tests::wildcard_boolean_membership_does_not_decode_stored_literal_text",
     "inference::shared::noop_tests::reflexive_subproperty_allocation_budget",
     "inference::shared::projection_tests::rdf1_projection_does_not_allocate_a_second_tuple_per_assertion",
+    "inference::axioms::allocation_tests::resource_seeding_shares_repeated_source_lexical_payload",
     "allocation_tests::focus_order::focus_identifier_ordering_has_linear_payload_allocation",
     "allocation_tests::focus_order::targeting_index_shape_order_has_linear_payload_allocation",
     "allocation_tests::focus_order::focus_literal_ordering_has_linear_payload_allocation",
