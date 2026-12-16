@@ -60,3 +60,87 @@ def test_present_case_retains_inactive_extra_and_peer_guards(tmp_path):
     owner["dependencies"][0]["extras"] = ["test"]
     with pytest.raises(ValueError):
         module.CASE.verify_runtimes(locks, receipts)
+
+
+def test_workflow_explicitly_selects_current_main_or_historical_case():
+    from tests.test_foundation_upgrade_workflow import workflow
+
+    document = workflow()
+    choice = document["on"]["workflow_dispatch"]["inputs"]["foundation-current-case"]
+    assert choice == {
+        "description": "Closed input pair for the current comparison job",
+        "type": "choice",
+        "options": ["current-main", "historical"],
+        "default": "current-main",
+    }
+    job = document["jobs"]["foundation-current-comparison"]
+    measurement = next(step for step in job["steps"] if step.get("name", "").startswith("Measure"))
+    assert measurement["env"]["COMPARISON_CASE"] == "${{ inputs['foundation-current-case'] }}"
+    assert "scripts/foundation_present.py" in measurement["run"]
+    assert "scripts/foundation_final.py" in measurement["run"]
+    assert "Unknown closed foundation case" in measurement["run"]
+
+
+def test_present_entry_point_keeps_the_existing_measurement_protocol(tmp_path, monkeypatch):
+    import runpy
+
+    import foundation_final_peers
+    import foundation_upgrade
+
+    observed = []
+    monkeypatch.setattr(
+        foundation_upgrade, "compare", lambda *args, **kwargs: observed.append((args, kwargs))
+    )
+    monkeypatch.setattr(sys, "argv", ["foundation_present.py", "--output", str(tmp_path)])
+    runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / "scripts/foundation_present.py"),
+        run_name="__main__",
+    )
+    assert observed == [
+        (
+            (tmp_path.resolve(),),
+            {
+                "case": importlib.import_module("foundation_present_inputs").CASE,
+                "peer_preparer": foundation_final_peers.prepare,
+            },
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("selection", "entry"),
+    [
+        ("current-main", "foundation_present.py"),
+        ("historical", "foundation_final.py"),
+        ("unknown", None),
+    ],
+)
+def test_actual_workflow_case_selection_fails_closed(tmp_path, selection, entry):
+    import os
+    import subprocess
+
+    from tests.test_foundation_upgrade_workflow import workflow, workflow_bash
+
+    job = workflow()["jobs"]["foundation-current-comparison"]
+    measurement = next(step for step in job["steps"] if step.get("name", "").startswith("Measure"))
+    script = 'uv() { printf "%s\\n" "$@"; }\n' + measurement["run"]
+    result = subprocess.run(
+        [workflow_bash(), "-c", script],
+        env={
+            **os.environ,
+            "COMPARISON_CASE": selection,
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_RUN_ID": "123",
+            "GITHUB_RUN_ATTEMPT": "1",
+        },
+        capture_output=True,
+        text=True,
+    )
+    if entry is None:
+        assert result.returncode == 1
+        assert "Unknown closed foundation case" in result.stderr
+        assert result.stdout == ""
+    else:
+        assert result.returncode == 0, result.stderr
+        assert f"scripts/{entry}" in result.stdout.splitlines()
+        assert str(tmp_path / "foundation-current-123-1") in result.stdout.splitlines()

@@ -22,6 +22,11 @@ on:
         description: Measure the current closed upgrade case using original artifacts only
         type: boolean
         default: false
+      foundation-current-case:
+        description: Closed input pair for the current comparison job
+        type: choice
+        options: [current-main, historical]
+        default: current-main
       foundation-phase-attribution:
         description: Profile the retained small-shape pair without acceptance measurements
         type: boolean
@@ -726,8 +731,21 @@ jobs:
       - name: Measure the declared original artifacts on this runner
         env:
           GH_TOKEN: ${{ github.token }}
+          COMPARISON_CASE: ${{ inputs['foundation-current-case'] }}
         run: |
-          if uv run --no-project --python 3.13.18 python -B scripts/foundation_final.py --output "$RUNNER_TEMP/foundation-current-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"; then
+          case "$COMPARISON_CASE" in
+              current-main)
+                  comparison_command=(uv run --no-project --python 3.13.18 python -B scripts/foundation_present.py)
+                  ;;
+              historical)
+                  comparison_command=(uv run --no-project --python 3.13.18 python -B scripts/foundation_final.py)
+                  ;;
+              *)
+                  printf 'Unknown closed foundation case: %s\n' "$COMPARISON_CASE" >&2
+                  exit 1
+                  ;;
+          esac
+          if "${comparison_command[@]}" --output "$RUNNER_TEMP/foundation-current-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"; then
               :
           else
               printf 'Current foundation acceptance failed; retain every worker proof\n' >&2
