@@ -100,24 +100,71 @@ def test_diagnostic_retains_failure_and_never_claims_acceptance(tmp_path, monkey
 
     monkeypatch.setattr(module.subprocess, "run", run)
     output = tmp_path / "diagnostic"
+    selection = {name: name == "foundation-phase-attribution" for name in module.MODES}
     if failure:
         with pytest.raises((ValueError, module.subprocess.CalledProcessError)):
-            module.diagnose(output)
+            module.diagnose(output, selection=selection)
     else:
-        module.diagnose(output)
+        module.diagnose(output, selection=selection)
     state = json.loads((output / "diagnostic.json").read_text())
     assert state["performance_eligible"] is False
     assert state["status"] == ("INCOMPLETE_DIAGNOSTIC" if failure else "COMPLETE_DIAGNOSTIC_ONLY")
     assert len(calls) == (1 if failure == "worker" else 7)
 
 
-def test_workflow_is_manual_read_only_and_retains_failed_profiles():
-    root = Path(__file__).resolve().parents[1]
-    text = (root / ".github/workflows/foundation-phase-attribution.yml").read_text()
-    assert "workflow_dispatch:" in text
-    assert "push:" not in text and "pull_request:" not in text
-    assert "actions: read" in text and "contents: read" in text
-    assert "if: always()" in text
-    assert "foundation_attribution.py" in text
-    assert "foundation_current.py" not in text
-    assert "include-hidden-files: true" in text
+def test_dispatch_is_read_only_and_excludes_release_and_measurements():
+    from tests.test_foundation_upgrade_workflow import workflow
+
+    document = workflow()
+    mode = "foundation-phase-attribution"
+    assert document["on"]["workflow_dispatch"]["inputs"][mode]["default"] == "false"
+    job = document["jobs"][mode]
+    assert job["permissions"] == {"contents": "read", "actions": "read"}
+    assert job["if"] == f"github.event_name == 'workflow_dispatch' && inputs['{mode}']"
+    assert "foundation_attribution.py" in str(job)
+    assert "foundation_current.py" not in str(job)
+    for name in (
+        "plan",
+        "approve-release",
+        "prepare",
+        "test",
+        "inference-comparison",
+        "foundation-cohort-comparison",
+        "foundation-upgrade-comparison",
+        "foundation-current-comparison",
+    ):
+        assert f"!inputs['{mode}']" in document["jobs"][name]["if"]
+    (upload,) = [step for step in job["steps"] if "upload-artifact" in step.get("uses", "")]
+    assert upload["if"] == "always()"
+    assert upload["with"]["include-hidden-files"] == "true"
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        None,
+        "foundation-current-comparison",
+        "foundation-upgrade-comparison",
+        "foundation-cohort-comparison",
+        "inference-comparison",
+    ],
+)
+def test_dispatch_selection_rejects_every_simultaneous_comparison(other):
+    module = importlib.import_module("foundation_attribution")
+    selected = {
+        name: False
+        for name in (
+            "foundation-phase-attribution",
+            "foundation-current-comparison",
+            "foundation-upgrade-comparison",
+            "foundation-cohort-comparison",
+            "inference-comparison",
+        )
+    }
+    selected["foundation-phase-attribution"] = True
+    if other:
+        selected[other] = True
+        with pytest.raises(ValueError, match="only phase attribution"):
+            module.require_selection(selected)
+    else:
+        module.require_selection(selected)

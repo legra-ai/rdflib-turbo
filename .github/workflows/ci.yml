@@ -22,6 +22,10 @@ on:
         description: Measure the current closed upgrade case using original artifacts only
         type: boolean
         default: false
+      foundation-phase-attribution:
+        description: Profile the retained small-shape pair without acceptance measurements
+        type: boolean
+        default: false
       comparison-base:
         description: Exact public baseline commit
         type: string
@@ -61,7 +65,7 @@ defaults:
 
 jobs:
   plan:
-    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'])
+    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'] && !inputs['foundation-phase-attribution'])
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release.outputs.version }}
@@ -106,7 +110,7 @@ jobs:
     # descendant job inherits a skipped ancestor.
     name: Release approval (${{ needs.plan.outputs.bump-level || 'none' }} ${{ needs.plan.outputs.version }})
     needs: plan
-    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'])
+    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'] && !inputs['foundation-phase-attribution'])
     runs-on: ubuntu-latest
     environment: ${{ needs.plan.outputs.approval-required == 'true' && 'release-approval' || '' }}
     steps:
@@ -114,7 +118,7 @@ jobs:
         run: python3 -c 'print("Preparation verifies the exact owner approval for minor and major releases.")'
 
   prepare:
-    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'])
+    if: github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'] && !inputs['foundation-phase-attribution'])
     needs: [plan, approve-release]
     name: prepare
     runs-on: ubuntu-latest
@@ -384,7 +388,7 @@ jobs:
   test:
     name: test
     needs: [prepare, verify, sdist, wheels, native-coverage, documentation]
-    if: always() && (github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison']))
+    if: always() && (github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'] && !inputs['foundation-phase-attribution']))
     runs-on: ubuntu-latest
     steps:
       - uses: astral-sh/setup-uv@v10.4.2
@@ -479,7 +483,7 @@ jobs:
           GH_TOKEN: ${{ steps.writer.outputs.token }}
 
   inference-comparison:
-    if: github.event_name == 'workflow_dispatch' && inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison']
+    if: github.event_name == 'workflow_dispatch' && inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'] && !inputs['foundation-phase-attribution']
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -556,7 +560,7 @@ jobs:
             ${{ runner.temp }}/performance-replay/*-runtime/uv.lock
 
   foundation-cohort-comparison:
-    if: github.event_name == 'workflow_dispatch' && inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison']
+    if: github.event_name == 'workflow_dispatch' && inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'] && !inputs['foundation-phase-attribution']
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -592,7 +596,7 @@ jobs:
             ${{ runner.temp }}/foundation-cohort/measurements/
 
   foundation-upgrade-comparison:
-    if: github.event_name == 'workflow_dispatch' && inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison']
+    if: github.event_name == 'workflow_dispatch' && inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'] && !inputs['foundation-phase-attribution']
     runs-on: macos-15
     timeout-minutes: 120
     permissions:
@@ -667,7 +671,7 @@ jobs:
             ${{ runner.temp }}/foundation-upgrade-${{ github.run_id }}-${{ github.run_attempt }}/measurements/
 
   foundation-current-comparison:
-    if: github.event_name == 'workflow_dispatch' && inputs['foundation-current-comparison']
+    if: github.event_name == 'workflow_dispatch' && inputs['foundation-current-comparison'] && !inputs['foundation-phase-attribution']
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -741,3 +745,46 @@ jobs:
             ${{ runner.temp }}/foundation-current-${{ github.run_id }}-${{ github.run_attempt }}/runtime-inputs/
             ${{ runner.temp }}/foundation-current-${{ github.run_id }}-${{ github.run_attempt }}/measurements/
 
+
+  foundation-phase-attribution:
+    if: github.event_name == 'workflow_dispatch' && inputs['foundation-phase-attribution']
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TURBO_ALIAS: '0'
+      FOUNDATION_SELECTION: ${{ toJSON(inputs) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.7"
+      - name: Profile the closed original-wheel pair without acceptance measurements
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash {0}
+        run: |
+          if uv run --no-project --python 3.13.18 python -B scripts/foundation_attribution.py --output "$RUNNER_TEMP/foundation-attribution-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"; then
+              :
+          else
+              printf 'Phase attribution failed; retain incomplete diagnostic evidence\n' >&2
+              exit 1
+          fi
+      - name: Retain original inputs and complete or incomplete profiles
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: foundation-attribution-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/foundation-attribution-${{ github.run_id }}-${{ github.run_attempt }}/diagnostic.json
+            ${{ runner.temp }}/foundation-attribution-${{ github.run_id }}-${{ github.run_attempt }}/profiles/
+            ${{ runner.temp }}/foundation-attribution-${{ github.run_id }}-${{ github.run_attempt }}/authority/
+            ${{ runner.temp }}/foundation-attribution-${{ github.run_id }}-${{ github.run_attempt }}/originals/
+            ${{ runner.temp }}/foundation-attribution-${{ github.run_id }}-${{ github.run_attempt }}/runtime-inputs/
