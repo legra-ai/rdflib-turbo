@@ -1984,6 +1984,9 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 };
                 Rc::new(move |from| {
                     let mapping = Rc::clone(&mapping);
+                    let reusable_prefix = !rdflib
+                        && from.inner.is_empty()
+                        && mapping.iter().all(|(input, output)| input == output);
                     let mut input_tuple = InternalTuple::with_capacity(input_mapping.len());
                     for (input_key, output_key) in &*input_mapping {
                         if let Some(value) = from.get(*output_key) {
@@ -1992,7 +1995,15 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     }
                     Box::new(child(input_tuple).filter_map(move |tuple| {
                         match tuple {
-                            Ok(tuple) => {
+                            Ok(mut tuple) => {
+                                // The child owns this tuple. A small identity
+                                // projection can retire its private suffix in
+                                // place rather than allocate and clone a row.
+                                // Do not retain wide child buffers downstream.
+                                if reusable_prefix && tuple.inner.capacity() <= 4 {
+                                    tuple.inner.truncate(mapping.len());
+                                    return Some(Ok(tuple));
+                                }
                                 let mut output_tuple = if rdflib {
                                     InternalTuple::with_capacity(mapping.len())
                                 } else {
