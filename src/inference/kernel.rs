@@ -74,9 +74,7 @@ pub(super) fn expand_inner(
     trace::mark("resources_before", 0, (0, 0));
     let mut initial_resources = Pending::default();
     if mode != "owlrl" {
-        for quad in axioms::resources(data) {
-            initial_resources.push(data, quad?)?;
-        }
+        axioms::seed_resources(data, &mut initial_resources)?;
     }
     #[cfg(all(test, feature = "allocation-profiling"))]
     trace::mark("resources_collected", 0, initial_resources.trace_counts());

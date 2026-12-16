@@ -12,5 +12,8 @@ mod literal_values;
 mod noop_tests;
 #[path = "shared_noops.rs"]
 mod noops;
+#[cfg(test)]
+#[path = "shared_projection_tests.rs"]
+mod projection_tests;
 
 pub(super) use compiled_rule::CompiledRule;

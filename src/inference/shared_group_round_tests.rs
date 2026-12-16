@@ -200,9 +200,7 @@ fn round(
     }
     let mut pending = Pending::default();
     if mode != "owlrl" {
-        for quad in axioms::resources(view) {
-            pending.push(view, quad?)?;
-        }
+        axioms::seed_resources(view, &mut pending)?;
     }
     apply_rules(view, &queries, &mut pending, owl)?;
     if owl {

@@ -16,9 +16,12 @@ fn initial_resource_seeding_retains_every_literal_object() {
             GraphName::DefaultGraph,
         )]);
         let transaction = data.transaction();
-        let actual = resources(&transaction)
-            .collect::<Result<HashSet<_>>>()
-            .unwrap();
+        let mut pending = Pending::default();
+        seed_resources(&transaction, &mut pending).unwrap();
+        let actual = pending
+            .into_heads()
+            .map(|head| head.as_ref().into_owned())
+            .collect::<HashSet<_>>();
         assert_eq!(
             actual,
             HashSet::from([
@@ -101,7 +104,9 @@ fn used_datatypes_receive_all_ancestor_types_and_disjointness_axioms() {
             GraphNameRef::DefaultGraph
         )));
         let transaction = data.transaction();
-        assert!(resources(&transaction).next().is_some());
+        let mut pending = Pending::default();
+        seed_resources(&transaction, &mut pending).unwrap();
+        assert!(!pending.is_empty());
     }
 }
 

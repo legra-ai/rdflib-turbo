@@ -9,7 +9,8 @@ use oxigraph::model::*;
 use super::backend::Graph;
 use super::diagnostic_datatypes::LexicalContext;
 use super::diagnostics::Diagnostics;
-use super::{OWL, Pending};
+use super::shared::CompiledRule;
+use super::{OWL, Pending, apply_rules};
 use crate::Result;
 use crate::graph::{RDF, RDFS, XSD, iri};
 
@@ -276,29 +277,26 @@ pub(super) fn owl(
     Ok(())
 }
 
-pub(super) fn resources(data: &impl Graph) -> impl Iterator<Item = Result<GeneralizedQuad>> + '_ {
-    data.quads(None, None, None)
-        .flat_map(|q| {
-            let q = match q {
-                Ok(q) => q,
-                Err(error) => return [Some(Err(error)), None],
-            };
-            [
-                Some(Ok(triple(
-                    q.subject,
-                    iri(RDF, "type"),
-                    iri(RDFS, "Resource"),
-                ))),
-                Some(Ok(triple(
-                    q.object,
-                    iri(RDF, "type"),
-                    iri(RDFS, "Resource"),
-                ))),
-            ]
-        })
-        .flatten()
+pub(super) fn seed_resources(data: &impl Graph, additions: &mut Pending) -> Result<()> {
+    // Resource seeding remains before the first fixed-point round. The shared
+    // rules supply heads through the same checked, leased producer as the
+    // cyclic clauses without materializing owned source quads per candidate.
+    apply_rules(
+        data,
+        &CompiledRule::resource_initialization()?,
+        additions,
+        false,
+    )
 }
 
 #[cfg(test)]
 #[path = "axioms_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "resource_native_tests.rs"]
+mod resource_tests;
+
+#[cfg(all(test, feature = "allocation-profiling"))]
+#[path = "resource_allocation_tests.rs"]
+mod allocation_tests;
