@@ -120,7 +120,10 @@ def test_dispatch_is_read_only_and_excludes_release_and_measurements():
     assert document["on"]["workflow_dispatch"]["inputs"][mode]["default"] == "false"
     job = document["jobs"][mode]
     assert job["permissions"] == {"contents": "read", "actions": "read"}
-    assert job["if"] == f"github.event_name == 'workflow_dispatch' && inputs['{mode}']"
+    assert job["if"] == (
+        f"github.event_name == 'workflow_dispatch' && inputs['{mode}']"
+        " && !inputs['foundation-floor-attribution']"
+    )
     assert "foundation_attribution.py" in str(job)
     assert "foundation_current.py" not in str(job)
     for name in (

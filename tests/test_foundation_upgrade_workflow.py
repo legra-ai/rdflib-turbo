@@ -27,6 +27,7 @@ def test_upgrade_measurement_is_manual_isolated_and_keeps_complete_evidence():
     assert job["if"] == (
         "github.event_name == 'workflow_dispatch' && inputs['foundation-upgrade-comparison'] "
         "&& !inputs['foundation-current-comparison'] && !inputs['foundation-phase-attribution']"
+        " && !inputs['foundation-floor-attribution']"
     )
     assert job["runs-on"] == "macos-15"
     assert job["permissions"] == {"contents": "read", "actions": "read"}
