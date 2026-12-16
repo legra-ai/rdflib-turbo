@@ -723,7 +723,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if uv run --no-project --python 3.13.18 python -B scripts/foundation_current.py --output "$RUNNER_TEMP/foundation-current-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"; then
+          if uv run --no-project --python 3.13.18 python -B scripts/foundation_final.py --output "$RUNNER_TEMP/foundation-current-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"; then
               :
           else
               printf 'Current foundation acceptance failed; retain every worker proof\n' >&2
