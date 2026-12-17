@@ -147,4 +147,5 @@ def test_actual_workflow_case_selection_fails_closed(tmp_path, selection, entry)
     else:
         assert result.returncode == 0, result.stderr
         assert f"scripts/{entry}" in result.stdout.splitlines()
-        assert str(tmp_path / "foundation-current-123-1") in result.stdout.splitlines()
+        # Bash joins RUNNER_TEMP with "/" on every platform, including Windows.
+        assert f"{tmp_path}/foundation-current-123-1" in result.stdout.splitlines()
