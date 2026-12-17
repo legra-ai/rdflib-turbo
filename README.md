@@ -10,6 +10,53 @@
 
 ## Performance
 
+### Parsing, serialization and SPARQL
+
+**Parsing 6×–12× and SPARQL 4×–13× faster than RDFLib**, with every parsed
+dataset, serialization and query result identical.
+
+| Operation | Nodes | RDFLib (ms) | rdflib-turbo (ms) | Speedup | RDFLib peak (MiB) | Turbo peak (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Parse Turtle | 1,000 | 64.80 | 6.70 | **9.7×** | 52.23 | 75.36 |
+| Parse Turtle | 10,000 | 726.39 | 60.97 | **11.9×** | 100.85 | 94.26 |
+| Parse N-Quads | 1,000 | 52.81 | 6.95 | **7.6×** | 53.60 | 76.32 |
+| Parse N-Quads | 10,000 | 641.06 | 61.01 | **10.5×** | 127.53 | 113.99 |
+| SPARQL SELECT with FILTER | 1,000 | 43.12 | 3.32 | **13.0×** | 64.34 | 78.18 |
+| SPARQL SELECT with FILTER | 10,000 | 410.14 | 35.75 | **11.5×** | 114.55 | 96.71 |
+| SPARQL CONSTRUCT | 1,000 | 15.68 | 2.29 | **6.9×** | 64.55 | 78.83 |
+| SPARQL CONSTRUCT | 10,000 | 150.85 | 18.03 | **8.4×** | 118.57 | 114.93 |
+| Serialize N-Triples | 1,000 | 7.47 | 8.65 | 0.86× | 52.34 | 75.38 |
+| Serialize N-Triples | 10,000 | 95.23 | 84.47 | 1.13× | 104.67 | 94.27 |
+
+**N-Triples serialization is not faster in this release**: about the same speed
+as RDFLib. At 100 nodes (not shown; see the samples) parsing is 6.4–6.9× and
+SPARQL 4.4–13× faster. rdflib-turbo uses **more peak memory at 1,000 nodes** and
+less at 10,000 nodes in every operation.
+
+Parsing builds a `Dataset` from a text document; queries and serialization run
+on an already parsed dataset, and the timer includes consuming every result row.
+
+Measured **17 December 2026** on a GitHub-hosted Ubuntu 24.04 x86-64 runner
+(Intel Xeon 6975P-C, 4 vCPUs), CPython **3.15.2**, uv **0.13.7**. Originals:
+**RDFLib 7.6.0 / OWL-RL 7.6.2 / pySHACL 0.40.2**. Turbo: **rdflib-turbo 0.2.4 /
+owlrl-turbo 0.2.1 / pyshacl-turbo 0.10.27**. Each arm installs registry wheels
+in its own isolated uv project. Times are medians of seven calls after one warmup;
+inputs are rebuilt outside the timer. Peak memory is the median whole-process RSS
+of three separate cold processes, including imports and retained results. Every
+speedup requires complete, stable output equality with the original package.
+These synthetic fixtures do not establish universal speedups.
+See [all samples](https://github.com/legra-ai/pyshacl-turbo/blob/main/benchmarks/published-phases-2026-12-17.md),
+[the raw evidence](https://github.com/legra-ai/pyshacl-turbo/raw/refs/heads/main/benchmarks/published-phases-2026-12-17.json.gz)
+and [the measured run](https://github.com/legra-ai/pyshacl-turbo/actions/runs/49954772015).
+
+### With the other turbo packages
+
+[owlrl-turbo](https://github.com/legra-ai/owlrl-turbo#performance) infers
+RDFS/OWL-RL closures on this native dataset 8–34× faster than OWL-RL, and
+[pyshacl-turbo](https://github.com/legra-ai/pyshacl-turbo#performance) validates
+it 1.4–1.6× faster than pySHACL. The two sections below measure all three
+packages used together.
+
 ### Load, infer and validate
 
 **7.1×–29.9× faster across these six synthetic workloads**, using the published packages below.
@@ -106,6 +153,9 @@ build of this branch. Reproduce with `scripts/benchmark_isomorphic.py`. RDFC-1.0
 conformance is 86/86 on the vendored W3C rdf-canon suite (ADR 0080).
 
 ### Historical measurements and provenance
+
+These earlier measurements are kept for provenance. The current release's
+N-Triples serialization is measured [above](#parsing-serialization-and-sparql).
 
 **N-Triples serialization: 4.4–4.9× faster than RDFLib on 100,000 synthetic triples.**
 The candidate measured on **23 October 2026** at [`c196691`](https://github.com/legra-ai/rdflib-turbo/commit/c1966915fb9c50a902eab729bb7bfd694c513490)
