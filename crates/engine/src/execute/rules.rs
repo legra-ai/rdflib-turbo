@@ -45,6 +45,9 @@ impl CompiledShapes {
         evaluation.strict_recursion = self.conditional_shapes;
         evaluation.allowed_severities = (options.allow_infos, options.allow_warnings);
         evaluation.comparison = options.comparison.clone();
+        if self.has_active_rules(&options) {
+            self.activate_extensions(&options, &mut evaluation)?;
+        }
         for &index in &self.execution_order {
             let shape = &self.shapes[index];
             if !options.use_shapes.is_empty() && !options.use_shapes.contains(&shape.node) {
@@ -70,7 +73,7 @@ impl CompiledShapes {
                     let view = UnionGraph::new(&*data);
                     let focus =
                         self.selected_focus_nodes(shape, &view, &options, &mut evaluation)?;
-                    let functions = self.functions.clone();
+                    let functions = self.evaluation_functions(&evaluation);
                     evaluation.functions = functions.clone();
                     let mut additions = HashSet::new();
                     for node in focus {
@@ -125,6 +128,18 @@ impl CompiledShapes {
                                 }
                             }
                         }
+                        if rule.extension {
+                            for triple in
+                                self.extension_rule(shape, rule, &node, &view, &evaluation)?
+                            {
+                                additions.insert(Quad::new(
+                                    triple.subject,
+                                    triple.predicate,
+                                    triple.object,
+                                    GraphName::DefaultGraph,
+                                ));
+                            }
+                        }
                         for query in &rule.queries {
                             let result = query
                                 .prepare(&functions)
@@ -171,6 +186,9 @@ impl CompiledShapes {
                     }
                     if rule_changed {
                         evaluation.clear_traversals();
+                        if let Some(active) = &evaluation.extensions {
+                            active.host().data_changed();
+                        }
                     }
                 }
                 if !options.iterate_rules || !changed {

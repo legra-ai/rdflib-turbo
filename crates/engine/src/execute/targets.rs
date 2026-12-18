@@ -70,7 +70,19 @@ impl CompiledShapes {
         evaluation: &mut Evaluation,
     ) -> Result<Vec<Term>> {
         let mut nodes = HashSet::new();
-        for target in crate::SelectedTargetsRef::new(&shape.targets).native_targets() {
+        let replaced = if advanced && !shape.extension_targets.is_empty() {
+            self.extension_focus_nodes(shape, data, evaluation, &mut nodes)?
+        } else {
+            Vec::new()
+        };
+        for (index, target) in crate::SelectedTargetsRef::new(&shape.targets)
+            .native_targets()
+            .iter()
+            .enumerate()
+        {
+            if replaced.contains(&index) {
+                continue;
+            }
             match target {
                 Target::Node(node) => {
                     nodes.insert(node.clone());

@@ -72,6 +72,13 @@ impl CompiledShapes {
                 }
                 if conforming {
                     self.evaluate_inner(index, node, data, results, evaluation, inherited)?;
+                    self.evaluate_extension_constraints(
+                        index,
+                        std::slice::from_ref(node),
+                        data,
+                        results,
+                        evaluation,
+                    )?;
                 }
             }
             return Ok(());
@@ -220,7 +227,17 @@ impl CompiledShapes {
             })
         };
         evaluation.batch = previous;
-        result
+        result?;
+        // The reference evaluates a shape's custom constraints after its
+        // native ones, for the whole focus batch.
+        if evaluation.extensions.is_some() {
+            if evaluation.abort.is_some() && self.should_abort(results.retained_rows(), evaluation)
+            {
+                return Ok(());
+            }
+            self.evaluate_extension_constraints(index, focus, data, results, evaluation)?;
+        }
+        Ok(())
     }
 
     pub(super) fn evaluate_inner(

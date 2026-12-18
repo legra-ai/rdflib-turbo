@@ -7,7 +7,7 @@ use pyo3::{IntoPyObjectExt, prelude::*};
 use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{Error, Result, serialize_graph};
 
-type Record = (u8, String, Option<String>, Option<String>);
+pub(crate) type Record = (u8, String, Option<String>, Option<String>);
 type QuadRecord = (usize, usize, usize, Option<usize>);
 pub(crate) type Batch = (Vec<Record>, Vec<QuadRecord>);
 
@@ -220,6 +220,11 @@ impl Iterator for DecodedTerms {
     }
 }
 
+/// The term one record describes.
+pub(crate) fn term(record: Record) -> Result<Term> {
+    DecodedTerms::new((vec![record], Vec::new()))?.term(0)
+}
+
 fn decode(batch: Batch) -> Result<Dataset> {
     let mut result = Dataset::new();
     for quad in DecodedTerms::new(batch)? {
@@ -236,7 +241,7 @@ fn encode(data: &Dataset) -> Result<Batch> {
 ///
 /// SHACL result records have no RDF 1.2 encoding (ADR 0086): a triple term or
 /// a directional literal fails explicitly rather than losing its structure.
-fn record(term: Term) -> Result<Record> {
+pub(crate) fn record(term: Term) -> Result<Record> {
     Ok(match term {
         Term::NamedNode(node) => (0, node.into_string(), None, None),
         Term::BlankNode(node) => (1, node.into_string(), None, None),

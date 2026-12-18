@@ -12,6 +12,10 @@ mod constraints;
 mod display;
 mod execute;
 mod expression;
+mod extensions;
+#[cfg(test)]
+mod extensions_tests;
+pub use extensions::{ExtensionGraph, ExtensionHost, ExtensionResult, Extensions};
 mod functions;
 mod graph;
 #[cfg(test)]
@@ -97,6 +101,9 @@ pub enum Error {
     Runtime(String),
     #[error("{0}")]
     RuleCardinality(String),
+    /// A host extension callback failed; the host retains its own error.
+    #[error("SHACL extension callback failed")]
+    Extension,
     #[error("SPARQL evaluation failed: {0}")]
     Query(#[from] oxigraph::sparql::QueryEvaluationError),
 }

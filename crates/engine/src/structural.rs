@@ -221,19 +221,28 @@ fn targets(
     }
     for target in values(graph, node, "target")? {
         let types = objects(graph, &target, &iri(RDF, "type"))?;
-        if types.contains(&iri(SH, "SPARQLTarget").into()) {
+        // Like pySHACL, a declaration with sh:select is a SPARQL target whatever its type.
+        if types.contains(&iri(SH, "SPARQLTarget").into())
+            || one(graph, &target, "select")?.is_some()
+        {
             targets.push(Target::Sparql(Box::new(model::SparqlTarget::new(
                 target.clone(),
                 select(graph, &target)?,
             ))));
         } else {
-            let definition = types
-                .into_iter()
-                .find(|t| {
-                    objects(graph, t, &iri(RDF, "type"))
-                        .is_ok_and(|v| v.contains(&iri(SH, "SPARQLTargetType").into()))
-                })
-                .ok_or_else(|| Error::Unsupported(format!("target type on {target}")))?;
+            // SHACL-JS targets and target types this program does not declare as
+            // SPARQL target types belong to an extension host (compile.rs).
+            if types.contains(&iri(SH, "JSTarget").into())
+                || one(graph, &target, "jsFunctionName")?.is_some()
+            {
+                continue;
+            }
+            let Some(definition) = types.into_iter().find(|t| {
+                objects(graph, t, &iri(RDF, "type"))
+                    .is_ok_and(|v| v.contains(&iri(SH, "SPARQLTargetType").into()))
+            }) else {
+                continue;
+            };
             let parameters = crate::functions::read_parameters(graph, &definition)?;
             let supplied = parameters
                 .into_iter()
@@ -332,6 +341,9 @@ fn rule(
             predicate: expression("predicate")?,
             object: expression("object")?,
         }))]
+    } else if types.contains(&iri(SH, "JSRule").into()) {
+        // Applied by an extension host (compile.rs marks the rule).
+        Vec::new()
     } else {
         return Err(Error::Unsupported(format!("rule type on {node}")));
     };

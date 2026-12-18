@@ -42,6 +42,8 @@ pub struct Options {
     pub use_shapes: Vec<Term>,
     pub namespaces: Vec<(String, String)>,
     pub comparison: crate::CoreComparisonPolicy,
+    /// Host callbacks for registered extensions; `None` keeps validation native.
+    pub extensions: Option<crate::Extensions>,
 }
 
 impl Default for Options {
@@ -57,6 +59,7 @@ impl Default for Options {
             use_shapes: Vec::new(),
             namespaces: Vec::new(),
             comparison: crate::CoreComparisonPolicy::default(),
+            extensions: None,
         }
     }
 }
@@ -100,6 +103,7 @@ struct Evaluation {
     warnings: Vec<String>,
     batch: Option<EvaluationBatch>,
     comparison: crate::CoreComparisonPolicy,
+    extensions: Option<extension::Active>,
     // None preserves complete evaluation; Some carries allowed severity policy.
     abort: Option<(bool, bool)>,
 }
@@ -129,6 +133,8 @@ struct Violation {
     messages: Option<Vec<Term>>,
     comparison: Option<ComparisonMessage>,
     observed_terms: Option<Box<ReportTerms>>,
+    /// A host constraint's own description of this result.
+    extension_text: Option<Box<str>>,
 }
 
 struct ReportTerm {
@@ -183,6 +189,7 @@ impl Violation {
             messages: None,
             comparison: None,
             observed_terms: None,
+            extension_text: None,
         }
     }
 
@@ -227,6 +234,7 @@ mod constraint_unique;
 mod constraints;
 mod data_list;
 mod evaluation;
+mod extension;
 #[cfg(test)]
 mod generic_message_tests;
 mod report;
