@@ -5339,6 +5339,19 @@ impl Timer {
     }
 }
 
+/// Reads the clock only for an explanation; plain execution reports no planning time.
+pub struct PlanningClock(Option<Timer>);
+
+impl PlanningClock {
+    pub fn start(explain: bool) -> Self {
+        Self(explain.then(Timer::now))
+    }
+
+    pub fn elapsed(&self) -> Option<DayTimeDuration> {
+        self.0.as_ref().and_then(Timer::elapsed)
+    }
+}
+
 /// A token that can be used to mark something as canceled.
 ///
 /// To cancel run [`CancellationToken::cancel`] and to check if the token is canceled run [`CancellationToken::is_cancelled`].
