@@ -147,3 +147,9 @@ The parallel `explain_inference_construct` path preserves actual body statistics
 execute delegates to that same evaluation. Measured positive body work and the
 ordinary strict execution remain equal on valid RDF fixtures. Wrong query forms
 remain errors and empty valid CONSTRUCT graphs remain successful empty results.
+
+Plain execution does not read the planning clock. `QueryExplanation` reports a
+planning duration only for an explained query; execute, which discards the
+explanation, skips the two wall-clock reads per prepared query. The evaluator
+reads the clock for `NOW()` on its first use and shares that one instant with
+every clone in the evaluation, so a query without `NOW()` reads no clock.

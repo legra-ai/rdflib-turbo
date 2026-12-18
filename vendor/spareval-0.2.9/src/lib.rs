@@ -32,7 +32,7 @@ pub use crate::dataset::{
 };
 pub use crate::error::QueryEvaluationError;
 pub use crate::eval::{CancellationToken, ConstructTerm as InferenceTerm};
-use crate::eval::{EvalNodeWithStats, SimpleEvaluator, Timer};
+use crate::eval::{EvalNodeWithStats, PlanningClock, SimpleEvaluator};
 use crate::expression::{
     CustomFunctionRegistry, ExpressionEvaluatorContext, build_expression_evaluator,
 };
@@ -818,7 +818,7 @@ impl PreparedQuery<'_> {
         Result<QueryTripleIter<'b, P::Output>, QueryEvaluationError>,
         QueryExplanation,
     ) {
-        let start_planning = Timer::now();
+        let start_planning = PlanningClock::start(explain);
         let failure = |message| {
             (
                 Err(QueryEvaluationError::Unexpected(Box::new(io::Error::new(
@@ -892,7 +892,7 @@ impl PreparedQuery<'_> {
         Result<QueryResults<'b>, QueryEvaluationError>,
         QueryExplanation,
     ) {
-        let start_planning = Timer::now();
+        let start_planning = PlanningClock::start(explain);
         if self
             .evaluator
             .prepared_algebra
@@ -1330,6 +1330,44 @@ mod tests {
     use oxrdf::{Dataset, Literal, Term};
     use spargebra::SparqlParser;
     use sparopt::algebra::{Expression, GraphPattern};
+
+    #[test]
+    fn only_an_explanation_reads_the_planning_clock() {
+        let data = Dataset::new();
+        let query = SparqlParser::new().parse_query("ASK { ?s ?p ?o }").unwrap();
+        let evaluator = QueryEvaluator::new();
+        let (result, plain) = evaluator.prepare(&query).evaluate(&data, false);
+        assert!(matches!(result, Ok(QueryResults::Boolean(false))));
+        assert!(plain.planning_duration.is_none());
+        let (result, explained) = evaluator.prepare(&query).explain(&data);
+        assert!(matches!(result, Ok(QueryResults::Boolean(false))));
+        assert!(explained.planning_duration.is_some());
+    }
+
+    #[test]
+    fn now_is_one_instant_across_every_solution_of_an_evaluation() {
+        let data = Dataset::new();
+        let query = SparqlParser::new()
+            .parse_query(
+                "SELECT ?x ?n ?m { VALUES ?x { 1 2 3 } BIND(NOW() AS ?n) \
+                 { SELECT (NOW() AS ?m) {} } }",
+            )
+            .unwrap();
+        let Ok(QueryResults::Solutions(rows)) = QueryEvaluator::new().prepare(&query).execute(&data)
+        else {
+            panic!("SELECT yields solutions");
+        };
+        let mut instants = std::collections::BTreeSet::new();
+        let mut count = 0;
+        for row in rows {
+            let row = row.unwrap();
+            instants.insert(row.get("n").unwrap().to_string());
+            instants.insert(row.get("m").unwrap().to_string());
+            count += 1;
+        }
+        assert_eq!(count, 3);
+        assert_eq!(instants.len(), 1);
+    }
 
     #[test]
     fn update_templates_use_initial_context_with_local_bind_overrides() {
