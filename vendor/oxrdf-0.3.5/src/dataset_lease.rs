@@ -15,6 +15,8 @@ impl DatasetLeaseBuilder{
     pub fn from_dataset(data:Dataset)->Self{Self{data,origin:Arc::new(())}}
     /// Insert through the existing indexes and return whether the fact was new.
     pub fn insert<'a>(&mut self,q:impl Into<QuadRef<'a>>)->bool{self.data.insert(q)}
+    /// Insert many facts with one index merge when the guard drops.
+    pub fn bulk_insert(&mut self)->super::BulkInsert<'_>{self.data.bulk_insert()}
     /// Lease an actual already inserted record; this unbound lease is not hashable.
     pub fn quad_lease(&self,q:QuadRef<'_>)->Option<InsertionQuadLease>{Some(InsertionQuadLease{record:record(&self.data,q)?,origin:Arc::downgrade(&self.origin)})}
     /// Freeze this same moved owner and token. No data, key or dictionary clone.

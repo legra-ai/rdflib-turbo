@@ -11,6 +11,7 @@ mod focus;
 mod focus_acquire;
 mod frame;
 pub(super) mod live;
+mod memory;
 pub(super) mod selection;
 mod sequence;
 mod source;
@@ -34,6 +35,22 @@ pub(crate) struct BooleanInput {
     classes: [Py<PyType>; 3],
     acquisition: Acquisition,
     pub(super) canonical_booleans: bool,
+    /// Exact Graph, Memory store and terms: no user code observes source reads.
+    pub(super) exact: bool,
+}
+impl BooleanInput {
+    /// Whether validation must observe the live source rather than its copy.
+    ///
+    /// Boolean words keep their occurrence-specific owners. Class-targeted
+    /// focus acquisition reads the copy only when no user code can observe
+    /// the reads, and `abort_on_first` keeps the source's own focus order.
+    pub(crate) fn requires_source_authority(
+        &self,
+        selected_focus: bool,
+        abort_on_first: bool,
+    ) -> bool {
+        self.canonical_booleans || (selected_focus && (!self.exact || abort_on_first))
+    }
 }
 #[pymethods]
 impl BooleanInput {
@@ -93,6 +110,7 @@ impl BooleanInput {
                 classes: _terms,
                 acquisition,
                 canonical_booleans: false,
+                exact: false,
             });
         }
         let (default, context_graph_class) = if context_aware {
@@ -113,7 +131,15 @@ impl BooleanInput {
         } else {
             (None, None)
         };
-        let rows = if context_aware {
+        let memory = if context_aware {
+            None
+        } else {
+            memory::context_rows(source, &_terms)?
+        };
+        let mut exact = memory.is_some();
+        let rows = if let Some(rows) = memory {
+            rows.into_any()
+        } else if context_aware {
             source.call_method0("quads")?
         } else {
             source.clone()
@@ -121,14 +147,24 @@ impl BooleanInput {
         let mut rows = rows.try_iter()?;
         let factories = source::Factories::new(py, &_terms)?;
         let mut data = DatasetLeaseBuilder::new();
+        let mut bulk = data.bulk_insert();
         let mut canonical_booleans = false;
+        let mut reader = exact.then(|| memory::ExactRows::new(py, &_terms, nodes));
         loop {
             // bounded: one transfer window contains at most WINDOW RDF rows.
             let mut batch = Vec::with_capacity(WINDOW);
             while batch.len() < WINDOW {
                 let Some(row) = rows.next() else { break };
+                let row = row?;
+                if let Some(staged) = reader.as_mut().map(|r| r.row(&row)).transpose()?.flatten() {
+                    batch.push(staged);
+                    continue;
+                }
+                // A foreign term: the remaining rows use the checked generic path.
+                reader = None;
+                exact = false;
                 batch.push(factories.quad(
-                    &row?,
+                    &row,
                     Some(nodes),
                     context_aware,
                     default.as_ref(),
@@ -143,10 +179,12 @@ impl BooleanInput {
                 for row in batch {
                     // Candidate proof is RDF word/datatype presence, including opaque caches.
                     canonical_booleans |= row.boolean;
-                    data.insert(row.quad.as_ref());
+                    bulk.insert(row.quad.as_ref());
                 }
             });
         }
+        // The six indexes are built once, from sorted keys, when the guard drops.
+        py.detach(move || drop(bulk));
         let data = data.freeze();
         Ok(Self {
             data: Some(Arc::new(data)),
@@ -155,6 +193,7 @@ impl BooleanInput {
             classes: _terms,
             acquisition,
             canonical_booleans,
+            exact,
         })
     }
 }
