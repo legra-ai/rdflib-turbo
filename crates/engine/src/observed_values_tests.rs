@@ -188,3 +188,30 @@ fn selected_path_ref_borrows_only_flat_named_sequence_steps() {
         .is_none()
     );
 }
+
+#[test]
+fn rendered_order_is_the_n_triples_order_of_every_term_kind() {
+    let mut terms: Vec<Term> = vec![
+        NamedNode::new_unchecked("urn:b").into(),
+        Literal::new_typed_literal("2", NamedNode::new_unchecked("urn:t")).into(),
+        BlankNode::new_unchecked("b1").into(),
+        NamedNode::new_unchecked("urn:a!").into(),
+        Literal::new_language_tagged_literal("a", "en")
+            .unwrap()
+            .into(),
+        NamedNode::new_unchecked("urn:a").into(),
+        Literal::new_simple_literal("a\"b").into(),
+        Literal::new_simple_literal("a").into(),
+    ];
+    let mut expected = terms.clone();
+    expected.sort_by_key(ToString::to_string);
+    crate::observed_values::sort_rendered(&mut terms);
+    assert_eq!(terms, expected);
+    // `<urn:a!>` renders before `<urn:a>`: the order is the rendering's, not the IRI's.
+    let position = |iri| {
+        terms
+            .iter()
+            .position(|t| *t == NamedNode::new_unchecked(iri).into())
+    };
+    assert!(position("urn:a!") < position("urn:a"));
+}

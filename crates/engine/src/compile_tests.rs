@@ -140,30 +140,6 @@ fn equal_order_rules_are_sorted_by_node_identity() {
 }
 
 #[test]
-fn executable_resources_reject_unsupported_features() {
-    for (body, advanced) in [
-        ("<urn:f> a sh:SHACLFunction.", true),
-        ("<urn:f> a sh:JSFunction.", true),
-        ("<urn:f> a sh:JSFunction.", false),
-        ("<urn:S> sh:targetNode <urn:s>; sh:js [].", true),
-    ] {
-        let data = crate::IndexedShapesSource::parse_graph(
-            &format!("@prefix sh: <http://www.w3.org/ns/shacl#>. {body}"),
-            RdfFormat::Turtle,
-            None,
-        )
-        .unwrap();
-        assert!(
-            matches!(
-                CompiledShapes::compile(data, advanced),
-                Err(Error::Unsupported(_))
-            ),
-            "{body}"
-        );
-    }
-}
-
-#[test]
 fn named_shapes_compile_their_union_and_retain_original_graph_placement() {
     let source = crate::IndexedShapesSource::parse(
         "<urn:S> <http://www.w3.org/ns/shacl#targetNode> <urn:s> <urn:graph> .",

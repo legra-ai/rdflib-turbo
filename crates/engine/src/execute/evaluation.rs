@@ -15,6 +15,7 @@ impl Evaluation {
             warnings: Vec::new(),
             batch: None,
             comparison: crate::CoreComparisonPolicy::default(),
+            extensions: None,
             abort: None,
         }
     }

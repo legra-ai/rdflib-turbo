@@ -8,6 +8,7 @@ pub use comparison::{
 mod boolean_input;
 mod boolean_validation;
 mod canonical;
+mod extension_host;
 #[cfg(test)]
 mod provider_tests;
 mod regex_policy;
@@ -54,6 +55,26 @@ fn error(error: Error) -> PyErr {
         Error::Runtime(_) => ReportableRuntimeFailure::new_err(error.to_string()),
         _ => PyRuntimeError::new_err(error.to_string()),
     }
+}
+
+/// A focus node or shape selected by the caller: an IRI string, or any RDF
+/// term as an exact term record `(kind, value, datatype, language)`.
+#[derive(FromPyObject)]
+enum Selected {
+    Iri(String),
+    Term(terms::Record),
+}
+
+fn selected_terms(values: Vec<Selected>) -> pyshacl_turbo_engine::Result<Vec<Term>> {
+    values
+        .into_iter()
+        .map(|value| match value {
+            Selected::Iri(iri) => NamedNode::new(iri)
+                .map(Term::from)
+                .map_err(|e| Error::Invalid(e.to_string())),
+            Selected::Term(record) => terms::term(record),
+        })
+        .collect()
 }
 
 /// An RDF syntax name accepted at the Python boundary, resolved before any parse.
@@ -489,13 +510,20 @@ impl PyCompiledShapes {
         .map_err(error)
     }
 
+    /// Whether validation needs an extension host (SHACL-JS, unresolved
+    /// functions or target types).
+    #[getter]
+    fn uses_extensions(&self) -> bool {
+        self.inner.uses_extensions()
+    }
+
     #[getter]
     fn selected_frames_only(&self) -> bool {
         self.inner.uses_selected_frames_only()
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (source, rdf_format, base, iterate_rules, max_rule_iterations, max_validation_depth, include_data, allow_infos, allow_warnings, abort_on_first, focus_nodes, use_shapes, namespaces, *, _comparison_policy))]
+    #[pyo3(signature = (source, rdf_format, base, iterate_rules, max_rule_iterations, max_validation_depth, include_data, allow_infos, allow_warnings, abort_on_first, focus_nodes, use_shapes, namespaces, *, _comparison_policy, extensions=None))]
     fn validate(
         &self,
         py: Python<'_>,
@@ -509,11 +537,13 @@ impl PyCompiledShapes {
         allow_infos: bool,
         allow_warnings: bool,
         abort_on_first: bool,
-        focus_nodes: Vec<String>,
-        use_shapes: Vec<String>,
+        focus_nodes: Vec<Selected>,
+        use_shapes: Vec<Selected>,
         namespaces: Vec<(String, String)>,
         _comparison_policy: Py<NativeValueComparisonPolicy>,
+        extensions: Option<Py<PyAny>>,
     ) -> PyResult<ReportOutput> {
+        let extensions = extension_host::PythonExtensions::new(extensions);
         let direct = rdf_format == "terms";
         let input = terms::Input::read(source, rdf_format, base)?;
         if let terms::Input::Boolean(data, source) = input {
@@ -542,19 +572,16 @@ impl PyCompiledShapes {
                     abort_on_first,
                     namespaces,
                     comparison: authority,
-                    focus_nodes: focus_nodes
-                        .into_iter()
-                        .map(|s| NamedNode::new(s).map(Term::from))
-                        .collect::<std::result::Result<_, _>>()
-                        .map_err(|e| Error::Invalid(e.to_string()))?,
-                    use_shapes: use_shapes
-                        .into_iter()
-                        .map(|s| NamedNode::new(s).map(Term::from))
-                        .collect::<std::result::Result<_, _>>()
-                        .map_err(|e| Error::Invalid(e.to_string()))?,
+                    focus_nodes: selected_terms(focus_nodes)?,
+                    use_shapes: selected_terms(use_shapes)?,
+                    extensions: extensions.as_ref().map(|e| e.handle()),
                 })
             })();
-            return self.validate_boolean(py, data, source, options, include_data, comparison);
+            let result = self.validate_boolean(py, data, source, options, include_data, comparison);
+            return match (result, &extensions) {
+                (Err(error), Some(extensions)) => Err(extensions.python_error(py, error)),
+                (result, _) => result,
+            };
         }
 
         let comparison = capture_comparison(py, _comparison_policy)?;
@@ -573,16 +600,9 @@ impl PyCompiledShapes {
                     abort_on_first,
                     namespaces,
                     comparison: authority,
-                    focus_nodes: focus_nodes
-                        .into_iter()
-                        .map(|s| NamedNode::new(s).map(Term::from))
-                        .collect::<std::result::Result<_, _>>()
-                        .map_err(|e| Error::Invalid(e.to_string()))?,
-                    use_shapes: use_shapes
-                        .into_iter()
-                        .map(|s| NamedNode::new(s).map(Term::from))
-                        .collect::<std::result::Result<_, _>>()
-                        .map_err(|e| Error::Invalid(e.to_string()))?,
+                    focus_nodes: selected_terms(focus_nodes)?,
+                    use_shapes: selected_terms(use_shapes)?,
+                    extensions: extensions.as_ref().map(|e| e.handle()),
                 },
             )?;
             Ok((
@@ -597,7 +617,13 @@ impl PyCompiledShapes {
                 report.recursion_warnings,
             ))
         });
-        let (conforms, report, text, expanded, warnings) = comparison.finish(py, result)?;
+        let (conforms, report, text, expanded, warnings) = match (result, &extensions) {
+            (Err(error), Some(extensions)) => {
+                comparison.publisher.publish(py)?;
+                return Err(extensions.error(error));
+            }
+            (result, _) => comparison.finish(py, result)?,
+        };
         Ok((
             conforms,
             report.into_python(py)?,
@@ -608,7 +634,7 @@ impl PyCompiledShapes {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (source, rdf_format, base, iterate_rules, max_rule_iterations, max_validation_depth, focus_nodes, use_shapes, additions_only, *, _comparison_policy))]
+    #[pyo3(signature = (source, rdf_format, base, iterate_rules, max_rule_iterations, max_validation_depth, focus_nodes, use_shapes, additions_only, *, _comparison_policy, extensions=None))]
     fn expand(
         &self,
         py: Python<'_>,
@@ -618,11 +644,13 @@ impl PyCompiledShapes {
         iterate_rules: bool,
         max_rule_iterations: usize,
         max_validation_depth: usize,
-        focus_nodes: Vec<String>,
-        use_shapes: Vec<String>,
+        focus_nodes: Vec<Selected>,
+        use_shapes: Vec<Selected>,
         additions_only: bool,
         _comparison_policy: Py<NativeValueComparisonPolicy>,
+        extensions: Option<Py<PyAny>>,
     ) -> PyResult<(Py<PyAny>, Vec<String>)> {
+        let extensions = extension_host::PythonExtensions::new(extensions);
         let direct = rdf_format == "terms";
         let input = terms::Input::read(source, rdf_format, base)?;
         let comparison = capture_comparison(py, _comparison_policy)?;
@@ -634,16 +662,9 @@ impl PyCompiledShapes {
                 iterate_rules,
                 max_rule_iterations,
                 max_validation_depth,
-                focus_nodes: focus_nodes
-                    .into_iter()
-                    .map(|s| NamedNode::new(s).map(Term::from))
-                    .collect::<std::result::Result<_, _>>()
-                    .map_err(|e| Error::Invalid(e.to_string()))?,
-                use_shapes: use_shapes
-                    .into_iter()
-                    .map(|s| NamedNode::new(s).map(Term::from))
-                    .collect::<std::result::Result<_, _>>()
-                    .map_err(|e| Error::Invalid(e.to_string()))?,
+                focus_nodes: selected_terms(focus_nodes)?,
+                use_shapes: selected_terms(use_shapes)?,
+                extensions: extensions.as_ref().map(|e| e.handle()),
                 ..Options::default()
             };
             if additions_only {
@@ -657,7 +678,13 @@ impl PyCompiledShapes {
                 Ok((terms::Output::graph(&data, direct)?, warnings))
             }
         });
-        let (output, warnings) = comparison.finish(py, result)?;
+        let (output, warnings) = match (result, &extensions) {
+            (Err(error), Some(extensions)) => {
+                comparison.publisher.publish(py)?;
+                return Err(extensions.error(error));
+            }
+            (result, _) => comparison.finish(py, result)?,
+        };
         Ok((output.into_python(py)?, warnings))
     }
 }

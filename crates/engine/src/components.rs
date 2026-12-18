@@ -203,16 +203,11 @@ impl Component {
             }
             combinations = next;
         }
-        let select_validator = if path.is_some() {
-            self.property_validator.as_ref()
-        } else {
-            self.node_validator.as_ref()
-        };
-        let (validator, ask) = if let Some(validator) = select_validator {
-            (validator, false)
-        } else if let Some(validator) = &self.validator {
-            (validator, true)
-        } else {
+        if self.host_evaluated(graph, path.is_some())? {
+            // An extension host evaluates this component (ADR 0009 amendment).
+            return Ok(Vec::new());
+        }
+        let Some((validator, ask)) = self.selected_validator(path.is_some()) else {
             return Err(Error::Unsupported(format!(
                 "No applicable validator for {}",
                 self.node
@@ -237,5 +232,37 @@ impl Component {
                 .map(|query| Constraint::Sparql(Box::new(query)))
             })
             .collect()
+    }
+
+    /// The validator a shape applies: its role validator, else `sh:validator`
+    /// (an ASK validator).
+    fn selected_validator(&self, property: bool) -> Option<(&Term, bool)> {
+        let role = if property {
+            self.property_validator.as_ref()
+        } else {
+            self.node_validator.as_ref()
+        };
+        role.map(|validator| (validator, false))
+            .or_else(|| self.validator.as_ref().map(|validator| (validator, true)))
+    }
+
+    /// Whether an extension host evaluates this component on a shape: it
+    /// declares no validator at all (a component implemented in Python), or
+    /// the validator the shape applies is a SHACL-JS validator.
+    pub(crate) fn host_evaluated(
+        &self,
+        graph: &(impl GraphRead + ?Sized),
+        property: bool,
+    ) -> Result<bool> {
+        if self.validators.is_empty() {
+            return Ok(true);
+        }
+        let Some((validator, _)) = self.selected_validator(property) else {
+            return Ok(false);
+        };
+        Ok(
+            objects(graph, validator, &iri(RDF, "type"))?.contains(&iri(SH, "JSValidator").into())
+                || one(graph, validator, "jsFunctionName")?.is_some(),
+        )
     }
 }
