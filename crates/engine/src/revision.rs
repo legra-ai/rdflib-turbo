@@ -61,6 +61,10 @@ pub const SOURCES: &[(&str, &[u8])] = &[
         include_bytes!("execute/evaluation.rs"),
     ),
     ("execute/report.rs", include_bytes!("execute/report.rs")),
+    (
+        "execute/report_generic.rs",
+        include_bytes!("execute/report_generic.rs"),
+    ),
     ("execute/results.rs", include_bytes!("execute/results.rs")),
     ("execute/rules.rs", include_bytes!("execute/rules.rs")),
     ("execute/targets.rs", include_bytes!("execute/targets.rs")),
@@ -90,6 +94,7 @@ pub const SOURCES: &[(&str, &[u8])] = &[
     ("ontology.rs", include_bytes!("ontology.rs")),
     ("path.rs", include_bytes!("path.rs")),
     ("pattern.rs", include_bytes!("pattern.rs")),
+    ("python_values.rs", include_bytes!("python_values.rs")),
     ("query_graph.rs", include_bytes!("query_graph.rs")),
     ("rdf11_store.rs", include_bytes!("rdf11_store.rs")),
     ("regex_policy.rs", include_bytes!("regex_policy.rs")),
