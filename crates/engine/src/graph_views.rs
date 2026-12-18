@@ -15,33 +15,67 @@ type Matches<'a> = Box<dyn Iterator<Item = Result<GeneralizedQuad>> + 'a>;
 /// first quad; no sorted order is required.
 pub struct UnionGraph<'a, G: GraphRead + ?Sized> {
     source: &'a G,
+    single: SingleGraph,
+}
+
+/// Whether a source has only its default graph. Its default union is then the
+/// default graph itself: every fact occurs once, so no representative reread
+/// (a second exact lookup per row) is needed. Rules add only default facts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SingleGraph {
+    DefaultOnly,
+    MaybeNamed,
+}
+
+impl SingleGraph {
+    pub(crate) fn of(source: &(impl GraphRead + ?Sized)) -> Self {
+        // A failing probe selects the general union, whose reads report it.
+        match source.has_named_graphs() {
+            Ok(false) => Self::DefaultOnly,
+            Ok(true) | Err(_) => Self::MaybeNamed,
+        }
+    }
 }
 
 impl<'a, G: GraphRead + ?Sized> UnionGraph<'a, G> {
     /// Borrow a consistent source; do not clone or snapshot its base data.
     pub fn new(source: &'a G) -> Self {
-        Self { source }
+        Self {
+            source,
+            single: SingleGraph::of(source),
+        }
     }
 
     fn default_matches<'b>(
         source: &'b G,
+        single: SingleGraph,
         subject: Option<TermRef<'_>>,
         predicate: Option<TermRef<'_>>,
         object: Option<TermRef<'_>>,
-    ) -> impl Iterator<Item = Result<GeneralizedQuad>> + use<'b, G> {
-        source
-            .matching_quads(subject, predicate, object, None)
-            .filter_map(|quad| match quad {
-                Err(error) => Some(Err(error)),
-                Ok(mut quad) => match Self::representative(source, &quad) {
+    ) -> Matches<'b> {
+        if single == SingleGraph::DefaultOnly {
+            return Box::new(source.matching_quads(
+                subject,
+                predicate,
+                object,
+                Some(GraphNameRef::DefaultGraph),
+            ));
+        }
+        Box::new(
+            source
+                .matching_quads(subject, predicate, object, None)
+                .filter_map(|quad| match quad {
                     Err(error) => Some(Err(error)),
-                    Ok(false) => None,
-                    Ok(true) => {
-                        quad.graph_name = GraphName::DefaultGraph;
-                        Some(Ok(quad))
-                    }
-                },
-            })
+                    Ok(mut quad) => match Self::representative(source, &quad) {
+                        Err(error) => Some(Err(error)),
+                        Ok(false) => None,
+                        Ok(true) => {
+                            quad.graph_name = GraphName::DefaultGraph;
+                            Some(Ok(quad))
+                        }
+                    },
+                }),
+        )
     }
 
     fn representative(source: &G, quad: &GeneralizedQuad) -> Result<bool> {
@@ -62,6 +96,7 @@ impl<'a, G: GraphRead + ?Sized> UnionGraph<'a, G> {
 
     pub(crate) fn matching_source<'b>(
         source: &'b G,
+        single: SingleGraph,
         subject: Option<TermRef<'_>>,
         predicate: Option<TermRef<'_>>,
         object: Option<TermRef<'_>>,
@@ -69,11 +104,14 @@ impl<'a, G: GraphRead + ?Sized> UnionGraph<'a, G> {
     ) -> Matches<'b> {
         let matches: Matches<'b> = match graph {
             Some(GraphNameRef::DefaultGraph) => {
-                Box::new(Self::default_matches(source, subject, predicate, object))
+                Self::default_matches(source, single, subject, predicate, object)
             }
             Some(_) => Box::new(source.matching_quads(subject, predicate, object, graph)),
+            None if single == SingleGraph::DefaultOnly => {
+                Self::default_matches(source, single, subject, predicate, object)
+            }
             None => Box::new(
-                Self::default_matches(source, subject, predicate, object).chain(
+                Self::default_matches(source, single, subject, predicate, object).chain(
                     source
                         .matching_quads(subject, predicate, object, None)
                         .filter(|q| match q {
@@ -109,7 +147,7 @@ impl<'source, G: GraphRead + ?Sized> GraphRead for UnionGraph<'source, G> {
         object: Option<TermRef<'_>>,
         graph: Option<GraphNameRef<'_>>,
     ) -> impl Iterator<Item = Result<GeneralizedQuad>> + use<'a, 'source, G> {
-        Self::matching_source(self.source, subject, predicate, object, graph)
+        Self::matching_source(self.source, self.single, subject, predicate, object, graph)
     }
 
     fn matching_query_quads<'a>(
@@ -119,7 +157,7 @@ impl<'source, G: GraphRead + ?Sized> GraphRead for UnionGraph<'source, G> {
         object: Option<TermRef<'_>>,
         graph: Option<GraphNameRef<'_>>,
     ) -> impl Iterator<Item = Result<InternalQuad<TermCow<'a>>>> + use<'a, 'source, G> {
-        Self::query_source(self.source, subject, predicate, object, graph)
+        Self::query_source(self.source, self.single, subject, predicate, object, graph)
     }
 
     fn named_graphs(&self) -> impl Iterator<Item = Result<NamedOrBlankNode>> + '_ {
@@ -128,6 +166,10 @@ impl<'source, G: GraphRead + ?Sized> GraphRead for UnionGraph<'source, G> {
 
     fn contains_named_graph(&self, graph: &NamedOrBlankNode) -> Result<bool> {
         self.source.contains_named_graph(graph)
+    }
+
+    fn has_named_graphs(&self) -> Result<bool> {
+        self.source.has_named_graphs()
     }
 }
 

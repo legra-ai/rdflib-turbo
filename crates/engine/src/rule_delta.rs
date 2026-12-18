@@ -102,6 +102,11 @@ impl<'source, G: GraphRead + ?Sized> GraphRead for RuleDelta<'source, G> {
     fn contains_named_graph(&self, graph: &NamedOrBlankNode) -> Result<bool> {
         self.source.contains_named_graph(graph)
     }
+
+    fn has_named_graphs(&self) -> Result<bool> {
+        // Rule additions are default-graph facts only.
+        self.source.has_named_graphs()
+    }
 }
 
 #[cfg(test)]

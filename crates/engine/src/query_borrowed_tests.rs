@@ -252,9 +252,10 @@ fn query_transport_layouts_keep_the_existing_adapter_fields() {
         std::mem::align_of_val(&current)
     );
     assert!(old.source.is_empty() && old.functions.is_empty());
+    // The union carries its borrowed source and one default-only flag.
     assert_eq!(
         std::mem::size_of::<UnionGraph<'_, Dataset>>(),
-        std::mem::size_of::<&Dataset>()
+        std::mem::size_of::<(&Dataset, crate::graph_views::SingleGraph)>()
     );
     println!(
         "QUERY_LAYOUT term={} cow={} old_row={} query_row={} adapter={} union={} scoped={} overlay={} term_align={} cow_align={}",

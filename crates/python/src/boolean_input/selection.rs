@@ -54,4 +54,7 @@ impl<'source> GraphRead for Captured<'source> {
         self.data
             .map_or(Ok(false), |data| data.contains_named_graph(g))
     }
+    fn has_named_graphs(&self) -> Result<bool> {
+        self.data.map_or(Ok(false), GraphRead::has_named_graphs)
+    }
 }

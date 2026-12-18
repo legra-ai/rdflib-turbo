@@ -6,23 +6,34 @@ type QueryMatches<'a> = Box<dyn Iterator<Item = Result<InternalQuad<TermCow<'a>>
 impl<G: GraphRead + ?Sized> UnionGraph<'_, G> {
     fn query_default<'a>(
         source: &'a G,
+        single: SingleGraph,
         subject: Option<TermRef<'_>>,
         predicate: Option<TermRef<'_>>,
         object: Option<TermRef<'_>>,
-    ) -> impl Iterator<Item = Result<InternalQuad<TermCow<'a>>>> + use<'a, G> {
-        source
-            .matching_query_quads(subject, predicate, object, None)
-            .filter_map(|quad| match quad {
-                Err(error) => Some(Err(error)),
-                Ok(mut quad) => match Self::query_representative(source, &quad) {
+    ) -> QueryMatches<'a> {
+        if single == SingleGraph::DefaultOnly {
+            return Box::new(source.matching_query_quads(
+                subject,
+                predicate,
+                object,
+                Some(GraphNameRef::DefaultGraph),
+            ));
+        }
+        Box::new(
+            source
+                .matching_query_quads(subject, predicate, object, None)
+                .filter_map(|quad| match quad {
                     Err(error) => Some(Err(error)),
-                    Ok(false) => None,
-                    Ok(true) => {
-                        quad.graph_name = None;
-                        Some(Ok(quad))
-                    }
-                },
-            })
+                    Ok(mut quad) => match Self::query_representative(source, &quad) {
+                        Err(error) => Some(Err(error)),
+                        Ok(false) => None,
+                        Ok(true) => {
+                            quad.graph_name = None;
+                            Some(Ok(quad))
+                        }
+                    },
+                }),
+        )
     }
 
     fn query_representative(source: &G, quad: &InternalQuad<TermCow<'_>>) -> Result<bool> {
@@ -41,6 +52,7 @@ impl<G: GraphRead + ?Sized> UnionGraph<'_, G> {
 
     pub(super) fn query_source<'a>(
         source: &'a G,
+        single: SingleGraph,
         subject: Option<TermRef<'_>>,
         predicate: Option<TermRef<'_>>,
         object: Option<TermRef<'_>>,
@@ -48,11 +60,14 @@ impl<G: GraphRead + ?Sized> UnionGraph<'_, G> {
     ) -> QueryMatches<'a> {
         match graph {
             Some(GraphNameRef::DefaultGraph) => {
-                Box::new(Self::query_default(source, subject, predicate, object))
+                Self::query_default(source, single, subject, predicate, object)
             }
             Some(_) => Box::new(source.matching_query_quads(subject, predicate, object, graph)),
+            None if single == SingleGraph::DefaultOnly => {
+                Self::query_default(source, single, subject, predicate, object)
+            }
             None => Box::new(
-                Self::query_default(source, subject, predicate, object).chain(
+                Self::query_default(source, single, subject, predicate, object).chain(
                     source
                         .matching_query_quads(subject, predicate, object, None)
                         .filter(|quad| match quad {
