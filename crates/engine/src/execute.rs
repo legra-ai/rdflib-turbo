@@ -227,7 +227,10 @@ mod constraint_unique;
 mod constraints;
 mod data_list;
 mod evaluation;
+#[cfg(test)]
+mod generic_message_tests;
 mod report;
+mod report_generic;
 mod results;
 mod rules;
 #[cfg(test)]

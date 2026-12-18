@@ -226,7 +226,8 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
                 .ok()
                 .map(|value| value.to_string()),
             _ => Self::integer_value(literal),
-        };
+        }
+        .or_else(|| crate::python_values::PythonValue::render(literal));
         if let Some(scalar) = scalar.filter(|scalar| scalar != literal.value()) {
             value.push_str(&format!(" = {scalar}"));
         }

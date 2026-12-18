@@ -37,6 +37,9 @@ use crate::interning::*;
 use std::sync::Arc;
 #[path = "dataset_indexes.rs"]
 mod indexes;
+#[path = "dataset_bulk.rs"]
+mod bulk;
+pub use bulk::BulkInsert;
 #[path = "dataset_pattern.rs"]
 mod pattern;
 #[path = "dataset_canonical_budget.rs"]

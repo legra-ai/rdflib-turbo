@@ -23,6 +23,7 @@ mod graph_views_tests;
 mod graph_write;
 #[cfg(feature = "shacl12-inference")]
 mod inference_rules;
+mod python_values;
 #[cfg(feature = "shacl12-inference")]
 pub use inference_rules::InferenceRules;
 mod model;

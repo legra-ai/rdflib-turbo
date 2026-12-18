@@ -1,7 +1,7 @@
 use super::*;
 
 impl Violation {
-    fn data_term(
+    pub(super) fn data_term(
         &self,
         value: &Term,
         role: crate::ReportTermRole,
@@ -264,11 +264,20 @@ impl CompiledShapes {
                             .expect("node kind violation requires a compiled node kind constraint");
                         if kind.is_list() {
                             // bounded: alternatives from the compiled shape declaration.
-                            let names = kind.iter().map(|kind| display.iri(&NamedNode::new_unchecked(kind.as_iri()))).collect::<Vec<_>>();
+                            let names = kind
+                                .iter()
+                                .map(|kind| display.iri(&NamedNode::new_unchecked(kind.as_iri())))
+                                .collect::<Vec<_>>();
                             format!("Value is not of Node Kind in ({})", names.join(", "))
                         } else {
-                            let single = kind.iter().next().expect("single node-kind parameter has one member");
-                            format!("Value is not of Node Kind {}", display.iri(&NamedNode::new_unchecked(single.as_iri())))
+                            let single = kind
+                                .iter()
+                                .next()
+                                .expect("single node-kind parameter has one member");
+                            format!(
+                                "Value is not of Node Kind {}",
+                                display.iri(&NamedNode::new_unchecked(single.as_iri()))
+                            )
                         }
                     }
                     "DatatypeConstraintComponent" => {
@@ -284,19 +293,22 @@ impl CompiledShapes {
                             })
                             .expect("datatype violation requires a compiled datatype constraint");
                         match datatype {
-                            crate::model::NamedOrList::One(datatype) => format!("Value is not Literal with datatype {}", display.iri(datatype)),
+                            crate::model::NamedOrList::One(datatype) => format!(
+                                "Value is not Literal with datatype {}",
+                                display.iri(datatype)
+                            ),
                             crate::model::NamedOrList::List(datatypes) => {
                                 // bounded: alternatives from the compiled shape declaration.
-                                let names = datatypes.iter().map(|datatype| display.iri(datatype)).collect::<Vec<_>>();
-                                format!("Value is not Literal with datatype in ({})", names.join(", "))
+                                let names = datatypes
+                                    .iter()
+                                    .map(|datatype| display.iri(datatype))
+                                    .collect::<Vec<_>>();
+                                format!(
+                                    "Value is not Literal with datatype in ({})",
+                                    names.join(", ")
+                                )
                             }
                         }
-                    }
-                    "InConstraintComponent" if shape.constraints.iter().any(|constraint| {
-                        matches!(constraint, Constraint::In(allowed) if allowed.is_empty())
-                    }) => {
-                        let value = violation.value.as_ref().expect("membership violation has a value");
-                        format!("Value {} not in list []", display.term(value, false)?)
                     }
                     "NodeConstraintComponent" => {
                         let mut nodes = values(&self.graph, &shape.node, "node")?
@@ -316,21 +328,12 @@ impl CompiledShapes {
                             )
                         }
                     }
-                    "NotConstraintComponent" => {
-                        let mut nodes = values(&self.graph, &shape.node, "not")?
-                            .iter()
-                            .map(|n| display.term(n, true))
-                            .collect::<Result<Vec<_>>>()?;
-                        nodes.sort();
-                        format!(
-                            "Node {focus} must not conform to shape {}",
-                            nodes.join(", ")
-                        )
-                    }
                     "ExpressionConstraintComponent" => {
                         "Expression evaluation generated constraint did not return true.".to_owned()
                     }
-                    _ => format!("{component} violated at {focus}"),
+                    _ => self
+                        .generic_message(component, &violation, &focus, display)?
+                        .unwrap_or_else(|| format!("{component} violated at {focus}")),
                 }
             };
             vec![Literal::new_simple_literal(message).into()]
