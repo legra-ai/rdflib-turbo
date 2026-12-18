@@ -476,9 +476,7 @@ pub(crate) fn read(
     for name in ["minCount", "maxCount"] {
         if let Some(value) = one(store, node, name)? {
             if !property {
-                return Err(Error::Invalid(format!(
-                    "sh:{name} requires a property shape"
-                )));
+                return Err(property_only(name));
             }
             result.push(if name == "minCount" {
                 C::MinCount(value)
@@ -561,9 +559,7 @@ pub(crate) fn read(
     }
     if boolean(store, node, "uniqueLang")? {
         if !property {
-            return Err(Error::Invalid(
-                "sh:uniqueLang requires a property shape".into(),
-            ));
+            return Err(property_only("uniqueLang"));
         }
         result.push(C::UniqueLang(true));
     }
@@ -576,9 +572,7 @@ pub(crate) fn read(
     for name in ["equals", "disjoint", "lessThan", "lessThanOrEquals"] {
         for value in values(store, node, name)? {
             if ["lessThan", "lessThanOrEquals"].contains(&name) && !property {
-                return Err(Error::Invalid(format!(
-                    "sh:{name} requires a property shape"
-                )));
+                return Err(property_only(name));
             }
             let path = if ["equals", "disjoint"].contains(&name) {
                 Path::read(store, &value)?
@@ -609,12 +603,11 @@ pub(crate) fn read(
     let minimum = one(store, node, "qualifiedMinCount")?;
     let maximum = one(store, node, "qualifiedMaxCount")?;
     let disjoint = boolean(store, node, "qualifiedValueShapesDisjoint")?;
-    if let Some(value) = one(store, node, "qualifiedValueShape")? {
-        if !property {
-            return Err(Error::Invalid(
-                "sh:qualifiedValueShape requires a property shape".into(),
-            ));
-        }
+    let qualified = values(store, node, "qualifiedValueShape")?;
+    if !property && !qualified.is_empty() {
+        // pySHACL 0.40.2 raises a ConstraintLoadWarning before reading any
+        // qualified parameter and skips the component on a node shape.
+    } else if let Some(value) = one(store, node, "qualifiedValueShape")? {
         result.push(C::QualifiedValueShape {
             shape: value,
             min_count: minimum,
@@ -657,6 +650,36 @@ pub(crate) fn read(
         });
     }
     Ok(result)
+}
+
+/// pySHACL 0.40.2's load error for a property-only component on a node shape.
+fn property_only(name: &str) -> Error {
+    let (message, link) = match name {
+        "minCount" => (
+            "MinCountConstraintComponent can only be present on a PropertyShape, not a NodeShape.",
+            "https://www.w3.org/TR/shacl/#MinCountConstraintComponent",
+        ),
+        "maxCount" => (
+            "MaxCountConstraintComponent can only be present on a PropertyShape, not a NodeShape.",
+            "https://www.w3.org/TR/shacl/#MaxCountConstraintComponent",
+        ),
+        "uniqueLang" => (
+            "UniqueLangConstraintComponent can only be present on a PropertyShape, not a \
+             NodeShape.",
+            "https://www.w3.org/TR/shacl/#UniqueLangConstraintComponent",
+        ),
+        "lessThan" => (
+            "LessThanConstraintComponent can only be present on a PropertyShape, not a NodeShape.",
+            "https://www.w3.org/TR/shacl/#LessThanConstraintComponent",
+        ),
+        "lessThanOrEquals" => (
+            "LessThanOrEqualsConstraintComponent can only be present on a PropertyShape, not a \
+             NodeShape.",
+            "https://www.w3.org/TR/shacl/#LessThanOrEqualsConstraintComponent",
+        ),
+        _ => unreachable!("{name} is not a property-only component"),
+    };
+    Error::ConstraintLoad { message, link }
 }
 
 /// Lower an owned Core declaration; source lookups are only for cross-shape relationships.
