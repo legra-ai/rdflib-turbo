@@ -58,6 +58,11 @@ pub trait GraphRead {
 
     /// Test graph existence, including empty graphs in capable storage backends.
     fn contains_named_graph(&self, graph: &NamedOrBlankNode) -> Result<bool>;
+
+    /// Whether any named graph exists (empty graphs included where stored).
+    fn has_named_graphs(&self) -> Result<bool> {
+        Ok(self.named_graphs().next().transpose()?.is_some())
+    }
 }
 
 impl GraphRead for Dataset {
@@ -139,6 +144,10 @@ impl GraphRead for Dataset {
     }
     fn contains_named_graph(&self, graph: &NamedOrBlankNode) -> Result<bool> {
         Ok(self.quads_for_graph_name(graph.as_ref()).next().is_some())
+    }
+
+    fn has_named_graphs(&self) -> Result<bool> {
+        Ok(self.has_named_graph_quads())
     }
 }
 

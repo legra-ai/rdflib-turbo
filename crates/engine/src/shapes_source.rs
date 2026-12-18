@@ -110,6 +110,7 @@ impl GraphRead for IndexedShapesSource {
             ),
             None => UnionGraph::matching_source(
                 self.snapshot.as_ref(),
+                crate::graph_views::SingleGraph::MaybeNamed,
                 subject,
                 predicate,
                 object,

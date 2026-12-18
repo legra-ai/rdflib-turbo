@@ -130,10 +130,11 @@ impl GraphRead for FailedRepresentative {
         rows
     }
     fn named_graphs(&self) -> impl Iterator<Item = crate::Result<NamedOrBlankNode>> + '_ {
-        std::iter::empty()
+        // Its one row is in the named graph `g`.
+        std::iter::once(Ok(node("g").into()))
     }
-    fn contains_named_graph(&self, _: &NamedOrBlankNode) -> crate::Result<bool> {
-        Ok(false)
+    fn contains_named_graph(&self, graph: &NamedOrBlankNode) -> crate::Result<bool> {
+        Ok(*graph == NamedOrBlankNode::from(node("g")))
     }
 }
 

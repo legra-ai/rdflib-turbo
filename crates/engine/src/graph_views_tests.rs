@@ -218,3 +218,81 @@ fn selected_graph_is_a_logical_default_and_cannot_observe_other_contexts() {
         assert!(!view.contains_named_graph(&node("other").into()).unwrap());
     }
 }
+
+/// Counts physical reads of a Dataset, so a union's rereads are observable.
+struct Counted<'a> {
+    data: &'a Dataset,
+    reads: std::cell::Cell<usize>,
+}
+
+impl<'d> GraphRead for Counted<'d> {
+    fn selected_focus_source(&self) -> Option<&dyn crate::SelectedFocusSource> {
+        None
+    }
+    fn selected_value_source(&self) -> Option<&dyn crate::SelectedValueSource> {
+        None
+    }
+    fn boolean_object_state(
+        &self,
+        _: &GeneralizedQuad,
+    ) -> crate::Result<Option<crate::BuiltinBooleanState>> {
+        Ok(None)
+    }
+    fn matching_quads<'a>(
+        &'a self,
+        subject: Option<TermRef<'_>>,
+        predicate: Option<TermRef<'_>>,
+        object: Option<TermRef<'_>>,
+        graph: Option<GraphNameRef<'_>>,
+    ) -> impl Iterator<Item = crate::Result<GeneralizedQuad>> + use<'a, 'd> {
+        self.reads.set(self.reads.get() + 1);
+        self.data.matching_quads(subject, predicate, object, graph)
+    }
+    fn named_graphs(&self) -> impl Iterator<Item = crate::Result<NamedOrBlankNode>> + '_ {
+        self.data.named_graphs()
+    }
+    fn contains_named_graph(&self, graph: &NamedOrBlankNode) -> crate::Result<bool> {
+        self.data.contains_named_graph(graph)
+    }
+}
+
+#[test]
+fn default_only_union_reads_each_pattern_once() {
+    let mut data = Dataset::new();
+    for object in ["b", "c", "d"] {
+        data.insert(&Quad::new(
+            node("a"),
+            node("p"),
+            node(object),
+            GraphName::DefaultGraph,
+        ));
+    }
+    assert!(!data.has_named_graphs().unwrap());
+    let counted = Counted {
+        data: &data,
+        reads: std::cell::Cell::new(0),
+    };
+    let view = UnionGraph::new(&counted);
+    let mut values = objects(&view, &node("a").into(), &node("p")).unwrap();
+    values.sort_by_key(ToString::to_string);
+    assert_eq!(values, ["b", "c", "d"].map(|o| Term::from(node(o))));
+    assert_eq!(view.matching_quads(None, None, None, None).count(), 3);
+    // One read per pattern: no representative reread per row.
+    assert_eq!(counted.reads.get(), 2);
+
+    data.insert(&Quad::new(node("a"), node("p"), node("b"), node("g")));
+    assert!(data.has_named_graphs().unwrap());
+    let counted = Counted {
+        data: &data,
+        reads: std::cell::Cell::new(0),
+    };
+    let view = UnionGraph::new(&counted);
+    assert_eq!(
+        objects(&view, &node("a").into(), &node("p")).unwrap().len(),
+        3
+    );
+    assert!(
+        counted.reads.get() > 1,
+        "named graphs keep the deduplicating union"
+    );
+}
