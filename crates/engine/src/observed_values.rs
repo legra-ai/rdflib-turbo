@@ -7,6 +7,17 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
 use std::sync::Arc;
 
+/// Order terms by their N-Triples rendering, rendering each term once.
+///
+/// Value order is observable (report text and result order), so it stays the
+/// rendered order. `sort_by_key` renders two strings per comparison; the cached
+/// key renders each term once and a single value is not rendered at all.
+pub(crate) fn sort_rendered(terms: &mut [Term]) {
+    if terms.len() > 1 {
+        terms.sort_by_cached_key(ToString::to_string);
+    }
+}
+
 /// A count consumer cannot accidentally acquire or inspect RDF words.
 pub(crate) enum ValueCollection {
     Words {
@@ -100,7 +111,7 @@ impl ObservedValues {
             }
         }
         let mut terms: Vec<_> = seen.into_iter().collect();
-        terms.sort_by_key(ToString::to_string);
+        sort_rendered(&mut terms);
         let boolean = terms
             .iter()
             .enumerate()
