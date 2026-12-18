@@ -3,7 +3,7 @@ use oxigraph::io::RdfFormat;
 use super::*;
 
 fn messages(shape: &str) -> Vec<String> {
-    let prefixes = "@prefix sh:<http://www.w3.org/ns/shacl#>. @prefix xsd:<http://www.w3.org/2001/XMLSchema#>.";
+    let prefixes = "@prefix sh:<http://www.w3.org/ns/shacl#>. @prefix xsd:<http://www.w3.org/2001/XMLSchema#>. @prefix rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>.";
     let shapes = crate::IndexedShapesSource::parse_graph(
         &format!(
             "{prefixes} <urn:A> sh:datatype xsd:string. <urn:B> sh:class <urn:K>. <urn:S> a sh:NodeShape; sh:targetNode <urn:a>; {shape}."
@@ -89,5 +89,19 @@ fn property_messages_name_the_value_and_path() {
     assert_eq!(
         messages("sh:property [sh:path <urn:p>; sh:not [sh:nodeKind sh:IRI]]"),
         ["Node <urn:o> must not conform to shape [ sh:nodeKind sh:IRI ]"]
+    );
+}
+
+#[test]
+fn malformed_membership_lists_print_rdflib_items() {
+    // RDFLib's Graph.items stops at a literal or rest-less head, so pySHACL
+    // prints the members it reached.
+    assert_eq!(
+        messages("sh:in \"not-list\""),
+        ["Value <urn:a> not in list []"]
+    );
+    assert_eq!(
+        messages("sh:in [rdf:first <urn:x>]"),
+        ["Value <urn:a> not in list ['<urn:x>']"]
     );
 }

@@ -85,7 +85,8 @@ impl CompiledShapes {
                 let lists = values(&self.graph, &shape.node, name)?
                     .iter()
                     .map(|head| {
-                        Ok(crate::path::rdf_list(&self.graph, head)?
+                        Ok(self
+                            .rdflib_items(head)?
                             .iter()
                             .map(|member| display.term(member, true))
                             .collect::<Result<Vec<_>>>()?
@@ -121,7 +122,7 @@ impl CompiledShapes {
             "InConstraintComponent" => {
                 let mut allowed = Vec::new();
                 for head in values(&self.graph, &shape.node, "in")? {
-                    for member in crate::path::rdf_list(&self.graph, &head)? {
+                    for member in self.rdflib_items(&head)? {
                         allowed.push(display.term(&member, true)?);
                     }
                 }
@@ -148,6 +149,43 @@ impl CompiledShapes {
             _ => return Ok(None),
         };
         Ok(Some(message))
+    }
+
+    /// RDFLib's ``Graph.items``: members until a missing or falsy ``rdf:rest``,
+    /// so a malformed or non-list head yields what RDFLib (and pySHACL) prints.
+    fn rdflib_items(&self, head: &Term) -> Result<Vec<Term>> {
+        let mut items = Vec::new();
+        let mut seen = HashSet::from([head.clone()]);
+        let mut node = Some(head.clone());
+        while let Some(current) = node.filter(Self::truthy) {
+            if matches!(current, Term::Literal(_)) {
+                break;
+            }
+            let first = objects(&self.graph, &current, &iri(RDF, "first"))?;
+            items.extend(first.into_iter().next());
+            node = objects(&self.graph, &current, &iri(RDF, "rest"))?
+                .into_iter()
+                .next();
+            if let Some(rest) = &node
+                && !seen.insert(rest.clone())
+            {
+                return Err(Error::Invalid(
+                    "List contains a recursive rdf:rest reference".to_owned(),
+                ));
+            }
+        }
+        Ok(items)
+    }
+
+    /// Python truthiness of an RDFLib term: its string form is not empty.
+    fn truthy(term: &Term) -> bool {
+        match term {
+            Term::NamedNode(node) => !node.as_str().is_empty(),
+            Term::BlankNode(node) => !node.as_str().is_empty(),
+            Term::Literal(literal) => !literal.value().is_empty(),
+            #[allow(unreachable_patterns)]
+            _ => true,
+        }
     }
 
     fn shape_terms(
