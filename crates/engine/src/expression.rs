@@ -77,6 +77,9 @@ impl NodeExpression {
             }
         } else {
             let mut calls = Vec::new();
+            // A list-valued predicate that names no native function may name a
+            // host function; the reference resolves it only when evaluated.
+            let mut host_calls = Vec::new();
             for quad in graph.matching_quads(
                 Some(node.as_ref()),
                 None,
@@ -84,11 +87,19 @@ impl NodeExpression {
                 Some(GraphNameRef::DefaultGraph),
             ) {
                 let quad = quad?;
-                if let Term::NamedNode(predicate) = quad.predicate
-                    && functions.contains(&predicate)
-                {
-                    calls.push((predicate, quad.object));
+                if let Term::NamedNode(predicate) = quad.predicate {
+                    if functions.contains(&predicate) {
+                        calls.push((predicate, quad.object));
+                    } else if predicate != iri(SH, "message")
+                        && !matches!(quad.object, Term::Literal(_))
+                        && !objects(graph, &quad.object, &iri(RDF, "first"))?.is_empty()
+                    {
+                        host_calls.push((predicate, quad.object));
+                    }
                 }
+            }
+            if calls.is_empty() && host_calls.len() == 1 {
+                calls = host_calls;
             }
             if calls.len() != 1 {
                 return Err(Error::Invalid(format!(
@@ -206,6 +217,15 @@ impl NodeExpression {
                 }
                 result
             }
+            Self::Function { name, args } if functions.host_function(name).is_some() => {
+                Self::call_host(name, args, focus, data, functions, conforms)?
+            }
+            Self::Function { name, .. } if !functions.contains(name) => {
+                return Err(Error::Runtime(format!(
+                    "The SHACLFunction {} was not defined in this SHACL Shapes file.",
+                    name.as_str()
+                )));
+            }
             Self::Function { name, args } => {
                 let mut products = vec![Vec::new()];
                 for arg in args {
@@ -229,5 +249,70 @@ impl NodeExpression {
                 result
             }
         })
+    }
+
+    /// pySHACL's function expression over a host function: each argument's node
+    /// set, `None` for an empty optional argument, every combination called once.
+    fn call_host(
+        name: &NamedNode,
+        args: &[Self],
+        focus: &Term,
+        data: &(impl crate::GraphRead + ?Sized),
+        functions: &Functions,
+        conforms: &mut impl FnMut(usize, &Term) -> Result<bool>,
+    ) -> Result<HashSet<Term>> {
+        let optionals = functions
+            .host_function(name)
+            .expect("host function checked by caller")
+            .to_vec();
+        if args.len() > optionals.len() {
+            return Err(Error::Runtime(format!(
+                "Too many arguments given for {}",
+                name.as_str()
+            )));
+        }
+        let mut products: Vec<Vec<Option<Term>>> = vec![Vec::new()];
+        for (arg, optional) in args.iter().zip(optionals) {
+            let values = arg.evaluate(focus, data, functions, conforms)?;
+            if values.is_empty() && !optional {
+                return Ok(HashSet::new());
+            }
+            let values: Vec<Option<Term>> = if values.is_empty() {
+                vec![None]
+            } else {
+                values.into_iter().map(Some).collect()
+            };
+            let mut next = Vec::new();
+            for product in products {
+                for value in &values {
+                    let mut p = product.clone();
+                    p.push(value.clone());
+                    next.push(p);
+                }
+            }
+            products = next;
+        }
+        let mut result = HashSet::new();
+        for product in products {
+            if let Some(value) = functions.call_host(name, &product, data)? {
+                result.insert(value);
+            }
+        }
+        Ok(result)
+    }
+
+    /// Every function name this expression calls.
+    pub fn visit_functions<'a>(&'a self, visit: &mut impl FnMut(&'a NamedNode)) {
+        match self {
+            Self::This | Self::Constant(_) | Self::Path(_) => {}
+            Self::Union(parts) | Self::Intersection(parts) => {
+                parts.iter().for_each(|part| part.visit_functions(visit))
+            }
+            Self::Filter { nodes, .. } => nodes.visit_functions(visit),
+            Self::Function { name, args } => {
+                visit(name);
+                args.iter().for_each(|arg| arg.visit_functions(visit));
+            }
+        }
     }
 }

@@ -69,7 +69,7 @@ impl Drop for WriterPermit {
 }
 
 enum Command {
-    Execute(Operation, mpsc::SyncSender<Result<Reply>>),
+    Execute(Box<Operation>, mpsc::SyncSender<Result<Reply>>),
     Finish(bool, mpsc::SyncSender<Result<Reply>>),
     FinishChanges(mpsc::SyncSender<Result<Reply>>),
     PrepareChanges(mpsc::SyncSender<Result<Reply>>),
@@ -229,7 +229,7 @@ impl Session {
     }
 
     pub fn execute(&self, operation: Operation) -> Result<Reply> {
-        lock(&self.0)?.call(|reply| Command::Execute(operation, reply))
+        lock(&self.0)?.call(|reply| Command::Execute(Box::new(operation), reply))
     }
 
     pub fn accept_validation(&self, revision: u64) -> Result<()> {
@@ -256,6 +256,7 @@ fn run(mut transaction: Transaction<'_>, receiver: mpsc::Receiver<Command>) {
     while let Ok(command) = receiver.recv() {
         match command {
             Command::Execute(operation, reply) => {
+                let operation = *operation;
                 let result = (|| {
                     if changes.is_some() {
                         return Err(Error::Runtime(

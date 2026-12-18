@@ -362,6 +362,13 @@ impl CompiledShapes {
         } else {
             "Validation Result"
         };
+        if let Some(extension_text) = violation.extension_text.take() {
+            for message in messages {
+                add(report, &result, iri(SH, "resultMessage"), message)?;
+            }
+            text.push_str(&extension_text);
+            return Ok(());
+        }
         text.push_str(&format!(
             "{category} in {title} ({}):\n\tSeverity: {}\n\tSource Shape: {}\n\tFocus Node: {}\n",
             violation.component.as_str(),

@@ -69,6 +69,7 @@ impl CompiledShapes {
             .abort_on_first
             .then_some((options.allow_infos, options.allow_warnings));
         evaluation.functions = self.functions.clone();
+        self.activate_extensions(&options, &mut evaluation)?;
         let mut violations = Results::report();
         for &index in &self.execution_order {
             let shape = &self.shapes[index];
@@ -81,6 +82,7 @@ impl CompiledShapes {
             let targets = crate::SelectedTargetsRef::new(&shape.targets);
             let source_focus = if options.use_shapes.is_empty() || options.focus_nodes.is_empty() {
                 if targets.is_core()
+                    && shape.extension_targets.is_empty()
                     && (targets.classes().next().is_some()
                         || targets.implicit_classes().next().is_some())
                 {

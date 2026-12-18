@@ -138,7 +138,14 @@ struct Function {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct Functions(Arc<HashMap<NamedNode, Function>>);
+pub(crate) struct Functions(Arc<HashMap<NamedNode, Function>>, Option<HostFunctions>);
+
+/// Functions a host claimed for one evaluation, with each parameter's optional flag.
+#[derive(Clone)]
+pub(crate) struct HostFunctions {
+    host: crate::Extensions,
+    claimed: Arc<HashMap<NamedNode, Vec<bool>>>,
+}
 
 impl Functions {
     pub fn compile(
@@ -220,11 +227,57 @@ impl Functions {
                 },
             );
         }
-        Ok(Self(Arc::new(functions)))
+        Ok(Self(Arc::new(functions), None))
     }
 
     pub fn contains(&self, name: &NamedNode) -> bool {
         self.0.contains_key(name)
+    }
+
+    /// These native functions, plus the candidates `host` claims for this evaluation.
+    /// Asks the host once per candidate; without a host nothing is asked.
+    pub fn with_host<'n>(
+        &self,
+        host: &crate::Extensions,
+        candidates: impl IntoIterator<Item = &'n NamedNode>,
+    ) -> Result<Self> {
+        let mut claimed = HashMap::new();
+        for name in candidates {
+            if let Some(optionals) = host.function(name)? {
+                claimed.insert(name.clone(), optionals);
+            }
+        }
+        Ok(Self(
+            Arc::clone(&self.0),
+            Some(HostFunctions {
+                host: host.clone(),
+                claimed: Arc::new(claimed),
+            }),
+        ))
+    }
+
+    /// The optional flags of a host-claimed function, preferred in node expressions.
+    pub fn host_function(&self, name: &NamedNode) -> Option<&[bool]> {
+        self.1.as_ref()?.claimed.get(name).map(Vec::as_slice)
+    }
+
+    /// Call a host-claimed function on the current data.
+    pub fn call_host(
+        &self,
+        name: &NamedNode,
+        arguments: &[Option<Term>],
+        data: &(impl GraphRead + ?Sized),
+    ) -> Result<Option<Term>> {
+        let host = &self
+            .1
+            .as_ref()
+            .expect("host function was claimed by a host")
+            .host;
+        host.call_function(
+            &crate::extensions::ExtensionGraphView(data),
+            name,
+            arguments,
+        )
     }
 
     fn callbacks<'a, G: GraphRead + ?Sized>(
@@ -233,6 +286,40 @@ impl Functions {
         depth: usize,
         errors: FunctionErrors,
     ) -> HashMap<NamedNode, ScopedCustomFunction<'a>> {
+        let mut host_callbacks = Vec::new();
+        if let Some(host) = &self.1 {
+            for name in host
+                .claimed
+                .keys()
+                .filter(|name| !self.0.contains_key(*name))
+            {
+                let host = host.host.clone();
+                let errors = errors.clone();
+                let function = name.clone();
+                let callback: ScopedCustomFunction<'a> = Rc::new(move |args| {
+                    if errors
+                        .lock()
+                        .expect("function error mutex poisoned")
+                        .is_some()
+                    {
+                        return None;
+                    }
+                    let arguments: Vec<_> = args.iter().cloned().map(Some).collect();
+                    match host.call_function(
+                        &crate::extensions::ExtensionGraphView(data),
+                        &function,
+                        &arguments,
+                    ) {
+                        Ok(value) => value,
+                        Err(error) => {
+                            *errors.lock().expect("function error mutex poisoned") = Some(error);
+                            None
+                        }
+                    }
+                });
+                host_callbacks.push((name.clone(), callback));
+            }
+        }
         self.0
             .keys()
             .map(|name| {
@@ -258,6 +345,7 @@ impl Functions {
                 });
                 (name, callback)
             })
+            .chain(host_callbacks)
             .collect()
     }
 

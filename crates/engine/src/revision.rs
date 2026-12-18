@@ -60,6 +60,10 @@ pub const SOURCES: &[(&str, &[u8])] = &[
         "execute/evaluation.rs",
         include_bytes!("execute/evaluation.rs"),
     ),
+    (
+        "execute/extension.rs",
+        include_bytes!("execute/extension.rs"),
+    ),
     ("execute/report.rs", include_bytes!("execute/report.rs")),
     (
         "execute/report_generic.rs",
@@ -73,6 +77,7 @@ pub const SOURCES: &[(&str, &[u8])] = &[
         include_bytes!("execute/validation.rs"),
     ),
     ("expression.rs", include_bytes!("expression.rs")),
+    ("extensions.rs", include_bytes!("extensions.rs")),
     ("functions.rs", include_bytes!("functions.rs")),
     ("functions/query.rs", include_bytes!("functions/query.rs")),
     ("graph.rs", include_bytes!("graph.rs")),

@@ -32,6 +32,8 @@ pub(crate) enum Target {
 
 pub(crate) struct Rule {
     pub node: Term,
+    /// A rule only an extension host implements (sh:JSRule).
+    pub extension: bool,
     pub order: BigDecimal,
     pub deactivated: bool,
     pub conditions: Vec<usize>,
@@ -52,6 +54,15 @@ pub(crate) struct Shape {
     pub rules: Vec<Rule>,
     pub messages: Vec<Term>,
     pub severity: NamedNode,
+    /// `sh:target` declarations an extension host may resolve.
+    pub extension_targets: Vec<ExtensionTarget>,
+}
+
+/// An `sh:target` declaration that is not a plain SPARQL target.
+pub(crate) struct ExtensionTarget {
+    pub declaration: Term,
+    /// The native SPARQL target-type target, used when no host claims it.
+    pub native: Option<usize>,
 }
 
 /// Closed DATA representation requirements, established during compilation.
@@ -70,6 +81,11 @@ pub struct CompiledShapes {
     pub(crate) execution_order: Vec<usize>,
     pub(crate) functions: Functions,
     pub(crate) namespaces: Vec<(String, String)>,
+    /// Vocabulary only an extension host executes; validation refuses it without one.
+    pub(crate) extension_requirement: Option<String>,
+    /// Function names a host may claim: node-expression calls and SHACL-JS or
+    /// bare SHACL function declarations.
+    pub(crate) extension_functions: Vec<NamedNode>,
 }
 
 fn order(value: Option<Term>, node: &Term) -> Result<BigDecimal> {
@@ -228,7 +244,10 @@ fn lower_rule(
             }
         }
     }
+    let extension =
+        objects(graph, &declaration.id, &iri(RDF, "type"))?.contains(&iri(SH, "JSRule").into());
     Ok(Rule {
+        extension,
         order: order(declaration.order, &declaration.id)?,
         node: declaration.id,
         deactivated: declaration.deactivated,
@@ -247,7 +266,70 @@ fn lower_rule(
     })
 }
 
+/// The `sh:target` declarations of `shape` that are not plain SPARQL targets.
+fn extension_targets(
+    store: &(impl GraphRead + ?Sized),
+    shape: &Term,
+    custom_targets: &HashMap<Term, usize>,
+) -> Result<Vec<ExtensionTarget>> {
+    let mut targets = Vec::new();
+    for declaration in values(store, shape, "target")? {
+        let types = objects(store, &declaration, &iri(RDF, "type"))?;
+        if types.contains(&iri(SH, "SPARQLTarget").into()) {
+            continue;
+        }
+        targets.push(ExtensionTarget {
+            native: custom_targets.get(&declaration).copied(),
+            declaration,
+        });
+    }
+    Ok(targets)
+}
+
+/// Function names a host may claim, in a stable order.
+fn extension_functions(
+    store: &(impl GraphRead + ?Sized),
+    shapes: &[Shape],
+) -> Result<Vec<NamedNode>> {
+    let mut names = std::collections::BTreeSet::new();
+    for kind in ["JSFunction", "SHACLFunction"] {
+        for node in subjects(store, &iri(RDF, "type"), Some(&iri(SH, kind).into()))? {
+            if let Term::NamedNode(node) = node {
+                names.insert(node);
+            }
+        }
+    }
+    for shape in shapes {
+        for constraint in &shape.constraints {
+            if let Constraint::NodeExpression { expression, .. } = constraint {
+                expression.visit_functions(&mut |name| {
+                    names.insert(name.clone());
+                });
+            }
+        }
+        for rule in &shape.rules {
+            for expression in rule.triple.iter().flatten() {
+                expression.visit_functions(&mut |name| {
+                    names.insert(name.clone());
+                });
+            }
+        }
+    }
+    Ok(names.into_iter().collect())
+}
+
 impl CompiledShapes {
+    /// Whether validation of this program needs an extension host: it uses
+    /// SHACL-JS, a bare SHACL function, an unresolved function or target type.
+    pub fn uses_extensions(&self) -> bool {
+        self.extension_requirement.is_some()
+            || !self.extension_functions.is_empty()
+            || self
+                .shapes
+                .iter()
+                .any(|shape| shape.extension_targets.iter().any(|t| t.native.is_none()))
+    }
+
     /// Whether this program can execute against selected ordinary Graph frames.
     /// Unsupported programs retain their established indexed input representation.
     pub fn uses_selected_frames_only(&self) -> bool {
@@ -481,7 +563,8 @@ impl CompiledShapes {
         // Constraint parameter annotations alone do not turn metadata into an
         // executable shape (e.g. sh:path on a function/component parameter).
         executable_nodes.extend(nodes.iter().cloned());
-        VocabularyPolicy::new(advanced, &executable_nodes).check(&store)?;
+        let mut extension_requirement =
+            VocabularyPolicy::new(advanced, &executable_nodes).extension_requirement(&store)?;
         let mut nodes: Vec<_> = nodes.into_iter().collect();
         nodes.sort_by_key(ToString::to_string);
         let indices: HashMap<_, _> = nodes.iter().cloned().zip(0..).collect();
@@ -518,11 +601,23 @@ impl CompiledShapes {
             };
             // ADR 0078 remains the default; conditional execution is selected
             // explicitly and does not change rule-condition compilation.
+            let mut custom_targets = HashMap::new();
             let targets = declaration
                 .targets
                 .into_iter()
-                .map(|target| lower_target(&store, target, namespaces))
+                .enumerate()
+                .map(|(index, target)| {
+                    if let model::Target::Custom(custom) = &target {
+                        custom_targets.insert(custom.id.clone(), index);
+                    }
+                    lower_target(&store, target, namespaces)
+                })
                 .collect::<Result<Vec<_>>>()?;
+            let extension_targets = if advanced {
+                extension_targets(&store, &declaration.id, &custom_targets)?
+            } else {
+                Vec::new()
+            };
             let mut constraints = Vec::new();
             for component in declaration.components {
                 match component {
@@ -558,6 +653,12 @@ impl CompiledShapes {
                                     application.component
                                 ))
                             })?;
+                        if extension_requirement.is_none()
+                            && definition.host_evaluated(&store, path.is_some())?
+                        {
+                            extension_requirement =
+                                Some(format!("No applicable validator for {}", definition.node));
+                        }
                         constraints.extend(definition.lower(
                             &store,
                             application,
@@ -622,6 +723,7 @@ impl CompiledShapes {
                 rules,
                 messages: declaration.messages,
                 severity: NamedNode::new_unchecked(declaration.severity.as_iri()),
+                extension_targets,
             });
         }
         for shape in &shapes {
@@ -668,7 +770,14 @@ impl CompiledShapes {
                         )
                     })
             });
+        let extension_functions = if advanced {
+            extension_functions(&store, &shapes)?
+        } else {
+            Vec::new()
+        };
         Ok(Self {
+            extension_requirement,
+            extension_functions,
             conditional_shapes,
             read_requirements: if selected_frames {
                 ReadRequirements::SelectedFramesOnly

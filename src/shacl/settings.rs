@@ -114,6 +114,9 @@ impl Settings {
             use_shapes: nodes(self.use_shapes)?,
             namespaces: self.data_namespaces,
             comparison: pyshacl_turbo_engine::CoreComparisonPolicy::NativeSparql,
+            // Borrowed dataset validation is fully native; Python extensions
+            // validate through the standalone bindings' host.
+            extensions: None,
         })
     }
 }
