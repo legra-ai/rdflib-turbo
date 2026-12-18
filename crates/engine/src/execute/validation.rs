@@ -162,14 +162,16 @@ impl CompiledShapes {
             data_namespaces,
             data: display_data,
             shapes: &self.graph,
+            shape_terms: Default::default(),
         };
         let mut clones = ReportClones::default();
         let mut descriptions = Vec::new();
         let mut boolean_values = Vec::new();
+        let mut results = report.bulk_insert();
         for violation in violations.into_rows() {
             let mut description = String::new();
             self.write_result(
-                &mut report,
+                &mut results,
                 &root,
                 "result",
                 violation,
@@ -181,6 +183,7 @@ impl CompiledShapes {
             )?;
             descriptions.push(description);
         }
+        drop(results);
         descriptions.sort();
         for description in descriptions {
             text.push_str(&description);

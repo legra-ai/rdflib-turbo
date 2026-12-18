@@ -100,6 +100,7 @@ fn cyclic_blank_descriptions_keep_root_and_copy_to_reference_depth() {
         data_namespaces: vec![],
         data: &source,
         shapes: &source,
+        shape_terms: Default::default(),
     };
     assert_eq!(
         display.term(&a, false).unwrap(),
@@ -145,6 +146,7 @@ fn deeply_nested_blank_descriptions_stop_at_the_display_depth_limit() {
         data_namespaces: vec![],
         data: &data,
         shapes: &data,
+        shape_terms: Default::default(),
     };
     let rendered = display.term(&nodes[0], false).unwrap();
     assert!(rendered.contains("<http://recursion.too.deep>"));
@@ -231,4 +233,29 @@ fn repeated_scoped_description_triples_do_not_duplicate_descendant_occurrences()
         .unwrap();
     assert_eq!(objects(&report, &root, &iri("urn:", "p")).unwrap().len(), 1);
     assert_eq!(report.len(), 2);
+}
+
+#[test]
+fn bulk_report_writes_equal_direct_report_writes() {
+    let a: Term = BlankNode::new("a").unwrap().into();
+    let mut source = Dataset::new();
+    for value in ["x", "y", "x"] {
+        add(&mut source, &a, iri("urn:", "p"), iri("urn:", value).into()).unwrap();
+    }
+    let mut direct = Dataset::new();
+    add(&mut direct, &a, iri("urn:", "q"), a.clone()).unwrap();
+    ReportClones::default()
+        .copy(&source, &mut direct, &a)
+        .unwrap();
+    let mut bulk = Dataset::new();
+    {
+        let mut sink = bulk.bulk_insert();
+        add(&mut sink, &a, iri("urn:", "q"), a.clone()).unwrap();
+        add(&mut sink, &a, iri("urn:", "q"), a.clone()).unwrap();
+        ReportClones::default()
+            .copy(&source, &mut sink, &a)
+            .unwrap();
+    }
+    assert_eq!(bulk, direct);
+    assert_eq!(bulk.len(), 3);
 }
