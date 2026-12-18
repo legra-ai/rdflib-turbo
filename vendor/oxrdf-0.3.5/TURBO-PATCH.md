@@ -105,3 +105,12 @@ fails fast instead of running for factorial time and memory. `canonicalize`
 and `canonicalize_blank_nodes` keep the upstream unlimited behaviour. The
 runtime enables the existing `rdfc-10` feature for this API; see runtime ADR
 0080 and `src/canonical/tests.rs`.
+
+## Bulk index merge
+
+`Dataset::bulk_insert` (and `DatasetLeaseBuilder::bulk_insert`) returns a guard
+that interns facts as they arrive and, when it drops, sorts and deduplicates them
+once and merges each of the six indexes with `BTreeSet::append` instead of six
+searched B-tree insertions per fact (`dataset_bulk.rs`). The dataset is never
+observable with interned but unindexed facts. RDFLib Graph input copies use it;
+see runtime ADR 0088.

@@ -526,8 +526,10 @@ impl PyCompiledShapes {
                 py,
                 _comparison_policy,
                 data.is_none()
-                    || source.bind(py).get().canonical_booleans
-                    || self.inner.requires_selected_focus(),
+                    || source.bind(py).get().requires_source_authority(
+                        self.inner.requires_selected_focus(),
+                        abort_on_first,
+                    ),
             )?;
             let authority = comparison.authority();
             let options = (|| -> pyshacl_turbo_engine::Result<Options> {
