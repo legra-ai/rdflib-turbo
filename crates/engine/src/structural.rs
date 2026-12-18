@@ -221,7 +221,10 @@ fn targets(
     }
     for target in values(graph, node, "target")? {
         let types = objects(graph, &target, &iri(RDF, "type"))?;
-        if types.contains(&iri(SH, "SPARQLTarget").into()) {
+        // Like pySHACL, a declaration with sh:select is a SPARQL target whatever its type.
+        if types.contains(&iri(SH, "SPARQLTarget").into())
+            || one(graph, &target, "select")?.is_some()
+        {
             targets.push(Target::Sparql(Box::new(model::SparqlTarget::new(
                 target.clone(),
                 select(graph, &target)?,

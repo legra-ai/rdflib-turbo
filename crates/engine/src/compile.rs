@@ -274,8 +274,12 @@ fn extension_targets(
 ) -> Result<Vec<ExtensionTarget>> {
     let mut targets = Vec::new();
     for declaration in values(store, shape, "target")? {
+        // pySHACL treats a declaration with sh:select, or typed sh:SPARQLTarget,
+        // as a SPARQL target before consulting any target type.
         let types = objects(store, &declaration, &iri(RDF, "type"))?;
-        if types.contains(&iri(SH, "SPARQLTarget").into()) {
+        if types.contains(&iri(SH, "SPARQLTarget").into())
+            || one(store, &declaration, "select")?.is_some()
+        {
             continue;
         }
         targets.push(ExtensionTarget {

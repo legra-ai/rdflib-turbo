@@ -349,3 +349,19 @@ fn host_rules_add_their_triples_before_validation() {
     let report = compiled.validate(&mut data, options(&host)).unwrap();
     assert!(report.conforms, "{}", report.text);
 }
+
+#[test]
+fn select_target_declarations_stay_native_with_a_host() {
+    let compiled = program(
+        "ex:f a sh:JSFunction . ex:S sh:target [ sh:select \"SELECT ?this WHERE { ?this ?p ?o }\" ] ; sh:property [ sh:path ex:missing ; sh:minCount 1 ] .",
+        true,
+    );
+    let host = Arc::new(Host::default());
+    let report = compiled.validate(&mut data(), options(&host)).unwrap();
+    assert!(!report.conforms);
+    assert!(
+        !host.calls().iter().any(|c| c.starts_with("targets")),
+        "{:?}",
+        host.calls()
+    );
+}
