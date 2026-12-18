@@ -143,7 +143,7 @@ impl Path {
         #[cfg(test)]
         PATH_EVALUATIONS.with(|count| count.set(count.get() + 1));
         let mut result: Vec<_> = self.walk(data, focus, false)?.into_iter().collect();
-        result.sort_by_key(ToString::to_string);
+        crate::observed_values::sort_rendered(&mut result);
         Ok(result)
     }
 
