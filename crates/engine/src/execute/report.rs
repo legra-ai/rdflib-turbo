@@ -27,7 +27,7 @@ impl CompiledShapes {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn write_result(
         &self,
-        report: &mut Dataset,
+        report: &mut impl QuadSink,
         parent: &Term,
         edge: &str,
         mut violation: Violation,

@@ -1,5 +1,6 @@
 //! Stable RDF descriptions for human-readable reports, independent of blank IDs.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bigdecimal::BigDecimal;
@@ -14,6 +15,10 @@ pub(crate) struct Display<'a, G: GraphRead + ?Sized, S: GraphRead + ?Sized = Dat
     pub data_namespaces: Vec<(String, String)>,
     pub data: &'a G,
     pub shapes: &'a S,
+    /// Rendered shapes-graph terms. The shapes graph and its namespaces are
+    /// immutable for this Display, so each description is computed once.
+    // bounded: keys are terms of the compiled shapes graph, never data terms.
+    pub shape_terms: RefCell<HashMap<Term, String>>,
 }
 
 impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
@@ -56,7 +61,14 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
 
     pub fn term(&self, term: &Term, shapes: bool) -> Result<String> {
         if shapes {
-            Self::describe(term, self.shapes, &self.shape_namespaces, false)
+            if let Some(text) = self.shape_terms.borrow().get(term) {
+                return Ok(text.clone());
+            }
+            let text = Self::describe(term, self.shapes, &self.shape_namespaces, false)?;
+            self.shape_terms
+                .borrow_mut()
+                .insert(term.clone(), text.clone());
+            Ok(text)
         } else {
             Self::describe(term, self.data, &self.data_namespaces, true)
         }

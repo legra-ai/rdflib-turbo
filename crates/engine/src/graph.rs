@@ -172,8 +172,26 @@ pub fn subjects(
         .collect()
 }
 
-pub fn add(store: &mut Dataset, s: &Term, p: NamedNode, o: Term) -> Result<()> {
-    store.insert(&Quad::new(subject(s)?, p, o, GraphName::DefaultGraph));
+/// A write-only target for generated report quads.
+pub trait QuadSink {
+    fn insert_quad(&mut self, quad: QuadRef<'_>);
+}
+
+impl QuadSink for Dataset {
+    fn insert_quad(&mut self, quad: QuadRef<'_>) {
+        self.insert(quad);
+    }
+}
+
+/// Report quads merge into the dataset's indexes once, when the writer drops.
+impl QuadSink for BulkInsert<'_> {
+    fn insert_quad(&mut self, quad: QuadRef<'_>) {
+        self.insert(quad);
+    }
+}
+
+pub fn add(store: &mut impl QuadSink, s: &Term, p: NamedNode, o: Term) -> Result<()> {
+    store.insert_quad(Quad::new(subject(s)?, p, o, GraphName::DefaultGraph).as_ref());
     Ok(())
 }
 
@@ -186,7 +204,7 @@ impl ReportClones {
     pub fn copy(
         &mut self,
         source: &(impl GraphRead + ?Sized),
-        target: &mut Dataset,
+        target: &mut impl QuadSink,
         node: &Term,
     ) -> Result<()> {
         if !matches!(node, Term::BlankNode(_))
@@ -203,7 +221,7 @@ impl ReportClones {
 
     fn blank(
         source: &(impl GraphRead + ?Sized),
-        target: &mut Dataset,
+        target: &mut impl QuadSink,
         node: &Term,
         depth: usize,
         keep_id: bool,
@@ -237,7 +255,7 @@ impl ReportClones {
 
     fn object(
         source: &(impl GraphRead + ?Sized),
-        target: &mut Dataset,
+        target: &mut impl QuadSink,
         node: &Term,
         depth: usize,
     ) -> Result<Term> {
@@ -267,7 +285,7 @@ impl ReportClones {
 
     fn list(
         source: &(impl GraphRead + ?Sized),
-        target: &mut Dataset,
+        target: &mut impl QuadSink,
         head: &Term,
         cloned: &Term,
         depth: usize,
