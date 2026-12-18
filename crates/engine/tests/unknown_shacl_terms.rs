@@ -96,18 +96,28 @@ fn unknown_predicates_and_types_validate_like_the_reference() {
 }
 
 #[test]
-fn shacl_javascript_is_refused_instead_of_ignored() {
+fn shacl_javascript_without_an_extension_host_is_refused_instead_of_ignored() {
     for shapes in [
         "<urn:S> sh:targetNode <urn:b>; sh:js [ sh:jsFunctionName 'f' ].",
-        "<urn:S> sh:targetNode <urn:b>; sh:sparql [ a sh:JSConstraint ].",
         "<urn:f> a sh:JSFunction; sh:jsLibrary [ sh:jsLibraryURL 'x' ].",
         "<urn:S> sh:targetNode <urn:b>. <urn:T> a sh:JSTargetType.",
     ] {
         for advanced in [false, true] {
+            // SHACL-JS compiles; only an extension host may evaluate it.
+            let program = program(shapes, advanced).unwrap();
+            assert!(program.uses_extensions(), "{shapes} advanced={advanced}");
             assert!(
-                matches!(program(shapes, advanced), Err(Error::Unsupported(_))),
+                matches!(
+                    program.validate(&mut data(), Options::default()),
+                    Err(Error::Unsupported(_))
+                ),
                 "{shapes} advanced={advanced}"
             );
         }
+    }
+    // sh:sparql is a SPARQL constraint whatever its type: without sh:select it is invalid.
+    let shapes = "<urn:S> sh:targetNode <urn:b>; sh:sparql [ a sh:JSConstraint ].";
+    for advanced in [false, true] {
+        assert!(matches!(program(shapes, advanced), Err(Error::Invalid(_))));
     }
 }
