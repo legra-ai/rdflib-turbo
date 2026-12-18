@@ -162,3 +162,66 @@ fn ignored_properties_without_closed_raise_closed_component_load_error() {
         other => panic!("expected ConstraintLoad, got {other:?}"),
     }
 }
+
+fn node_shape_with(predicate: &str, object: Term) -> (Dataset, Term) {
+    let shape = NamedNode::new("urn:node:shape").unwrap();
+    let data = Dataset::from_iter([Quad::new(
+        shape.clone(),
+        iri(SH, predicate),
+        object,
+        GraphName::DefaultGraph,
+    )]);
+    (data, shape.into())
+}
+
+#[test]
+fn property_only_components_on_node_shapes_raise_reference_load_errors() {
+    let other: Term = iri("urn:", "other").into();
+    let cases = [
+        ("minCount", typed("1", "integer"), "MinCount"),
+        ("maxCount", typed("1", "integer"), "MaxCount"),
+        ("uniqueLang", typed("true", "boolean"), "UniqueLang"),
+        ("lessThan", other.clone(), "LessThan"),
+        ("lessThanOrEquals", other, "LessThanOrEquals"),
+    ];
+    for (predicate, object, component) in cases {
+        let (data, shape) = node_shape_with(predicate, object);
+        match read(&data, &shape, false, Default::default()) {
+            Err(Error::ConstraintLoad { message, link }) => {
+                assert_eq!(
+                    message,
+                    format!(
+                        "{component}ConstraintComponent can only be present on a \
+                         PropertyShape, not a NodeShape."
+                    )
+                );
+                assert_eq!(
+                    link,
+                    format!("https://www.w3.org/TR/shacl/#{component}ConstraintComponent")
+                );
+            }
+            other => panic!("{predicate}: expected ConstraintLoad, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn qualified_value_shape_on_node_shape_is_ignored_like_the_reference() {
+    let shape = NamedNode::new("urn:node:shape").unwrap();
+    let data = Dataset::from_iter([
+        Quad::new(
+            shape.clone(),
+            iri(SH, "qualifiedValueShape"),
+            iri("urn:", "value"),
+            GraphName::DefaultGraph,
+        ),
+        Quad::new(
+            shape.clone(),
+            iri(SH, "qualifiedMinCount"),
+            Literal::new_simple_literal("not a count"),
+            GraphName::DefaultGraph,
+        ),
+    ]);
+    let declarations = read(&data, &shape.into(), false, Default::default()).unwrap();
+    assert!(declarations.is_empty(), "{declarations:?}");
+}
