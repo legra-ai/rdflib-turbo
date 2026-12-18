@@ -371,6 +371,14 @@ impl Dataset {
     }
 
     /// Adds a quad to the dataset.
+    /// Whether any quad is in a named graph, in logarithmic time: the GSPO
+    /// index orders the default graph before every named graph.
+    pub fn has_named_graph_quads(&self) -> bool {
+        self.gspo
+            .last()
+            .is_some_and(|key| !matches!(key.generalized_parts().3, InternedGraphName::DefaultGraph))
+    }
+
     pub fn insert<'a>(&mut self, quad: impl Into<QuadRef<'a>>) -> bool {
         let quad = self.encode_quad(quad.into());
         self.insert_encoded(quad)
