@@ -1345,6 +1345,31 @@ mod tests {
     }
 
     #[test]
+    fn now_is_one_instant_across_every_solution_of_an_evaluation() {
+        let data = Dataset::new();
+        let query = SparqlParser::new()
+            .parse_query(
+                "SELECT ?x ?n ?m { VALUES ?x { 1 2 3 } BIND(NOW() AS ?n) \
+                 { SELECT (NOW() AS ?m) {} } }",
+            )
+            .unwrap();
+        let Ok(QueryResults::Solutions(rows)) = QueryEvaluator::new().prepare(&query).execute(&data)
+        else {
+            panic!("SELECT yields solutions");
+        };
+        let mut instants = std::collections::BTreeSet::new();
+        let mut count = 0;
+        for row in rows {
+            let row = row.unwrap();
+            instants.insert(row.get("n").unwrap().to_string());
+            instants.insert(row.get("m").unwrap().to_string());
+            count += 1;
+        }
+        assert_eq!(count, 3);
+        assert_eq!(instants.len(), 1);
+    }
+
+    #[test]
     fn update_templates_use_initial_context_with_local_bind_overrides() {
         let data = Dataset::new();
         let literal = Literal::new_typed_literal("01", xsd::INTEGER);
