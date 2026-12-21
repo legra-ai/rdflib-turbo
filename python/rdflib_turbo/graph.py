@@ -23,6 +23,7 @@ from ._inference import GraphInference, _change_rows
 from ._namespaces import NamespaceBindings
 from ._native import NativeStore
 from ._operations import _encode, _term
+from ._output import DEFAULT_OUTPUT, InferenceOutput
 from ._ownership import GraphOwnership
 from ._parsing import JsonLdOptions
 from ._reads import (
@@ -573,6 +574,7 @@ class StoreDataset(
         axiomatic_triples=False,
         datatype_axioms=False,
         prior_error_messages=None,
+        output=DEFAULT_OUTPUT,
         conformance=_UNSET,
     ):
         """Infer atomically and explicitly materialize only newly added quads."""
@@ -591,6 +593,7 @@ class StoreDataset(
             _TERM_FACTORIES,
             options=(axiomatic_triples, datatype_axioms),
             prior_error_messages=prior_error_messages,
+            output=InferenceOutput(output),
         )
         reserved = False
         try:

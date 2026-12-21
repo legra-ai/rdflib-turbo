@@ -24,6 +24,8 @@ representative in its logical default graph. Staged output is visible to later
 rounds without double-counting triples already in that union. Direct RDFS
 literal publications and optional initialization axioms check the physical
 destination: facts present only in another context may still require output.
+This applies to generalized output only; ordinary output (ADR 0089) never
+repeats a fact the call already read.
 Derived facts enter their exact destination through the insertion journal, making
 them available to later rounds in the same union. No caller can observe these
 native writes before success; failure drops the journal and removes its changes.

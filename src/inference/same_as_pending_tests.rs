@@ -109,6 +109,10 @@ impl Graph for FirstProbeFails {
         panic!("pending storage probes do not execute queries")
     }
 
+    fn withdraw(&mut self, _: GeneralizedQuadRef<'_>) -> crate::Result<()> {
+        panic!("generalized output withdraws nothing")
+    }
+
     fn cleanup_blank_predicates(&mut self) -> Result<()> {
         panic!("immutable kernel fixture must not postprocess storage")
     }

@@ -22,6 +22,7 @@ mod outcome;
 mod pending;
 #[cfg(test)]
 mod pending_retirement_tests;
+mod publication;
 mod request;
 mod rules;
 mod same_as;

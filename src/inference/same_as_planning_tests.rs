@@ -45,6 +45,10 @@ impl<'data> Graph for Reads<'data> {
     ) -> Result<oxigraph::sparql::QueryTripleIter<'_, GeneralizedTriple>> {
         panic!("planner must use indexed reads")
     }
+    fn withdraw(&mut self, _: GeneralizedQuadRef<'_>) -> crate::Result<()> {
+        panic!("generalized output withdraws nothing")
+    }
+
     fn cleanup_blank_predicates(&mut self) -> Result<()> {
         panic!("immutable kernel fixture must not postprocess storage")
     }

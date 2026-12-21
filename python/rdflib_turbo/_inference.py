@@ -5,6 +5,7 @@ from rdflib.graph import Dataset as RDFLibDataset
 from rdflib.graph import Graph as RDFLibGraph
 
 from ._conformance import _UNSET, _require
+from ._output import DEFAULT_OUTPUT, InferenceOutput
 from ._reads import _TERM_FACTORIES
 from .store import Transaction
 
@@ -29,12 +30,15 @@ class GraphInference:
         axiomatic_triples=False,
         datatype_axioms=False,
         prior_error_messages=None,
+        output=DEFAULT_OUTPUT,
         conformance=_UNSET,
     ):
         """Infer in place, staging diagnostic namespaces with the RDF writes.
 
         A Graph reads its scope; a Dataset reads its union. A separate destination
         receives consequences without becoming a source for later rounds.
+        ``output`` is an ``InferenceOutput``: new RDF facts only, or generalized
+        output with literal subjects as the Python reference writes it.
         """
         backend = self.store.backend
         backend._last_inference = None
@@ -45,6 +49,7 @@ class GraphInference:
                 "axiomatic_triples": axiomatic_triples,
                 "datatype_axioms": datatype_axioms,
                 "prior_error_messages": prior_error_messages,
+                "output": InferenceOutput(output),
             }
             if isinstance(backend, Transaction):
                 outcome = self._infer_bound_scope(inference, *scope, **options)

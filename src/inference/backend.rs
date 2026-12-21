@@ -55,6 +55,8 @@ pub(super) trait Graph {
     }
     fn insert(&mut self, quad: GeneralizedQuad) -> Result<()>;
     fn cleanup_blank_predicates(&mut self) -> Result<()>;
+    /// Remove one statement this inference added to its destination.
+    fn withdraw(&mut self, quad: GeneralizedQuadRef<'_>) -> Result<()>;
 
     /// Direct reference publication checks the output scope, not the read union.
     fn contains_destination(&self, quad: GeneralizedQuadRef<'_>) -> Result<bool> {
@@ -70,6 +72,14 @@ pub(super) trait Graph {
 }
 
 impl<'data> Graph for GeneralizedTransaction<'data> {
+    fn withdraw(&mut self, quad: GeneralizedQuadRef<'_>) -> Result<()> {
+        self.remove(GeneralizedQuadRef {
+            graph_name: GraphNameRef::DefaultGraph,
+            ..quad
+        });
+        Ok(())
+    }
+
     fn cleanup_blank_predicates(&mut self) -> Result<()> {
         self.remove_where(|quad| {
             quad.predicate.is_blank_node() && quad.graph_name.is_default_graph()
@@ -133,6 +143,14 @@ impl<'owner, 'data> Graph for TransactionGraph<'owner, 'data> {
             )
             .has_match()
             .map_err(|error| Error::Runtime(error.to_string()))
+    }
+
+    fn withdraw(&mut self, quad: GeneralizedQuadRef<'_>) -> Result<()> {
+        self.transaction.remove_generalized(GeneralizedQuadRef {
+            graph_name: self.destination.as_ref(),
+            ..quad
+        });
+        Ok(())
     }
 
     fn cleanup_blank_predicates(&mut self) -> Result<()> {

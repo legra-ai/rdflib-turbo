@@ -48,6 +48,10 @@ impl<'owner, 'data> Graph for Fault<'owner, 'data> {
             .execute_inference_construct()?)
     }
 
+    fn withdraw(&mut self, _: GeneralizedQuadRef<'_>) -> crate::Result<()> {
+        panic!("generalized output withdraws nothing")
+    }
+
     fn cleanup_blank_predicates(&mut self) -> Result<()> {
         self.journal.cleanup_blank_predicates()
     }

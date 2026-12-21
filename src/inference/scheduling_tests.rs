@@ -49,6 +49,10 @@ impl Graph for Measured {
             .execute_inference_construct()?)
     }
 
+    fn withdraw(&mut self, _: GeneralizedQuadRef<'_>) -> crate::Result<()> {
+        panic!("generalized output withdraws nothing")
+    }
+
     fn cleanup_blank_predicates(&mut self) -> Result<()> {
         let mut transaction = self.data.transaction();
         transaction.remove_where(|quad| quad.predicate.is_blank_node());

@@ -46,6 +46,10 @@ impl<'owner, 'data> Graph for LateQueryError<'owner, 'data> {
         self.source.inference_heads(query)
     }
 
+    fn withdraw(&mut self, _: GeneralizedQuadRef<'_>) -> crate::Result<()> {
+        panic!("generalized output withdraws nothing")
+    }
+
     fn cleanup_blank_predicates(&mut self) -> Result<()> {
         panic!("immutable kernel fixture must not postprocess storage")
     }

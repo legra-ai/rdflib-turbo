@@ -261,6 +261,10 @@ impl super::backend::Graph for HeadFailure {
     fn insert(&mut self, _: GeneralizedQuad) -> crate::Result<()> {
         panic!("failed substitution must not publish")
     }
+    fn withdraw(&mut self, _: GeneralizedQuadRef<'_>) -> crate::Result<()> {
+        panic!("generalized output withdraws nothing")
+    }
+
     fn cleanup_blank_predicates(&mut self) -> crate::Result<()> {
         panic!("substitution must not perform OWL postprocessing")
     }

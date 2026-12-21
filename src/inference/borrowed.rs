@@ -163,6 +163,16 @@ impl<'source, G: GraphRead + ?Sized> Graph for BorrowedInference<'source, G> {
             .execute_inference_construct()?)
     }
 
+    fn withdraw(&mut self, quad: GeneralizedQuadRef<'_>) -> Result<()> {
+        let mut additions = self.delta.additions.transaction();
+        additions.remove(GeneralizedQuadRef {
+            graph_name: self.destination.as_ref(),
+            ..quad
+        });
+        additions.commit();
+        Ok(())
+    }
+
     fn cleanup_blank_predicates(&mut self) -> Result<()> {
         // Source rows remain immutable. Retain only actual full-Term removals;
         // errors abort staging rather than disappearing through the filter.

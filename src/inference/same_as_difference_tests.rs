@@ -58,6 +58,10 @@ impl<'data> Graph for ExistingHeads<'data> {
         panic!("equality composition uses indexed source reads")
     }
 
+    fn withdraw(&mut self, _: GeneralizedQuadRef<'_>) -> crate::Result<()> {
+        panic!("generalized output withdraws nothing")
+    }
+
     fn cleanup_blank_predicates(&mut self) -> Result<()> {
         panic!("immutable kernel fixture must not postprocess storage")
     }
