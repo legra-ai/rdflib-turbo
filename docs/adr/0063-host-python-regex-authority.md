@@ -1,4 +1,4 @@
-# ADR0063: Use the host interpreter's Core regex authority
+# ADR 0063: Use the host interpreter's Core regex authority
 
 Status: Accepted in source; installed artifact validation pending
 
