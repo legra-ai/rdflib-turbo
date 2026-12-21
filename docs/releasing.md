@@ -14,22 +14,21 @@ commit. `cargo version-info` runs the declared `scripts/sync_version.py` hook,
 updating the Python version and `uv.lock` with Cargo. Every test, build and
 publication checks out the exact revision returned by preparation.
 
-For prereleases, releasable changes advance the candidate number: Cargo
-`0.2.0-alpha.1` becomes `0.2.0-alpha.2`, Python `0.2.0a2`, tag `v0.2.0a2`.
-The intended version/channel and stable promotion are explicit manifest choices.
-Under the alpha policy below, every stable release is a patch.
+Cargo and Python declare the same stable version. Releasable changes advance the
+patch number: `0.2.12` becomes `0.2.13`, tag `v0.2.13`.
 Documentation, style and CI-only changes do not independently publish. Every
 unreleased commit header must satisfy the scoped Conventional Commit policy;
 historical release tags are not rewritten.
 
 ## Release policy
 
-This repository is in alpha. Every release is a patch release, features and
+Automated releases are always patch releases, features and
 breaking changes included: release planning and preparation both use
 `release-bump: patch`, which caps each releasable change at a patch, so
 releases publish automatically without a release-approval review. Keep
-breaking-change markers accurate. A minor or major release happens only when
-the owner explicitly calls for one; never request one.
+breaking-change markers accurate. Whether a minor or major release is
+needed is a manual decision the owner makes; automation and agents never make or
+request it.
 
 The pipeline builds source distributions and 25 CPython/platform wheels with `uv build`,
 tests installed artifacts, checks metadata and native behavior, and requires
