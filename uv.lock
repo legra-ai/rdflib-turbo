@@ -1149,7 +1149,7 @@ html = [
 
 [[package]]
 name = "rdflib-turbo"
-version = "0.2.14"
+version = "0.2.15"
 source = { editable = "." }
 dependencies = [
     { name = "rdflib" },
