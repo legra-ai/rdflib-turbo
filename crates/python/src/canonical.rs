@@ -6,7 +6,7 @@ use pyo3::basic::CompareOp;
 use pyo3::exceptions::PyValueError;
 use pyo3::{IntoPyObjectExt, prelude::*};
 use pyshacl_turbo_engine::oxigraph::{model::*, store::Store};
-use pyshacl_turbo_engine::{Error, IndexedShapesSource, Result};
+use pyshacl_turbo_engine::{Error, IndexedShapesSource, LogicalOrder, LogicalOrderBuilder, Result};
 
 use crate::shape_terms::{self, DecodedShapes};
 use crate::terms::Batch;
@@ -23,17 +23,21 @@ pub(crate) const BATCH_SIZE: usize = 256;
 #[pyclass(frozen)]
 pub(crate) struct ShapesInput {
     records: arena::Records,
+    // Part of the identity: it decides the text of default messages.
+    order: LogicalOrder,
     dataset: bool,
     hash: u64,
 }
 
 impl ShapesInput {
-    fn from_records(records: arena::Records, dataset: bool) -> Self {
+    fn from_records(records: arena::Records, order: LogicalOrder, dataset: bool) -> Self {
         let mut hash = DefaultHasher::new();
         records.hash(&mut hash);
+        order.hash(&mut hash);
         dataset.hash(&mut hash);
         Self {
             records,
+            order,
             dataset,
             hash: hash.finish(),
         }
@@ -58,7 +62,8 @@ impl ShapesInput {
         Ok(IndexedShapesSource::new(
             store.read_snapshot(),
             (!self.dataset).then_some(GraphName::DefaultGraph),
-        ))
+        )
+        .with_logical_order(self.order.clone()))
     }
 }
 
@@ -73,6 +78,7 @@ impl ShapesInput {
         named_graphs: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         let mut builder = arena::Builder::default();
+        let mut order = LogicalOrderBuilder::default();
         for batch in source.try_iter()? {
             let batch = batch?;
             if batch.get_item(0)?.len()? > 4 * BATCH_SIZE || batch.get_item(1)?.len()? > BATCH_SIZE
@@ -96,6 +102,7 @@ impl ShapesInput {
                         GraphNameRef::NamedNode(node) => builder.push_graph(node.into()),
                         GraphNameRef::BlankNode(node) => builder.push_graph(node.into()),
                     }
+                    order.observe(quad.subject, quad.predicate, quad.object);
                     builder.push_quad(quad);
                 }
                 builder.finish_batch();
@@ -127,7 +134,7 @@ impl ShapesInput {
                 .map_err(crate::error)?;
             }
         }
-        Ok(py.detach(|| Self::from_records(builder.finish(), dataset)))
+        Ok(py.detach(|| Self::from_records(builder.finish(), order.finish(), dataset)))
     }
 
     fn __hash__(&self) -> u64 {
@@ -148,7 +155,11 @@ impl ShapesInput {
             return Ok(py.NotImplemented());
         };
         let other = &*other;
-        let equal = || self.dataset == other.dataset && self.records == other.records;
+        let equal = || {
+            self.dataset == other.dataset
+                && self.order == other.order
+                && self.records == other.records
+        };
         match operation {
             CompareOp::Eq => py.detach(equal).into_py_any(py),
             CompareOp::Ne => py.detach(|| !equal()).into_py_any(py),

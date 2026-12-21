@@ -27,6 +27,7 @@ mod graph_views_tests;
 mod graph_write;
 #[cfg(feature = "shacl12-inference")]
 mod inference_rules;
+mod logical_order;
 mod python_values;
 #[cfg(feature = "shacl12-inference")]
 pub use inference_rules::InferenceRules;
@@ -61,6 +62,7 @@ pub use graph::{
 };
 pub use graph_read::GraphRead;
 pub use graph_views::{OverlayGraph, ScopedGraph, UnionGraph};
+pub use logical_order::{LogicalOrder, LogicalOrderBuilder};
 pub use ontology::{inoculate, inoculate_into};
 pub use oxigraph;
 pub use query_graph::QueryGraph;

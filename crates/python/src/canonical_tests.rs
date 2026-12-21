@@ -43,7 +43,8 @@ fn actual_lru_compares_complete_inputs_despite_forced_hash_collision() {
                 object: NamedNodeRef::new_unchecked(value).into(),
                 graph_name: GraphNameRef::DefaultGraph,
             });
-            let mut key = ShapesInput::from_records(builder.finish(), false);
+            let mut key =
+                ShapesInput::from_records(builder.finish(), LogicalOrder::default(), false);
             key.hash = 7;
             module.setattr(name, Py::new(py, key).unwrap()).unwrap();
         }
@@ -110,7 +111,7 @@ assert len(CompiledShapes.from_input(a, False, True, [], _policy=_REGEX_POLICY).
 ");
     let mut builder = arena::Builder::default();
     builder.push_graph(NamedNodeRef::new_unchecked("urn:empty").into());
-    let source = ShapesInput::from_records(builder.finish(), true)
+    let source = ShapesInput::from_records(builder.finish(), LogicalOrder::default(), true)
         .source()
         .unwrap();
     assert_eq!(source.matching_quads(None, None, None, None).count(), 0);
@@ -186,5 +187,20 @@ compile.cache_clear()
 del key
 gc.collect()
 assert original.shape_nodes() == ['<urn:S>']
+");
+}
+
+#[test]
+fn repeated_logical_values_are_ordered_in_the_key_but_other_rows_are_not() {
+    execute(c"iri = lambda value: (0, value, None, None)
+def key(predicate, rows):
+    records = [iri('urn:S'), iri('http://www.w3.org/ns/shacl#' + predicate), iri('urn:a'), iri('urn:b')]
+    return ShapesInput(iter([(records, [(0, 1, row, None) for row in rows])]))
+for predicate in ('not', 'and', 'or', 'xone'):
+    first, second = key(predicate, [2, 3]), key(predicate, [3, 2])
+    assert first != second and hash(first) != hash(second)
+    assert first == key(predicate, [2, 3, 2]) and hash(first) == hash(key(predicate, [2, 3, 2]))
+assert key('class', [2, 3]) == key('class', [3, 2])
+assert hash(key('class', [2, 3])) == hash(key('class', [3, 2]))
 ");
 }
