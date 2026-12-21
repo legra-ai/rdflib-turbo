@@ -1,4 +1,4 @@
-# ADR0058: Skip flat catalogue clauses with unchanged input predicates
+# ADR 0058: Skip flat catalogue clauses with unchanged input predicates
 
 Status: Accepted
 
