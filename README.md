@@ -54,8 +54,10 @@ and [the measured run](https://github.com/legra-ai/pyshacl-turbo/actions/runs/49
 [owlrl-turbo](https://github.com/legra-ai/owlrl-turbo#performance) infers
 RDFS/OWL-RL closures on this native dataset 8–34× faster than OWL-RL, and
 [pyshacl-turbo](https://github.com/legra-ai/pyshacl-turbo#performance) validates
-it 1.4–1.6× faster than pySHACL. The two sections below measure all three
-packages used together.
+it 5.2–90× faster than pySHACL on
+[five realistic Core shape sets](https://github.com/legra-ai/pyshacl-turbo/blob/main/benchmarks/realistic-validation.md), and 238–378× faster on
+SPARQL constraints (CPU time, rdflib-turbo 0.2.13 with pyshacl-turbo 0.10.31).
+The two sections below measure all three packages used together.
 
 ### Load, infer and validate
 
