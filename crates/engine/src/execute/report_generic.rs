@@ -65,7 +65,12 @@ impl CompiledShapes {
         };
         let message = match component {
             "NotConstraintComponent" => {
-                let shapes = self.shape_terms(&shape.node, "not", display)?;
+                let shapes = self
+                    .graph
+                    .logical_values(&shape.node, "not")?
+                    .iter()
+                    .map(|term| display.term(term, true))
+                    .collect::<Result<Vec<_>>>()?;
                 if shapes.len() == 1 {
                     format!("Node {} must not conform to shape {}", value()?, shapes[0])
                 } else {
@@ -82,7 +87,9 @@ impl CompiledShapes {
                     "OrConstraintComponent" => ("or", "one or more shapes in"),
                     _ => ("xone", "exactly one shape in"),
                 };
-                let lists = values(&self.graph, &shape.node, name)?
+                let lists = self
+                    .graph
+                    .logical_values(&shape.node, name)?
                     .iter()
                     .map(|head| {
                         Ok(self

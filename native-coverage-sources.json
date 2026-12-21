@@ -1,7 +1,7 @@
 {
   "crates/engine/src/lib.rs": {
-    "sha256": "16da974c29fb36592273251951d7db832b1b84d7e0b79b94bd93bf6ead4ed52a",
-    "reason": "Module declarations, re-exports, type aliases and derived errors only; no executable item. The current change declares the extensions module and its Extension error variant; the extension host interface and its evaluator hooks are measured in their own files. The production uniqueness evaluator and revision implementation remain measured. Executable-item and missing-source mapping checks remain enforced."
+    "sha256": "2fc9e3b3214eacf4663ef9072c3e127453f0c4a8a9ad275410a111b1aa74cfee",
+    "reason": "Module declarations, re-exports, type aliases and derived errors only; no executable item. The current change declares the logical_order module and re-exports its measured types; the extension host interface and its evaluator hooks are measured in their own files. The production uniqueness evaluator and revision implementation remain measured. Executable-item and missing-source mapping checks remain enforced."
   },
   "crates/engine/src/model.rs": {
     "sha256": "08eeb9bcd8d1d8de017b166f3d1e5578d6d6618afaab32ee2cf40f8bf0aa5e77",

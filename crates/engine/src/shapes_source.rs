@@ -5,7 +5,7 @@ use oxigraph::model::*;
 use oxigraph::store::{ReadSnapshot, Store};
 use std::sync::Arc;
 
-use crate::{Error, GraphRead, Result, ScopedGraph, UnionGraph};
+use crate::{Error, GraphRead, LogicalOrder, LogicalOrderBuilder, Result, ScopedGraph, UnionGraph};
 
 /// A compiled shapes source retaining its actual immutable storage version.
 ///
@@ -16,6 +16,7 @@ use crate::{Error, GraphRead, Result, ScopedGraph, UnionGraph};
 pub struct IndexedShapesSource {
     snapshot: Arc<ReadSnapshot>,
     scope: Option<GraphName>,
+    order: Arc<LogicalOrder>,
 }
 
 impl IndexedShapesSource {
@@ -24,6 +25,23 @@ impl IndexedShapesSource {
         Self {
             snapshot: Arc::new(snapshot),
             scope,
+            order: Arc::default(),
+        }
+    }
+
+    /// Attach the source order of repeated logical parameters.
+    ///
+    /// Without it, their values follow the storage's own iteration order.
+    pub fn with_logical_order(mut self, order: LogicalOrder) -> Self {
+        self.order = Arc::new(order);
+        self
+    }
+
+    /// One logical parameter's values, in source order where it is known.
+    pub(crate) fn logical_values(&self, shape: &Term, parameter: &str) -> Result<Vec<Term>> {
+        match self.order.get(shape, parameter) {
+            Some(terms) => Ok(terms.to_vec()),
+            None => crate::graph::values(self, shape, parameter),
         }
     }
 
@@ -66,14 +84,22 @@ impl IndexedShapesSource {
         let mut transaction = store
             .start_transaction()
             .map_err(|error| Error::Runtime(error.to_string()))?;
+        let mut order = LogicalOrderBuilder::default();
         for quad in parser.for_slice(text.as_bytes()) {
             let quad = quad.map_err(|error| Error::Invalid(format!("RDF parse error: {error}")))?;
             transaction.insert(&quad);
+            if scope.as_ref().is_none_or(|scope| *scope == quad.graph_name) {
+                order.observe(
+                    quad.subject.as_ref().into(),
+                    quad.predicate.as_ref().into(),
+                    quad.object.as_ref(),
+                );
+            }
         }
         transaction
             .commit()
             .map_err(|error| Error::Runtime(error.to_string()))?;
-        Ok(Self::new(store.read_snapshot(), scope))
+        Ok(Self::new(store.read_snapshot(), scope).with_logical_order(order.finish()))
     }
 }
 
