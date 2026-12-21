@@ -98,6 +98,10 @@ impl<'data> Graph for MeasuredGraph<'data> {
         self.explanations.borrow_mut().push(explanation);
         Ok(result?)
     }
+    fn withdraw(&mut self, _: GeneralizedQuadRef<'_>) -> crate::Result<()> {
+        panic!("generalized output withdraws nothing")
+    }
+
     fn cleanup_blank_predicates(&mut self) -> Result<()> {
         panic!("immutable kernel fixture must not postprocess storage")
     }

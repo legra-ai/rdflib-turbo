@@ -112,6 +112,7 @@ if TYPE_CHECKING:
     )
 
     from ._canonical import CanonicalizationBudgetExceeded, HashAlgorithm
+    from ._output import InferenceOutput
     from ._rdf12 import MAX_TRIPLE_TERM_DEPTH as MAX_TRIPLE_TERM_DEPTH
     from ._rdf12 import BaseDirection as BaseDirection
     from ._rdf12 import DirectionalLiteral as DirectionalLiteral
@@ -175,6 +176,7 @@ __all__ = [
     "Dataset",
     "HashAlgorithm",
     "Graph",
+    "InferenceOutput",
     "Store",
     "StoreDataset",
     "Transaction",
@@ -208,6 +210,10 @@ def __getattr__(name: str) -> object:
         from . import _canonical
 
         return getattr(_canonical, name)
+    if name == "InferenceOutput":
+        from . import _output
+
+        return _output.InferenceOutput
     if name in {"Store", "Transaction", "ValidationError"}:
         from . import store
 

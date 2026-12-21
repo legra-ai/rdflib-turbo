@@ -37,6 +37,14 @@ impl<'a> JournalGraph<'a> {
 }
 
 impl<'data> Graph for JournalGraph<'data> {
+    fn withdraw(&mut self, quad: GeneralizedQuadRef<'_>) -> Result<()> {
+        self.transaction.remove(GeneralizedQuadRef {
+            graph_name: self.destination.as_ref(),
+            ..quad
+        });
+        Ok(())
+    }
+
     fn cleanup_blank_predicates(&mut self) -> Result<()> {
         self.transaction
             .remove_where(|quad| quad.predicate.is_blank_node());

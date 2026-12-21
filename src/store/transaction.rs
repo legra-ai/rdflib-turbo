@@ -1,6 +1,7 @@
 //! Python transaction handle; its native transaction remains on the session owner.
 #[cfg(all(test, feature = "allocation-profiling"))]
 use crate::allocation_tests::trace;
+use crate::inference::InferenceOptions;
 use pyo3::prelude::*;
 use std::sync::Arc;
 
@@ -183,7 +184,8 @@ impl NativeTransaction {
         .map_err(error)
     }
 
-    #[pyo3(signature = (mode, destination=None, *, axiomatic_triples=false, datatype_axioms=false, prior_error_messages=None))]
+    #[pyo3(signature = (mode, destination=None, *, axiomatic_triples=false, datatype_axioms=false, prior_error_messages=None, output="generalized"))]
+    #[allow(clippy::too_many_arguments)]
     fn infer(
         &self,
         py: Python<'_>,
@@ -192,22 +194,24 @@ impl NativeTransaction {
         axiomatic_triples: bool,
         datatype_axioms: bool,
         prior_error_messages: Option<Vec<String>>,
+        output: &str,
     ) -> PyResult<crate::inference::InferenceOutcome> {
-        let (request, publisher) = match crate::inference::InferenceRequest::capture(
-            py,
-            prior_error_messages,
-            crate::inference::InferenceOptions {
-                axiomatic_triples,
-                datatype_axioms,
-                ..Default::default()
-            },
-        ) {
-            Ok(request) => request,
+        let options = match InferenceOptions::requested(axiomatic_triples, datatype_axioms, output)
+        {
+            Ok(options) => options,
             Err(failure) => {
                 py.detach(|| self.session.finish(false)).map_err(error)?;
-                return Err(failure);
+                return Err(error(failure));
             }
         };
+        let (request, publisher) =
+            match crate::inference::InferenceRequest::capture(py, prior_error_messages, options) {
+                Ok(request) => request,
+                Err(failure) => {
+                    py.detach(|| self.session.finish(false)).map_err(error)?;
+                    return Err(failure);
+                }
+            };
         let result = py.detach(|| {
             match self
                 .session
@@ -220,7 +224,8 @@ impl NativeTransaction {
         publisher.complete(py, result)
     }
 
-    #[pyo3(signature = (mode, graphs, *, axiomatic_triples=false, datatype_axioms=false, prior_error_messages=None))]
+    #[pyo3(signature = (mode, graphs, *, axiomatic_triples=false, datatype_axioms=false, prior_error_messages=None, output="generalized"))]
+    #[allow(clippy::too_many_arguments)]
     fn infer_graph(
         &self,
         py: Python<'_>,
@@ -229,25 +234,27 @@ impl NativeTransaction {
         axiomatic_triples: bool,
         datatype_axioms: bool,
         prior_error_messages: Option<Vec<String>>,
+        output: &str,
     ) -> PyResult<crate::inference::InferenceOutcome> {
         #[cfg(all(test, feature = "allocation-profiling"))]
         trace::mark("native_transaction_enter", 0, (0, 0));
         let (source_graph, destination_graph) = graphs;
-        let (request, publisher) = match crate::inference::InferenceRequest::capture(
-            py,
-            prior_error_messages,
-            crate::inference::InferenceOptions {
-                axiomatic_triples,
-                datatype_axioms,
-                ..Default::default()
-            },
-        ) {
-            Ok(request) => request,
+        let options = match InferenceOptions::requested(axiomatic_triples, datatype_axioms, output)
+        {
+            Ok(options) => options,
             Err(failure) => {
                 py.detach(|| self.session.finish(false)).map_err(error)?;
-                return Err(failure);
+                return Err(error(failure));
             }
         };
+        let (request, publisher) =
+            match crate::inference::InferenceRequest::capture(py, prior_error_messages, options) {
+                Ok(request) => request,
+                Err(failure) => {
+                    py.detach(|| self.session.finish(false)).map_err(error)?;
+                    return Err(failure);
+                }
+            };
         #[cfg(all(test, feature = "allocation-profiling"))]
         trace::mark("native_capture_done", 0, (0, 0));
         let result = py.detach(|| {

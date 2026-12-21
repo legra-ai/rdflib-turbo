@@ -7,6 +7,7 @@ from ._conformance import _UNSET, _require
 from ._inoculation import _native_ontology, _rule_preparation, _staged
 from ._native import NativeStore
 from ._operations import GraphOperations
+from ._output import DEFAULT_OUTPUT, InferenceOutput
 
 
 class ValidationError(ValueError):
@@ -57,12 +58,14 @@ class InferenceOperations(GraphOperations):
         axiomatic_triples=False,
         datatype_axioms=False,
         prior_error_messages=None,
+        output=DEFAULT_OUTPUT,
         conformance=_UNSET,
     ):
         """Expand the graph union; write new facts to destination (default graph if omitted).
 
         Execution errors abort the entire transaction, including preceding writes.
-        Existing statements retain their original contexts.
+        Existing statements retain their original contexts. ``output`` selects new
+        RDF facts only or generalized output (``InferenceOutput``).
         """
         self._last_inference = None
         try:
@@ -73,6 +76,7 @@ class InferenceOperations(GraphOperations):
                 axiomatic_triples=axiomatic_triples,
                 datatype_axioms=datatype_axioms,
                 prior_error_messages=prior_error_messages,
+                output=InferenceOutput(output),
             )
         except BaseException:
             if isinstance(self, Transaction):

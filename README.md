@@ -512,8 +512,18 @@ with Store() as store:
         assert tx.query("ASK { GRAPH <urn:inferred> { <urn:alice> a <urn:Parent> } }").askAnswer
 ```
 
-Inference reads the union of graph contexts and writes only new facts to the
-requested destination (the default graph when omitted). It sees pending updates;
+Inference reads the union of graph contexts and writes to the requested
+destination (the default graph when omitted). `output` selects what it writes:
+
+| `output` | The destination receives |
+| --- | --- |
+| `InferenceOutput.ORDINARY` | New RDF facts only: no literal subjects, and nothing the call already read |
+| `InferenceOutput.GENERALIZED` (default) | What Python owlrl writes: also generalized statements with a literal subject, such as `"lit" owl:sameAs "lit"`, which are not valid RDF, and, for `rdfs` and optional axioms, asserted statements repeated in a separate destination |
+
+Both derive the same ordinary conclusions. Use `ORDINARY` when the result is
+stored, serialized or exchanged as RDF. See
+[ADR 0089](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0089-select-inference-output.md).
+Inference sees pending updates;
 errors abort the entire transaction. Standalone store.infer(...) is atomic.
 See the [direct inference contract](docs/adr/0008-direct-transaction-inference.md).
 Dataset, Store and Transaction also accept `axiomatic_triples=True` and
@@ -675,7 +685,7 @@ native operation. Other literal datatypes and nested RDF triple terms are opaque
 `owl:real` and `owl:rational` are excluded from this OWL-RL numeric selection.
 
 Equality/difference and membership consequences remain generalized triples with
-literal subjects. An asserted incompatible numeric type emits the existing
+literal subjects, so `InferenceOutput.ORDINARY` writes none of them. An asserted incompatible numeric type emits the existing
 atomic diagnostic RDF and `last_inference.error_messages`, with the
 `numeric/dt-not-type` identifier. Missing membership is never negative evidence.
 Graph scope, Dataset union, named destinations and transaction rollback use the

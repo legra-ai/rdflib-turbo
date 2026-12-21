@@ -131,6 +131,10 @@ impl<'owner, 'data> Graph for Storage<'owner, 'data> {
     ) -> Result<oxigraph::sparql::QueryTripleIter<'_, GeneralizedTriple>> {
         panic!("indexed kernels must not evaluate queries")
     }
+    fn withdraw(&mut self, _: GeneralizedQuadRef<'_>) -> crate::Result<()> {
+        panic!("generalized output withdraws nothing")
+    }
+
     fn cleanup_blank_predicates(&mut self) -> Result<()> {
         panic!("immutable kernel fixture must not postprocess storage")
     }

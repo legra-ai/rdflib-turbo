@@ -30,6 +30,10 @@ impl<'owner, 'data> Graph for AfterRemoval<'owner, 'data> {
     fn insert(&mut self, quad: GeneralizedQuad) -> Result<()> {
         Graph::insert(self.transaction, quad)
     }
+    fn withdraw(&mut self, _: GeneralizedQuadRef<'_>) -> crate::Result<()> {
+        panic!("generalized output withdraws nothing")
+    }
+
     fn cleanup_blank_predicates(&mut self) -> Result<()> {
         assert!(
             self.transaction.inserted().next().is_some(),

@@ -16,11 +16,13 @@ use super::{
     changes, context_read, fork, import, input_terms, output, pattern, prepared_changes, quad_read,
     read_input, term_output, union_read,
 };
+use crate::inference::InferenceOptions;
 use crate::{error, format};
 
 #[pymethods]
 impl NativeStore {
-    #[pyo3(signature = (mode, graphs, factories, *, options=(false, false), prior_error_messages=None))]
+    #[pyo3(signature = (mode, graphs, factories, *, options=(false, false), prior_error_messages=None, output="generalized"))]
+    #[allow(clippy::too_many_arguments)]
     fn _prepare_inference_changes(
         &self,
         py: Python<'_>,
@@ -29,13 +31,14 @@ impl NativeStore {
         factories: Py<term_output::NativeTermFactories>,
         options: (bool, bool),
         prior_error_messages: Option<Vec<String>>,
+        output: &str,
     ) -> PyResult<prepared_changes::NativePreparedInferenceChanges> {
         self.prepare_inference_changes_for(
             py,
             mode,
             graphs,
             factories,
-            options,
+            InferenceOptions::requested(options.0, options.1, output).map_err(error)?,
             prior_error_messages,
         )
     }
@@ -273,7 +276,8 @@ impl NativeStore {
         .map_err(error)
     }
 
-    #[pyo3(signature = (mode, destination=None, *, axiomatic_triples=false, datatype_axioms=false, prior_error_messages=None))]
+    #[pyo3(signature = (mode, destination=None, *, axiomatic_triples=false, datatype_axioms=false, prior_error_messages=None, output="generalized"))]
+    #[allow(clippy::too_many_arguments)]
     fn infer(
         &self,
         py: Python<'_>,
@@ -282,18 +286,20 @@ impl NativeStore {
         axiomatic_triples: bool,
         datatype_axioms: bool,
         prior_error_messages: Option<Vec<String>>,
+        output: &str,
     ) -> PyResult<crate::inference::InferenceOutcome> {
         self.infer_inline(
             py,
             mode,
             destination,
-            axiomatic_triples,
-            datatype_axioms,
+            InferenceOptions::requested(axiomatic_triples, datatype_axioms, output)
+                .map_err(error)?,
             prior_error_messages,
         )
     }
 
-    #[pyo3(signature = (mode, graphs, *, axiomatic_triples=false, datatype_axioms=false, prior_error_messages=None))]
+    #[pyo3(signature = (mode, graphs, *, axiomatic_triples=false, datatype_axioms=false, prior_error_messages=None, output="generalized"))]
+    #[allow(clippy::too_many_arguments)]
     fn infer_graph(
         &self,
         py: Python<'_>,
@@ -302,13 +308,14 @@ impl NativeStore {
         axiomatic_triples: bool,
         datatype_axioms: bool,
         prior_error_messages: Option<Vec<String>>,
+        output: &str,
     ) -> PyResult<crate::inference::InferenceOutcome> {
         self.infer_graph_inline(
             py,
             mode,
             graphs,
-            axiomatic_triples,
-            datatype_axioms,
+            InferenceOptions::requested(axiomatic_triples, datatype_axioms, output)
+                .map_err(error)?,
             prior_error_messages,
         )
     }

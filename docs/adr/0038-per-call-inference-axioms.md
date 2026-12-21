@@ -22,7 +22,8 @@ representative without retaining a predicate-sized deduplication set. Memory
 storage iteration order is not assumed to be sorted.
 
 Explicit optional axioms belong to the destination even when an identical SPO
-already exists in another source context. Named Dataset inference therefore
+already exists in another source context, when generalized output is selected
+(ADR 0089). Named Dataset inference therefore
 streams these initializer facts into the actual destination journal after
 successful reasoning, in addition to the union journal's new entailments.
 Delta results contain exactly the new destination quads. No original source
