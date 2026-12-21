@@ -469,6 +469,7 @@ Intentional differences from RDFLib:
 
 | Behaviour | RDFLib 7.6 | rdflib-turbo |
 | --- | --- | --- |
+| Lexical forms of parsed typed literals | Normalized by default: `"2020-04-22T17:56:44Z"^^xsd:dateTime` becomes `"2020-04-22T17:56:44+00:00"` | Kept as written in the document, including when read back, queried and serialized. Two spellings of one value are two RDF terms, so compare values (`literal.value`, SPARQL `=`) rather than terms when matching against graphs parsed by plain RDFLib |
 | `Graph.isomorphic(other)` | Heuristic: compares sizes and ground triples only, so it can return `True` for graphs that differ in blank-node structure | Exact, the same answer as `rdflib.compare.isomorphic` |
 | Canonical blank-node labels (`to_canonical_graph`, `graph_diff`) | `cb<hash>` from RGDA1 | RDFC-1.0 `c14n0`, `c14n1`, ...; equally deterministic, not equal to RDFLib's labels; `stats` holds only `triple_count` |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
@@ -582,8 +583,11 @@ shapes and native data inputs. Default compilation retains pySHACL behavior;
 
 This shared companion path accepts Dataset, Graph, Store and Transaction owners.
 Graph views retain their selected physical scope; Dataset validation reads its
-union. StoreDataset is the same class as Dataset. Converting native facades through
-Dataset.from_rdflib is explicitly rejected to prevent copying input.
+union. StoreDataset is the same class as Dataset. `Dataset.from_rdflib(graph)`
+copies RDFLib and native inputs alike, so it also accepts what `rdflib.Graph()`
+builds under the import alias. The result is independent of its input; a Graph
+of either kind fills the default graph. Use the native object itself, not a copy,
+when no second owner is needed.
 
 The canonical-facade integration requires coordinated provider and companion
 artifacts with matching runtime and engine identities; installed-wheel acceptance

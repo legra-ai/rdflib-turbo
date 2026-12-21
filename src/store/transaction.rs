@@ -57,9 +57,15 @@ impl NativeTransaction {
         .map_err(error)
     }
 
-    #[pyo3(signature = (graph=None))]
-    fn fork_graph(&self, py: Python<'_>, graph: Option<String>) -> PyResult<super::NativeStore> {
-        py.detach(|| self.session.execute(Operation::ForkGraph(graph)))
+    #[pyo3(signature = (graph=None, *, into_default=false))]
+    fn fork_graph(
+        &self,
+        py: Python<'_>,
+        graph: Option<String>,
+        into_default: bool,
+    ) -> PyResult<super::NativeStore> {
+        let placement = super::fork::Placement::from_flag(into_default);
+        py.detach(|| self.session.execute(Operation::ForkGraph(graph, placement)))
             .map(|reply| super::NativeStore::from_copy_reply(reply, self.session.policy()))
             .map_err(error)
     }

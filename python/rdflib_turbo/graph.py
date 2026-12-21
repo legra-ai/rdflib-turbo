@@ -508,9 +508,13 @@ class StoreDataset(
 
     @classmethod
     def from_rdflib(cls, graph, *, conformance="current"):
-        """Explicitly copy reference RDF terms and graph domains into one native Store."""
+        """Explicitly copy RDF terms and graph domains into one independent native Store.
+
+        A native input is copied like ``copy()``, without Python RDF transport. A
+        Graph of either kind fills the default graph of the returned Dataset.
+        """
         if getattr(graph, "_turbo_native_graph", False):
-            raise NotImplementedError("Use copy() for native Graph or Dataset inputs")
+            return cls._from_native_graph(graph, conformance)
         if not isinstance(graph, RDFLibGraph):
             raise TypeError("Expected an RDFLib Graph or Dataset")
         dataset = isinstance(graph, RDFLibDataset)
@@ -544,6 +548,22 @@ class StoreDataset(
             default_union=graph.default_union if dataset else False,
             default_graph_base=graph.default_graph.base if dataset else graph.base,
         )
+
+    @classmethod
+    def _from_native_graph(cls, graph, conformance):
+        """Fork a native scope, placing an ordinary Graph's rows in the default graph."""
+        _require(graph.store.backend._native, conformance)
+        if isinstance(graph, RDFLibDataset):
+            return cls._from_store(
+                graph.copy().store,
+                default_union=graph.default_union,
+                default_graph_base=graph.default_graph.base,
+            )
+        native = graph.store.backend._native.fork_graph(
+            graph.store._graph(graph), into_default=True
+        )
+        store = RDFLibStore(Store._from_native(native), namespaces=graph.store._namespaces)
+        return cls._from_store(store, default_graph_base=graph.base)
 
     def infer_delta(
         self,

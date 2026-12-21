@@ -58,19 +58,51 @@ impl NativeStore {
     }
 }
 
-pub(super) fn fork(source: &Transaction<'_>, graph: Option<String>) -> Result<Store> {
+/// Where a copied graph's statements are placed in the independent owner.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Placement {
+    /// Every statement keeps its physical graph name.
+    Retained,
+    /// Statements become default-graph statements; the selected name is dropped.
+    DefaultGraph,
+}
+
+impl Placement {
+    pub(super) const fn from_flag(into_default: bool) -> Self {
+        if into_default {
+            Self::DefaultGraph
+        } else {
+            Self::Retained
+        }
+    }
+}
+
+pub(super) fn fork(
+    source: &Transaction<'_>,
+    graph: Option<String>,
+    placement: Placement,
+) -> Result<Store> {
     let graph = graph.as_deref().map(pattern::graph).transpose()?;
-    copy_graph(source, graph)
+    copy_graph(source, graph, placement)
 }
 
 pub(super) fn copy_graph(
     source: &(impl GraphRead + ?Sized),
     graph: Option<GraphName>,
+    placement: Placement,
 ) -> Result<Store> {
     let copied = Store::new().map_err(runtime)?;
     let mut output = copied.start_transaction().map_err(runtime)?;
     for quad in source.matching_quads(None, None, None, graph.as_ref().map(GraphName::as_ref)) {
-        output.insert_generalized(&quad?);
+        let mut quad = quad?;
+        if placement == Placement::DefaultGraph {
+            quad.graph_name = GraphName::DefaultGraph;
+        }
+        output.insert_generalized(&quad);
+    }
+    if placement == Placement::DefaultGraph {
+        output.commit().map_err(runtime)?;
+        return Ok(copied);
     }
     match graph {
         None => {
