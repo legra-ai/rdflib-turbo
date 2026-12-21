@@ -1188,7 +1188,7 @@ packaging = [
 [package.metadata]
 requires-dist = [
     { name = "owlrl", marker = "extra == 'test'", specifier = "==7.6.2" },
-    { name = "owlrl-turbo", marker = "extra == 'test'", specifier = ">=0.2.0a14,<0.3" },
+    { name = "owlrl-turbo", marker = "extra == 'test'", specifier = ">=0.2.1,<0.3" },
     { name = "packaging", marker = "extra == 'test'", specifier = ">=26.3" },
     { name = "pyshacl-turbo", marker = "extra == 'test'", editable = "../pyshacl-turbo" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8,<10" },
@@ -1201,7 +1201,7 @@ provides-extras = ["test"]
 [package.metadata.requires-dev]
 coverage = [
     { name = "owlrl", specifier = "==7.6.2" },
-    { name = "owlrl-turbo", specifier = ">=0.2.0a14,<0.3" },
+    { name = "owlrl-turbo", specifier = ">=0.2.1,<0.3" },
     { name = "pyshacl", specifier = "==0.40.2" },
     { name = "pyshacl-turbo", extras = ["test"], editable = "../pyshacl-turbo" },
     { name = "pytest", specifier = "==9.2.0" },
