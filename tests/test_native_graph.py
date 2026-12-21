@@ -262,8 +262,7 @@ def test_constructor_boundaries_and_explicit_native_conversion():
         with pytest.raises(TypeError, match="native"):
             factory(store="unsupported-storage")
         source = factory(store="Memory")
-        with pytest.raises(NotImplementedError, match="Use copy"):
-            rdflib_turbo.Dataset.from_rdflib(source)
+        assert len(rdflib_turbo.Dataset.from_rdflib(source)) == 0
     backend = rdflib_turbo.Store()
     dataset = rdflib_turbo.StoreDataset(store=backend)
     dataset.graph(EX.named).add((EX.s, EX.p, Literal("shared")))

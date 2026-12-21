@@ -58,3 +58,16 @@ work. This consolidation alone establishes neither full drop-in parity nor a
 performance improvement. Verification requires original source archives and
 installed wheels of all three facades, complete payload and engine identities,
 and exact original-pipeline observations before performance measurement.
+
+## Native inputs to the explicit import
+
+`Dataset.from_rdflib` accepts native Graph and Dataset inputs. The import alias
+(ADR 0081) makes `rdflib.Graph()` native, so refusing native inputs refused the
+documented way to convert an RDFLib graph. The caller asks for a separate owner,
+so the input is forked natively as by `copy()`: one consistent snapshot, or the
+pending view of an active transaction, with exact terms and no Python term
+transport. A Dataset keeps its graph names, empty graphs, namespaces and
+settings. A Graph fills the default graph of the result, whatever its own
+identifier, as an ordinary RDFLib Graph does. An explicit conformance request
+must match the input's immutable policy. Inference and validation still borrow
+native inputs directly and never call this conversion for them.

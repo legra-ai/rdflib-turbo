@@ -51,7 +51,7 @@ pub(super) enum Operation {
         graph: String,
     },
     Graphs,
-    ForkGraph(Option<String>),
+    ForkGraph(Option<String>, super::fork::Placement),
     ContainsGraph(TermTuple),
     GraphLen(Option<TermTuple>),
     Graph(String, bool),
@@ -126,7 +126,7 @@ impl Operation {
             | Self::Count(_)
             | Self::QueryGraph(..)
             | Self::Graphs
-            | Self::ForkGraph(_)
+            | Self::ForkGraph(..)
             | Self::ContainsGraph(_)
             | Self::GraphLen(_)
             | Self::Len
@@ -242,7 +242,9 @@ impl Operation {
                     .map(Reply::Text)
                     .map_err(runtime)
             }
-            Self::ForkGraph(graph) => super::fork::fork(transaction, graph).map(Reply::Store),
+            Self::ForkGraph(graph, placement) => {
+                super::fork::fork(transaction, graph, placement).map(Reply::Store)
+            }
             Self::Graphs => {
                 let graphs = transaction
                     .named_graphs()

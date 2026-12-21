@@ -79,13 +79,13 @@ def test_dataset_import_plain_graph_maps_only_its_rows_into_logical_default(monk
     assert dict(native.namespaces()) == dict(source.namespaces())
 
 
-def test_explicit_reference_import_rejects_native_owner_before_any_transport(monkeypatch):
+def test_explicit_import_copies_a_native_owner_without_python_transport(monkeypatch):
     source = StoreDataset()
 
     def no_transport(*args, **kwargs):
-        raise AssertionError("Existing native Dataset must not be reimported")
+        raise AssertionError("Existing native Dataset must not use Python transport")
 
     monkeypatch.setattr(source, "serialize", no_transport)
     monkeypatch.setattr(source, "quads", no_transport)
-    with pytest.raises(NotImplementedError):
-        StoreDataset.from_rdflib(source)
+    copied = StoreDataset.from_rdflib(source)
+    assert copied.store.backend is not source.store.backend

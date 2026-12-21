@@ -212,13 +212,21 @@ impl NativeStore {
         self.policy().map_err(error)?.require(conformance)
     }
 
-    #[pyo3(signature = (graph=None))]
-    pub(super) fn fork_graph(&self, py: Python<'_>, graph: Option<String>) -> PyResult<Self> {
+    #[pyo3(signature = (graph=None, *, into_default=false))]
+    pub(super) fn fork_graph(
+        &self,
+        py: Python<'_>,
+        graph: Option<String>,
+        into_default: bool,
+    ) -> PyResult<Self> {
         py.detach(|| {
             let graph = graph.as_deref().map(pattern::graph).transpose()?;
             let store = self.snapshot()?;
-            let copied =
-                fork::copy_graph(&shacl_read::CommittedGraph(store.read_snapshot()), graph)?;
+            let copied = fork::copy_graph(
+                &shacl_read::CommittedGraph(store.read_snapshot()),
+                graph,
+                fork::Placement::from_flag(into_default),
+            )?;
             Ok(Self::from_store_with_policy(copied, self.policy()?))
         })
         .map_err(error)

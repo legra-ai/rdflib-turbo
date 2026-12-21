@@ -16,7 +16,7 @@ fn explicit_copy_preserves_generalized_input_roles() {
         GraphName::DefaultGraph,
     );
     transaction.insert_generalized(&row);
-    let copied = super::fork(&transaction, None).unwrap();
+    let copied = super::fork(&transaction, None, super::Placement::Retained).unwrap();
     let rows = copied
         .generalized_quads_for_pattern(None, None, None, None)
         .collect::<Result<Vec<_>, _>>()
@@ -46,7 +46,7 @@ fn committed_copy_does_not_reserve_a_second_writer_or_read_pending_rows() {
                 base: None,
             })
             .unwrap();
-        let copied = owner.fork_graph(py, None).unwrap();
+        let copied = owner.fork_graph(py, None, false).unwrap();
         let copied = copied.snapshot().unwrap();
         assert_eq!(copied.len().unwrap(), 1);
         assert!(copied.contains(&existing).unwrap());
@@ -68,7 +68,7 @@ fn copied_native_owner_preserves_empty_contexts_exact_terms_and_pending_rows() {
     );
     source.insert(&quad);
     source.insert_named_graph(&empty);
-    let copied = super::fork(&source, None).unwrap();
+    let copied = super::fork(&source, None, super::Placement::Retained).unwrap();
     drop(source);
     assert!(original.is_empty().unwrap());
     assert!(copied.contains(&quad).unwrap());
@@ -93,6 +93,7 @@ fn scoped_copy_excludes_unrelated_contexts_and_keeps_an_empty_selected_graph() {
     let selected = super::fork(
         &source,
         Some("{\"type\":\"uri\",\"value\":\"urn:empty\"}".into()),
+        super::Placement::Retained,
     )
     .unwrap();
     assert!(selected.is_empty().unwrap());
@@ -113,13 +114,20 @@ fn failed_copy_on_transaction_worker_aborts_pending_source_writes() {
         .unwrap();
     assert!(
         session
-            .execute(Operation::ForkGraph(Some("not-json".into())))
+            .execute(Operation::ForkGraph(
+                Some("not-json".into()),
+                super::Placement::Retained
+            ))
             .is_err()
     );
     assert!(session.finish(true).is_err());
     assert!(store.is_empty().unwrap());
     assert!(matches!(
-        Session::execute_inline(control, Operation::ForkGraph(None)).unwrap(),
+        Session::execute_inline(
+            control,
+            Operation::ForkGraph(None, super::Placement::Retained)
+        )
+        .unwrap(),
         Reply::Store(_)
     ));
 }
@@ -158,7 +166,10 @@ fn copying_pending_quads_keeps_prepared_validation_acceptable() {
         panic!("Expected prepared report")
     };
     let (_, revision) = *report;
-    let Reply::Store(copied) = session.execute(Operation::ForkGraph(None)).unwrap() else {
+    let Reply::Store(copied) = session
+        .execute(Operation::ForkGraph(None, super::Placement::Retained))
+        .unwrap()
+    else {
         panic!("Expected independent copied store")
     };
     assert_eq!(copied.len().unwrap(), 1);
@@ -167,4 +178,33 @@ fn copying_pending_quads_keeps_prepared_validation_acceptable() {
     session.finish(true).unwrap();
     assert_eq!(store.len().unwrap(), 1);
     assert_eq!(copied.len().unwrap(), 1);
+}
+
+#[test]
+fn default_placement_drops_only_the_selected_graph_name() {
+    let original = Store::new().unwrap();
+    let mut source = original.start_transaction().unwrap();
+    let graph = NamedNode::new("urn:graph").unwrap();
+    let quad = |graph: GraphName| {
+        GeneralizedQuad::new(
+            Literal::new_simple_literal("literal subject"),
+            NamedNode::new("urn:p").unwrap(),
+            Literal::new_simple_literal("value"),
+            graph,
+        )
+    };
+    source.insert_generalized(&quad(graph.into()));
+    source.insert_generalized(&quad(BlankNode::new("outside").unwrap().into()));
+    let copied = super::fork(
+        &source,
+        Some("{\"type\":\"uri\",\"value\":\"urn:graph\"}".into()),
+        super::Placement::from_flag(true),
+    )
+    .unwrap();
+    let rows = copied
+        .generalized_quads_for_pattern(None, None, None, None)
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(rows, vec![quad(GraphName::DefaultGraph)]);
+    assert_eq!(copied.named_graphs().count(), 0);
 }
