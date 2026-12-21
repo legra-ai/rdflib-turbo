@@ -225,7 +225,7 @@ for all samples, source identities, dependency locks and other dataset sizes.
 [Read the documentation](https://legra-ai.github.io/rdflib-turbo/): performance,
 getting started, compatibility, graph APIs, persistence and architecture decisions.
 
-Functional alpha of a native RDF dataset runtime for Python, built on Oxigraph
+Native RDF dataset runtime for Python, built on Oxigraph
 and exact-term compatibility work extracted from pyshacl-turbo.
 
 Companion turbo project documentation:
@@ -246,7 +246,7 @@ for row in data.query('SELECT ?name WHERE { <urn:alice> <urn:name> ?name }'):
 print(data.serialize(format="nquads"))
 ```
 
-The alpha provides native parsing and serialization, SELECT/ASK/CONSTRUCT/DESCRIBE,
+The runtime provides native parsing and serialization, SELECT/ASK/CONSTRUCT/DESCRIBE,
 exact literal spellings and datatype identity, named graphs, independent copies,
 and explicit RDFLib conversion. Query results are RDFLib Result objects; returned
 terms are Python RDFLib objects. Native operations release Python's GIL. A lock
@@ -631,7 +631,7 @@ SHACL pipelines against the reference packages. With all three repositories as
 siblings, run `make benchmark-companions`. It uses pinned published wheels and
 separate timing and peak RSS workers; it does not use local editable builds.
 
-Use `make dev` and `make check`. The initial alpha is published only by the
+Use `make dev` and `make check`. Releases are published only by the
 verified GitHub Actions workflow; see [release instructions](docs/releasing.md).
 
 ```sh
