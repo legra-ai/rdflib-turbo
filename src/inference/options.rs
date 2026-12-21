@@ -52,8 +52,11 @@ impl InferenceOptions {
 
     /// pySHACL 0.40.2 pre-inference: `CustomRDFSSemantics` for `rdfs`, without axioms.
     pub(crate) fn pyshacl_pre_inference() -> Self {
+        // pySHACL validates its reference closure, generalized statements included,
+        // whatever the public default output becomes.
         Self {
             rdfs_literal_rules: RdfsLiteralRules::Omitted,
+            output: InferenceOutput::Generalized,
             ..Self::default()
         }
     }
@@ -241,6 +244,14 @@ mod tests {
     use super::*;
     use crate::graph::XSD;
     use oxrdf::GeneralizedDataset;
+
+    #[test]
+    fn pyshacl_pre_inference_publishes_the_generalized_closure() {
+        assert_eq!(
+            InferenceOptions::pyshacl_pre_inference().output,
+            InferenceOutput::Generalized
+        );
+    }
 
     #[test]
     fn pyshacl_pre_inference_omits_the_rdfs_literal_identity_rules() {
