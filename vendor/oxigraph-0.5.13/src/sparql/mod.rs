@@ -4,7 +4,7 @@
 
 mod algebra;
 mod leased;
-pub use leased::LeasedInferenceTriple;
+pub use leased::{LeasedInferenceTerm, LeasedInferenceTriple};
 mod dataset;
 mod error;
 #[cfg(feature = "http-client")]

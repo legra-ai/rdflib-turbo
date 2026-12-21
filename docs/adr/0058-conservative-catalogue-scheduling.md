@@ -1,6 +1,7 @@
 # ADR0058: Skip flat catalogue clauses with unchanged input predicates
 
-Status: Accepted
+Status: Accepted; amended by ADR 0090, which derives flat clauses from the
+previous round's additions. Clauses over virtual relations keep this schedule.
 
 The fixed-point scheduler reevaluated every catalogue query every round, even
 when none of its positive body relations changed. Keep prepared query metadata

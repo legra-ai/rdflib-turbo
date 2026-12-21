@@ -133,6 +133,10 @@ impl<'g, G: Graph> Graph for Publication<'g, G> {
     fn contains(&self, quad: GeneralizedQuadRef<'_>) -> Result<bool> {
         self.graph.contains(quad)
     }
+
+    fn reads(&self, quad: GeneralizedQuadRef<'_>) -> Result<bool> {
+        self.graph.reads(quad)
+    }
 }
 
 #[cfg(test)]

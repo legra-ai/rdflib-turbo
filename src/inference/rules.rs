@@ -36,6 +36,9 @@ pub(super) const OWL_RULES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Leading clauses of [`OWL_RULES`] that later rounds derive from additions only.
+pub(super) const EQUALITY_CLAUSES: usize = 2;
+
 /// The pinned original's derived-head policy is separate from stored data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum HeadDisposition {

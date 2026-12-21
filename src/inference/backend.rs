@@ -63,6 +63,14 @@ pub(super) trait Graph {
         self.contains(quad)
     }
 
+    /// Whether rules read this statement; a separate destination is write-only.
+    fn reads(&self, quad: GeneralizedQuadRef<'_>) -> Result<bool> {
+        self.quads(Some(quad.subject), Some(quad.predicate), Some(quad.object))
+            .next()
+            .transpose()
+            .map(|quad| quad.is_some())
+    }
+
     fn contains(&self, quad: GeneralizedQuadRef<'_>) -> Result<bool> {
         self.quads(Some(quad.subject), Some(quad.predicate), Some(quad.object))
             .next()
@@ -134,15 +142,23 @@ pub(crate) struct TransactionGraph<'a, 'store> {
 
 impl<'owner, 'data> Graph for TransactionGraph<'owner, 'data> {
     fn contains(&self, quad: GeneralizedQuadRef<'_>) -> Result<bool> {
+        // Asserted statements usually sit in the default graph and derived ones in
+        // the destination, so most candidates resolve in one or two exact probes.
         self.transaction
-            .generalized_quads_for_pattern(
-                Some(quad.subject),
-                Some(quad.predicate),
-                Some(quad.object),
-                None,
+            .contains_generalized_in_any_graph(
+                GeneralizedTripleRef {
+                    subject: quad.subject,
+                    predicate: quad.predicate,
+                    object: quad.object,
+                },
+                &[GraphNameRef::DefaultGraph, self.destination.as_ref()],
             )
-            .has_match()
             .map_err(|error| Error::Runtime(error.to_string()))
+    }
+
+    /// Rules read the union of all graphs, including the destination.
+    fn reads(&self, quad: GeneralizedQuadRef<'_>) -> Result<bool> {
+        self.contains(quad)
     }
 
     fn withdraw(&mut self, quad: GeneralizedQuadRef<'_>) -> Result<()> {

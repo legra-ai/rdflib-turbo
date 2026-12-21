@@ -72,7 +72,7 @@ fn iri(value: &str) -> NamedNode {
 }
 
 #[test]
-fn stable_schema_clauses_are_not_reevaluated_for_unrelated_publications() {
+fn flat_clauses_evaluate_complete_queries_only_in_the_first_round() {
     let mut measured = Measured::default();
     let subproperty = NamedNode::new("http://www.w3.org/2000/01/rdf-schema#subPropertyOf").unwrap();
     for (subject, predicate, object) in [
@@ -88,15 +88,12 @@ fn stable_schema_clauses_are_not_reevaluated_for_unrelated_publications() {
     assert!(measured.data.contains(
         GeneralizedQuad::new(iri("s"), iri("r"), iri("o"), GraphName::DefaultGraph).as_ref()
     ));
-    let rounds = measured.rounds.get();
-    assert!(rounds > 1, "fixture must publish more than one round");
-    // One initialization query plus all twelve clauses in each round was the
-    // former behavior. Require actual skipped work; type/schema predicates can
-    // legitimately change together, so a fixed per-round saving is unsound.
-    let budget = 12 * rounds;
+    // Only the first round evaluates complete queries, at most one initialization
+    // query plus one per clause. Later rounds join what the previous one added.
+    assert_eq!(measured.rounds.get(), 1);
     assert!(
-        measured.queries.get() <= budget,
-        "{} queries across {rounds} rounds exceed conservative scheduling budget {budget}",
+        measured.queries.get() <= 13,
+        "{} complete queries",
         measured.queries.get()
     );
 }
@@ -157,18 +154,18 @@ fn scheduled_flat_rounds_match_full_queries_with_late_list_and_variable_predicat
             let mut expected = Pending::default();
             apply_rules(&data, &queries, &mut expected, false).unwrap();
             let mut actual = Pending::default();
-            schedule.apply(&data, &mut actual).unwrap();
+            let added = schedule.added(&data).unwrap();
+            schedule.apply(&data, added.as_ref(), &mut actual).unwrap();
+            drop(added);
             assert_eq!(actual, expected, "{mode}, immutable round {round}");
             let external = additions.get(round).cloned();
             if actual.is_empty() && external.is_none() {
                 break;
             }
-            let mut dirty = 0;
-            for quad in actual.into_iter().chain(external) {
-                dirty |= schedule.changed(&quad.predicate);
-                data.insert(quad).unwrap();
+            if let Some(quad) = external {
+                actual.insert(quad);
             }
-            schedule.advance(dirty);
+            schedule.publish(&mut data, actual).unwrap();
             assert!(round < 23, "fixture did not converge");
         }
     }

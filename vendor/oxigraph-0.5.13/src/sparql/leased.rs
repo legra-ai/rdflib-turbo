@@ -70,7 +70,26 @@ impl HeadTerm {
 /// Native identities never escape their query cache; comparisons use canonical RDF terms.
 #[derive(Clone, Debug)]
 pub struct LeasedInferenceTriple([Arc<HeadTerm>; 3]);
+
+/// One canonical term shared by every inference head that contains it.
+#[derive(Clone, Debug)]
+pub struct LeasedInferenceTerm(Arc<HeadTerm>);
+impl LeasedInferenceTerm {
+    /// Takes ownership of a term that no stored dictionary entry backs.
+    pub fn new(term: Term) -> Self {
+        Self(Arc::new(HeadTerm::Owned(term)))
+    }
+    /// Borrows the canonical term.
+    pub fn as_ref(&self) -> TermRef<'_> {
+        self.0.as_ref().as_ref()
+    }
+}
+
 impl LeasedInferenceTriple {
+    /// Combines shared terms in subject, predicate and object order.
+    pub fn new(terms: [LeasedInferenceTerm; 3]) -> Self {
+        Self(terms.map(|term| term.0))
+    }
     /// Borrows all three canonical terms without decoding or copying their lexical payloads.
     pub fn as_ref(&self) -> GeneralizedTripleRef<'_> {
         GeneralizedTripleRef {

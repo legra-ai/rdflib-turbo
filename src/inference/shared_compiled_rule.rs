@@ -9,9 +9,14 @@ use rdf_reasoning::{
 };
 use spargebra::term::Variable;
 
+use super::super::delta_rules::DeltaRule;
 use crate::{Error, Result};
 
-pub(in crate::inference) struct CompiledRule(PreparedSparqlQuery, ReadPredicates);
+pub(in crate::inference) struct CompiledRule(
+    PreparedSparqlQuery,
+    ReadPredicates,
+    Option<DeltaRule>,
+);
 
 pub(in crate::inference) struct ReadPredicates {
     pub constants: Vec<NamedNode>,
@@ -128,7 +133,7 @@ impl CompiledRule {
 
     pub(in crate::inference) fn try_new(rule: &Rule) -> Result<Self> {
         let (head, body) = Self::validated_parts(rule, false)?;
-        Self::prepare(&head, &body, ReadPredicates::try_new(rule)?)
+        Self::prepare(&head, &body, rule, &[Self::head_atom(rule)?])
     }
 
     pub(in crate::inference) fn with_literal_values(
@@ -147,6 +152,7 @@ impl CompiledRule {
                 constants: Vec::new(),
                 wildcard: true,
             },
+            None,
         ))
     }
 
@@ -184,11 +190,15 @@ impl CompiledRule {
         Ok((head, body))
     }
 
-    fn prepare(head: &str, body: &str, reads: ReadPredicates) -> Result<Self> {
+    /// Compile the full query and, for flat bodies, its delta-driven join.
+    fn prepare(head: &str, body: &str, rule: &Rule, heads: &[&Atom]) -> Result<Self> {
         let query = SparqlEvaluator::new()
             .parse_query(&format!("CONSTRUCT {{ {head} }} WHERE {{ {body} }}"))
             .map_err(|error| Error::Runtime(format!("Invalid shared inference rule: {error}")))?;
-        Ok(Self(query, reads))
+        let delta = DeltaRule::supports(rule)
+            .then(|| DeltaRule::try_new(heads, &rule.body))
+            .transpose()?;
+        Ok(Self(query, ReadPredicates::try_new(rule)?, delta))
     }
 
     fn compiled_catalogue(rules: &[Rule]) -> Result<Vec<Self>> {
@@ -203,17 +213,18 @@ impl CompiledRule {
             .collect::<Result<Vec<_>>>()?;
         // Exact ordered AST equality retains variable names and filter order.
         // Dependencies belong to the common body, independent of its heads.
-        let mut groups: Vec<(&Rule, String, String)> = Vec::new();
+        let mut groups: Vec<(&Rule, String, String, Vec<&Atom>)> = Vec::new();
         for (rule, head, body) in lowered {
             if let Some(group) = groups.iter_mut().find(|group| group.0.body == rule.body) {
                 group.1.push_str(&head);
+                group.3.push(Self::head_atom(rule)?);
             } else {
-                groups.push((rule, head, body));
+                groups.push((rule, head, body, vec![Self::head_atom(rule)?]));
             }
         }
         groups
             .into_iter()
-            .map(|(rule, head, body)| Self::prepare(&head, &body, ReadPredicates::try_new(rule)?))
+            .map(|(rule, head, body, heads)| Self::prepare(&head, &body, rule, &heads))
             .collect()
     }
 
@@ -298,8 +309,10 @@ impl CompiledRule {
         self.0
     }
 
-    pub(in crate::inference) fn into_parts(self) -> (PreparedSparqlQuery, ReadPredicates) {
-        (self.0, self.1)
+    pub(in crate::inference) fn into_parts(
+        self,
+    ) -> (PreparedSparqlQuery, ReadPredicates, Option<DeltaRule>) {
+        (self.0, self.1, self.2)
     }
 }
 

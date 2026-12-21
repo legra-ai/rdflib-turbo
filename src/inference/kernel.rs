@@ -7,7 +7,7 @@ use oxigraph::sparql::SparqlEvaluator;
 
 use super::backend::Graph;
 use super::pending::Pending;
-use super::rules::{OWL_RULES, PREFIXES, apply_rules};
+use super::rules::{EQUALITY_CLAUSES, OWL_RULES, PREFIXES, apply_rules};
 use super::{
     InferenceOutcome, InferenceRequest, axioms, diagnostics, intersections, literal_values,
     same_as, scheduling, traversal,
@@ -80,6 +80,7 @@ pub(super) fn expand_inner(
     trace::mark("resources_collected", 0, initial_resources.trace_counts());
     // bounded: one prepared query per built-in rule.
     let mut schedule = scheduling::Schedule::for_mode(mode)?;
+    let equality = same_as::Equality::try_new()?;
     let queries = rules
         .iter()
         .map(|(template, pattern)| {
@@ -104,18 +105,27 @@ pub(super) fn expand_inner(
             diagnostics.round(data)?;
         }
         let mut additions = std::mem::take(&mut initial_resources);
+        let added = schedule.added(data)?;
         if mode != "rdfs" {
-            same_as::apply(data, &mut additions)?;
+            equality.apply(data, added.as_ref(), &mut additions)?;
         }
         #[cfg(all(test, feature = "allocation-profiling"))]
         trace::mark("schedule_before", trace_round, additions.trace_counts());
         #[cfg(not(all(test, feature = "allocation-profiling")))]
-        schedule.apply(data, &mut additions)?;
+        schedule.apply(data, added.as_ref(), &mut additions)?;
         #[cfg(all(test, feature = "allocation-profiling"))]
-        schedule.apply_traced(data, &mut additions, trace_round)?;
+        schedule.apply_traced(data, added.as_ref(), &mut additions, trace_round)?;
         #[cfg(all(test, feature = "allocation-profiling"))]
         trace::mark("schedule_after", trace_round, additions.trace_counts());
-        apply_rules(data, &queries, &mut additions, false)?;
+        // Later rounds conclude reflexivity and predicate replacement above.
+        let complete = if added.is_none() { 0 } else { EQUALITY_CLAUSES };
+        apply_rules(
+            data,
+            queries.get(complete..).unwrap_or_default(),
+            &mut additions,
+            false,
+        )?;
+        drop(added);
         #[cfg(all(test, feature = "allocation-profiling"))]
         trace::mark("other_queries_after", trace_round, additions.trace_counts());
         if mode != "rdfs" {
@@ -139,15 +149,8 @@ pub(super) fn expand_inner(
         }
         #[cfg(all(test, feature = "allocation-profiling"))]
         trace::mark("publish_before", trace_round, additions.trace_counts());
-        let mut dirty = 0;
-        for quad in additions.into_heads() {
-            // Conservatively count destination-only publications too. Native
-            // membership kernels still run every round and retain their wider view.
-            dirty |= schedule.changed(&quad.as_ref().predicate.into_owned());
-            data.insert_head(quad)?;
-        }
+        schedule.publish(data, additions)?;
         #[cfg(all(test, feature = "allocation-profiling"))]
         trace::mark("publish_after", trace_round, (0, 0));
-        schedule.advance(dirty);
     }
 }

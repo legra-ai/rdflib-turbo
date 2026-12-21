@@ -8,6 +8,7 @@ pub(crate) use borrowed::BorrowedInference;
 pub(crate) use diagnostic_datatypes::{ComparisonHost, SignalPublisher};
 pub(crate) use outcome::bind_error_namespace;
 mod delta;
+mod delta_rules;
 mod diagnostic_datatypes;
 pub(crate) use diagnostic_datatypes::unicode as python_unicode;
 mod diagnostics;
