@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.parametrize(
     ("name", "published_floor"),
-    [("pyshacl-turbo", "0.10.27"), ("owlrl-turbo", "0.2.0a14")],
+    [("pyshacl-turbo", "0.10.27"), ("owlrl-turbo", "0.2.1")],
 )
 def test_locked_companions_include_the_published_maintenance_releases(name, published_floor):
     manifest = tomllib.loads((ROOT / "pyproject.toml").read_text())
