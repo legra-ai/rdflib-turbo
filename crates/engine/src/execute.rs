@@ -27,6 +27,9 @@ mod report_message_tests;
 mod result_sink_tests;
 
 #[cfg(test)]
+mod default_prefix_message_tests;
+
+#[cfg(test)]
 #[path = "node_kind_message_tests.rs"]
 mod node_kind_message_tests;
 
@@ -239,6 +242,7 @@ mod extension;
 mod generic_message_tests;
 mod report;
 mod report_generic;
+mod report_namespaces;
 mod results;
 mod rules;
 #[cfg(test)]
