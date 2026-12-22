@@ -13,19 +13,31 @@ use pyo3::types::{PyDict, PySet, PyString, PyTuple, PyType};
 use pyshacl_turbo_engine::oxigraph::model::*;
 use std::collections::HashMap;
 
-/// The exact store context of one ordinary Graph, or `None` when the source
-/// may run user code (subclasses, other stores, foreign term classes).
-pub(super) fn context_rows<'py>(
-    source: &Bound<'py, PyAny>,
-    classes: &[Py<PyType>; 3],
-) -> PyResult<Option<Bound<'py, PySet>>> {
-    let py = source.py();
-    let term = py.import("rdflib.term")?;
-    for (class, name) in classes.iter().zip(["URIRef", "BNode", "Literal"]) {
-        if !class.bind(py).is(&term.getattr(name)?) {
-            return Ok(None);
+/// The live store context of one exact ordinary Graph.
+pub(super) struct ExactContext<'py> {
+    pub store: Bound<'py, PyAny>,
+    /// `Memory.__ctx_to_str(graph)`: the context's key in the store.
+    pub key: String,
+    /// The store's live row set, absent while the context holds no rows.
+    pub live: Option<Bound<'py, PySet>>,
+}
+impl<'py> ExactContext<'py> {
+    /// A private copy of the live rows, as `Memory.triples` iterates.
+    pub fn rows(&self) -> PyResult<Bound<'py, PySet>> {
+        match &self.live {
+            // Detached inserts must not observe mutation.
+            Some(live) => Ok(live.call_method0("copy")?.cast_into::<PySet>()?),
+            None => PySet::empty(self.store.py()),
         }
     }
+}
+
+/// The store and context key of an exact Graph on an exact Memory store, or
+/// `None` when the source may run user code (a subclass or another store).
+pub(super) fn context_key<'py>(
+    source: &Bound<'py, PyAny>,
+) -> PyResult<Option<(Bound<'py, PyAny>, String)>> {
+    let py = source.py();
     if !source
         .get_type()
         .is(&py.import("rdflib.graph")?.getattr("Graph")?)
@@ -40,15 +52,36 @@ pub(super) fn context_rows<'py>(
         return Ok(None);
     }
     // The same key and side effect as Memory.triples(context=graph).
-    let key = store.call_method1("_Memory__ctx_to_str", (source,))?;
+    let key = store
+        .call_method1("_Memory__ctx_to_str", (source,))?
+        .extract::<String>()?;
+    Ok(Some((store, key)))
+}
+
+/// The exact store context of one ordinary Graph, or `None` when the source
+/// may run user code (subclasses, other stores, foreign term classes).
+pub(super) fn exact_context<'py>(
+    source: &Bound<'py, PyAny>,
+    classes: &[Py<PyType>; 3],
+) -> PyResult<Option<ExactContext<'py>>> {
+    let py = source.py();
+    let term = py.import("rdflib.term")?;
+    for (class, name) in classes.iter().zip(["URIRef", "BNode", "Literal"]) {
+        if !class.bind(py).is(&term.getattr(name)?) {
+            return Ok(None);
+        }
+    }
+    let Some((store, key)) = context_key(source)? else {
+        return Ok(None);
+    };
     let contexts = store
         .getattr("_Memory__contextTriples")?
         .cast_into::<PyDict>()?;
-    let Some(rows) = contexts.get_item(key)? else {
-        return Ok(Some(PySet::empty(py)?));
-    };
-    // Memory iterates a copy too; detached inserts must not observe mutation.
-    Ok(Some(rows.call_method0("copy")?.cast_into::<PySet>()?))
+    let live = contexts
+        .get_item(&key)?
+        .map(|rows| rows.cast_into::<PySet>())
+        .transpose()?;
+    Ok(Some(ExactContext { store, key, live }))
 }
 
 /// Exact-term row reader for one copy. Each distinct IRI or blank-node

@@ -10,6 +10,7 @@ pub(super) mod caller;
 mod focus;
 mod focus_acquire;
 mod frame;
+pub(super) mod kept;
 pub(super) mod live;
 mod memory;
 pub(super) mod selection;
@@ -131,14 +132,37 @@ impl BooleanInput {
         } else {
             (None, None)
         };
-        let memory = if context_aware {
+        let context = if context_aware {
             None
         } else {
-            memory::context_rows(source, &_terms)?
+            memory::exact_context(source, &_terms)?
         };
+        let copies = context
+            .as_ref()
+            .map(|_| kept::InputCopies::installed(py))
+            .transpose()?;
+        if let (Some(context), Some(copies)) = (&context, &copies)
+            && let Some(live) = &context.live
+            && let Some(copy) = copies.get().reuse(&context.store, &context.key, live)
+        {
+            copy.replay(nodes)?;
+            return Ok(Self {
+                data: Some(copy.data.clone()),
+                graph,
+                view: None,
+                classes: _terms,
+                acquisition,
+                canonical_booleans: copy.canonical_booleans,
+                exact: true,
+            });
+        }
+        let memory = context
+            .as_ref()
+            .map(memory::ExactContext::rows)
+            .transpose()?;
         let mut exact = memory.is_some();
-        let rows = if let Some(rows) = memory {
-            rows.into_any()
+        let rows = if let Some(rows) = &memory {
+            rows.clone().into_any()
         } else if context_aware {
             source.call_method0("quads")?
         } else {
@@ -150,6 +174,7 @@ impl BooleanInput {
         let mut bulk = data.bulk_insert();
         let mut canonical_booleans = false;
         let mut reader = exact.then(|| memory::ExactRows::new(py, &_terms, nodes));
+        let mut identities = kept::Identities::default();
         loop {
             // bounded: one transfer window contains at most WINDOW RDF rows.
             let mut batch = Vec::with_capacity(WINDOW);
@@ -157,6 +182,7 @@ impl BooleanInput {
                 let Some(row) = rows.next() else { break };
                 let row = row?;
                 if let Some(staged) = reader.as_mut().map(|r| r.row(&row)).transpose()?.flatten() {
+                    identities.insert(row.as_ptr() as usize);
                     batch.push(staged);
                     continue;
                 }
@@ -185,9 +211,19 @@ impl BooleanInput {
         }
         // The six indexes are built once, from sorted keys, when the guard drops.
         py.detach(move || drop(bulk));
-        let data = data.freeze();
+        let data = Arc::new(data.freeze());
+        if let (Some(context), Some(copies)) = (&context, &copies) {
+            match memory {
+                Some(rows) if exact && context.live.is_some() => copies.get().keep(
+                    &context.store,
+                    &context.key,
+                    kept::KeptCopy::new(rows, identities, data.clone(), canonical_booleans, nodes)?,
+                )?,
+                _ => copies.get().built(Some((&context.store, &context.key))),
+            }
+        }
         Ok(Self {
-            data: Some(Arc::new(data)),
+            data: Some(data),
             graph,
             view: None,
             classes: _terms,

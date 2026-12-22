@@ -713,6 +713,10 @@ pub fn register(
     )?;
     module.add_class::<PyCompiledShapes>()?;
     module.add_class::<boolean_input::BooleanInput>()?;
+    module.add(
+        "_INPUT_COPIES",
+        Py::new(module.py(), boolean_input::kept::InputCopies::new())?,
+    )?;
     module.add_class::<selected_report::SelectedReport>()?;
     module.add(
         "SelectedSourceInterruption",
