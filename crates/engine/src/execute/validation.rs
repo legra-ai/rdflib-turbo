@@ -1,3 +1,4 @@
+use super::report_namespaces::ReportNamespaces;
 use super::*;
 
 impl CompiledShapes {
@@ -151,12 +152,14 @@ impl CompiledShapes {
         if !violations.is_empty() {
             text.push_str(&format!("Results ({}):\n", violations.len()));
         }
-        let mut shape_namespaces = self.namespaces.clone();
-        let mut data_namespaces = options.namespaces;
+        let mut shape_namespaces = ReportNamespaces::new(self.namespaces.clone());
+        let mut data_namespaces = ReportNamespaces::new(options.namespaces);
         for (p, ns) in [("sh", SH), ("rdf", RDF), ("rdfs", RDFS), ("xsd", XSD)] {
-            shape_namespaces.push((p.into(), ns.into()));
-            data_namespaces.push((p.into(), ns.into()));
+            shape_namespaces.bind_default(p, ns);
+            data_namespaces.bind_default(p, ns);
         }
+        let shape_namespaces = shape_namespaces.into_bindings();
+        let data_namespaces = data_namespaces.into_bindings();
         let display = crate::display::Display {
             shape_namespaces,
             data_namespaces,

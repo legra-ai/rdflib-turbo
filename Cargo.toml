@@ -1,6 +1,6 @@
 [package]
 name = "rdflib-turbo-native"
-version = "0.2.22"
+version = "0.2.23"
 edition = "2024"
 rust-version = "1.99.1"
 license = "MIT OR Apache-2.0"
@@ -81,6 +81,8 @@ authors = ["DataRoad Inc, Delaware, USA, trading as Legra"]
 repository = "https://github.com/legra-ai/rdflib-turbo"
 
 [workspace.dependencies]
+# The WHATWG named character references, which html5rdf 1.2.1 also uses.
+web_atoms = "=0.3.0"
 oxigraph = { version = "=0.5.13", default-features = false, features = ["exact-term-storage"] }
 thiserror = "2"
 pyo3 = { version = "=0.30.1" }
