@@ -180,3 +180,9 @@ instead of being migrated. The binary encoder is also built for memory-only
 `EncodedTerm::eq` decides IRI against IRI before its full variant match. The
 `rdf-12` directional-literal variants enlarge that match, and the graph-name
 comparisons of scoped scans otherwise paid for it on every row.
+
+## Shared inference head terms (rdflib-turbo ADR 0090)
+
+`LeasedInferenceTerm` lets a caller that joins inference heads itself build
+`LeasedInferenceTriple` values whose terms are shared between heads. The strict
+and generalized query interfaces are unchanged.

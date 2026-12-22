@@ -1,7 +1,9 @@
 //! Generalized data operations over the existing encoded relation and MVCC owner.
 
 use super::{StorageError, Store, Transaction};
-use crate::model::{GeneralizedQuad, GeneralizedQuadRef, GraphNameRef, TermRef};
+use crate::model::{
+    GeneralizedQuad, GeneralizedQuadRef, GeneralizedTripleRef, GraphNameRef, TermRef,
+};
 use crate::storage::numeric_encoder::{Decoder, EncodedQuad, EncodedTerm};
 use crate::storage::{CorruptionError, DecodingQuadIterator, StorageReader};
 use std::sync::Arc;
@@ -292,6 +294,41 @@ impl Transaction<'_> {
         self.inner
             .reader()
             .contains(&EncodedQuad::from(quad.into()))
+    }
+
+    /// Tests whether any graph on this transaction's pending view has a statement.
+    ///
+    /// `likely` graphs are probed as exact quads first. Only a statement in none
+    /// of them walks the shortest term chain across the remaining graphs.
+    #[doc(hidden)]
+    pub fn contains_generalized_in_any_graph(
+        &self,
+        statement: GeneralizedTripleRef<'_>,
+        likely: &[GraphNameRef<'_>],
+    ) -> Result<bool, StorageError> {
+        let reader = self.inner.reader();
+        let mut quad = EncodedQuad {
+            subject: statement.subject.into(),
+            predicate: statement.predicate.into(),
+            object: statement.object.into(),
+            graph_name: GraphNameRef::DefaultGraph.into(),
+        };
+        for graph in likely {
+            quad.graph_name = (*graph).into();
+            if reader.contains(&quad)? {
+                return Ok(true);
+            }
+        }
+        reader
+            .quads_for_pattern(
+                Some(&quad.subject),
+                Some(&quad.predicate),
+                Some(&quad.object),
+                None,
+            )
+            .next()
+            .transpose()
+            .map(|quad| quad.is_some())
     }
 
     /// Insert generalized terms on the current transaction owner.

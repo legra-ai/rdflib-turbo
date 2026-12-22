@@ -49,10 +49,22 @@ fn replacements(data: &impl Graph, predicate: &NamedNode, pending: &mut Pending)
 
 pub(in crate::inference) fn apply(data: &impl Graph, pending: &mut Pending) -> Result<()> {
     let predicate = NamedNode::new_unchecked(format!("{OWL}sameAs"));
-    let mut rows = Rows::new(data, &predicate, pending)?;
-    if rows.groups.is_empty() {
-        return Ok(());
+    if relation(data, &predicate, pending)? {
+        replacements(data, &predicate, pending)?;
     }
-    rows.extend(data, &predicate, pending)?;
-    replacements(data, &predicate, pending)
+    Ok(())
+}
+
+/// Conclude symmetry and transitivity; report whether any equality exists.
+pub(super) fn relation(
+    data: &impl Graph,
+    predicate: &NamedNode,
+    pending: &mut Pending,
+) -> Result<bool> {
+    let mut rows = Rows::new(data, predicate, pending)?;
+    if rows.groups.is_empty() {
+        return Ok(false);
+    }
+    rows.extend(data, predicate, pending)?;
+    Ok(true)
 }

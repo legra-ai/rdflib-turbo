@@ -84,6 +84,15 @@ impl<'owner, 'data> Graph for ScopedGraph<'owner, 'data> {
         self.contains_destination(quad)
     }
 
+    fn reads(&self, quad: GeneralizedQuadRef<'_>) -> Result<bool> {
+        self.transaction
+            .contains_generalized(GeneralizedQuadRef {
+                graph_name: self.source.as_ref(),
+                ..quad
+            })
+            .map_err(|error| Error::Runtime(error.to_string()))
+    }
+
     fn projected_inference_heads(
         &self,
         mut query: PreparedSparqlQuery,

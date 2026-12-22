@@ -1,17 +1,109 @@
 //! Unordered missing-head frontier retires consumed storage as output grows.
 use std::borrow::Borrow;
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
+use std::hash::{Hash, Hasher};
 
 use oxigraph::model::{GeneralizedQuad, GeneralizedQuadRef, GraphNameRef, LiteralRef, TermRef};
 
 use super::HeadDisposition;
 use super::backend::Graph;
 use crate::Result;
-use oxigraph::sparql::LeasedInferenceTriple;
+use oxigraph::sparql::{LeasedInferenceTerm, LeasedInferenceTriple};
 
 #[derive(Default, Debug)]
-pub(super) struct Pending(BTreeSet<QuadKey>, BTreeSet<NativeKey>);
+pub(super) struct Pending(BTreeSet<QuadKey>, BTreeSet<NativeKey>, Terms);
+
+/// Terms of joined heads, stored once however many heads contain them.
+#[derive(Default, Debug)]
+struct Terms(
+    // bounded: one lease per distinct term of this round's accepted heads.
+    HashSet<TermKey>,
+);
+
+impl Terms {
+    fn lease(&mut self, term: TermRef<'_>) -> LeasedInferenceTerm {
+        if let Some(known) = self.0.get(&term as &dyn TermView) {
+            return known.0.clone();
+        }
+        let lease = LeasedInferenceTerm::new(term.into_owned());
+        self.0.insert(TermKey(lease.clone()));
+        lease
+    }
+}
+
+#[derive(Debug)]
+struct TermKey(LeasedInferenceTerm);
+
+trait TermView {
+    fn term(&self) -> TermRef<'_>;
+}
+impl TermView for TermKey {
+    fn term(&self) -> TermRef<'_> {
+        self.0.as_ref()
+    }
+}
+impl TermView for TermRef<'_> {
+    fn term(&self) -> TermRef<'_> {
+        *self
+    }
+}
+impl Hash for dyn TermView + '_ {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.term().hash(state);
+    }
+}
+impl PartialEq for dyn TermView + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.term() == other.term()
+    }
+}
+impl Eq for dyn TermView + '_ {}
+impl Hash for TermKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.term().hash(state);
+    }
+}
+impl PartialEq for TermKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.term() == other.term()
+    }
+}
+impl Eq for TermKey {}
+impl<'a> Borrow<dyn TermView + 'a> for TermKey {
+    fn borrow(&self) -> &(dyn TermView + 'a) {
+        self
+    }
+}
+
+/// The statements one round published, retained as the next round's premises.
+#[derive(Default)]
+pub(super) struct Additions(BTreeSet<QuadKey>, BTreeSet<NativeKey>);
+
+impl Additions {
+    /// Every statement, in the order the round publishes them.
+    pub(super) fn iter(&self) -> impl Iterator<Item = Added<'_>> {
+        self.heads().map(Added)
+    }
+
+    /// Publish every statement while keeping it available to the next round.
+    pub(super) fn publish(&self, data: &mut impl Graph) -> Result<()> {
+        for head in self.heads() {
+            data.insert_head(match head {
+                Merged::Owned(key) => Head::Owned(key.0.clone()),
+                Merged::Native(key) => Head::Native(key.0.clone()),
+            })?;
+        }
+        Ok(())
+    }
+
+    fn heads(&self) -> impl Iterator<Item = Merged<&QuadKey, &NativeKey>> {
+        Merge {
+            owned: self.0.iter().peekable(),
+            native: self.1.iter().peekable(),
+        }
+    }
+}
 
 impl Pending {
     pub(super) fn push_head(&mut self, data: &impl Graph, head: Head) -> Result<HeadDisposition> {
@@ -43,11 +135,50 @@ impl Pending {
         Ok(HeadDisposition::Accepted)
     }
 
-    pub(super) fn into_heads(self) -> Heads {
-        Heads {
+    /// Conclude a joined head, copying its terms only when it is new.
+    pub(super) fn push_ref(
+        &mut self,
+        data: &impl Graph,
+        quad: GeneralizedQuadRef<'_>,
+    ) -> Result<HeadDisposition> {
+        if self.contains_ref(quad) || data.contains(quad)? {
+            return Ok(HeadDisposition::AlreadyPresent);
+        }
+        if quad.predicate.is_literal() {
+            return Ok(HeadDisposition::RefusedLiteralPredicate);
+        }
+        let terms = [quad.subject, quad.predicate, quad.object].map(|term| self.2.lease(term));
+        self.1.insert(NativeKey(LeasedInferenceTriple::new(terms)));
+        Ok(HeadDisposition::Accepted)
+    }
+
+    /// Retain the round's heads as premises, each distinct term stored once.
+    pub(super) fn into_additions(self) -> Additions {
+        let Self(owned, mut native, mut terms) = self;
+        // bounded: this round's named-graph heads, which ADR 0090 retains anyway.
+        let mut retained = BTreeSet::new();
+        for key in owned {
+            let quad = key.quad();
+            if quad.graph_name.is_default_graph() {
+                let leased =
+                    [quad.subject, quad.predicate, quad.object].map(|term| terms.lease(term));
+                native.insert(NativeKey(LeasedInferenceTriple::new(leased)));
+            } else {
+                retained.insert(key);
+            }
+        }
+        Additions(retained, native)
+    }
+
+    pub(super) fn into_heads(self) -> impl Iterator<Item = Head> {
+        Merge {
             owned: self.0.into_iter().peekable(),
             native: self.1.into_iter().peekable(),
         }
+        .map(|head| match head {
+            Merged::Owned(key) => Head::Owned(key.0),
+            Merged::Native(key) => Head::Native(key.0),
+        })
     }
 
     #[cfg(all(test, feature = "allocation-profiling"))]
@@ -355,24 +486,48 @@ impl Head {
         }
     }
 }
-pub(super) struct Heads {
-    owned: std::iter::Peekable<std::collections::btree_set::IntoIter<QuadKey>>,
-    native: std::iter::Peekable<std::collections::btree_set::IntoIter<NativeKey>>,
+/// One retained statement, by reference: indexes hold these instead of terms.
+#[derive(Clone, Copy)]
+pub(super) struct Added<'a>(Merged<&'a QuadKey, &'a NativeKey>);
+
+impl<'a> Added<'a> {
+    pub(super) fn quad(self) -> GeneralizedQuadRef<'a> {
+        match self.0 {
+            Merged::Owned(key) => key.quad(),
+            Merged::Native(key) => key.quad(),
+        }
+    }
 }
-impl Iterator for Heads {
-    type Item = Head;
+
+#[derive(Clone, Copy)]
+enum Merged<O, N> {
+    Owned(O),
+    Native(N),
+}
+
+/// Merges the two key trees back into one sorted sequence.
+struct Merge<O: Iterator, N: Iterator> {
+    owned: std::iter::Peekable<O>,
+    native: std::iter::Peekable<N>,
+}
+impl<O, N> Iterator for Merge<O, N>
+where
+    O: Iterator<Item: Borrow<QuadKey>>,
+    N: Iterator<Item: Borrow<NativeKey>>,
+{
+    type Item = Merged<O::Item, N::Item>;
     fn next(&mut self) -> Option<Self::Item> {
         let native = match (self.owned.peek(), self.native.peek()) {
             (Some(owned), Some(native)) => {
-                QuadKey::compare_refs(owned.quad(), native.quad()).is_gt()
+                QuadKey::compare_refs(owned.borrow().quad(), native.borrow().quad()).is_gt()
             }
             (None, Some(_)) => true,
             (_, None) => false,
         };
         if native {
-            self.native.next().map(|head| Head::Native(head.0))
+            self.native.next().map(Merged::Native)
         } else {
-            self.owned.next().map(|head| Head::Owned(head.0))
+            self.owned.next().map(Merged::Owned)
         }
     }
 }

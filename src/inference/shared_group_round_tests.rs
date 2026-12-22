@@ -312,7 +312,9 @@ fn scheduled_groups_reactivate_all_heads_for_late_class_and_equivalence_facts() 
             let mut expected = Pending::default();
             apply_rules(&view, &queries, &mut expected, false).unwrap();
             let mut actual = Pending::default();
-            schedule.apply(&view, &mut actual).unwrap();
+            let added = schedule.added(&view).unwrap();
+            schedule.apply(&view, added.as_ref(), &mut actual).unwrap();
+            drop(added);
             assert_eq!(actual, expected, "{mode} late grouped round {round}");
             let external = round
                 .checked_sub(1)
@@ -321,12 +323,12 @@ fn scheduled_groups_reactivate_all_heads_for_late_class_and_equivalence_facts() 
             if actual.is_empty() && external.is_none() && round > additions.len() {
                 break;
             }
-            let mut dirty = 0;
-            for quad in actual.into_iter().chain(external) {
-                dirty |= schedule.changed(&quad.predicate);
-                data.insert(quad.as_ref());
+            if let Some(quad) = external {
+                actual.insert(quad);
             }
-            schedule.advance(dirty);
+            let mut transaction = data.transaction();
+            schedule.publish(&mut transaction, actual).unwrap();
+            transaction.commit();
             assert!(round < 31, "late fixture did not converge");
         }
         if mode != "rdfs" {
