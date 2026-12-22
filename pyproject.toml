@@ -29,11 +29,11 @@ rdfgraphisomorphism-turbo = "rdflib_turbo_alias:rdfgraphisomorphism_command"
 test = [
     "packaging>=26.3",
     "owlrl==7.6.2",
-    "pyshacl-turbo>=0.10.27,<0.11",
+    "pyshacl-turbo>=0.10.34,<0.11",
     "pytest<10,>=8",
     "pytest-cov>=7.1,<8",
     "ruff>=0.12",
-    "owlrl-turbo>=0.2.1,<0.3",
+    "owlrl-turbo>=0.2.5,<0.3",
 ]
 
 [tool.maturin]
@@ -79,11 +79,11 @@ coverage = [
     "rdflib==7.6.0",
     "owlrl==7.6.2",
     "pyshacl==0.40.2",
-    "pyshacl-turbo[test]>=0.10.27,<0.11",
+    "pyshacl-turbo[test]>=0.10.34,<0.11",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "ruff==0.17.4",
-    "owlrl-turbo>=0.2.1,<0.3",
+    "owlrl-turbo>=0.2.5,<0.3",
 ]
 packaging = [
     "twine==7.0.0",
