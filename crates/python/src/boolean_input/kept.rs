@@ -10,6 +10,7 @@
 //! attributes (or its `__class__`) in place is unsupported: it is the one
 //! change identity cannot see, and it already corrupts RDFLib's own indexes.
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::sync::critical_section::with_critical_section;
 use pyo3::types::{PyCFunction, PyDict, PySet, PyTuple, PyWeakrefReference};
 use pyshacl_turbo_engine::oxigraph::model::FrozenDataset;
@@ -124,21 +125,21 @@ pub(crate) struct InputCopies {
     reused: AtomicU64,
 }
 impl InputCopies {
-    pub fn new() -> Self {
+    fn new() -> Self {
         Self {
             registry: Arc::default(),
             built: AtomicU64::new(0),
             reused: AtomicU64::new(0),
         }
     }
-    /// The module's registry, which every exact copy is kept in.
-    pub(super) fn installed(py: Python<'_>) -> PyResult<Py<Self>> {
-        Ok(py
-            .import("rdflib_turbo._native")?
-            .getattr("shacl")?
-            .getattr("_INPUT_COPIES")?
-            .cast_into::<Self>()?
-            .unbind())
+    /// The process's one registry, also published as `shacl._INPUT_COPIES`.
+    pub(crate) fn installed(py: Python<'_>) -> PyResult<Py<Self>> {
+        // One per process by ADR 0091: copies are kept across calls and
+        // callers, bounded by CAPACITY, and released with their stores.
+        static COPIES: PyOnceLock<Py<InputCopies>> = PyOnceLock::new();
+        COPIES
+            .get_or_try_init(py, || Py::new(py, Self::new()))
+            .map(|copies| copies.clone_ref(py))
     }
     fn find(&self, store: &Bound<'_, PyAny>, context: &str) -> Option<Arc<Kept>> {
         let address = store.as_ptr() as usize;
