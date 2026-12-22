@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from ._conformance import ConformanceInfo, inspect_conformance, resolve_conformance
 
+    def release_input_copy(graph: object) -> bool: ...
+
     NORMALIZE_LITERALS: bool
     DAWG_LITERAL_COLLATION: bool
 
@@ -183,6 +185,7 @@ __all__ = [
     "ValidationError",
     "NORMALIZE_LITERALS",
     "inspect_conformance",
+    "release_input_copy",
     "resolve_conformance",
     *_RDF12_EXPORTS,
     *_RDFLIB_EXPORTS,
@@ -214,6 +217,10 @@ def __getattr__(name: str) -> object:
         from . import _output
 
         return _output.InferenceOutput
+    if name == "release_input_copy":
+        from ._native import shacl
+
+        return shacl._INPUT_COPIES.release
     if name in {"Store", "Transaction", "ValidationError"}:
         from . import store
 

@@ -1,6 +1,7 @@
 # ADR 0088: Validate exact Memory graphs from their copy
 
-Status: Accepted
+Status: Accepted; amended by ADR 0091, which keeps an unchanged graph's copy
+between calls.
 
 ## Context
 
@@ -33,6 +34,7 @@ yield, and nothing can change them until validation returns.
   holds canonical Boolean words or the call uses `abort_on_first`, whose first
   result follows the source's own focus order.
 - No copy or flag outlives its call: mutation between calls is always observed.
+  ADR 0091 keeps a copy only while its rows are provably the same objects.
 
 ## Consequences
 
