@@ -61,7 +61,7 @@ def test_literal_identity_publication_is_an_exact_destination_addition(delta, mo
         format="trig" if named else "turtle",
     )
     operation = source.infer_delta if delta else source.infer
-    output = operation(inference=mode, destination="urn:destination")
+    output = operation(inference=mode, destination="urn:destination", output="generalized")
     publication = (URIRef("urn:s"), URIRef("urn:label"), Literal("label"))
     destination = output.to_rdflib().graph(URIRef("urn:destination"))
     assert (publication in destination) is (mode == "rdfs")

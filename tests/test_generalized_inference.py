@@ -34,7 +34,7 @@ def test_generalized_intermediates_preserve_ordinary_consequences(api, document,
     assert consequence in reference
 
     def check(graph):
-        graph.parse(data=document).infer(inference="owlrl")
+        graph.parse(data=document).infer(inference="owlrl", output="generalized")
         actual = union_graph(graph)
         assert consequence in actual
         ordinary = Graph()
@@ -62,12 +62,12 @@ def test_generalized_inference_respects_transaction_rollback_and_call_lifetime()
         before = physical_keys(store)
         with pytest.raises(RuntimeError, match="abort"):
             with store.transaction() as transaction:
-                transaction.infer(inference="owlrl")
+                transaction.infer(inference="owlrl", output="generalized")
                 assert transaction.query('ASK { <urn:a> <urn:s> "value" }').askAnswer
                 raise RuntimeError("abort")
         assert physical_keys(store) == before
         # A new invocation owns a fresh intermediate relation after rollback.
-        store.infer(inference="owlrl")
+        store.infer(inference="owlrl", output="generalized")
         assert store.query('ASK { <urn:a> <urn:s> "value" }').askAnswer
 
 
@@ -82,6 +82,6 @@ def test_generalized_inference_does_not_join_schema_from_another_source_graph():
             data="<urn:r> <http://www.w3.org/2002/07/owl#inverseOf> <urn:s> .",
             format="turtle",
         )
-        left.infer(inference="owlrl")
+        left.infer(inference="owlrl", output="generalized")
         assert (URIRef("urn:a"), URIRef("urn:s"), Literal("value")) not in left
         assert len(right) == 1

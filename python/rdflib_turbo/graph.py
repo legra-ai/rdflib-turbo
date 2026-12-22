@@ -577,7 +577,11 @@ class StoreDataset(
         output=DEFAULT_OUTPUT,
         conformance=_UNSET,
     ):
-        """Infer atomically and explicitly materialize only newly added quads."""
+        """Infer atomically and explicitly materialize only newly added quads.
+
+        ``output`` is an ``InferenceOutput``; the default ``ORDINARY`` adds no
+        literal-subject statement and nothing the call read.
+        """
         backend = self.store.backend
         _require(backend._native, conformance)
         if isinstance(backend, Transaction):

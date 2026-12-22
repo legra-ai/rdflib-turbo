@@ -24,11 +24,11 @@ def test_literal_identity_publication_uses_destination_membership(union, mode):
         if union
         else Graph(store=source.store, identifier=EX.destination)
     )
-    source.infer(inference=mode, destination=destination)
+    source.infer(inference=mode, destination=destination, output="generalized")
     assert (statement in destination) is (mode == "rdfs")
     assert statement in input_graph
     # Repeated reference closure may add schema facts, but never duplicate this SPO.
-    source.infer(inference=mode, destination=destination)
+    source.infer(inference=mode, destination=destination, output="generalized")
     assert len(list(destination.triples(statement))) == (1 if mode == "rdfs" else 0)
     assert len(input_graph) == 1
 

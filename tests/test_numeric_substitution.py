@@ -50,14 +50,18 @@ def test_numeric_closure_matches_reference_with_untrapped_nan(api):
         expected = values(reference)
         complete = {(*map(term_key, triple), None) for triple in reference}
         if api == "dataset":
-            native = Dataset().parse(data=source, format="nt").infer(inference="rdfs")
+            native = (
+                Dataset()
+                .parse(data=source, format="nt")
+                .infer(inference="rdfs", output="generalized")
+            )
             assert values(native.to_rdflib()) == expected
             assert physical_keys(native) == complete
         elif api == "graph":
             graph = Graph(identifier=URIRef("urn:numeric:scope"))
             outside = Graph(store=graph.store, identifier=URIRef("urn:numeric:outside"))
             outside.add((URIRef("urn:outside"), PREDICATE, Literal(1)))
-            graph.parse(data=source, format="nt").infer(inference="rdfs")
+            graph.parse(data=source, format="nt").infer(inference="rdfs", output="generalized")
             assert values(graph) == expected
             assert {tuple(map(term_key, triple)) for triple in graph} == {
                 row[:3] for row in complete
@@ -67,10 +71,14 @@ def test_numeric_closure_matches_reference_with_untrapped_nan(api):
             with Store() as store:
                 if api == "transaction":
                     with store.transaction() as transaction:
-                        transaction.parse(data=source, format="nt").infer(inference="rdfs")
+                        transaction.parse(data=source, format="nt").infer(
+                            inference="rdfs", output="generalized"
+                        )
                         assert physical_keys(transaction) == complete
                 else:
-                    store.parse(data=source, format="nt").infer(inference="rdfs")
+                    store.parse(data=source, format="nt").infer(
+                        inference="rdfs", output="generalized"
+                    )
                 assert physical_keys(store) == complete
 
 
@@ -88,7 +96,7 @@ def test_signaling_nan_raises_reference_exception_and_rolls_back():
                 if api == "reference":
                     DeductiveClosure(RDFS_Semantics, improved_datatypes=False).expand(graph)
                 else:
-                    graph.infer(inference="rdfs")
+                    graph.infer(inference="rdfs", output="generalized")
             assert error.value.args == ([decimal.InvalidOperation],)
             assert context.flags[decimal.InvalidOperation]
             if api == "native":
@@ -110,7 +118,7 @@ def test_decimal_float_comparison_flags_match_reference(right):
                 DeductiveClosure(RDFS_Semantics, improved_datatypes=False).expand(graph)
                 expected = dict(context.flags)
             else:
-                graph.infer(inference="rdfs")
+                graph.infer(inference="rdfs", output="generalized")
                 assert dict(context.flags) == expected
 
 
@@ -123,7 +131,11 @@ def test_numeric_conversion_snapshots_each_callers_integer_limit():
     try:
         for limit, expected in [(640, False), (0, True), (640, False)]:
             sys.set_int_max_str_digits(limit)
-            graph = Dataset().parse(data=source, format="nt").infer(inference="rdfs")
+            graph = (
+                Dataset()
+                .parse(data=source, format="nt")
+                .infer(inference="rdfs", output="generalized")
+            )
             assert (
                 graph.query(
                     'ASK { <urn:integer> <urn:p> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> }'
@@ -148,5 +160,5 @@ def test_single_signaling_nan_uses_identity_without_comparing_its_value():
             if api == "reference":
                 DeductiveClosure(RDFS_Semantics, improved_datatypes=False).expand(graph)
             else:
-                graph.infer(inference="rdfs")
+                graph.infer(inference="rdfs", output="generalized")
             assert not context.flags[decimal.InvalidOperation]

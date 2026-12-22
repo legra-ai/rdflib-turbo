@@ -9,6 +9,7 @@ class InferenceOutput(StrEnum):
 
     The closure is the same for both: ordinary conclusions that depend on a
     statement with a literal subject are derived and written either way.
+    ``ORDINARY`` is the default (ADR 0089).
     """
 
     ORDINARY = "ordinary"
@@ -20,4 +21,4 @@ class InferenceOutput(StrEnum):
     separate destination."""
 
 
-DEFAULT_OUTPUT: Final = InferenceOutput.GENERALIZED
+DEFAULT_OUTPUT: Final = InferenceOutput.ORDINARY

@@ -53,7 +53,12 @@ def test_each_repeated_closure_matches_complete_original_physical_relation(api):
             if api == "legacy":
                 owner.infer("owlrl", axiomatic_triples=False, datatype_axioms=False)
             else:
-                owner.infer(inference="owlrl", axiomatic_triples=False, datatype_axioms=False)
+                owner.infer(
+                    inference="owlrl",
+                    axiomatic_triples=False,
+                    datatype_axioms=False,
+                    output="generalized",
+                )
             expected = {(*map(term_key, triple), None) for triple in reference}
             actual = raw_physical_keys(owner) if api == "legacy" else physical_keys(owner)
             assert actual == expected
