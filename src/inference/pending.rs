@@ -152,8 +152,22 @@ impl Pending {
         Ok(HeadDisposition::Accepted)
     }
 
+    /// Retain the round's heads as premises, each distinct term stored once.
     pub(super) fn into_additions(self) -> Additions {
-        Additions(self.0, self.1)
+        let Self(owned, mut native, mut terms) = self;
+        // bounded: this round's named-graph heads, which ADR 0090 retains anyway.
+        let mut retained = BTreeSet::new();
+        for key in owned {
+            let quad = key.quad();
+            if quad.graph_name.is_default_graph() {
+                let leased =
+                    [quad.subject, quad.predicate, quad.object].map(|term| terms.lease(term));
+                native.insert(NativeKey(LeasedInferenceTriple::new(leased)));
+            } else {
+                retained.insert(key);
+            }
+        }
+        Additions(retained, native)
     }
 
     pub(super) fn into_heads(self) -> impl Iterator<Item = Head> {
