@@ -80,3 +80,22 @@ fn xml_literals_convert_only_when_namespace_well_formed() {
         Some("<xml.dom.minidom.DocumentFragment")
     );
 }
+
+#[test]
+fn html_literals_convert_only_when_html5rdf_parses_them_strictly() {
+    // RDFLib's _parse_html raises on any html5rdf strict-mode parse error, so
+    // pySHACL prints no value for "<b>" (EOF with an open element).
+    for (lexical, converted) in [
+        ("<p>Hello</p>", true),
+        ("plain", true),
+        ("<b>", false),
+        ("a &x b", false),
+        ("<!-- a -- b -->", false),
+    ] {
+        assert_eq!(
+            render(lexical, RDF, "HTML").as_deref(),
+            converted.then_some("<xml.dom.minidom.DocumentFragment"),
+            "{lexical}"
+        );
+    }
+}

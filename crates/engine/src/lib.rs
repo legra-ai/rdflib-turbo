@@ -25,6 +25,7 @@ mod graph_views;
 #[cfg(test)]
 mod graph_views_tests;
 mod graph_write;
+mod html_fragment;
 #[cfg(feature = "shacl12-inference")]
 mod inference_rules;
 mod logical_order;

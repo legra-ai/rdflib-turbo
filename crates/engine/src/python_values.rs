@@ -11,6 +11,7 @@ use bigdecimal::{BigDecimal, RoundingMode};
 use oxigraph::model::Literal;
 
 use crate::graph::{RDF, XSD};
+use crate::html_fragment::HtmlFragment;
 
 const MICROS_PER_DAY: i64 = 86_400_000_000;
 
@@ -39,8 +40,10 @@ impl PythonValue {
             Some("XMLLiteral") => {
                 XmlFragment::is_well_formed(lexical).then(|| "<xml.dom.minidom.Document".to_owned())
             }
-            // pySHACL always installs html5rdf; its parser builds a fragment.
-            Some("HTML") => Some("<xml.dom.minidom.DocumentFragment".to_owned()),
+            // pySHACL always installs html5rdf; RDFLib keeps its fragment only
+            // when strict parsing raises no error.
+            Some("HTML") => HtmlFragment::parses_strictly(lexical)
+                .then(|| "<xml.dom.minidom.DocumentFragment".to_owned()),
             _ => None,
         }
     }

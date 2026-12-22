@@ -22,6 +22,7 @@ spareval = { version = "=0.2.9", features = ["undefined-functions-as-expression-
 bigdecimal = "0.4"
 fancy-regex = { version = "=0.20.0", default-features = false, features = ["std", "perf", "unicode", "python-re"] }
 regex-syntax = "0.8"
+web_atoms.workspace = true
 unicode-ident = "1"
 unicode_names2 = "4"
 oxsdatatypes = "=0.2.4"
