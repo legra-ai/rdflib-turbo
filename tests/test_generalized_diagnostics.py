@@ -51,7 +51,7 @@ def test_generalized_diagnostics_match_reference(case, mode, semantics, api, tmp
         expected.add(triple)
 
     def check(graph):
-        graph.parse(data=document).infer(inference=mode)
+        graph.parse(data=document).infer(inference=mode, output="generalized")
         actual = union_graph(graph)
         assert messages(actual) == messages(reference)
         assert set(inference_outcome(graph).error_messages) == messages(reference)
@@ -87,7 +87,7 @@ def test_generalized_diagnostics_respect_the_source_scope(identifier, inside):
         outside.parse(data=declaration, format="turtle")
         if inside:
             source.parse(data=declaration, format="turtle")
-        source.infer(inference="owlrl")
+        source.infer(inference="owlrl", output="generalized")
         actual = source
         assert bool(messages(actual)) is inside
         assert len(outside) == 1
@@ -100,10 +100,10 @@ def test_generalized_diagnostics_rollback_and_retry(case):
         before = physical_keys(store)
         with pytest.raises(RuntimeError, match="abort"):
             with store.transaction() as transaction:
-                transaction.infer(inference="owlrl")
+                transaction.infer(inference="owlrl", output="generalized")
                 assert inference_outcome(transaction).error_messages
                 raise RuntimeError("abort")
         assert physical_keys(store) == before
         assert inference_outcome(store) is None
-        store.infer(inference="owlrl")
+        store.infer(inference="owlrl", output="generalized")
         assert inference_outcome(store).error_messages

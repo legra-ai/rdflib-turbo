@@ -97,7 +97,7 @@ def test_native_generalized_owl_selected_source_and_destination_match_original(c
         destination.add(facts(case)[0])
         destination.add((URIRef("urn:existing"), BNode("generalized-property"), URIRef("urn:v")))
     expected_source, expected_destination = original(case, separate=True)
-    assert source.infer(inference="owlrl", destination=destination) is source
+    assert source.infer(inference="owlrl", destination=destination, output="generalized") is source
     assert set(source) == set(expected_source)
     assert set(destination) == set(expected_destination)
     assert set(outside) == before_outside
@@ -131,7 +131,7 @@ def test_generalized_owl_delta_contains_only_new_facts_and_owner_has_exact_clean
     before = set(source)
     expected, _ = original(case)
     owner = NativeDataset.from_rdflib(source)
-    delta = owner.infer_delta(inference="owlrl")
+    delta = owner.infer_delta(inference="owlrl", output="generalized")
     assert set(delta.to_rdflib().default_graph) == set(expected) - before
     assert set(owner.to_rdflib().default_graph) == set(expected)
     assert set(source) == before

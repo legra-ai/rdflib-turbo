@@ -45,24 +45,26 @@ def test_option_combinations_match_reference(reference_case, api):
     options = {"inference": mode, "axiomatic_triples": axioms, "datatype_axioms": datatypes}
     if api == "dataset":
         graph = Dataset().parse(data=document)
-        assert graph.infer(**options) is graph
+        assert graph.infer(**options, output="generalized") is graph
         assert ordinary(native_graph(graph)) == expected
         return
     with Store() as store:
         if api == "transaction":
             with store.transaction() as graph:
-                graph.parse(data=document).infer(**options)
+                graph.parse(data=document).infer(**options, output="generalized")
                 assert ordinary(native_graph(graph)) == expected
         else:
-            store.parse(data=document).infer(**options)
+            store.parse(data=document).infer(**options, output="generalized")
         assert ordinary(native_graph(store)) == expected
 
 
 @pytest.mark.parametrize("mode", CLASSES)
 def test_explicit_false_flags_preserve_default_behavior(mode):
     source = Dataset().parse(data=DOCUMENT)
-    default = source.copy().infer(inference=mode)
-    explicit = source.copy().infer(inference=mode, axiomatic_triples=False, datatype_axioms=False)
+    default = source.copy().infer(inference=mode, output="generalized")
+    explicit = source.copy().infer(
+        inference=mode, axiomatic_triples=False, datatype_axioms=False, output="generalized"
+    )
     assert ordinary(native_graph(explicit)) == ordinary(native_graph(default))
 
 
@@ -89,7 +91,7 @@ def test_destination_axioms_and_delta_match_reference(mode, axioms, datatypes):
         "axiomatic_triples": axioms,
         "datatype_axioms": datatypes,
     }
-    delta = native.infer_delta(**options)
+    delta = native.infer_delta(**options, output="generalized")
     DeductiveClosure(CLASSES[mode], axiomatic_triples=axioms, datatype_axioms=datatypes).expand(
         source, destination=URIRef("urn:out")
     )
@@ -108,12 +110,12 @@ def test_container_count_uses_distinct_union_triples_and_reference_repetition(pe
         """,
             format="trig",
         )
-        store.infer(inference="rdfs", axiomatic_triples=True)
+        store.infer(inference="rdfs", axiomatic_triples=True, output="generalized")
         assert not store.query(
             f"ASK {{ <{RDF['_2']}> a <{RDFS.ContainerMembershipProperty}> }}", default_union=True
         )
         store.update(f"INSERT DATA {{ <urn:t> <{RDF['_1']}> <urn:o> }}")
-        store.infer(inference="rdfs", axiomatic_triples=True)
+        store.infer(inference="rdfs", axiomatic_triples=True, output="generalized")
         assert store.query(
             f"ASK {{ <{RDF['_2']}> a <{RDFS.ContainerMembershipProperty}> }}", default_union=True
         )
@@ -143,12 +145,12 @@ def test_optional_axioms_roll_back_with_late_inference_failure(api):
             store.parse(data=malformed)
             before = store.serialize()
             with pytest.raises(ValueError, match="recursive rdf:rest"):
-                store.infer(**options)
+                store.infer(**options, output="generalized")
             assert store.serialize() == before
         else:
             with pytest.raises(RuntimeError, match=r"closed|failed"):
                 with store.transaction() as graph:
                     graph.parse(data=malformed)
                     with pytest.raises(ValueError, match="recursive rdf:rest"):
-                        graph.infer(**options)
+                        graph.infer(**options, output="generalized")
             assert len(store) == 0

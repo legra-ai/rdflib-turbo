@@ -37,7 +37,7 @@ def test_generalized_equality_matches_reference(document, consequence, api, tmp_
         expected.add(triple)
 
     def check(graph):
-        graph.parse(data=PREFIX + document).infer(inference="owlrl")
+        graph.parse(data=PREFIX + document).infer(inference="owlrl", output="generalized")
         actual = union_graph(graph)
         assert consequence in actual
         assert isomorphic(actual, expected)
@@ -73,7 +73,7 @@ def test_equality_uses_only_the_selected_source_graph(identifier, inside):
         outside.parse(data=alias, format="turtle")
         if inside:
             source.parse(data=alias, format="turtle")
-        source.infer(inference="owlrl")
+        source.infer(inference="owlrl", output="generalized")
         assert ((URIRef("urn:a"), URIRef("urn:p"), URIRef("urn:b")) in source) is inside
         assert len(outside) == 1
 
@@ -84,14 +84,14 @@ def test_generalized_equality_rolls_back_and_can_be_retried():
         before = physical_keys(store)
         with pytest.raises(RuntimeError, match="abort"):
             with store.transaction() as transaction:
-                transaction.infer(inference="owlrl")
+                transaction.infer(inference="owlrl", output="generalized")
                 assert transaction.query("ASK { <urn:b> <urn:p> <urn:value> }").askAnswer
                 raise RuntimeError("abort")
         assert physical_keys(store) == before
-        store.infer(inference="owlrl")
+        store.infer(inference="owlrl", output="generalized")
         assert store.query("ASK { <urn:b> <urn:p> <urn:value> }").askAnswer
 
 
 def test_rdfs_mode_does_not_enable_equality():
-    data = Dataset().parse(data=PREFIX + CASES[1][0]).infer(inference="rdfs")
+    data = Dataset().parse(data=PREFIX + CASES[1][0]).infer(inference="rdfs", output="generalized")
     assert not data.query("ASK { <urn:a> <urn:p> <urn:b> }").askAnswer

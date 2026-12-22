@@ -66,7 +66,7 @@ def test_generalized_lists_match_reference(document, consequence, api, tmp_path)
         expected.add(triple)
 
     def check(graph):
-        graph.parse(data=PREFIX + document).infer(inference="owlrl")
+        graph.parse(data=PREFIX + document).infer(inference="owlrl", output="generalized")
         actual = union_graph(graph)
         assert consequence in actual
         assert isomorphic(actual, expected)
@@ -94,10 +94,10 @@ def test_generalized_lists_preserve_source_scope(identifier, document, consequen
         source = NativeGraph(store, identifier, bind_namespaces="none")
         outside = NativeGraph(store, URIRef("urn:outside"), bind_namespaces="none")
         outside.parse(data=PREFIX + document, format="turtle")
-        source.infer(inference="owlrl")
+        source.infer(inference="owlrl", output="generalized")
         assert consequence not in source
         source.parse(data=PREFIX + document, format="turtle")
-        source.infer(inference="owlrl")
+        source.infer(inference="owlrl", output="generalized")
         assert consequence in source
 
 
@@ -108,11 +108,11 @@ def test_generalized_lists_rollback_and_retry(document, consequence):
         before = physical_keys(store)
         with pytest.raises(RuntimeError, match="abort"):
             with store.transaction() as transaction:
-                transaction.infer(inference="owlrl")
+                transaction.infer(inference="owlrl", output="generalized")
                 actual = union_graph(transaction)
                 assert consequence in actual
                 raise RuntimeError("abort")
         assert physical_keys(store) == before
-        store.infer(inference="owlrl")
+        store.infer(inference="owlrl", output="generalized")
         actual = union_graph(store)
         assert consequence in actual

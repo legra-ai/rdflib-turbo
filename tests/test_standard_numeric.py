@@ -25,7 +25,7 @@ def test_numeric_mode_exact_values_generalized_heads_and_scope(union):
     for index, value in enumerate((integer, decimal_value, binary)):
         source.add((EX[f"s{index}"], EX.p, value))
     destination = owner.graph(EX.output) if union else None
-    owner.infer(inference=MODE, destination=destination)
+    owner.infer(inference=MODE, destination=destination, output="generalized")
     result = destination if union else owner
     assert (integer, OWL.sameAs, decimal_value) in result
     assert (decimal_value, OWL.sameAs, integer) in result
@@ -34,7 +34,7 @@ def test_numeric_mode_exact_values_generalized_heads_and_scope(union):
     assert (integer, RDF.type, OWL.real) not in result
     assert (EX.s0, RDF.type, RDFS.Resource) not in result
     before = len(result)
-    owner.infer(inference=MODE, destination=destination)
+    owner.infer(inference=MODE, destination=destination, output="generalized")
     assert len(result) == before
     if union:
         assert len(source) == 3
@@ -50,7 +50,7 @@ def test_numeric_nan_zero_and_type_violation():
     for index, value in enumerate((nan_a, nan_b, zero, negative_zero)):
         graph.add((EX[f"s{index}"], EX.p, value))
     graph.add((zero, RDF.type, XSD.integer))
-    graph.infer(inference=MODE)
+    graph.infer(inference=MODE, output="generalized")
     assert (nan_a, OWL.sameAs, nan_a) in graph
     assert (nan_b, OWL.sameAs, nan_b) in graph
     assert (nan_a, OWL.differentFrom, nan_b) in graph
@@ -76,7 +76,7 @@ def test_numeric_lexical_failure_is_atomic(datatype, text):
     graph.add((EX.bad, EX.p, literal(text, datatype)))
     before = set(graph)
     with pytest.raises((ValueError, RuntimeError, NotImplementedError), match="numeric"):
-        graph.infer(inference=MODE)
+        graph.infer(inference=MODE, output="generalized")
     assert set(graph) == before
     assert graph.last_inference is None
 
@@ -86,7 +86,7 @@ def test_numeric_transaction_failure_aborts_preceding_writes():
     with pytest.raises((ValueError, RuntimeError, NotImplementedError), match="numeric"):
         with graph.transaction() as transaction:
             transaction.add((EX.pending, EX.p, literal("bad", XSD.integer)))
-            transaction.infer(inference=MODE)
+            transaction.infer(inference=MODE, output="generalized")
     assert len(graph) == 0
 
 
@@ -94,7 +94,7 @@ def test_numeric_transaction_failure_aborts_preceding_writes():
 def test_numeric_mode_rejects_unimplemented_axiom_options(option):
     graph = Graph()
     with pytest.raises((ValueError, RuntimeError, NotImplementedError), match="numeric"):
-        graph.infer(inference=MODE, **{option: True})
+        graph.infer(inference=MODE, **{option: True}, output="generalized")
     assert len(graph) == 0
 
 
@@ -105,11 +105,11 @@ def test_numeric_mode_ignores_python_decimal_precision_and_flags():
         context.prec = 1
         context.clear_flags()
         flags = context.flags.copy()
-        graph.infer(inference=MODE)
+        graph.infer(inference=MODE, output="generalized")
         assert context.flags == flags
 
 
 def test_raw_store_numeric_mode_and_empty_domain():
     store = Store()
-    store.infer(inference=MODE)
+    store.infer(inference=MODE, output="generalized")
     assert len(store) == 0

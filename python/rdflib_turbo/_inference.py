@@ -37,8 +37,9 @@ class GraphInference:
 
         A Graph reads its scope; a Dataset reads its union. A separate destination
         receives consequences without becoming a source for later rounds.
-        ``output`` is an ``InferenceOutput``: new RDF facts only, or generalized
-        output with literal subjects as the Python reference writes it.
+        ``output`` is an ``InferenceOutput``: new RDF facts only (``ORDINARY``, the
+        default), or ``GENERALIZED`` output with literal subjects and repeated
+        statements as the Python reference writes it.
         """
         backend = self.store.backend
         backend._last_inference = None

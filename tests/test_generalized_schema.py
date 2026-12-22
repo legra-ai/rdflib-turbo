@@ -67,7 +67,7 @@ def compare(document, api, tmp_path):
         return union_graph(owner)
 
     def check(native):
-        native.infer(inference="owlrl")
+        native.infer(inference="owlrl", output="generalized")
         actual = observe(native)
         assert messages(actual) == messages(expected)
         assert isomorphic(actual, expected)
@@ -212,9 +212,9 @@ def test_literal_list_cycles_fail_atomically(head, truthy):
         with pytest.raises(ValueError, match="recursive rdf:rest"):
             DeductiveClosure(OWLRL_Semantics).expand(source)
         with pytest.raises(ValueError, match="recursive rdf:rest"):
-            native.infer(inference="owlrl")
+            native.infer(inference="owlrl", output="generalized")
         assert physical_keys(native) == before
         assert inference_outcome(native) is None
     else:
         DeductiveClosure(OWLRL_Semantics).expand(source)
-        native.infer(inference="owlrl")
+        native.infer(inference="owlrl", output="generalized")

@@ -1,6 +1,6 @@
 # ADR 0089: Select ordinary or generalized inference output
 
-Status: Accepted. The default is still `generalized`; see Rollout.
+Status: Accepted. The default is `ordinary`; see Rollout.
 
 Amends ADRs 0008, 0035 and 0038 on what a destination receives. ADRs 0053 and
 0054 keep their execution contract.
@@ -57,3 +57,18 @@ rdflib-turbo release, so changing the default changes their output in an existin
 installation. The option therefore ships first with the previous default, the
 companions then select `GENERALIZED` explicitly and require this release, and
 the default changes only by a separate decision about older companion releases.
+
+That decision is taken: the default is now `ORDINARY` for `infer` and
+`infer_delta` on Dataset, Graph, Store and Transaction. It is safe for the
+companions because:
+
+- owlrl-turbo 0.2.5 and later and pyshacl-turbo 0.10.34 and later pass
+  `output=InferenceOutput.GENERALIZED` explicitly, so the default does not reach
+  them;
+- SHACL pre-inference selects generalized output in the engine itself, whatever
+  the public default;
+- every older companion release, which called `infer` without `output`
+  (owlrl-turbo 0.2.4 and older, pyshacl-turbo 0.10.33 and older), is deleted
+  from PyPI and can no longer be installed with this release.
+
+The private native entry points keep generalized output, as above.

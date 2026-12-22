@@ -215,7 +215,7 @@ def test_repeated_closure_reasons_over_old_nodes_and_appends_fresh_diagnostics()
     for count in [1, 2]:
         semantics.closure()
         prior = None if last_outcome(graph) is None else last_outcome(graph).error_messages
-        graph.infer(prior_error_messages=prior)
+        graph.infer(prior_error_messages=prior, output="generalized")
         assert last_outcome(graph).error_messages == semantics.error_messages
         actual = ordinary(graph)
         assert isomorphic(actual, expected)

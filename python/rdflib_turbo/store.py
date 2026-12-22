@@ -65,7 +65,8 @@ class InferenceOperations(GraphOperations):
 
         Execution errors abort the entire transaction, including preceding writes.
         Existing statements retain their original contexts. ``output`` selects new
-        RDF facts only or generalized output (``InferenceOutput``).
+        RDF facts only (``InferenceOutput.ORDINARY``, the default) or the Python
+        reference's generalized output (``InferenceOutput.GENERALIZED``).
         """
         self._last_inference = None
         try:

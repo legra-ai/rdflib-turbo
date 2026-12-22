@@ -32,7 +32,9 @@ def run(api, mode, output, flags, destination=ADDED):
     for triple in ASSERTED:
         dataset.default_graph.add(triple)
     before = set(dataset.quads())
-    options = {"inference": mode, "destination": destination, "output": output, **flags}
+    options = {"inference": mode, "destination": destination, **flags}
+    if output is not None:
+        options["output"] = output
     if api == "dataset":
         dataset.infer(**options)
     elif api == "graph":
@@ -63,6 +65,15 @@ def test_ordinary_output_is_the_new_rdf_part_of_the_generalized_output(api, mode
     }
     assert any(isinstance(quad[0], Literal) for quad in generalized)
     assert (EX.a, RDF.type, EX.D, ADDED) in ordinary or mode == "owlrl"
+
+
+@pytest.mark.parametrize("mode", ["rdfs", "owlrl", "both"])
+@pytest.mark.parametrize("api", ["dataset", "graph", "store", "transaction", "delta"])
+def test_default_output_is_ordinary(api, mode):
+    default = run(api, mode, None, {})
+    assert default == run(api, mode, InferenceOutput.ORDINARY, {})
+    assert not any(isinstance(quad[0], Literal) for quad in default)
+    assert not {quad[:3] for quad in default} & ASSERTED
 
 
 @pytest.mark.parametrize("destination", [None, ADDED])

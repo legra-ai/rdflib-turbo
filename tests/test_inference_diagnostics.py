@@ -56,15 +56,15 @@ def test_builtin_diagnostics_match_reference(case, mode, api):
     expected = ReferenceGraph().parse(data=document, format="turtle")
     DeductiveClosure(CLASSES[mode]).expand(expected)
     if api == "dataset":
-        graph = Dataset().parse(data=document).infer(inference=mode)
+        graph = Dataset().parse(data=document).infer(inference=mode, output="generalized")
         actual = native_graph(graph)
     else:
         with Store() as store:
             if api == "transaction":
                 with store.transaction() as transaction:
-                    transaction.parse(data=document).infer(inference=mode)
+                    transaction.parse(data=document).infer(inference=mode, output="generalized")
             else:
-                store.parse(data=document).infer(inference=mode)
+                store.parse(data=document).infer(inference=mode, output="generalized")
             actual = native_graph(store)
     assert messages(actual) == messages(expected)
     if api == "dataset" and messages(expected):
@@ -91,15 +91,15 @@ def test_diagnostics_preserve_per_call_axiom_flags(mode, api, axiomatic, datatyp
     )
     options = dict(inference=mode, axiomatic_triples=axiomatic, datatype_axioms=datatype)
     if api == "dataset":
-        graph = Dataset().parse(data=document).infer(**options)
+        graph = Dataset().parse(data=document).infer(**options, output="generalized")
         actual = native_graph(graph)
     else:
         with Store() as store:
             if api == "transaction":
                 with store.transaction() as transaction:
-                    transaction.parse(data=document).infer(**options)
+                    transaction.parse(data=document).infer(**options, output="generalized")
             else:
-                store.parse(data=document).infer(**options)
+                store.parse(data=document).infer(**options, output="generalized")
             actual = native_graph(store)
     assert messages(actual) == messages(expected)
     assert isomorphic(actual, expected)
