@@ -96,10 +96,10 @@ struct EvaluationStep {
 struct Evaluation {
     strict_recursion: bool,
     allowed_severities: (bool, bool),
-    path_values: HashMap<(Path, Term), Vec<Term>>,
-    memberships: HashMap<(Term, Term), bool>,
-    class_targets: HashMap<Term, HashSet<Term>>,
-    cached_terms: usize,
+    path_values: traversal_cache::BoundedCache<(Path, Term), Vec<Term>>,
+    memberships: traversal_cache::BoundedCache<(Term, Term), bool>,
+    class_memberships: class_membership::ClassMemberships,
+    class_targets: traversal_cache::BoundedCache<Term, HashSet<Term>>,
     functions: Functions,
     path: Vec<EvaluationStep>,
     max_depth: usize,
@@ -229,6 +229,7 @@ impl Violation {
 }
 
 mod backend;
+mod class_membership;
 mod constraint_advanced;
 mod constraint_list;
 mod constraint_relational;
@@ -249,6 +250,7 @@ mod rules;
 #[path = "sparql_report_tests.rs"]
 mod sparql_report_tests;
 mod targets;
+mod traversal_cache;
 mod validation;
 
 #[cfg(test)]

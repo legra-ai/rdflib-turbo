@@ -1,14 +1,22 @@
+use super::traversal_cache::{BoundedCache, CacheLimits};
 use super::*;
+
+/// Path values per (path, focus): each entry is used by one focus node.
+const PATH_VALUE_LIMITS: CacheLimits = CacheLimits::new(1024, 32768);
+/// Membership per (value, class): reused by every focus node sharing a value.
+const MEMBERSHIP_LIMITS: CacheLimits = CacheLimits::new(16384, 16384);
+/// Instances per target class.
+const CLASS_TARGET_LIMITS: CacheLimits = CacheLimits::new(1024, 32768);
 
 impl Evaluation {
     pub(super) fn new(max_depth: usize) -> Self {
         Self {
             strict_recursion: false,
             allowed_severities: (false, false),
-            path_values: HashMap::new(),
-            memberships: HashMap::new(),
-            class_targets: HashMap::new(),
-            cached_terms: 0,
+            path_values: BoundedCache::new(PATH_VALUE_LIMITS),
+            memberships: BoundedCache::new(MEMBERSHIP_LIMITS),
+            class_memberships: super::class_membership::ClassMemberships::new(),
+            class_targets: BoundedCache::new(CLASS_TARGET_LIMITS),
             functions: Functions::default(),
             path: Vec::new(),
             max_depth,
@@ -21,23 +29,10 @@ impl Evaluation {
     }
 
     pub(super) fn clear_traversals(&mut self) {
-        self.cached_terms = 0;
         self.path_values.clear();
         self.memberships.clear();
+        self.class_memberships.clear();
         self.class_targets.clear();
-    }
-
-    pub(super) fn reserve_traversal(&mut self, terms: usize) -> bool {
-        if terms > 32768 {
-            return false;
-        }
-        if self.path_values.len() + self.memberships.len() + self.class_targets.len() >= 1024
-            || self.cached_terms + terms > 32768
-        {
-            self.clear_traversals();
-        }
-        self.cached_terms += terms;
-        true
     }
 
     pub(super) fn values(
@@ -56,9 +51,8 @@ impl Evaluation {
             ));
         }
         let values = path.values(data, focus)?;
-        if self.reserve_traversal(values.len()) {
-            self.path_values.insert(key, values.clone());
-        }
+        let terms = values.len();
+        self.path_values.insert(key, values.clone(), terms);
         Ok(crate::observed_values::ObservedValues::lexical(values))
     }
 
@@ -68,15 +62,8 @@ impl Evaluation {
         value: &Term,
         class: &Term,
     ) -> Result<bool> {
-        let key = (value.clone(), class.clone());
-        if let Some(result) = self.memberships.get(&key) {
-            return Ok(*result);
-        }
-        let result = is_instance(data, value, class)?;
-        if self.reserve_traversal(1) {
-            self.memberships.insert(key, result);
-        }
-        Ok(result)
+        self.class_memberships
+            .has_instance(data, value, class, &mut self.memberships)
     }
 
     pub(super) fn targets(
@@ -88,9 +75,9 @@ impl Evaluation {
             return Ok(nodes.clone());
         }
         let nodes = instances(data, class)?;
-        if self.reserve_traversal(nodes.len()) {
-            self.class_targets.insert(class.clone(), nodes.clone());
-        }
+        let terms = nodes.len();
+        self.class_targets
+            .insert(class.clone(), nodes.clone(), terms);
         Ok(nodes)
     }
 
@@ -144,6 +131,11 @@ impl Evaluation {
         }
         recursive
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static MEMBERSHIP_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 pub(super) fn is_instance(
