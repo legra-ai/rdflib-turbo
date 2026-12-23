@@ -13,7 +13,6 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::sync::critical_section::with_critical_section;
 use pyo3::types::{PyCFunction, PyDict, PySet, PyTuple, PyWeakrefReference};
-use pyshacl_turbo_engine::oxigraph::model::FrozenDataset;
 use std::collections::{HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -46,7 +45,7 @@ pub(super) struct KeptCopy {
     /// Strong references to the copied row tuples: their addresses stay theirs.
     _rows: Py<PySet>,
     identities: Identities,
-    pub data: Arc<FrozenDataset>,
+    pub data: Arc<super::copy::InputCopy>,
     pub canonical_booleans: bool,
     /// The call's blank-node map, replayed into each reusing call.
     nodes: Py<PyDict>,
@@ -55,7 +54,7 @@ impl KeptCopy {
     pub fn new(
         rows: Bound<'_, PySet>,
         identities: Identities,
-        data: Arc<FrozenDataset>,
+        data: Arc<super::copy::InputCopy>,
         canonical_booleans: bool,
         nodes: &Bound<'_, PyDict>,
     ) -> PyResult<Self> {

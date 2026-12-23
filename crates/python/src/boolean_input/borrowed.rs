@@ -13,7 +13,7 @@ pub(super) enum Rows<I> {
     Empty,
 }
 pub(super) fn rows<'a>(
-    data: Option<&'a Dataset>,
+    data: Option<&'a pyshacl_turbo_engine::oxigraph::store::ReadSnapshot>,
     caller: Option<&Arc<Caller>>,
     s: Option<TermRef<'_>>,
     p: Option<TermRef<'_>>,

@@ -172,11 +172,12 @@ fn additions(
         .detach(|| {
             before.with_readonly(|before| {
                 let after = after.parse()?;
-                let additions = after
-                    .iter()
-                    .filter(|q| !before.contains(*q))
-                    .map(|q| q.into_owned())
-                    .collect();
+                let mut additions = Dataset::new();
+                for quad in after.iter() {
+                    if !before.contains(quad)? {
+                        additions.insert(quad);
+                    }
+                }
                 terms::Output::graph(&additions, direct)
             })
         })

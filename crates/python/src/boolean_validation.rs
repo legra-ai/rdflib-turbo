@@ -4,7 +4,6 @@ use super::{
     SourceComparisonInvocation, boolean_input, terms,
 };
 use pyo3::prelude::*;
-use pyshacl_turbo_engine::oxigraph::model::FrozenDataset;
 use pyshacl_turbo_engine::{CoreComparisonPolicy, Options, Result};
 use std::sync::Arc;
 
@@ -37,7 +36,7 @@ impl PyCompiledShapes {
     pub(super) fn validate_boolean(
         &self,
         py: Python<'_>,
-        data: Option<Arc<FrozenDataset>>,
+        data: Option<Arc<boolean_input::copy::InputCopy>>,
         source: Py<boolean_input::BooleanInput>,
         options: Result<Options>,
         include_data: bool,
@@ -60,7 +59,7 @@ impl PyCompiledShapes {
                 options.comparison = caller.authority();
             }
             let captured = boolean_input::selection::Captured {
-                data: data.as_deref().map(|data| &**data),
+                data: data.as_deref().map(boolean_input::copy::InputCopy::read),
                 caller,
             };
             py.detach(|| {

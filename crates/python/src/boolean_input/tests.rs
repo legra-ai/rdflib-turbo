@@ -1,5 +1,6 @@
 use super::*;
 use caller::Caller;
+use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{GraphRead, SelectedValueFrame, SelectedValueSource};
 
 fn input<'py>(py: Python<'py>, code: &std::ffi::CStr) -> (BooleanInput, Bound<'py, PyDict>) {
@@ -82,13 +83,18 @@ graph.default_context.add((URIRef('urn:s'),URIRef('urn:default'),Literal('value'
 graph.get_context(URIRef('urn:named')).add((URIRef('urn:s'),URIRef('urn:named-p'),Literal('value')))",
         );
         let data = input.data.unwrap();
+        let data: Vec<Quad> = data
+            .quads()
+            .collect::<pyshacl_turbo_engine::Result<_>>()
+            .unwrap();
         assert_eq!(data.len(), 2);
         assert!(
             data.iter()
                 .any(|q| q.predicate.as_str() == "urn:default" && q.graph_name.is_default_graph())
         );
         assert!(data.iter().any(|q| q.predicate.as_str() == "urn:named-p"
-            && q.graph_name == GraphNameRef::NamedNode(NamedNodeRef::new_unchecked("urn:named"))));
+            && q.graph_name.as_ref()
+                == GraphNameRef::NamedNode(NamedNodeRef::new_unchecked("urn:named"))));
     });
 }
 #[test]
@@ -228,7 +234,7 @@ graph=Graph();graph.add((URIRef('urn:s'),URIRef('urn:p'),Literal('plain')))",
         );
         assert!(!input.canonical_booleans);
         let captured = selection::Captured {
-            data: input.data.as_deref().map(|data| &**data),
+            data: input.data.as_deref().map(copy::InputCopy::read),
             caller: None,
         };
         assert!(captured.selected_value_source().is_none());
@@ -247,7 +253,8 @@ fn current_boolean_carrier_layouts_are_explicit() {
         std::mem::size_of::<pyshacl_turbo_engine::BooleanObservation>(),
         std::mem::size_of::<pyshacl_turbo_engine::SelectedLiteral>()
     );
-    let data = Dataset::new();
+    let store = pyshacl_turbo_engine::oxigraph::store::Store::new().unwrap();
+    let data = store.read_snapshot();
     let rows = super::borrowed::rows(Some(&data), None, None, None, None, None);
     println!(
         "BORROWED_LAYOUT cursor={} rows={} compiled={} pycompiled={}",
