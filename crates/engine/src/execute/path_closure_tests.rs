@@ -76,7 +76,7 @@ fn closures_over_a_tree_read_each_node_once() {
         values,
         (0..2047)
             .map(|index: usize| (index + 1).ilog2() as usize + 1)
-            .sum()
+            .sum::<usize>()
     );
     assert!(
         data.reads.get() <= 2047,
