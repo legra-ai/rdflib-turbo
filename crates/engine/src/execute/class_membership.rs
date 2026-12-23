@@ -119,6 +119,30 @@ impl ClassMembership {
         *self = Self::Instances(instances);
         Ok(read)
     }
+
+    /// Decide one value, reading the class's instances once probing has paid for it.
+    fn decide(
+        &mut self,
+        data: &(impl GraphRead + ?Sized),
+        value: &Term,
+        class: &Term,
+        memo: &mut BoundedCache<(Term, Term), bool>,
+        budget: &mut usize,
+    ) -> Result<bool> {
+        if let Self::Instances(instances) = self {
+            return Ok(instances.contains(value));
+        }
+        let key = (value.clone(), class.clone());
+        if let Some(result) = memo.get(&key) {
+            return Ok(*result);
+        }
+        let result = self.probe(data, value, class)?;
+        if let Some(limit) = self.read_due(*budget) {
+            *budget -= self.read_instances(data, limit)?;
+        }
+        memo.insert(key, result, 1);
+        Ok(result)
+    }
 }
 
 /// The classes resolved during one call, within the call's instance budget.
@@ -158,28 +182,16 @@ impl ClassMemberships {
         class: &Term,
         memo: &mut BoundedCache<(Term, Term), bool>,
     ) -> Result<bool> {
-        if !self.classes.contains_key(class) && self.classes.len() < CLASS_LIMIT {
-            let membership = ClassMembership::resolve(data, class)?;
-            self.classes.insert(class.clone(), membership);
+        if let Some(membership) = self.classes.get_mut(class) {
+            return membership.decide(data, value, class, memo, &mut self.instance_budget);
         }
-        if let Some(ClassMembership::Instances(instances)) = self.classes.get(class) {
-            return Ok(instances.contains(value));
+        if self.classes.len() >= CLASS_LIMIT {
+            return ClassMembership::Unbounded.decide(data, value, class, memo, &mut 0);
         }
-        let key = (value.clone(), class.clone());
-        if let Some(result) = memo.get(&key) {
-            return Ok(*result);
-        }
-        let result = match self.classes.get_mut(class) {
-            Some(membership) => {
-                let result = membership.probe(data, value, class)?;
-                if let Some(limit) = membership.read_due(self.instance_budget) {
-                    self.instance_budget -= membership.read_instances(data, limit)?;
-                }
-                result
-            }
-            None => ClassMembership::Unbounded.probe(data, value, class)?,
-        };
-        memo.insert(key, result, 1);
-        Ok(result)
+        let membership = ClassMembership::resolve(data, class)?;
+        self.classes
+            .entry(class.clone())
+            .or_insert(membership)
+            .decide(data, value, class, memo, &mut self.instance_budget)
     }
 }

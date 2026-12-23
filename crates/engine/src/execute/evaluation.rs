@@ -13,10 +13,11 @@ impl Evaluation {
         Self {
             strict_recursion: false,
             allowed_severities: (false, false),
-            path_values: BoundedCache::new(PATH_VALUE_LIMITS),
+            path_values: super::traversal_cache::PathValues::new(PATH_VALUE_LIMITS),
             memberships: BoundedCache::new(MEMBERSHIP_LIMITS),
             class_memberships: super::class_membership::ClassMemberships::new(),
             class_targets: BoundedCache::new(CLASS_TARGET_LIMITS),
+            closures: super::path_closure::ClosureMemos::new(),
             functions: Functions::default(),
             path: Vec::new(),
             max_depth,
@@ -33,6 +34,7 @@ impl Evaluation {
         self.memberships.clear();
         self.class_memberships.clear();
         self.class_targets.clear();
+        self.closures.clear();
     }
 
     pub(super) fn values(
@@ -44,15 +46,16 @@ impl Evaluation {
         if let Path::Predicate(predicate) = path {
             return crate::observed_values::ObservedValues::predicate(data, focus, predicate);
         }
-        let key = (path.clone(), focus.clone());
-        if let Some(values) = self.path_values.get(&key) {
+        if let Some(values) = self.closures.values(path, data, focus)? {
+            return Ok(crate::observed_values::ObservedValues::lexical(values));
+        }
+        if let Some(values) = self.path_values.get(path, focus) {
             return Ok(crate::observed_values::ObservedValues::lexical(
                 values.clone(),
             ));
         }
         let values = path.values(data, focus)?;
-        let terms = values.len();
-        self.path_values.insert(key, values.clone(), terms);
+        self.path_values.insert(path, focus, values.clone());
         Ok(crate::observed_values::ObservedValues::lexical(values))
     }
 
