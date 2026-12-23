@@ -4,7 +4,7 @@ use crate::path::Path;
 #[test]
 fn traversal_cache_retention_is_bounded() {
     let mut evaluation = Evaluation::new(15);
-    let path = Path::OneOrMore(Box::new(Path::Predicate(iri("urn:", "p"))));
+    let path = Path::Inverse(Box::new(Path::Predicate(iri("urn:", "p"))));
     let data = Dataset::new();
     for index in 0..1025 {
         let focus = Term::from(iri("urn:node:", &index.to_string()));
@@ -15,7 +15,7 @@ fn traversal_cache_retention_is_bounded() {
     assert!(
         !evaluation
             .path_values
-            .insert((path.clone(), focus), Vec::new(), 32769)
+            .insert(&path, &focus, vec![focus.clone(); 32769])
     );
     evaluation.clear_traversals();
     assert_eq!(evaluation.path_values.len(), 0);

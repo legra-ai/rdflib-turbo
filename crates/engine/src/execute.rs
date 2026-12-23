@@ -96,7 +96,7 @@ struct EvaluationStep {
 struct Evaluation {
     strict_recursion: bool,
     allowed_severities: (bool, bool),
-    path_values: traversal_cache::BoundedCache<(Path, Term), Vec<Term>>,
+    path_values: traversal_cache::PathValues,
     memberships: traversal_cache::BoundedCache<(Term, Term), bool>,
     class_memberships: class_membership::ClassMemberships,
     class_targets: traversal_cache::BoundedCache<Term, HashSet<Term>>,

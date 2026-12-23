@@ -151,3 +151,40 @@ fn memoised_closures_equal_streamed_closures() {
         }
     }
 }
+
+#[test]
+fn gathered_values_equal_walked_sets() {
+    let paths = [
+        predicate("p"),
+        Path::Inverse(Box::new(predicate("p"))),
+        Path::Alternative(vec![predicate("p"), predicate("q"), predicate("p")]),
+        Path::Sequence(vec![predicate("p"), predicate("q"), predicate("p")]),
+        Path::Sequence(vec![
+            Path::Inverse(Box::new(predicate("q"))),
+            Path::ZeroOrMore(Box::new(predicate("p"))),
+        ]),
+        Path::ZeroOrOne(Box::new(Path::Alternative(vec![
+            predicate("q"),
+            predicate("p"),
+        ]))),
+        Path::Inverse(Box::new(Path::Sequence(vec![
+            predicate("p"),
+            Path::ZeroOrOne(Box::new(predicate("q"))),
+        ]))),
+    ];
+    for seed in 0..12 {
+        let data = random_graph(seed, 30, 80);
+        for path in &paths {
+            for index in 0..32 {
+                let focus = node(index);
+                let mut walked: Vec<Term> = path.step(&data, &focus).unwrap().into_iter().collect();
+                crate::observed_values::sort_rendered(&mut walked);
+                assert_eq!(
+                    path.values(&data, &focus).unwrap(),
+                    walked,
+                    "seed {seed} at {focus}"
+                );
+            }
+        }
+    }
+}

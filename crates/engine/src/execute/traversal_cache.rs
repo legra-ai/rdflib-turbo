@@ -6,6 +6,10 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
+use oxigraph::model::Term;
+
+use crate::path::Path;
+
 /// The most entries and terms one memo may retain.
 #[derive(Clone, Copy)]
 pub(super) struct CacheLimits {
@@ -57,10 +61,59 @@ impl<K: Eq + Hash, V> BoundedCache<K, V> {
         self.terms = 0;
         self.entries.clear();
     }
+}
+
+/// Path values per (path, focus), looked up without cloning either key.
+pub(super) struct PathValues {
+    // bounded: at most `limits.entries` (path, focus) entries of `limits.terms` terms.
+    by_path: HashMap<Path, HashMap<Term, Vec<Term>>>,
+    entries: usize,
+    terms: usize,
+    limits: CacheLimits,
+}
+
+impl PathValues {
+    pub(super) fn new(limits: CacheLimits) -> Self {
+        Self {
+            by_path: HashMap::new(),
+            entries: 0,
+            terms: 0,
+            limits,
+        }
+    }
+
+    pub(super) fn get(&self, path: &Path, focus: &Term) -> Option<&Vec<Term>> {
+        self.by_path.get(path)?.get(focus)
+    }
+
+    /// Retain `values`; values heavier than the term limit are not kept.
+    pub(super) fn insert(&mut self, path: &Path, focus: &Term, values: Vec<Term>) -> bool {
+        if values.len() > self.limits.terms {
+            return false;
+        }
+        if self.entries >= self.limits.entries || self.terms + values.len() > self.limits.terms {
+            self.clear();
+        }
+        self.terms += values.len();
+        self.entries += 1;
+        if let Some(foci) = self.by_path.get_mut(path) {
+            foci.insert(focus.clone(), values);
+        } else {
+            self.by_path
+                .insert(path.clone(), HashMap::from([(focus.clone(), values)]));
+        }
+        true
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.by_path.clear();
+        self.entries = 0;
+        self.terms = 0;
+    }
 
     #[cfg(test)]
     pub(super) fn len(&self) -> usize {
-        self.entries.len()
+        self.entries
     }
 
     #[cfg(test)]

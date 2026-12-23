@@ -142,9 +142,68 @@ impl Path {
     pub fn values(&self, data: &(impl GraphRead + ?Sized), focus: &Term) -> Result<Vec<Term>> {
         #[cfg(test)]
         PATH_EVALUATIONS.with(|count| count.set(count.get() + 1));
-        let mut result: Vec<_> = self.walk(data, focus, false)?.into_iter().collect();
+        let mut result = Vec::new();
+        self.gather(data, focus, false, &mut result)?;
         crate::observed_values::sort_rendered(&mut result);
+        // Rendering is injective, so equal terms are now adjacent.
+        result.dedup();
         Ok(result)
+    }
+
+    /// Append the nodes this path reaches from `focus`, possibly repeated.
+    ///
+    /// Only closures need a set; every other form appends its rows directly,
+    /// and a sequence deduplicates each intermediate step so it cannot fan out.
+    fn gather(
+        &self,
+        data: &(impl GraphRead + ?Sized),
+        focus: &Term,
+        reverse: bool,
+        out: &mut Vec<Term>,
+    ) -> Result<()> {
+        match self {
+            Self::Predicate(p) => {
+                if reverse {
+                    out.extend(subjects(data, p, Some(focus))?);
+                } else {
+                    out.extend(objects(data, focus, p)?);
+                }
+            }
+            Self::Inverse(path) => path.gather(data, focus, !reverse, out)?,
+            Self::Alternative(paths) => {
+                for path in paths {
+                    path.gather(data, focus, reverse, out)?;
+                }
+            }
+            Self::ZeroOrOne(path) => {
+                out.push(focus.clone());
+                path.gather(data, focus, reverse, out)?;
+            }
+            Self::Sequence(paths) => {
+                let mut found = vec![focus.clone()];
+                for index in 0..paths.len() {
+                    let path = &paths[if reverse {
+                        paths.len() - 1 - index
+                    } else {
+                        index
+                    }];
+                    let mut next = Vec::new();
+                    for value in &found {
+                        path.gather(data, value, reverse, &mut next)?;
+                    }
+                    if next.len() > 1 {
+                        let mut seen = HashSet::with_capacity(next.len());
+                        next.retain(|term| seen.insert(term.clone()));
+                    }
+                    found = next;
+                }
+                out.extend(found);
+            }
+            Self::ZeroOrMore(_) | Self::OneOrMore(_) => {
+                out.extend(self.walk(data, focus, reverse)?)
+            }
+        }
+        Ok(())
     }
 
     /// The nodes one application of this path reaches from `node`, unordered.
