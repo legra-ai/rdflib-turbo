@@ -147,6 +147,15 @@ impl Path {
         Ok(result)
     }
 
+    /// The nodes one application of this path reaches from `node`, unordered.
+    pub(crate) fn step(
+        &self,
+        data: &(impl GraphRead + ?Sized),
+        node: &Term,
+    ) -> Result<HashSet<Term>> {
+        self.walk(data, node, false)
+    }
+
     fn walk(
         &self,
         data: &(impl GraphRead + ?Sized),

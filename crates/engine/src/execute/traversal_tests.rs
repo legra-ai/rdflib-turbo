@@ -1,5 +1,5 @@
 use super::*;
-use crate::path::{PATH_EVALUATIONS, Path};
+use crate::path::Path;
 
 #[test]
 fn traversal_cache_retention_is_bounded() {
@@ -33,10 +33,12 @@ fn property_paths_are_reused_only_until_the_phase_changes() {
         None,
     )
     .unwrap();
-    PATH_EVALUATIONS.with(|count| count.set(0));
+    let reads = || super::path_closure::STEP_READS.with(std::cell::Cell::get);
+    super::path_closure::STEP_READS.with(|count| count.set(0));
     assert_eq!(evaluation.values(&path, &data, &focus).unwrap().len(), 1);
     assert_eq!(evaluation.values(&path, &data, &focus).unwrap().len(), 1);
-    assert_eq!(PATH_EVALUATIONS.with(std::cell::Cell::get), 1);
+    // <urn:s> and <urn:t> are each read once.
+    assert_eq!(reads(), 2);
     data.insert(
         Quad::new(
             iri("urn:", "t"),
@@ -48,7 +50,7 @@ fn property_paths_are_reused_only_until_the_phase_changes() {
     );
     evaluation.clear_traversals();
     assert_eq!(evaluation.values(&path, &data, &focus).unwrap().len(), 2);
-    assert_eq!(PATH_EVALUATIONS.with(std::cell::Cell::get), 2);
+    assert_eq!(reads(), 5);
 }
 
 #[test]

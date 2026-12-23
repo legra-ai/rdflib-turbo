@@ -17,6 +17,7 @@ impl Evaluation {
             memberships: BoundedCache::new(MEMBERSHIP_LIMITS),
             class_memberships: super::class_membership::ClassMemberships::new(),
             class_targets: BoundedCache::new(CLASS_TARGET_LIMITS),
+            closures: super::path_closure::ClosureMemos::new(),
             functions: Functions::default(),
             path: Vec::new(),
             max_depth,
@@ -33,6 +34,7 @@ impl Evaluation {
         self.memberships.clear();
         self.class_memberships.clear();
         self.class_targets.clear();
+        self.closures.clear();
     }
 
     pub(super) fn values(
@@ -43,6 +45,9 @@ impl Evaluation {
     ) -> Result<crate::observed_values::ObservedValues> {
         if let Path::Predicate(predicate) = path {
             return crate::observed_values::ObservedValues::predicate(data, focus, predicate);
+        }
+        if let Some(values) = self.closures.values(path, data, focus)? {
+            return Ok(crate::observed_values::ObservedValues::lexical(values));
         }
         let key = (path.clone(), focus.clone());
         if let Some(values) = self.path_values.get(&key) {

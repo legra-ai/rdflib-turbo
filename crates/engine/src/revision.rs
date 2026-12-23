@@ -68,6 +68,10 @@ pub const SOURCES: &[(&str, &[u8])] = &[
         "execute/extension.rs",
         include_bytes!("execute/extension.rs"),
     ),
+    (
+        "execute/path_closure.rs",
+        include_bytes!("execute/path_closure.rs"),
+    ),
     ("execute/report.rs", include_bytes!("execute/report.rs")),
     (
         "execute/report_generic.rs",
