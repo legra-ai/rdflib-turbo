@@ -29,6 +29,10 @@ pub const SOURCES: &[(&str, &[u8])] = &[
     ("execute.rs", include_bytes!("execute.rs")),
     ("execute/backend.rs", include_bytes!("execute/backend.rs")),
     (
+        "execute/class_membership.rs",
+        include_bytes!("execute/class_membership.rs"),
+    ),
+    (
         "execute/constraint_advanced.rs",
         include_bytes!("execute/constraint_advanced.rs"),
     ),
@@ -76,6 +80,10 @@ pub const SOURCES: &[(&str, &[u8])] = &[
     ("execute/results.rs", include_bytes!("execute/results.rs")),
     ("execute/rules.rs", include_bytes!("execute/rules.rs")),
     ("execute/targets.rs", include_bytes!("execute/targets.rs")),
+    (
+        "execute/traversal_cache.rs",
+        include_bytes!("execute/traversal_cache.rs"),
+    ),
     (
         "execute/validation.rs",
         include_bytes!("execute/validation.rs"),
