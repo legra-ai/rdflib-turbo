@@ -2,11 +2,11 @@
 use pyo3::class::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyType};
-use pyshacl_turbo_engine::oxigraph::model::*;
 use std::sync::Arc;
 mod assessment;
 mod borrowed;
 pub(super) mod caller;
+pub(crate) mod copy;
 mod focus;
 mod focus_acquire;
 mod frame;
@@ -27,10 +27,10 @@ pub(super) enum Acquisition {
     LegacyUnion,
 }
 
-/// Call-local ordinary source with one moved, immutable parsed Dataset.
+/// Call-local ordinary source with one immutable native copy of its rows.
 #[pyclass(frozen)]
 pub(crate) struct BooleanInput {
-    pub data: Option<Arc<FrozenDataset>>,
+    pub data: Option<Arc<copy::InputCopy>>,
     graph: Py<PyAny>,
     view: Option<Py<PyAny>>,
     classes: [Py<PyType>; 3],
@@ -170,8 +170,8 @@ impl BooleanInput {
         };
         let mut rows = rows.try_iter()?;
         let factories = source::Factories::new(py, &_terms)?;
-        let mut data = DatasetLeaseBuilder::new();
-        let mut bulk = data.bulk_insert();
+        let builder = copy::InputCopyBuilder::new().map_err(super::error)?;
+        let mut transaction = builder.transaction().map_err(super::error)?;
         let mut canonical_booleans = false;
         let mut reader = exact.then(|| memory::ExactRows::new(py, &_terms, nodes));
         let mut identities = kept::Identities::default();
@@ -205,13 +205,14 @@ impl BooleanInput {
                 for row in batch {
                     // Candidate proof is RDF word/datatype presence, including opaque caches.
                     canonical_booleans |= row.boolean;
-                    bulk.insert(row.quad.as_ref());
+                    transaction.insert(row.quad.as_ref());
                 }
             });
         }
-        // The six indexes are built once, from sorted keys, when the guard drops.
-        py.detach(move || drop(bulk));
-        let data = Arc::new(data.freeze());
+        py.detach(move || transaction.commit()).map_err(|error| {
+            super::error(pyshacl_turbo_engine::Error::Runtime(error.to_string()))
+        })?;
+        let data = Arc::new(builder.finish());
         if let (Some(context), Some(copies)) = (&context, &copies) {
             match memory {
                 Some(rows) if exact && context.live.is_some() => copies.get().keep(

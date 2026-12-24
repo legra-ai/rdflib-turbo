@@ -14,7 +14,7 @@ pub(crate) type Batch = (Vec<Record>, Vec<QuadRecord>);
 pub(crate) enum Input {
     Terms(Batch),
     Boolean(
-        Option<Arc<FrozenDataset>>,
+        Option<Arc<super::boolean_input::copy::InputCopy>>,
         Py<super::boolean_input::BooleanInput>,
     ),
     Text(String, super::InputFormat, Option<String>),
@@ -38,15 +38,15 @@ impl Input {
         }
     }
 
-    pub fn with_readonly<T>(self, operation: impl FnOnce(&Dataset) -> Result<T>) -> Result<T> {
+    pub fn with_readonly<T>(self, operation: impl FnOnce(Readonly<'_>) -> Result<T>) -> Result<T> {
         match self {
-            Self::Boolean(Some(data), _) => operation(&data),
+            Self::Boolean(Some(data), _) => operation(Readonly::Copy(&data)),
             Self::Boolean(None, _) => Err(Error::Invalid(
                 "Borrowed DATA requires selected validation".into(),
             )),
             other => {
                 let data = other.parse()?;
-                operation(&data)
+                operation(Readonly::Dataset(&data))
             }
         }
     }
@@ -58,6 +58,21 @@ impl Input {
                 "Assessed input requires the observed validation mode".into(),
             )),
             Self::Text(source, format, base) => format.parse(&source, base.as_deref()),
+        }
+    }
+}
+
+/// Read-only input: a parsed dataset or a validation input's native copy.
+pub(crate) enum Readonly<'a> {
+    Dataset(&'a Dataset),
+    Copy(&'a super::boolean_input::copy::InputCopy),
+}
+
+impl Readonly<'_> {
+    pub fn contains(&self, quad: QuadRef<'_>) -> Result<bool> {
+        match self {
+            Self::Dataset(data) => Ok(data.contains(quad)),
+            Self::Copy(data) => data.contains(quad),
         }
     }
 }
@@ -118,10 +133,20 @@ impl Output {
         }
     }
 
-    pub fn expanded(data: &Dataset, additions: &Dataset) -> Result<Self> {
-        Ok(Self::Terms(encode_rows(
-            data.iter()
-                .chain(additions.iter().filter(|q| !data.contains(*q))),
+    pub fn expanded(
+        data: &super::boolean_input::copy::InputCopy,
+        additions: &Dataset,
+    ) -> Result<Self> {
+        let added = additions
+            .iter()
+            .filter_map(|quad| match data.contains(quad) {
+                Ok(true) => None,
+                Ok(false) => Some(Ok(quad.into_owned())),
+                Err(error) => Some(Err(error)),
+            });
+        Ok(Self::Terms(encode_quads(
+            data.quads().chain(added),
+            Quad::as_ref,
         )?))
     }
 
@@ -266,6 +291,14 @@ pub(crate) fn record(term: Term) -> Result<Record> {
 }
 
 fn encode_rows<'a>(rows: impl Iterator<Item = QuadRef<'a>>) -> Result<Batch> {
+    encode_quads(rows.map(Ok), |quad| *quad)
+}
+
+/// Encode borrowed or owned rows, each read through `parts`.
+fn encode_quads<T>(
+    rows: impl Iterator<Item = Result<T>>,
+    parts: impl for<'b> Fn(&'b T) -> QuadRef<'b>,
+) -> Result<Batch> {
     let mut records = Vec::new();
     let mut indices = HashMap::new();
     let mut intern = |term: Term| -> Result<usize> {
@@ -278,7 +311,9 @@ fn encode_rows<'a>(rows: impl Iterator<Item = QuadRef<'a>>) -> Result<Batch> {
         Ok(index)
     };
     let quads = rows
-        .map(|q| {
+        .map(|row| {
+            let row = row?;
+            let q = parts(&row);
             let subject = intern(q.subject.into_owned().into())?;
             let predicate = intern(q.predicate.into_owned().into())?;
             let object = intern(q.object.into_owned())?;

@@ -5,7 +5,7 @@ use pyshacl_turbo_engine::{GraphRead, Result, SelectedValueSource};
 use std::sync::Arc;
 
 pub(crate) struct Captured<'a> {
-    pub data: Option<&'a Dataset>,
+    pub data: Option<&'a pyshacl_turbo_engine::oxigraph::store::ReadSnapshot>,
     pub caller: Option<Arc<Caller>>,
 }
 pub(super) fn word(term: TermRef<'_>) -> Option<bool> {
@@ -48,11 +48,11 @@ impl<'source> GraphRead for Captured<'source> {
         super::borrowed::rows(self.data, self.caller.as_ref(), s, p, o, g)
     }
     fn named_graphs(&self) -> impl Iterator<Item = Result<NamedOrBlankNode>> + '_ {
-        self.data.into_iter().flat_map(|data| data.named_graphs())
+        self.data.into_iter().flat_map(GraphRead::named_graphs)
     }
     fn contains_named_graph(&self, g: &NamedOrBlankNode) -> Result<bool> {
         self.data
-            .map_or(Ok(false), |data| data.contains_named_graph(g))
+            .map_or(Ok(false), |data| GraphRead::contains_named_graph(data, g))
     }
     fn has_named_graphs(&self) -> Result<bool> {
         self.data.map_or(Ok(false), GraphRead::has_named_graphs)
