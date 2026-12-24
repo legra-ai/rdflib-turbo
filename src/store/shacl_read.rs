@@ -119,6 +119,7 @@ mod tests {
                         Some(context),
                         crate::native_tests::host_regex_policy(py),
                         false,
+                        vec![],
                     )
                     .unwrap();
                 let dataset = owner
@@ -130,6 +131,7 @@ mod tests {
                         None,
                         crate::native_tests::host_regex_policy(py),
                         false,
+                        vec![],
                     )
                     .unwrap();
                 assert_eq!(selected.shared_program().shape_nodes().count(), 1);

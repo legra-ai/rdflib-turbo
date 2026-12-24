@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 use std::sync::OnceLock;
 
@@ -10,6 +10,7 @@ use regex_syntax::hir::{Class, ClassUnicode, HirKind};
 use crate::graph::*;
 use crate::model::{NamedOrList, NodeKindParameter};
 use crate::path::{Path, rdf_list};
+use crate::shape_selection::ShapeReferences;
 #[path = "type_parameters.rs"]
 mod type_parameters;
 use crate::{Error, GraphRead, Result};
@@ -687,7 +688,7 @@ pub(crate) fn lower_one(
     store: &(impl GraphRead + ?Sized),
     node: &Term,
     property: bool,
-    indices: &HashMap<Term, usize>,
+    references: &ShapeReferences<'_>,
     declaration: crate::model::Component<Term>,
     digits: DecimalDigitPolicy,
     regex: Option<(
@@ -696,11 +697,14 @@ pub(crate) fn lower_one(
     )>,
 ) -> Result<Option<Constraint>> {
     use crate::model::{Component as C, ShaclPath};
-    let reference = |n: &Term| {
-        indices
-            .get(n)
-            .copied()
-            .ok_or_else(|| Error::Invalid(format!("Unknown shape {n}")))
+    // `None` drops the constraint: use_shapes leaves out every shape it references.
+    let logical = |kind, values: Vec<Term>| -> Result<Option<Constraint>> {
+        let mut shapes = Vec::with_capacity(values.len());
+        for value in &values {
+            shapes.extend(references.resolve(value)?);
+        }
+        Ok((values.is_empty() || !shapes.is_empty())
+            .then_some(Constraint::Logical { kind, shapes }))
     };
     let range = |value: Term, component, operator| -> Result<Constraint> {
         Ok(Constraint::Range {
@@ -733,7 +737,9 @@ pub(crate) fn lower_one(
         })
     };
     Ok(Some(match declaration {
-        C::MemberShape(value) => Constraint::MemberShape(reference(&value)?),
+        C::MemberShape(value) => {
+            return Ok(references.resolve(&value)?.map(Constraint::MemberShape));
+        }
         C::MinListLength(value) => Constraint::ListLength {
             minimum: true,
             count: IntegerParameter::list(value, "minListLength")?,
@@ -812,43 +818,34 @@ pub(crate) fn lower_one(
         C::Disjoint(path) => pair(path, "DisjointConstraintComponent", None)?,
         C::LessThan(path) => pair(path, "LessThanConstraintComponent", Some("<"))?,
         C::LessThanOrEquals(path) => pair(path, "LessThanOrEqualsConstraintComponent", Some("<="))?,
-        C::Node(value) => Constraint::Node(reference(&value)?),
-        C::Not(value) => Constraint::Logical {
-            kind: "NotConstraintComponent",
-            shapes: vec![reference(&value)?],
-        },
-        C::And(values) => Constraint::Logical {
-            kind: "AndConstraintComponent",
-            shapes: values.iter().map(reference).collect::<Result<_>>()?,
-        },
-        C::Or(values) => Constraint::Logical {
-            kind: "OrConstraintComponent",
-            shapes: values.iter().map(reference).collect::<Result<_>>()?,
-        },
-        C::Xone(values) => Constraint::Logical {
-            kind: "XoneConstraintComponent",
-            shapes: values.iter().map(reference).collect::<Result<_>>()?,
-        },
+        C::Node(value) => return Ok(references.resolve(&value)?.map(Constraint::Node)),
+        C::Not(value) => return logical("NotConstraintComponent", vec![value]),
+        C::And(values) => return logical("AndConstraintComponent", values),
+        C::Or(values) => return logical("OrConstraintComponent", values),
+        C::Xone(values) => return logical("XoneConstraintComponent", values),
         C::QualifiedValueShape {
             shape,
             min_count,
             max_count,
             disjoint,
         } => {
+            let Some(target) = references.resolve(&shape)? else {
+                return Ok(None);
+            };
             let mut siblings = HashSet::new();
             if disjoint {
                 for parent in subjects(store, &iri(SH, "property"), Some(node))? {
                     for sibling in values(store, &parent, "property")? {
                         for qualified in values(store, &sibling, "qualifiedValueShape")? {
                             if qualified != shape {
-                                siblings.insert(reference(&qualified)?);
+                                siblings.extend(references.resolve(&qualified)?);
                             }
                         }
                     }
                 }
             }
             Constraint::Qualified {
-                shape: reference(&shape)?,
+                shape: target,
                 minimum: min_count
                     .map(|v| integer_with_policy(v, "qualifiedMinCount", digits))
                     .transpose()?,
@@ -871,6 +868,9 @@ pub(crate) fn lower_one(
             }
             let mut allowed: HashSet<_> = ignored_properties.into_iter().collect();
             for property in values(store, node, "property")? {
+                if references.skips(&property) {
+                    continue;
+                }
                 if let Some(Term::NamedNode(path)) = one(store, &property, "path")? {
                     allowed.insert(path);
                 }

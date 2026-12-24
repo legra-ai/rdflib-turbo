@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 
+use crate::compile::Shape;
 use crate::functions::{Functions, NativeQuery};
 use crate::model;
 use oxigraph::model::*;
@@ -476,9 +477,8 @@ impl SparqlConstraint {
         &self,
         data: &(impl GraphRead + ?Sized),
         shapes: &(impl GraphRead + ?Sized),
-        shape: &Term,
+        shape: &Shape,
         focus: &Term,
-        messages: &[Term],
         value: Option<&Term>,
         functions: &Functions,
     ) -> Result<Vec<SparqlRow>> {
@@ -488,9 +488,9 @@ impl SparqlConstraint {
         let graph_name = BlankNode::default();
         if self.shapes_graph {
             let view = OverlayGraph::new(data, shapes, graph_name.clone().into())?;
-            self.evaluate_on(&view, shape, focus, messages, value, functions, graph_name)
+            self.evaluate_on(&view, shape, focus, value, functions, graph_name)
         } else {
-            self.evaluate_on(data, shape, focus, messages, value, functions, graph_name)
+            self.evaluate_on(data, shape, focus, value, functions, graph_name)
         }
     }
 
@@ -498,9 +498,8 @@ impl SparqlConstraint {
     fn evaluate_on(
         &self,
         data: &(impl GraphRead + ?Sized),
-        shape: &Term,
+        shape: &Shape,
         focus: &Term,
-        messages: &[Term],
         value: Option<&Term>,
         functions: &Functions,
         graph_name: BlankNode,
@@ -511,7 +510,7 @@ impl SparqlConstraint {
             .prepare(functions)
             .on_queryable_dataset(data)
             .substitute_variable(Variable::new_unchecked("this"), focus.clone())
-            .substitute_variable(Variable::new_unchecked("currentShape"), shape.clone())
+            .substitute_variable(Variable::new_unchecked("currentShape"), shape.node.clone())
             .substitute_variable(Variable::new_unchecked("shapesGraph"), graph_name);
         for (variable, term) in &self.bindings {
             evaluation = evaluation.substitute_variable(variable.clone(), term.clone());
@@ -543,24 +542,20 @@ impl SparqlConstraint {
                 continue;
             }
             let mut result_messages = HashSet::new();
-            for message in messages.iter().chain(&self.messages) {
-                let Term::Literal(message) = message else {
-                    unreachable!("Messages are checked at compile time");
-                };
-                let mut text = message.value().to_owned();
-                for (variable, value) in &bindings {
-                    let value = match value {
-                        Term::NamedNode(v) => Cow::Borrowed(v.as_str()),
-                        Term::BlankNode(v) => Cow::Borrowed(v.as_str()),
-                        Term::Literal(v) => Cow::Borrowed(v.value()),
-                        Term::Triple(v) => Cow::Owned(format!("<<( {v} )>>")),
-                    };
-                    for sigil in ['?', '$'] {
-                        text = text.replace(&format!("{{{sigil}{variable}}}"), &value);
-                    }
+            if self.component.is_some() {
+                // Shape messages of a component constraint are not templates.
+                result_messages.extend(shape.messages.iter().cloned());
+                self.complete_component_bindings(shape, focus, &mut bindings);
+            } else {
+                for message in &shape.messages {
+                    result_messages.insert(interpolate(message, &bindings, None).into());
                 }
-                // pySHACL emits interpolated messages as untagged string literals.
-                result_messages.insert(Literal::new_simple_literal(text).into());
+            }
+            for message in &self.messages {
+                // pySHACL keeps a component message's language tag and emits
+                // other interpolated messages as untagged string literals.
+                let language = self.component.is_some().then(|| message_language(message));
+                result_messages.insert(interpolate(message, &bindings, language.flatten()).into());
             }
             rows.push(SparqlRow {
                 focus: solution
@@ -573,5 +568,53 @@ impl SparqlConstraint {
             });
         }
         Ok(rows)
+    }
+
+    /// pySHACL also fills in `{$path}` on property shapes, and `{$value}` with
+    /// the value node of a node shape, when the query itself binds neither.
+    fn complete_component_bindings(
+        &self,
+        shape: &Shape,
+        focus: &Term,
+        bindings: &mut Vec<(String, Term)>,
+    ) {
+        let fallback = match &shape.path_node {
+            Some(path) => ("path", path),
+            None => ("value", focus),
+        };
+        if !bindings.iter().any(|(name, _)| name == fallback.0) {
+            bindings.push((fallback.0.to_owned(), fallback.1.clone()));
+        }
+    }
+}
+
+fn message_literal(message: &Term) -> &Literal {
+    let Term::Literal(message) = message else {
+        unreachable!("Messages are checked at compile time");
+    };
+    message
+}
+
+fn message_language(message: &Term) -> Option<&str> {
+    message_literal(message).language()
+}
+
+/// Replace `{?name}` and `{$name}` with the bound values.
+fn interpolate(message: &Term, bindings: &[(String, Term)], language: Option<&str>) -> Literal {
+    let mut text = message_literal(message).value().to_owned();
+    for (variable, value) in bindings {
+        let value = match value {
+            Term::NamedNode(v) => Cow::Borrowed(v.as_str()),
+            Term::BlankNode(v) => Cow::Borrowed(v.as_str()),
+            Term::Literal(v) => Cow::Borrowed(v.value()),
+            Term::Triple(v) => Cow::Owned(format!("<<( {v} )>>")),
+        };
+        for sigil in ['?', '$'] {
+            text = text.replace(&format!("{{{sigil}{variable}}}"), &value);
+        }
+    }
+    match language {
+        Some(language) => Literal::new_language_tagged_literal_unchecked(text, language),
+        None => Literal::new_simple_literal(text),
     }
 }

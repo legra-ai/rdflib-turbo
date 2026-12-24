@@ -85,7 +85,8 @@ class GraphValidation:
         if diagnostics:
             self.bind("err", _ERROR_NAMESPACE)
 
-    def _compile_shared_shapes(self, advanced, *, conditional_shapes=False):
+    def _compile_shared_shapes(self, advanced, *, conditional_shapes=False, use_shapes=()):
+        """Compile this graph's shapes; ``use_shapes`` limits them as in pySHACL."""
         backend = self.store.backend
         if isinstance(backend, Transaction):
             raise NotImplementedError(
@@ -101,7 +102,8 @@ class GraphValidation:
             list(captured),
             scope,
             _policy=_native.shacl._REGEX_POLICY,
-            **({"conditional_shapes": True} if conditional_shapes else {}),
+            conditional_shapes=conditional_shapes,
+            use_shapes=list(use_shapes),
         )
         if namespaces.revision != revision:
             raise RuntimeError("Graph namespaces changed while compiling shapes")

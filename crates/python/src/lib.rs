@@ -28,7 +28,8 @@ use pyshacl_turbo_engine::oxigraph::{
     model::*,
 };
 use pyshacl_turbo_engine::{
-    CompiledShapes, Error, Options, RegexPolicy, parse_dataset, parse_graph, serialize_graph,
+    CompileOptions, CompiledShapes, Error, Options, RegexPolicy, parse_dataset, parse_graph,
+    serialize_graph,
 };
 
 pub use regex_policy::{
@@ -60,12 +61,12 @@ fn error(error: Error) -> PyErr {
 /// A focus node or shape selected by the caller: an IRI string, or any RDF
 /// term as an exact term record `(kind, value, datatype, language)`.
 #[derive(FromPyObject)]
-enum Selected {
+pub enum Selected {
     Iri(String),
     Term(terms::Record),
 }
 
-fn selected_terms(values: Vec<Selected>) -> pyshacl_turbo_engine::Result<Vec<Term>> {
+pub fn selected_terms(values: Vec<Selected>) -> pyshacl_turbo_engine::Result<Vec<Term>> {
     values
         .into_iter()
         .map(|value| match value {
@@ -352,7 +353,7 @@ type ReportOutput = (bool, Py<PyAny>, String, Option<Py<PyAny>>, Vec<String>);
 #[pymethods]
 impl PyCompiledShapes {
     #[staticmethod]
-    #[pyo3(signature = (source, advanced, numeric_booleans, namespaces, *, _policy, conditional_shapes=false, conformance="current"))]
+    #[pyo3(signature = (source, advanced, numeric_booleans, namespaces, *, _policy, conditional_shapes=false, conformance="current", use_shapes=Vec::new()))]
     #[allow(clippy::too_many_arguments)]
     fn from_input(
         py: Python<'_>,
@@ -363,21 +364,21 @@ impl PyCompiledShapes {
         _policy: Py<NativeRegexPolicy>,
         conditional_shapes: bool,
         conformance: &str,
+        use_shapes: Vec<Selected>,
     ) -> PyResult<Self> {
         let conformance = conformance::resolve(conformance)?;
         let policy = compilation_policy(py, _policy)?;
-        let compile = if conditional_shapes {
-            CompiledShapes::compile_conditional_shapes_with_host_policy
-        } else {
-            CompiledShapes::compile_with_host_policy
-        };
         let result = py.detach(|| {
             Ok(Self {
                 conformance,
-                inner: Arc::new(compile(
+                inner: Arc::new(CompiledShapes::compile_options_with_host_policy(
                     source.source()?,
-                    advanced,
-                    numeric_booleans,
+                    CompileOptions {
+                        advanced,
+                        numeric_booleans,
+                        conditional_shapes,
+                        use_shapes: selected_terms(use_shapes)?,
+                    },
                     &namespaces,
                     python_decimal_digit,
                     policy.scalar(),
@@ -389,7 +390,7 @@ impl PyCompiledShapes {
     }
 
     #[new]
-    #[pyo3(signature = (source, rdf_format, base, advanced, numeric_booleans, namespaces, *, _policy, conditional_shapes=false, conformance="current"))]
+    #[pyo3(signature = (source, rdf_format, base, advanced, numeric_booleans, namespaces, *, _policy, conditional_shapes=false, conformance="current", use_shapes=Vec::new()))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         source: &str,
@@ -401,16 +402,12 @@ impl PyCompiledShapes {
         _policy: Bound<'_, NativeRegexPolicy>,
         conditional_shapes: bool,
         conformance: &str,
+        use_shapes: Vec<Selected>,
     ) -> PyResult<Self> {
         let conformance = conformance::resolve(conformance)?;
         let py = _policy.py();
         let policy = compilation_policy(py, _policy.unbind())?;
         let rdf_format = InputFormat::named(rdf_format)?;
-        let compile = if conditional_shapes {
-            CompiledShapes::compile_conditional_shapes_with_host_policy
-        } else {
-            CompiledShapes::compile_with_host_policy
-        };
         let result = py.detach(|| {
             let graph = pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
                 source,
@@ -419,11 +416,38 @@ impl PyCompiledShapes {
             )?;
             Ok(Self {
                 conformance,
-                inner: Arc::new(compile(
+                inner: Arc::new(CompiledShapes::compile_options_with_host_policy(
                     graph,
-                    advanced,
-                    numeric_booleans,
+                    CompileOptions {
+                        advanced,
+                        numeric_booleans,
+                        conditional_shapes,
+                        use_shapes: selected_terms(use_shapes)?,
+                    },
                     &namespaces,
+                    python_decimal_digit,
+                    policy.scalar(),
+                    policy.resolver(),
+                )?),
+            })
+        });
+        policy.finish(result)
+    }
+
+    /// This program limited to `use_shapes`, compiled from its retained source.
+    #[pyo3(signature = (use_shapes, *, _policy))]
+    fn select(
+        &self,
+        py: Python<'_>,
+        use_shapes: Vec<Selected>,
+        _policy: Py<NativeRegexPolicy>,
+    ) -> PyResult<Self> {
+        let policy = compilation_policy(py, _policy)?;
+        let result = py.detach(|| {
+            Ok(Self {
+                conformance: self.conformance.clone(),
+                inner: Arc::new(self.inner.select(
+                    selected_terms(use_shapes)?,
                     python_decimal_digit,
                     policy.scalar(),
                     policy.resolver(),

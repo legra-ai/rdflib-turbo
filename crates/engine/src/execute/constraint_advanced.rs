@@ -54,15 +54,7 @@ impl CompiledShapes {
                     vec![None]
                 };
                 for input in inputs {
-                    for row in query.evaluate(
-                        data,
-                        &self.graph,
-                        &shape.node,
-                        focus,
-                        &shape.messages,
-                        input,
-                        &functions,
-                    )? {
+                    for row in query.evaluate(data, &self.graph, shape, focus, input, &functions)? {
                         let mut result = violation("SPARQLConstraintComponent", row.value.as_ref());
                         result.focus = row.focus;
                         if result.value.is_none() && shape.path.is_none() {

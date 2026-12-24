@@ -157,13 +157,14 @@ fn shared_property_shape_keeps_source_path_and_unbounded_counts() {
 fn lowering_uses_the_supplied_structural_constraint_instead_of_rereading_rdf() {
     let source = shape_graph("ex:S sh:targetNode ex:s; sh:hasValue ex:original.");
     let node: Term = iri("urn:example:", "S").into();
-    let indices = HashMap::from([(node.clone(), 0)]);
+    let nodes = [node.clone()];
+    let references = crate::shape_selection::ShapeReferences::new(&nodes, &[]);
     let constraint = Component::HasValue(iri("urn:example:", "replacement").into());
     let compiled = crate::constraints::lower_one(
         &source,
         &node,
         false,
-        &indices,
+        &references,
         constraint,
         Default::default(),
         None,
@@ -237,13 +238,13 @@ fn sparql_lowering_uses_model_query_prefixes_and_messages() {
     declaration.messages.push(message.clone());
     let compiled = crate::sparql::lower(&source, declaration, None, &[]).unwrap();
     assert_eq!(compiled.messages, [message]);
+    let owner = CompiledShapes::compile(shape_graph("ex:S a sh:NodeShape."), false).unwrap();
     let rows = compiled
         .evaluate(
             &Dataset::new(),
             &source,
-            &iri("urn:example:", "S").into(),
+            &owner.shapes[0],
             &iri("urn:example:", "s").into(),
-            &[],
             None,
             &Functions::default(),
         )
@@ -275,6 +276,9 @@ fn custom_component_bindings_keep_distinct_terms_through_model_lowering() {
     let compiled = components[0]
         .lower(&source, application, Some(&path), &[])
         .unwrap();
+    let owner =
+        CompiledShapes::compile(shape_graph("ex:P a sh:PropertyShape; sh:path ex:p."), false)
+            .unwrap();
     let mut values = Vec::new();
     for constraint in compiled {
         let crate::constraints::Constraint::Sparql(query) = constraint else {
@@ -284,9 +288,8 @@ fn custom_component_bindings_keep_distinct_terms_through_model_lowering() {
             .evaluate(
                 &Dataset::new(),
                 &source,
-                &shape,
+                &owner.shapes[0],
                 &iri("urn:example:", "s").into(),
-                &[],
                 None,
                 &Functions::default(),
             )
