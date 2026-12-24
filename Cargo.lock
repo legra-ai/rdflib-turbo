@@ -402,9 +402,9 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.14"
+version = "0.1.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb8e60faa680cb138c2676bcbd59f5b12c6ae3ffde19ec870fe11c2bf85805c6"
+checksum = "090fe493b31d87b0714f00ed30e4f1619e07222889e11add4e2f13b0b8750967"
 dependencies = [
  "datalog-structural-model",
  "rdf-reasoning",
@@ -1065,9 +1065,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-reasoning"
-version = "2.23.19"
+version = "2.23.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d952792ef8ab7e3fd96dd022f272e03b8c0bfd28d824f8f9c3f01d8f9f1eb229"
+checksum = "5ede2cab2b65e26619691e61c4b264be0b5719ccfde22d839df328401484d1a4"
 dependencies = [
  "datalog-structural-model",
  "iri-rfc3987",
@@ -1306,9 +1306,9 @@ dependencies = [
 
 [[package]]
 name = "shacl-structural-model"
-version = "6.5.26"
+version = "6.5.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f948b5112168d72852ff1bb50da80c2041e49f79475bd83fa929d750ef7f414"
+checksum = "94102db60759dbe842d86cbafa4d51fd3e3c23c387121b799b46187a92caba2d"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -1474,7 +1474,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys",
@@ -1502,9 +1502,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.54.2"
+version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
  "bytes",
  "pin-project-lite",
@@ -1750,9 +1750,9 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "xsd-datatypes"
-version = "0.1.0-alpha.7"
+version = "0.1.0-alpha.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e6324ce078cd3bc05fc6d1bff9fcb444393733da954b917c2ac9f0ef2c7513e"
+checksum = "802eec7a4db5e28cb8e98e27a5051fe248fc82eab71a6161a2d28434ba2a4616"
 dependencies = [
  "num-bigint 0.5.1",
  "rhusky",
