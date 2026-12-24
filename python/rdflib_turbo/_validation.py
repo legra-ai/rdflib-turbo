@@ -102,8 +102,8 @@ class GraphValidation:
             list(captured),
             scope,
             _policy=_native.shacl._REGEX_POLICY,
-            conditional_shapes=conditional_shapes,
-            use_shapes=list(use_shapes),
+            **({"conditional_shapes": True} if conditional_shapes else {}),
+            **({"use_shapes": list(use_shapes)} if use_shapes else {}),
         )
         if namespaces.revision != revision:
             raise RuntimeError("Graph namespaces changed while compiling shapes")
