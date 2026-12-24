@@ -260,3 +260,36 @@ def test_store_file_input_resolves_relative_iris_against_the_selected_public_bas
                 None,
             )
         }
+
+
+def test_selected_shapes_skip_references_to_unselected_shapes():
+    policies = {"_policy": native_shacl._REGEX_POLICY}
+    source = Graph().parse(
+        data="""@prefix sh: <http://www.w3.org/ns/shacl#>.
+        <urn:Shape> sh:targetNode <urn:s>; sh:property <urn:Named>, [sh:path <urn:p>].
+        <urn:Named> sh:path <urn:p>; sh:minCount 1 .""",
+        format="turtle",
+    )
+    shape = URIRef("urn:Shape")
+    every, _ = source._compile_shared_shapes(False)
+    selected, _ = source._compile_shared_shapes(False, use_shapes=[shape])
+    text = source.serialize(format="nt")
+    direct = native_shacl.CompiledShapes(
+        text, "nt", None, False, True, [], use_shapes=[shape], **policies
+    )
+    data = Graph()
+    for compiled, conforms, shapes in (
+        (every, False, 3),
+        (selected, True, 2),
+        (direct, True, 2),
+        (every.select([shape], **policies), True, 2),
+        (selected.select([shape, URIRef("urn:Named")], **policies), False, 3),
+    ):
+        assert len(compiled.shape_nodes()) == shapes
+        shared = SharedShapes.from_compiled(
+            compiled, _comparison_policy=native_shacl._VALUE_COMPARISON_POLICY
+        )
+        with data._validate_shared_shapes(shared, "{}", False) as result:
+            assert result[0] is conforms
+    with pytest.raises(native_shacl.ShapeLoadFailure, match="does not exist"):
+        every.select([URIRef("urn:undefined")], **policies)
