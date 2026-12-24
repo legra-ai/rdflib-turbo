@@ -93,7 +93,101 @@ impl CompiledShapes {
             )?;
             clones.copy(&self.graph, report, constraint)?;
         }
-        let messages = if let Some(messages) = violation.messages.take() {
+        let messages = self.result_messages(&mut violation, display)?;
+        let component = violation
+            .component
+            .as_str()
+            .strip_prefix(SH)
+            .unwrap_or(violation.component.as_str());
+        let title = if parameterized_sparql {
+            "ConstraintComponent"
+        } else if [
+            "QualifiedMinCountConstraintComponent",
+            "QualifiedMaxCountConstraintComponent",
+        ]
+        .contains(&component)
+        {
+            "QualifiedValueShapeConstraintComponent"
+        } else {
+            component
+        };
+        let category = if shape.severity == iri(SH, "Violation") {
+            "Constraint Violation"
+        } else {
+            "Validation Result"
+        };
+        if let Some(extension_text) = violation.extension_text.take() {
+            for message in messages {
+                add(report, &result, iri(SH, "resultMessage"), message)?;
+            }
+            text.push_str(&extension_text);
+            return Ok(());
+        }
+        text.push_str(&format!(
+            "{category} in {title} ({}):\n\tSeverity: {}\n\tSource Shape: {}\n\tFocus Node: {}\n",
+            violation.component.as_str(),
+            display.iri(&shape.severity),
+            display.term(&shape.node, true)?,
+            violation.data_term(&violation.focus, crate::ReportTermRole::Focus, display)?
+        ));
+        if let Some(value) = &violation.value {
+            text.push_str(&format!(
+                "\tValue Node: {}\n",
+                violation.data_term(value, crate::ReportTermRole::Value, display)?
+            ));
+        }
+        if let Some(path) = violation.printed_path() {
+            text.push_str(&format!("\tResult Path: {}\n", display.term(path, true)?));
+        }
+        if let Some(source) = &violation.source_constraint {
+            text.push_str(&format!(
+                "\tSource Constraint: {}\n",
+                display.term(source, true)?
+            ));
+        }
+        let mut messages = messages;
+        messages.sort_by_key(ToString::to_string);
+        for message in messages {
+            let printed = display.message(&message);
+            text.push_str(&format!("\tMessage: {printed}\n"));
+            add(report, &result, iri(SH, "resultMessage"), message)?;
+        }
+        let mut descriptions = Vec::new();
+        for detail in violation.details {
+            let mut description = String::new();
+            self.write_result(
+                report,
+                &result,
+                "detail",
+                detail,
+                data,
+                &mut description,
+                clones,
+                boolean_values,
+                display,
+            )?;
+            descriptions.push(description);
+        }
+        descriptions.sort();
+        if !descriptions.is_empty() {
+            text.push_str("\tDetails:\n");
+        }
+        for description in descriptions {
+            for line in description.lines() {
+                text.push_str(&format!("\t\t{line}\n"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The messages of a result: its own, those of its shape, or a default one.
+    pub(super) fn result_messages(
+        &self,
+        violation: &mut Violation,
+        display: &crate::display::Display<'_, impl GraphRead + ?Sized, impl GraphRead + ?Sized>,
+    ) -> Result<Vec<Term>> {
+        let shape = &self.shapes[violation.shape];
+        Ok(if let Some(messages) = violation.messages.take() {
             messages
         } else if shape.messages.is_empty() {
             let message = if !violation.message.is_empty() {
@@ -332,97 +426,13 @@ impl CompiledShapes {
                         "Expression evaluation generated constraint did not return true.".to_owned()
                     }
                     _ => self
-                        .generic_message(component, &violation, &focus, display)?
+                        .generic_message(component, violation, &focus, display)?
                         .unwrap_or_else(|| format!("{component} violated at {focus}")),
                 }
             };
             vec![Literal::new_simple_literal(message).into()]
         } else {
             shape.messages.clone()
-        };
-        let component = violation
-            .component
-            .as_str()
-            .strip_prefix(SH)
-            .unwrap_or(violation.component.as_str());
-        let title = if parameterized_sparql {
-            "ConstraintComponent"
-        } else if [
-            "QualifiedMinCountConstraintComponent",
-            "QualifiedMaxCountConstraintComponent",
-        ]
-        .contains(&component)
-        {
-            "QualifiedValueShapeConstraintComponent"
-        } else {
-            component
-        };
-        let category = if shape.severity == iri(SH, "Violation") {
-            "Constraint Violation"
-        } else {
-            "Validation Result"
-        };
-        if let Some(extension_text) = violation.extension_text.take() {
-            for message in messages {
-                add(report, &result, iri(SH, "resultMessage"), message)?;
-            }
-            text.push_str(&extension_text);
-            return Ok(());
-        }
-        text.push_str(&format!(
-            "{category} in {title} ({}):\n\tSeverity: {}\n\tSource Shape: {}\n\tFocus Node: {}\n",
-            violation.component.as_str(),
-            display.iri(&shape.severity),
-            display.term(&shape.node, true)?,
-            violation.data_term(&violation.focus, crate::ReportTermRole::Focus, display)?
-        ));
-        if let Some(value) = &violation.value {
-            text.push_str(&format!(
-                "\tValue Node: {}\n",
-                violation.data_term(value, crate::ReportTermRole::Value, display)?
-            ));
-        }
-        if let Some(path) = violation.printed_path() {
-            text.push_str(&format!("\tResult Path: {}\n", display.term(path, true)?));
-        }
-        if let Some(source) = &violation.source_constraint {
-            text.push_str(&format!(
-                "\tSource Constraint: {}\n",
-                display.term(source, true)?
-            ));
-        }
-        let mut messages = messages;
-        messages.sort_by_key(ToString::to_string);
-        for message in messages {
-            let printed = display.message(&message);
-            text.push_str(&format!("\tMessage: {printed}\n"));
-            add(report, &result, iri(SH, "resultMessage"), message)?;
-        }
-        let mut descriptions = Vec::new();
-        for detail in violation.details {
-            let mut description = String::new();
-            self.write_result(
-                report,
-                &result,
-                "detail",
-                detail,
-                data,
-                &mut description,
-                clones,
-                boolean_values,
-                display,
-            )?;
-            descriptions.push(description);
-        }
-        descriptions.sort();
-        if !descriptions.is_empty() {
-            text.push_str("\tDetails:\n");
-        }
-        for description in descriptions {
-            for line in description.lines() {
-                text.push_str(&format!("\t\t{line}\n"));
-            }
-        }
-        Ok(())
+        })
     }
 }

@@ -82,7 +82,8 @@ impl CompiledShapes {
             .then_some((options.allow_infos, options.allow_warnings));
         evaluation.functions = self.functions.clone();
         self.activate_extensions(&options, &mut evaluation)?;
-        let mut violations = Results::report();
+        let log = std::cell::RefCell::new(super::description_log::DescriptionLog::default());
+        let mut violations = Results::logged(&log);
         for index in self.entry_shapes(&options.use_shapes) {
             let shape = &self.shapes[index];
             if shape.deactivated {
@@ -174,12 +175,16 @@ impl CompiledShapes {
             data: display_data,
             shapes: &self.graph,
             shape_terms: Default::default(),
+            finished_shapes: Default::default(),
+            finished_data: Default::default(),
         };
+        let violations = violations.into_rows();
+        log.into_inner().replay(self, &display);
         let mut clones = ReportClones::default();
         let mut descriptions = Vec::new();
         let mut boolean_values = Vec::new();
         let mut results = report.bulk_insert();
-        for violation in violations.into_rows() {
+        for violation in violations {
             let mut description = String::new();
             self.write_result(
                 &mut results,

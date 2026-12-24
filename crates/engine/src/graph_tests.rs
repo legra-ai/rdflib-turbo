@@ -101,6 +101,8 @@ fn cyclic_blank_descriptions_keep_root_and_copy_to_reference_depth() {
         data: &source,
         shapes: &source,
         shape_terms: Default::default(),
+        finished_shapes: Default::default(),
+        finished_data: Default::default(),
     };
     assert_eq!(
         display.term(&a, false).unwrap(),
@@ -147,6 +149,8 @@ fn deeply_nested_blank_descriptions_stop_at_the_display_depth_limit() {
         data: &data,
         shapes: &data,
         shape_terms: Default::default(),
+        finished_shapes: Default::default(),
+        finished_data: Default::default(),
     };
     let rendered = display.term(&nodes[0], false).unwrap();
     assert!(rendered.contains("<http://recursion.too.deep>"));

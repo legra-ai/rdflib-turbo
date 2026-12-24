@@ -150,6 +150,7 @@ struct ReportTerms {
     value: Option<ReportTerm>,
 }
 
+#[derive(Clone)]
 enum ComparisonMessage {
     Range {
         operator: crate::ComparisonOperator,
@@ -238,6 +239,7 @@ mod constraint_scalar;
 mod constraint_unique;
 mod constraints;
 mod data_list;
+mod description_log;
 mod evaluation;
 mod extension;
 #[cfg(test)]
