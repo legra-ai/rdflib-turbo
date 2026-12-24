@@ -69,7 +69,7 @@ impl NativeStore {
         import::from_records(py, records, declared_graphs, inputs.bind(py).get(), policy)
     }
 
-    #[pyo3(signature = (advanced, numeric_booleans, namespaces, graph, *, _policy, conditional_shapes=false))]
+    #[pyo3(signature = (advanced, numeric_booleans, namespaces, graph, *, _policy, conditional_shapes=false, use_shapes=Vec::new()))]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn compile_shapes(
         &self,
@@ -80,22 +80,22 @@ impl NativeStore {
         graph: Option<&str>,
         _policy: Py<shacl_bindings::NativeRegexPolicy>,
         conditional_shapes: bool,
+        use_shapes: Vec<shacl_bindings::Selected>,
     ) -> PyResult<shacl_bindings::PyCompiledShapes> {
         let graph = graph.map(pattern::graph).transpose().map_err(error)?;
         let policy = shacl_bindings::compilation_policy(py, _policy)?;
-        let compile = if conditional_shapes {
-            pyshacl_turbo_engine::CompiledShapes::compile_conditional_shapes_with_host_policy
-        } else {
-            pyshacl_turbo_engine::CompiledShapes::compile_with_host_policy
-        };
         let result = py.detach(|| {
             let store = self.snapshot()?;
             let source =
                 pyshacl_turbo_engine::IndexedShapesSource::new(store.read_snapshot(), graph);
-            let program = compile(
+            let program = pyshacl_turbo_engine::CompiledShapes::compile_options_with_host_policy(
                 source,
-                advanced,
-                numeric_booleans,
+                pyshacl_turbo_engine::CompileOptions {
+                    advanced,
+                    numeric_booleans,
+                    conditional_shapes,
+                    use_shapes: shacl_bindings::selected_terms(use_shapes)?,
+                },
                 &namespaces,
                 shacl_bindings::python_decimal_digit,
                 policy.scalar(),

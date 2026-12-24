@@ -43,6 +43,7 @@ mod rdf11_store;
 mod regex_policy;
 mod revision;
 mod rule_delta;
+mod shape_selection;
 mod shapes_policy;
 mod shapes_source;
 mod sparql;
@@ -54,7 +55,7 @@ mod vocabulary;
 #[cfg(test)]
 mod structural_tests;
 
-pub use compile::CompiledShapes;
+pub use compile::{CompileOptions, CompiledShapes};
 pub use execute::{Options, RuleExpansion, ValidationOutcome, ValidationReport};
 pub use functions::evaluate_query;
 pub use graph::{

@@ -11,6 +11,7 @@ use crate::constraints::{self, Constraint};
 use crate::graph::*;
 use crate::model;
 use crate::path::Path;
+use crate::shape_selection::{self, ShapeReferences};
 use crate::vocabulary::VocabularyPolicy;
 use crate::{Error, GraphRead, IndexedShapesSource, Result};
 
@@ -72,9 +73,24 @@ enum ReadRequirements {
     Indexed,
 }
 
+/// What one program contains and how its shapes execute.
+#[derive(Clone, Debug, Default)]
+pub struct CompileOptions {
+    /// Compile SHACL-AF functions, rules, targets and expressions.
+    pub advanced: bool,
+    /// Read the lexical booleans `0` and `1` like RDFLib.
+    pub numeric_booleans: bool,
+    /// Execute SHACL Core 1.2 conditional shapes.
+    pub conditional_shapes: bool,
+    /// Limit the program to these shapes, as pySHACL's `use_shapes` does: they
+    /// and their blank-node shapes are read, and references to any other named
+    /// shape are skipped. Empty compiles every shape.
+    pub use_shapes: Vec<Term>,
+}
+
 /// Immutable compiled shapes and SPARQL queries; safe to share across validations.
 pub struct CompiledShapes {
-    pub(crate) conditional_shapes: bool,
+    pub(crate) options: CompileOptions,
     read_requirements: ReadRequirements,
     pub(crate) graph: IndexedShapesSource,
     pub(crate) shapes: Vec<Shape>,
@@ -322,6 +338,72 @@ fn extension_functions(
     Ok(names.into_iter().collect())
 }
 
+/// Every shape of the graph: by type, target, rule or incoming shape reference.
+fn shape_nodes(
+    store: &(impl GraphRead + ?Sized),
+    advanced: bool,
+    conditional_shapes: bool,
+) -> Result<HashSet<Term>> {
+    let mut nodes = HashSet::new();
+    for kind in ["NodeShape", "PropertyShape"] {
+        nodes.extend(subjects(
+            store,
+            &iri(RDF, "type"),
+            Some(&iri(SH, kind).into()),
+        )?);
+    }
+    for name in [
+        "targetNode",
+        "targetClass",
+        "targetSubjectsOf",
+        "targetObjectsOf",
+    ] {
+        nodes.extend(subjects(store, &iri(SH, name), None)?);
+    }
+    if advanced {
+        nodes.extend(subjects(store, &iri(SH, "rule"), None)?);
+    }
+    let mut parameters = instances(store, &iri(SH, "Parameter").into())?;
+    parameters.extend(
+        store
+            .matching_quads(
+                None,
+                Some(iri(SH, "parameter").as_ref().into()),
+                None,
+                Some(GraphNameRef::DefaultGraph),
+            )
+            .map(|q| q.map(|q| q.object))
+            .collect::<Result<Vec<_>>>()?,
+    );
+    for name in ["property", "node"] {
+        // Parameter declarations can describe their argument with sh:node
+        // or sh:property. This metadata is not a validation entry point.
+        // An explicit shape type, target or shape reference still gives a
+        // parameter a second, executable role.
+        nodes.extend(
+            subjects(store, &iri(SH, name), None)?
+                .into_iter()
+                .filter(|n| !parameters.contains(n)),
+        );
+    }
+    nodes.extend(constraints::shape_references(
+        store,
+        advanced,
+        conditional_shapes,
+    )?);
+    if advanced {
+        for quad in store.matching_quads(
+            None,
+            Some(iri(SH, "filterShape").as_ref().into()),
+            None,
+            Some(GraphNameRef::DefaultGraph),
+        ) {
+            nodes.insert(quad?.object);
+        }
+    }
+    Ok(nodes)
+}
+
 impl CompiledShapes {
     /// Whether validation of this program needs an extension host: it uses
     /// SHACL-JS, a bare SHACL function, an unresolved function or target type.
@@ -352,15 +434,20 @@ impl CompiledShapes {
     /// Compile Core 1.2 conditional-shape execution explicitly.
     /// The ordinary compiler retains the pySHACL annotation behavior.
     pub fn compile_conditional_shapes(source: IndexedShapesSource, advanced: bool) -> Result<Self> {
-        Self::compile_with_regex_policy(
+        Self::compile_options(
             source,
-            advanced,
-            true,
-            &[],
-            constraints::decimal_digit,
-            None,
-            true,
+            CompileOptions {
+                advanced,
+                numeric_booleans: true,
+                conditional_shapes: true,
+                use_shapes: Vec::new(),
+            },
         )
+    }
+
+    /// Compile explicit options with the built-in decimal and regex policies.
+    pub fn compile_options(source: IndexedShapesSource, options: CompileOptions) -> Result<Self> {
+        Self::compile_with_regex_policy(source, options, &[], constraints::decimal_digit, None)
     }
 
     pub fn compile_with_boolean_policy(
@@ -399,12 +486,14 @@ impl CompiledShapes {
     ) -> Result<Self> {
         Self::compile_with_regex_policy(
             source,
-            advanced,
-            numeric_booleans,
+            CompileOptions {
+                advanced,
+                numeric_booleans,
+                ..CompileOptions::default()
+            },
             namespaces,
             non_ascii_decimal,
             None,
-            false,
         )
     }
 
@@ -420,22 +509,24 @@ impl CompiledShapes {
         policy: std::sync::Arc<crate::RegexPolicy>,
         lexical: &dyn crate::RegexLexicalResolver,
     ) -> Result<Self> {
-        Self::compile_with_regex_policy(
+        Self::compile_options_with_host_policy(
             source,
-            advanced,
-            numeric_booleans,
+            CompileOptions {
+                advanced,
+                numeric_booleans,
+                ..CompileOptions::default()
+            },
             namespaces,
             non_ascii_decimal,
-            Some((policy, lexical)),
-            false,
+            policy,
+            lexical,
         )
     }
 
-    /// Compile conditional shapes using the caller's scalar and regex authorities.
-    pub fn compile_conditional_shapes_with_host_policy(
+    /// Compile explicit options using the caller's scalar and regex authorities.
+    pub fn compile_options_with_host_policy(
         source: IndexedShapesSource,
-        advanced: bool,
-        numeric_booleans: bool,
+        options: CompileOptions,
         namespaces: &[(String, String)],
         non_ascii_decimal: fn(char) -> Option<u8>,
         policy: std::sync::Arc<crate::RegexPolicy>,
@@ -443,27 +534,50 @@ impl CompiledShapes {
     ) -> Result<Self> {
         Self::compile_with_regex_policy(
             source,
-            advanced,
-            numeric_booleans,
+            options,
             namespaces,
             non_ascii_decimal,
             Some((policy, lexical)),
-            true,
+        )
+    }
+
+    /// Compile only `use_shapes` from this program's retained shapes source.
+    pub fn select(
+        &self,
+        use_shapes: Vec<Term>,
+        non_ascii_decimal: fn(char) -> Option<u8>,
+        policy: std::sync::Arc<crate::RegexPolicy>,
+        lexical: &dyn crate::RegexLexicalResolver,
+    ) -> Result<Self> {
+        Self::compile_options_with_host_policy(
+            self.graph.clone(),
+            CompileOptions {
+                use_shapes,
+                ..self.options.clone()
+            },
+            &self.namespaces,
+            non_ascii_decimal,
+            policy,
+            lexical,
         )
     }
 
     fn compile_with_regex_policy(
         source: IndexedShapesSource,
-        advanced: bool,
-        numeric_booleans: bool,
+        options: CompileOptions,
         namespaces: &[(String, String)],
         non_ascii_decimal: fn(char) -> Option<u8>,
         regex: Option<(
             std::sync::Arc<crate::RegexPolicy>,
             &dyn crate::RegexLexicalResolver,
         )>,
-        conditional_shapes: bool,
     ) -> Result<Self> {
+        let CompileOptions {
+            advanced,
+            numeric_booleans,
+            conditional_shapes,
+            ..
+        } = options;
         let digits = constraints::DecimalDigitPolicy::new(non_ascii_decimal);
         let store = crate::shapes_policy::ShapesPolicy::new(&source, numeric_booleans);
         let components = crate::components::Component::discover(&store)?;
@@ -472,65 +586,22 @@ impl CompiledShapes {
         } else {
             Functions::default()
         };
-        let mut nodes = HashSet::new();
-        for kind in ["NodeShape", "PropertyShape"] {
-            nodes.extend(subjects(
-                &store,
-                &iri(RDF, "type"),
-                Some(&iri(SH, kind).into()),
-            )?);
-        }
-        for name in [
-            "targetNode",
-            "targetClass",
-            "targetSubjectsOf",
-            "targetObjectsOf",
-        ] {
-            nodes.extend(subjects(&store, &iri(SH, name), None)?);
-        }
-        if advanced {
-            nodes.extend(subjects(&store, &iri(SH, "rule"), None)?);
-        }
-        let mut parameters = instances(&store, &iri(SH, "Parameter").into())?;
-        parameters.extend(
-            store
-                .matching_quads(
-                    None,
-                    Some(iri(SH, "parameter").as_ref().into()),
-                    None,
-                    Some(GraphNameRef::DefaultGraph),
-                )
-                .map(|q| q.map(|q| q.object))
-                .collect::<Result<Vec<_>>>()?,
-        );
-        for name in ["property", "node"] {
-            // Parameter declarations can describe their argument with sh:node
-            // or sh:property. This metadata is not a validation entry point.
-            // An explicit shape type, target or shape reference still gives a
-            // parameter a second, executable role.
-            nodes.extend(
-                subjects(&store, &iri(SH, name), None)?
-                    .into_iter()
-                    .filter(|n| !parameters.contains(n)),
-            );
-        }
-        nodes.extend(constraints::shape_references(
-            &store,
-            advanced,
-            conditional_shapes,
-        )?);
-        if advanced {
-            for quad in store.matching_quads(
-                None,
-                Some(iri(SH, "filterShape").as_ref().into()),
-                None,
-                Some(GraphNameRef::DefaultGraph),
-            ) {
-                nodes.insert(quad?.object);
-            }
-        }
+        let mut nodes = if options.use_shapes.is_empty() {
+            shape_nodes(&store, advanced, conditional_shapes)?
+        } else {
+            shape_selection::discover(&store, &options.use_shapes, advanced)?
+        };
         let mut conditions = if conditional_shapes {
-            crate::conditional_shapes::discover(&store, &mut nodes)?
+            loop {
+                let conditions = crate::conditional_shapes::discover(&store, &mut nodes)?;
+                let discovered = nodes.len();
+                if !options.use_shapes.is_empty() {
+                    shape_selection::add_contained(&store, &mut nodes)?;
+                }
+                if nodes.len() == discovered {
+                    break conditions;
+                }
+            }
         } else {
             HashMap::new()
         };
@@ -571,7 +642,8 @@ impl CompiledShapes {
             VocabularyPolicy::new(advanced, &executable_nodes).extension_requirement(&store)?;
         let mut nodes: Vec<_> = nodes.into_iter().collect();
         nodes.sort_by_key(ToString::to_string);
-        let indices: HashMap<_, _> = nodes.iter().cloned().zip(0..).collect();
+        let references = ShapeReferences::new(&nodes, &options.use_shapes);
+        let indices = references.indices();
         let mut shapes = Vec::new();
         for node in nodes {
             let declaration = crate::structural::read_shape(
@@ -643,7 +715,7 @@ impl CompiledShapes {
                                 .ok_or_else(|| {
                                     Error::Invalid("Expression has no source identity".into())
                                 })?,
-                            expression: NodeExpression::lower(expression.expression, &indices)?,
+                            expression: NodeExpression::lower(expression.expression, indices)?,
                             messages: expression.messages,
                         })
                     }
@@ -675,7 +747,7 @@ impl CompiledShapes {
                             &store,
                             &declaration.id,
                             path.is_some(),
-                            &indices,
+                            &references,
                             core,
                             digits,
                             regex.as_ref().map(|(policy, lexical)| (policy, *lexical)),
@@ -685,20 +757,14 @@ impl CompiledShapes {
                     }
                 }
             }
-            let properties = declaration
-                .property_shapes
-                .iter()
-                .map(|n| {
-                    indices
-                        .get(n)
-                        .copied()
-                        .ok_or_else(|| Error::Invalid("Unknown property shape".into()))
-                })
-                .collect::<Result<_>>()?;
+            let mut properties = Vec::with_capacity(declaration.property_shapes.len());
+            for property in &declaration.property_shapes {
+                properties.extend(references.resolve(property)?);
+            }
             let mut rules = declaration
                 .rules
                 .into_iter()
-                .map(|rule| lower_rule(&store, rule, &indices, namespaces))
+                .map(|rule| lower_rule(&store, rule, indices, namespaces))
                 .collect::<Result<Vec<_>>>()?;
             rules.sort_by(|a, b| {
                 a.order
@@ -782,7 +848,7 @@ impl CompiledShapes {
         Ok(Self {
             extension_requirement,
             extension_functions,
-            conditional_shapes,
+            options,
             read_requirements: if selected_frames {
                 ReadRequirements::SelectedFramesOnly
             } else {
