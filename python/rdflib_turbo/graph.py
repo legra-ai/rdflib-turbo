@@ -20,7 +20,7 @@ from rdflib.util import from_n3, guess_format
 from ._canonical import GraphCanonicalization
 from ._conformance import _UNSET, _options, _require
 from ._inference import GraphInference, _change_rows
-from ._namespaces import NamespaceBindings
+from ._namespaces import NamespaceBindings, stage_namespaces
 from ._native import NativeStore
 from ._operations import _encode, _term
 from ._output import DEFAULT_OUTPUT, InferenceOutput
@@ -406,7 +406,7 @@ class Graph(
                     # RDFLib's Turtle/TriG parser accesses the manager while
                     # resolving its base, even when the document has no prefixes.
                     if options.format in {"turtle", "ttl", "trig"}:
-                        _ = self.namespace_manager
+                        stage_namespaces(self)
                     if options.parse_plugin(input_source, self):
                         return self
                     stream = input_source.getCharacterStream() or input_source.getByteStream()
@@ -423,6 +423,8 @@ class Graph(
                             "" if isinstance(self, StoreDataset) else self.store._graph(self),
                         )
                     )
+                    if prefixes:
+                        stage_namespaces(self)
                     for prefix, namespace in prefixes:
                         self.bind(prefix, URIRef(namespace))
                 finally:

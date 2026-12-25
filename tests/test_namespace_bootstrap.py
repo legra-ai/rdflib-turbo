@@ -96,3 +96,17 @@ def test_no_declaration_parse_matches_original_store_bootstrap_before_public_acc
     # Inspect the public Store iterator first: graph.namespaces() would itself
     # initialize a lazy manager and conceal premature or missing bootstrap.
     assert list(native.store.namespaces()) == list(original.store.namespaces())
+
+
+def test_parse_binds_only_the_prefixes_of_the_document(monkeypatch):
+    Graph().parse(data=DOCUMENT, format="turtle")
+    bound = []
+    bind = NamespaceManager.bind
+
+    def recorded(self, prefix, *args, **kwargs):
+        bound.append(prefix)
+        return bind(self, prefix, *args, **kwargs)
+
+    monkeypatch.setattr(NamespaceManager, "bind", recorded)
+    Graph().parse(data=DOCUMENT, format="turtle")
+    assert bound == ["rdfs"]
