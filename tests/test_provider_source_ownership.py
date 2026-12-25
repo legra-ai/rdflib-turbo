@@ -1,6 +1,7 @@
 """The sole native provider owns and measures all of its engine sources."""
 
 import importlib.util
+import re
 import tomllib
 from pathlib import Path
 
@@ -54,3 +55,22 @@ def test_shared_binding_crate_cannot_build_a_second_extension_or_enable_abi3():
     assert manifest["lib"]["name"] == "shacl_bindings"
     assert "standalone" not in manifest.get("features", {})
     assert not any("abi3" in str(value) for value in manifest.values())
+
+
+def test_only_the_n3_module_uses_an_oxigraph_parser():
+    # ADR 0093. The oxigraph dependency links its parsers and serializers for tests only.
+    manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
+    for dependency in (
+        manifest["dependencies"]["oxigraph"],
+        manifest["workspace"]["dependencies"]["oxigraph"],
+    ):
+        assert dependency["default-features"] is False
+        assert "document-io" not in dependency["features"]
+    parser = re.compile(r"\b(oxigraph::io|oxttl|oxrdfio|oxjsonld|oxrdfxml)\b")
+    users = {
+        path.relative_to(ROOT).as_posix()
+        for source in (ROOT / "src", *(ROOT / "crates").glob("*/src"))
+        for path in source.rglob("*.rs")
+        if not path.name.endswith("tests.rs") and parser.search(path.read_text(encoding="utf-8"))
+    }
+    assert users == {"crates/rdf-io/src/n3.rs"}
