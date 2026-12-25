@@ -44,6 +44,7 @@ pub use lexical::{LexicalQuadIter, LexicalTerm};
 pub use projection::ProjectedQuadIter;
 pub use read_snapshot::ReadSnapshot;
 
+#[cfg(feature = "document-io")]
 use crate::io::{RdfParseError, RdfParser, RdfSerializer};
 use crate::model::*;
 #[expect(deprecated)]
@@ -53,10 +54,12 @@ use crate::sparql::{
 };
 #[cfg(all(not(target_family = "wasm"), feature = "rocksdb"))]
 use crate::storage::StorageOptions;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), feature = "document-io"))]
 use crate::storage::map_thread_result;
 use crate::storage::numeric_encoder::{Decoder, EncodedQuad, EncodedTerm};
-pub use crate::storage::{CorruptionError, LoaderError, SerializerError, StorageError};
+pub use crate::storage::{CorruptionError, StorageError};
+#[cfg(feature = "document-io")]
+pub use crate::storage::{LoaderError, SerializerError};
 use crate::storage::{
     DEFAULT_BULK_LOAD_BATCH_SIZE, DecodingGraphIterator, DecodingQuadIterator, Storage,
     StorageBulkLoader, StorageReadableTransaction, StorageReader,
@@ -64,18 +67,20 @@ use crate::storage::{
 #[cfg(not(target_family = "wasm"))]
 use std::cmp::max;
 use std::fmt;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), feature = "document-io"))]
 use std::fs::File;
+#[cfg(feature = "document-io")]
 use std::io::{Read, Write};
 use std::mem::swap;
 #[cfg(not(target_family = "wasm"))]
 use std::num::NonZero;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), any(feature = "document-io", feature = "rocksdb")))]
 use std::path::Path;
+#[cfg(feature = "document-io")]
 use std::sync::Arc;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), feature = "document-io"))]
 use std::sync::mpsc;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), feature = "document-io"))]
 use std::thread;
 #[cfg(not(target_family = "wasm"))]
 use std::thread::available_parallelism;
@@ -700,6 +705,7 @@ impl Store {
     /// assert!(store.contains(QuadRef::new(ex, ex, ex, NamedNodeRef::new("http://example.com/g2")?))?);
     /// # Result::<_, Box<dyn std::error::Error>>::Ok(())
     /// ```
+    #[cfg(feature = "document-io")]
     pub fn load_from_reader(
         &self,
         parser: impl Into<RdfParser>,
@@ -745,6 +751,7 @@ impl Store {
     /// assert!(store.contains(QuadRef::new(ex, ex, ex, NamedNodeRef::new("http://example.com/g2")?))?);
     /// # Result::<_, Box<dyn std::error::Error>>::Ok(())
     /// ```
+    #[cfg(feature = "document-io")]
     pub fn load_from_slice(
         &self,
         parser: impl Into<RdfParser>,
@@ -838,6 +845,7 @@ impl Store {
     /// assert_eq!(file.as_bytes(), buffer.as_slice());
     /// # std::io::Result::Ok(())
     /// ```
+    #[cfg(feature = "document-io")]
     pub fn dump_to_writer<W: Write>(
         &self,
         serializer: impl Into<RdfSerializer>,
@@ -872,6 +880,7 @@ impl Store {
     /// assert_eq!(file.as_bytes(), buffer.as_slice());
     /// # std::io::Result::Ok(())
     /// ```
+    #[cfg(feature = "document-io")]
     pub fn dump_graph_to_writer<'a, W: Write>(
         &self,
         from_graph_name: impl Into<GraphNameRef<'a>>,
@@ -1111,6 +1120,7 @@ impl Store {
             storage: self.storage.bulk_loader(),
             num_threads: None,
             max_memory_size: None,
+            #[cfg(feature = "document-io")]
             on_parse_error: None,
         }
     }
@@ -1409,6 +1419,7 @@ impl<'a> Transaction<'a> {
     /// assert!(store.contains(QuadRef::new(ex, ex, ex, NamedNodeRef::new("http://example.com/g2")?))?);
     /// # Result::<_, Box<dyn std::error::Error>>::Ok(())
     /// ```
+    #[cfg(feature = "document-io")]
     pub fn load_from_reader(
         &mut self,
         parser: impl Into<RdfParser>,
@@ -1457,6 +1468,7 @@ impl<'a> Transaction<'a> {
     /// assert!(store.contains(QuadRef::new(ex, ex, ex, NamedNodeRef::new("http://example.com/g2")?))?);
     /// # Result::<_, Box<dyn std::error::Error>>::Ok(())
     /// ```
+    #[cfg(feature = "document-io")]
     pub fn load_from_slice(
         &mut self,
         parser: impl Into<RdfParser>,
@@ -1756,6 +1768,7 @@ pub struct BulkLoader<'a> {
     storage: StorageBulkLoader<'a>,
     num_threads: Option<usize>,
     max_memory_size: Option<usize>,
+    #[cfg(feature = "document-io")]
     on_parse_error: Option<Arc<dyn Fn(RdfParseError) -> Result<(), RdfParseError> + Send + Sync>>,
 }
 
@@ -1823,6 +1836,7 @@ impl BulkLoader<'_> {
     /// by returning `Ok` or fail by returning `Err`.
     ///
     /// By default, the parsing fails.
+    #[cfg(feature = "document-io")]
     pub fn on_parse_error(
         mut self,
         callback: impl Fn(RdfParseError) -> Result<(), RdfParseError> + Send + Sync + 'static,
@@ -1874,6 +1888,7 @@ impl BulkLoader<'_> {
     /// assert!(store.contains(QuadRef::new(ex, ex, ex, NamedNodeRef::new("http://example.com/g2")?))?);
     /// # Result::<_, Box<dyn std::error::Error>>::Ok(())
     /// ```
+    #[cfg(feature = "document-io")]
     pub fn load_from_reader(
         &mut self,
         parser: impl Into<RdfParser>,
@@ -1945,6 +1960,7 @@ impl BulkLoader<'_> {
     /// assert!(store.contains(QuadRef::new(ex, ex, ex, NamedNodeRef::new("http://example.com/g2")?))?);
     /// # Result::<_, Box<dyn std::error::Error>>::Ok(())
     /// ```
+    #[cfg(feature = "document-io")]
     pub fn load_from_slice(
         &mut self,
         parser: impl Into<RdfParser>,
@@ -2019,6 +2035,7 @@ impl BulkLoader<'_> {
     /// # Result::<_, Box<dyn std::error::Error>>::Ok(())
     /// ```
     #[cfg(not(target_family = "wasm"))]
+    #[cfg(feature = "document-io")]
     pub fn parallel_load_from_file(
         &mut self,
         parser: impl Into<RdfParser>,
@@ -2130,6 +2147,7 @@ impl BulkLoader<'_> {
     /// # Result::<_, Box<dyn std::error::Error>>::Ok(())
     /// ```
     #[cfg(not(target_family = "wasm"))]
+    #[cfg(feature = "document-io")]
     pub fn parallel_load_from_slice(
         &mut self,
         parser: impl Into<RdfParser>,

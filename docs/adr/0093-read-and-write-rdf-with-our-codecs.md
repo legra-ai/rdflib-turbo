@@ -78,6 +78,6 @@ check of the codecs.
 
 - `VERSION` lines in N-Triples 1.2 are accepted.
 - The text of parser errors changes. It names the line and byte.
-- The wheel holds two parsers per syntax while the move is under way. Afterwards
-  it holds the codecs, N3 parsing, and whatever part of `oxigraph::io` SPARQL
-  evaluation itself links.
+- While the move was under way, the wheel held two parsers per syntax. It now
+  holds the codecs and oxttl's N3 parser. The fork's `document-io` feature
+  compiles its other parsers and its serializers for tests only.

@@ -15,7 +15,9 @@ mod generalized_decoder_tests;
 mod generalized_persistent_tests;
 #[cfg(all(test, feature = "exact-term-storage"))]
 mod lexical_hash_tests;
-pub use crate::storage::error::{CorruptionError, LoaderError, SerializerError, StorageError};
+pub use crate::storage::error::{CorruptionError, StorageError};
+#[cfg(feature = "document-io")]
+pub use crate::storage::error::{LoaderError, SerializerError};
 use crate::storage::memory::{
     MemoryChangedRows, MemoryDecodingGraphIterator, MemoryPreparedChanges, MemoryStorage,
     MemoryStorageBulkLoader, MemoryStorageReader, MemoryStorageTransaction, MemoryUnionCandidates,
@@ -857,7 +859,10 @@ impl StorageBulkLoader<'_> {
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(
+    not(target_family = "wasm"),
+    any(feature = "document-io", feature = "rocksdb")
+))]
 pub fn map_thread_result<R>(result: thread::Result<R>) -> io::Result<R> {
     result.map_err(|e| {
         io::Error::other(if let Ok(e) = e.downcast::<&dyn std::fmt::Display>() {

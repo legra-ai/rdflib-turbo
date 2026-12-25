@@ -25,7 +25,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 # The independent check of the codecs.
-oxigraph = { workspace = true, features = ["rdf-12"] }
+oxigraph = { workspace = true, features = ["document-io", "rdf-12"] }
 
 [lints.rust]
 missing_docs = "deny"

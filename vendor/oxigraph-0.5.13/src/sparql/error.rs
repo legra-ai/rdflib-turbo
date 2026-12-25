@@ -1,3 +1,4 @@
+#[cfg(feature = "document-io")]
 use crate::io::RdfParseError;
 use crate::model::NamedNode;
 use crate::store::{CorruptionError, StorageError};
@@ -16,6 +17,7 @@ pub enum UpdateEvaluationError {
     #[error(transparent)]
     Storage(#[from] StorageError),
     /// An error while parsing an external RDF file.
+    #[cfg(feature = "document-io")]
     #[error(transparent)]
     GraphParsing(#[from] RdfParseError),
     /// Error during `SERVICE` evaluation
@@ -88,6 +90,7 @@ impl From<UpdateEvaluationError> for io::Error {
     fn from(error: UpdateEvaluationError) -> Self {
         match error {
             UpdateEvaluationError::Storage(error) => error.into(),
+            #[cfg(feature = "document-io")]
             UpdateEvaluationError::GraphParsing(error) => error.into(),
             UpdateEvaluationError::Service(error) | UpdateEvaluationError::Unexpected(error) => {
                 match error.downcast() {

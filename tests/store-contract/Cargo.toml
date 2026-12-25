@@ -17,6 +17,8 @@ rdf-12 = ["oxigraph/rdf-12"]
 oxigraph = { path = "../../vendor/oxigraph-0.5.13", default-features = false }
 
 [dev-dependencies]
+# The tests load their fixtures from RDF documents.
+oxigraph = { path = "../../vendor/oxigraph-0.5.13", default-features = false, features = ["document-io"] }
 tempfile = "3"
 
 [patch.crates-io]

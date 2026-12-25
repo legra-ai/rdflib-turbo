@@ -186,3 +186,9 @@ comparisons of scoped scans otherwise paid for it on every row.
 `LeasedInferenceTerm` lets a caller that joins inference heads itself build
 `LeasedInferenceTriple` values whose terms are shared between heads. The strict
 and generalized query interfaces are unchanged.
+
+The `document-io` feature, on by default as in upstream, holds everything that
+reads and writes RDF documents: `oxigraph::io`, the `load_from_*`, `dump_*` and
+`parallel_load_*` methods, and `LOAD` through `http-client`. rdflib-turbo leaves
+it off at run time, because its own codecs do that work (ADR 0093), and turns it
+on for tests, as an independent check of those codecs.

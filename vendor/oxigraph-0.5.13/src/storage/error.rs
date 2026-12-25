@@ -1,5 +1,7 @@
+#[cfg(feature = "document-io")]
 use crate::io::{RdfFormat, RdfParseError};
 use crate::model::GeneralizedNarrowingError;
+#[cfg(feature = "document-io")]
 use oxiri::IriParseError;
 use std::error::Error;
 use std::io;
@@ -77,6 +79,7 @@ impl From<CorruptionError> for io::Error {
 }
 
 /// An error raised while loading a file into a [`Store`](crate::store::Store).
+#[cfg(feature = "document-io")]
 #[derive(Debug, thiserror::Error)]
 pub enum LoaderError {
     /// An error raised while reading the file.
@@ -96,6 +99,7 @@ pub enum LoaderError {
     },
 }
 
+#[cfg(feature = "document-io")]
 impl From<LoaderError> for io::Error {
     #[inline]
     fn from(error: LoaderError) -> Self {
@@ -110,6 +114,7 @@ impl From<LoaderError> for io::Error {
 }
 
 /// An error raised while writing a file from a [`Store`](crate::store::Store).
+#[cfg(feature = "document-io")]
 #[derive(Debug, thiserror::Error)]
 pub enum SerializerError {
     /// An error raised while writing the content.
@@ -123,6 +128,7 @@ pub enum SerializerError {
     DatasetFormatExpected(RdfFormat),
 }
 
+#[cfg(feature = "document-io")]
 impl From<SerializerError> for io::Error {
     #[inline]
     fn from(error: SerializerError) -> Self {
