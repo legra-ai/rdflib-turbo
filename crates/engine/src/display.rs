@@ -10,6 +10,19 @@ use oxigraph::model::*;
 use crate::graph::*;
 use crate::{Error, GraphRead, Result};
 
+/// The text for a blank node nested deeper than [`FRAME_LIMIT`].
+const CUT_OFF: &str = "<http://recursion.too.deep>";
+/// Nested blank nodes and lists that one description expands.
+const FRAME_LIMIT: usize = 6;
+
+/// Finished blank-node descriptions per graph, for as long as a report is made.
+///
+/// Like pySHACL, a later description uses the finished text where expanding
+/// the node again would exceed the limit, and also when that text was cut off.
+// bounded: only nodes that refer to other blank nodes are kept; without such a
+// reference a description is the same at every depth.
+type Finished = RefCell<HashMap<GraphName, HashMap<BlankNode, String>>>;
+
 pub(crate) struct Display<'a, G: GraphRead + ?Sized, S: GraphRead + ?Sized = Dataset> {
     pub shape_namespaces: Vec<(String, String)>,
     pub data_namespaces: Vec<(String, String)>,
@@ -19,6 +32,8 @@ pub(crate) struct Display<'a, G: GraphRead + ?Sized, S: GraphRead + ?Sized = Dat
     /// immutable for this Display, so each description is computed once.
     // bounded: keys are terms of the compiled shapes graph, never data terms.
     pub shape_terms: RefCell<HashMap<Term, String>>,
+    pub finished_shapes: Finished,
+    pub finished_data: Finished,
 }
 
 impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
@@ -64,14 +79,43 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
             if let Some(text) = self.shape_terms.borrow().get(term) {
                 return Ok(text.clone());
             }
-            let text = Self::describe(term, self.shapes, &self.shape_namespaces, false)?;
-            self.shape_terms
-                .borrow_mut()
-                .insert(term.clone(), text.clone());
+            let text = Self::describe(
+                term,
+                self.shapes,
+                &self.shape_namespaces,
+                false,
+                &self.finished_shapes,
+            )?;
+            // A list that is cut off can be printed in full later, once its
+            // members have been described. Complete text never changes.
+            if !text.contains(CUT_OFF) {
+                self.shape_terms
+                    .borrow_mut()
+                    .insert(term.clone(), text.clone());
+            }
             Ok(text)
         } else {
-            Self::describe(term, self.data, &self.data_namespaces, true)
+            Self::describe(
+                term,
+                self.data,
+                &self.data_namespaces,
+                true,
+                &self.finished_data,
+            )
         }
+    }
+
+    /// Keep the description of a data node, if reusing it can make a difference.
+    pub fn retain_data(&self, node: BlankNode) -> Result<()> {
+        for quad in self
+            .data
+            .matching_quads(Some(node.as_ref().into()), None, None, None)
+        {
+            if matches!(quad?.object, Term::BlankNode(_)) {
+                return self.term(&node.into(), false).map(drop);
+            }
+        }
+        Ok(())
     }
 
     fn describe(
@@ -79,6 +123,7 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
         graph: &(impl GraphRead + ?Sized),
         namespaces: &[(String, String)],
         absent_data_identity: bool,
+        finished: &Finished,
     ) -> Result<String> {
         let mut context = None;
         if let Term::BlankNode(node) = term {
@@ -98,17 +143,10 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
                 return Ok(node.as_str().to_owned());
             }
         }
-        // bounded: memoize only descriptions emitted for this field; the cache
-        // never outlives the render or its graph/context/namespaces.
-        let mut completed = HashMap::new();
-        Self::inner(
-            term,
-            graph,
-            &context.unwrap_or(GraphName::DefaultGraph),
-            namespaces,
-            0,
-            &mut completed,
-        )
+        let context = context.unwrap_or(GraphName::DefaultGraph);
+        let mut finished = finished.borrow_mut();
+        let completed = finished.entry(context.clone()).or_default();
+        Self::inner(term, graph, &context, namespaces, 0, completed)
     }
 
     fn select_context(current: &mut Option<GraphName>, candidate: GraphName) {
@@ -321,8 +359,8 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
                 // pySHACL guards new expansions before consulting its cache.
                 // Completed subtrees retain their text when reused below the
                 // limit, even if a fresh expansion here would truncate them.
-                if depth >= 6 {
-                    return Ok("<http://recursion.too.deep>".into());
+                if depth >= FRAME_LIMIT {
+                    return Ok(CUT_OFF.into());
                 }
                 if let Some(description) = completed.get(node) {
                     return Ok(description.clone());
@@ -340,6 +378,7 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
                     return Self::collection(term, graph, context, namespaces, depth, completed);
                 }
                 let mut properties = BTreeMap::<String, Vec<Term>>::new();
+                let mut nested = false;
                 for q in graph.matching_quads(
                     Some(subject(term).expect("blank node").as_ref().into()),
                     None,
@@ -347,6 +386,7 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
                     Some(context.as_ref()),
                 ) {
                     let q = q?;
+                    nested |= matches!(q.object, Term::BlankNode(_));
                     properties
                         .entry(Self::inner(
                             &q.predicate,
@@ -381,7 +421,9 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
                     return Ok("[ ]".into());
                 }
                 let description = format!("[ {} ]", descriptions.join(" ; "));
-                completed.insert(node.clone(), description.clone());
+                if nested {
+                    completed.insert(node.clone(), description.clone());
+                }
                 description
             }
         })

@@ -61,6 +61,10 @@ pub const SOURCES: &[(&str, &[u8])] = &[
         include_bytes!("execute/data_list.rs"),
     ),
     (
+        "execute/description_log.rs",
+        include_bytes!("execute/description_log.rs"),
+    ),
+    (
         "execute/evaluation.rs",
         include_bytes!("execute/evaluation.rs"),
     ),
