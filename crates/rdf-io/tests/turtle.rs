@@ -138,7 +138,7 @@ fn relative_iris_need_a_base() {
 }
 
 #[test]
-fn nesting_is_bounded_without_a_stack() {
+fn nesting_uses_no_stack() {
     let nested = |open: &str, close: &str, depth: usize| {
         format!(
             "<urn:s> <urn:p> {}<urn:o>{} .",
@@ -155,11 +155,13 @@ fn nesting_is_bounded_without_a_stack() {
             })
             .map(|_| count)
     };
-    assert_eq!(count(&nested("[ <urn:p> ", " ]", 10_000)).unwrap(), 10_001);
-    assert!(matches!(
-        count(&nested("[ <urn:p> ", " ]", 10_001)),
-        Err(ParseError::Syntax(_))
-    ));
+    for depth in [10_000, 200_000] {
+        assert_eq!(
+            count(&nested("[ <urn:p> ", " ]", depth)).unwrap(),
+            depth + 1
+        );
+        assert_eq!(count(&nested("(", ")", depth)).unwrap(), 2 * depth + 1);
+    }
     let (open, close) = ("<<( <urn:s> <urn:p> ", " )>>");
     assert_eq!(count(&nested(open, close, 32)).unwrap(), 1);
     for depth in [33, 20_000] {

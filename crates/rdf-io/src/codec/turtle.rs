@@ -50,6 +50,8 @@ impl<'a> TurtleDocument<'a> {
             },
             buffers.unwrap_or_default(),
         )
+        // Lists and property lists nest on the heap, so they need no limit.
+        .with_nesting_limit(usize::MAX)
         .with_triple_nesting_limit(TRIPLE_TERM_LIMIT);
         if let Some(base) = base {
             reader = reader
