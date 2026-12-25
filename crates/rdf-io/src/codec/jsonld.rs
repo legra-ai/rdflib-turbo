@@ -36,6 +36,8 @@ impl<'a> JsonLdDocument<'a> {
         let mut options = ReadOptions::new(scope());
         options.base = parser.base_iri()?;
         options.integers = IntegerForm::Digits;
+        // RDFLib takes a term with an expanded definition as a prefix, too.
+        options.expanded_term_prefixes = true;
         options.rdf_direction = Some(RdfDirection::DirLangString);
         options.limits = ReadLimits::default()
             .with_max_depth(LENGTH_LIMIT)
