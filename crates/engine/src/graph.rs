@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use oxigraph::model::*;
-use turbo_rdf_io::{DocumentParser, DocumentWriter, RdfSyntax};
+use turbo_rdf_io::{DocumentParser, DocumentWriter, ParseError, RdfSyntax};
 
 use crate::{Error, GraphRead, Result};
 
@@ -25,6 +25,17 @@ pub fn subject(term: &Term) -> Result<NamedOrBlankNode> {
         _ => Err(Error::Invalid(format!(
             "Expected a shape IRI or blank node, got {term}"
         ))),
+    }
+}
+
+impl From<ParseError> for Error {
+    fn from(error: ParseError) -> Self {
+        Self::Invalid(match error {
+            ParseError::BaseIri(_) => format!("Invalid base IRI: {error}"),
+            ParseError::Syntax(_) | ParseError::TripleTermNesting { .. } => {
+                format!("RDF parse error: {error}")
+            }
+        })
     }
 }
 
