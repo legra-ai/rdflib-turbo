@@ -6,7 +6,10 @@ use pyo3::exceptions::{
 use pyo3::prelude::*;
 use pyo3::types::PyType;
 
+use turbo_rdf_io::ParseError;
+
 use crate::inference;
+use crate::rdf12::NestingTooDeep;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
@@ -32,6 +35,19 @@ pub(crate) enum Error {
     #[error("{0}")]
     Unrepresentable(String),
 }
+
+impl From<ParseError> for Error {
+    fn from(error: ParseError) -> Self {
+        match error {
+            ParseError::TripleTermNesting { limit } => Self::Nesting(NestingTooDeep {
+                depth: limit + 1,
+                limit,
+            }),
+            ParseError::BaseIri(_) | ParseError::Syntax(_) => Self::Invalid(error.to_string()),
+        }
+    }
+}
+
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 
 pub(crate) fn error(error: Error) -> PyErr {

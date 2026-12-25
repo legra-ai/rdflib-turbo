@@ -213,7 +213,7 @@ fn collection_descriptions_keep_order_exact_terms_and_selected_context() {
          _:last rdf:first \"français\"@fr; rdf:rest rdf:nil. } \
          ex:other { _:head rdf:first \"WRONG\";rdf:rest rdf:nil. } \
          ex:aaa { _:inner rdf:first \"WRONG\";rdf:rest rdf:nil. }",
-        oxigraph::io::RdfFormat::TriG,
+        crate::RdfSyntax::TriG,
         None,
     )
     .unwrap();
@@ -244,7 +244,7 @@ fn malformed_and_cyclic_collection_descriptions_fail_before_partial_output() {
         "_:head <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <urn:p>.",
         "_:head <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <urn:p>; <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:head.",
     ] {
-        let graph = parse(source, oxigraph::io::RdfFormat::Turtle, None).unwrap();
+        let graph = parse(source, crate::RdfSyntax::Turtle, None).unwrap();
         let display = Display {
             shape_namespaces: Vec::new(),
             data_namespaces: Vec::new(),
@@ -307,7 +307,7 @@ fn empty_blank_description_has_one_interior_space() {
 fn generic_self_cycle_uses_bounded_reference_description_frames() {
     let graph = parse(
         "_:head <urn:example:back> _:head.",
-        oxigraph::io::RdfFormat::Turtle,
+        crate::RdfSyntax::Turtle,
         None,
     )
     .unwrap();
@@ -387,7 +387,7 @@ fn recursive_collection_items_use_the_reference_description_limit() {
         "_:head <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:head; \
          <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> \
          <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>.",
-        oxigraph::io::RdfFormat::Turtle,
+        crate::RdfSyntax::Turtle,
         None,
     )
     .unwrap();

@@ -4,7 +4,7 @@ use super::*;
 fn store_snapshots_and_direct_quads_restore_only_plain_string_identity() {
     let relative = parse_dataset(
         "<s> <p> <o>.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         Some("https://example.org/"),
     )
     .unwrap();
@@ -13,7 +13,7 @@ fn store_snapshots_and_direct_quads_restore_only_plain_string_identity() {
         "<https://example.org/s>"
     );
     let source = "<urn:s> <urn:p> \"plain\", \"typed\"^^<http://www.w3.org/2001/XMLSchema#string>, \"français\"@fr, 1.";
-    let data = parse_dataset(source, RdfFormat::Turtle, None).unwrap();
+    let data = parse_dataset(source, RdfSyntax::Turtle, None).unwrap();
     let serialized = serialize(&data).unwrap();
     let restored = parse_store_snapshot(&serialized).unwrap();
     for quad in restored.iter() {
@@ -27,8 +27,8 @@ fn store_snapshots_and_direct_quads_restore_only_plain_string_identity() {
         assert!(restored.contains(store_quad(quad.into_owned()).as_ref()));
     }
     assert_eq!(restored.len(), data.len());
-    assert!(parse("", RdfFormat::Turtle, Some("invalid base")).is_err());
-    assert!(parse("bad RDF", RdfFormat::Turtle, None).is_err());
+    assert!(parse("", RdfSyntax::Turtle, Some("invalid base")).is_err());
+    assert!(parse("bad RDF", RdfSyntax::Turtle, None).is_err());
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn malformed_lists_and_deep_paths_fail_before_evaluation() {
         "_:a <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <urn:p>; <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:a.",
         "_:a <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <urn:p>.",
     ] {
-        let data = parse(text, RdfFormat::Turtle, None).unwrap();
+        let data = parse(text, RdfSyntax::Turtle, None).unwrap();
         let head: Term = data.iter().next().unwrap().subject.into_owned().into();
         assert!(crate::path::rdf_list(&data, &head).is_err());
     }

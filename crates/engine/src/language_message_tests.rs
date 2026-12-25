@@ -1,6 +1,6 @@
 //! Exact language-list messages observed from pySHACL 0.40.1.
 use super::*;
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 
 #[test]
 fn language_messages_render_the_original_list_head_and_keep_custom_messages() {
@@ -29,13 +29,13 @@ fn language_messages_render_the_original_list_head_and_keep_custom_messages() {
             &format!(
                 "@prefix sh:<http://www.w3.org/ns/shacl#>. @prefix rdf:<{RDF}>. <urn:S> sh:targetNode <urn:f>; sh:path <urn:p>; {message} sh:languageIn {rule}. {extra}"
             ),
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap();
         let program = CompiledShapes::compile(shapes, false).unwrap();
         let mut data =
-            crate::parse_graph("<urn:f> <urn:p> \"value\"@de.", RdfFormat::Turtle, None).unwrap();
+            crate::parse_graph("<urn:f> <urn:p> \"value\"@de.", RdfSyntax::Turtle, None).unwrap();
         let report = program.validate(&mut data, Options::default()).unwrap();
         assert!(!report.conforms, "{rule}");
         let expected_literal = if custom {

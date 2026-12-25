@@ -71,6 +71,7 @@ pub use query_graph::QueryGraph;
 pub use regex_policy::{RegexClass, RegexClasses, RegexLexicalResolver, RegexPolicy};
 pub use revision::fingerprint as engine_fingerprint;
 pub use shapes_source::IndexedShapesSource;
+pub use turbo_rdf_io::RdfSyntax;
 pub use value::comparison::{
     ComparisonFailure, ComparisonOperator, ComparisonRole, ComparisonSignal, CoreComparisonPolicy,
     FiniteNumber, NumericComparisonContext, NumericKind, NumericOperand, NumericValue,

@@ -1,5 +1,5 @@
 //! Disabled SHACL-AF rule bodies are not part of the core program.
-use pyshacl_turbo_engine::oxigraph::io::RdfFormat;
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options};
 
@@ -8,7 +8,7 @@ fn program(rule: &str, advanced: bool) -> pyshacl_turbo_engine::Result<CompiledS
         &format!(
             "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:focus>; sh:rule {rule}."
         ),
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )?;
     CompiledShapes::compile(source, advanced)
@@ -47,7 +47,7 @@ fn core_validation_ignores_disabled_targets_expressions_and_metadata_paths() {
             &format!(
                 "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:focus>; {annotation}."
             ),
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         ).unwrap();
         let program = CompiledShapes::compile(source, false).unwrap();
@@ -61,7 +61,7 @@ fn core_validation_ignores_disabled_targets_expressions_and_metadata_paths() {
     for advanced in [false, true] {
         let source = IndexedShapesSource::parse_graph(
             "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:metadata> sh:path 'not a path'.",
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap();
@@ -69,7 +69,7 @@ fn core_validation_ignores_disabled_targets_expressions_and_metadata_paths() {
     }
     let source = IndexedShapesSource::parse_graph(
         "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:metadata> sh:target [a <urn:UnknownTarget>].",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     ).unwrap();
     assert!(CompiledShapes::compile(source, true).is_ok());

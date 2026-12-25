@@ -2,8 +2,8 @@
 
 #[cfg(all(test, feature = "allocation-profiling"))]
 use crate::allocation_tests::trace;
-use oxigraph::io::{RdfFormat, RdfParser};
 use oxigraph::model::*;
+use turbo_rdf_io::DocumentParser;
 
 use super::backend::Graph;
 use super::publication::{InferenceOutput, Publication};
@@ -134,13 +134,7 @@ impl<'a> PreparedOptions<'a> {
             }
             for (selected, table) in [(self.mode != "owlrl", rdfs), (self.mode != "rdfs", owl)] {
                 if selected {
-                    for quad in
-                        RdfParser::from_format(RdfFormat::NTriples).for_slice(table.as_bytes())
-                    {
-                        insert(quad.map_err(|error| {
-                            Error::Runtime(format!("Invalid built-in axioms: {error}"))
-                        })?)?;
-                    }
+                    DocumentParser::parse_ntriples(table, |quad| insert(quad.into_owned()))?;
                 }
             }
         }

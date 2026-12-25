@@ -1,6 +1,6 @@
 //! Unknown `sh:` vocabulary is an annotation, exactly as in the reference
 //! validator; only SHACL-JS, which the reference can execute, is refused.
-use pyshacl_turbo_engine::oxigraph::io::RdfFormat;
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::oxigraph::model::vocab::rdf;
 use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{CompiledShapes, Error, IndexedShapesSource, Options};
@@ -9,7 +9,7 @@ const PREFIX: &str = "@prefix sh: <http://www.w3.org/ns/shacl#>.";
 
 fn program(shapes: &str, advanced: bool) -> pyshacl_turbo_engine::Result<CompiledShapes> {
     let source =
-        IndexedShapesSource::parse_graph(&format!("{PREFIX} {shapes}"), RdfFormat::Turtle, None)?;
+        IndexedShapesSource::parse_graph(&format!("{PREFIX} {shapes}"), RdfSyntax::Turtle, None)?;
     CompiledShapes::compile(source, advanced)
 }
 

@@ -14,6 +14,7 @@ def test_native_engine_and_bindings_are_local_workspace_crates():
         ("shacl-bindings", "crates/python"),
         ("turbo-store", "crates/turbo-store"),
         ("turbo-conformance", "crates/conformance"),
+        ("turbo-rdf-io", "crates/rdf-io"),
     ):
         dependency = manifest["dependencies"][name]
         assert dependency.get("path") == path
@@ -35,6 +36,7 @@ def test_provider_coverage_includes_the_engine_and_binding_source_files():
         ROOT / "crates/python/src",
         ROOT / "crates/turbo-store/src",
         ROOT / "crates/conformance/src",
+        ROOT / "crates/rdf-io/src",
     ):
         assert root.is_dir()
         expected = {

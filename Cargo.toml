@@ -32,6 +32,8 @@ pyshacl-turbo-engine = { path = "crates/engine" }
 # keeps the adapter, and its Cargo.lock entries, in the source distribution.
 turbo-store = { path = "crates/turbo-store", features = ["rdf-12"] }
 turbo-conformance = { path = "crates/conformance" }
+# Every RDF document is read and written there (ADR 0093).
+turbo-rdf-io = { path = "crates/rdf-io" }
 # MAX_TRIPLE_TERM_DEPTH: parsing and Python conversion share the model's bound.
 rdf-structural-model = "0.7.32"
 serde = { version = "1", features = ["derive"] }
@@ -67,8 +69,8 @@ spargebra = { path = "vendor/spargebra-0.4.8" }
 oxsdatatypes = { path = "vendor/oxsdatatypes-0.2.4" }
 
 [workspace]
-members = [".", "crates/engine", "crates/python", "crates/turbo-store", "crates/conformance"]
-default-members = [".", "crates/engine", "crates/python", "crates/turbo-store", "crates/conformance"]
+members = [".", "crates/engine", "crates/python", "crates/turbo-store", "crates/conformance", "crates/rdf-io"]
+default-members = [".", "crates/engine", "crates/python", "crates/turbo-store", "crates/conformance", "crates/rdf-io"]
 exclude = ["vendor/*", "tests/build-metadata", "tests/store-contract", "crates/store-bridge"]
 resolver = "2"
 

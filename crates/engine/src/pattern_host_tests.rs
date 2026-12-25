@@ -124,14 +124,14 @@ fn valid_combining_group_names_and_borrowed_resolvers_do_not_enter_compiled_ir()
 
 #[test]
 fn compiled_shape_constraints_receive_the_required_host_policy() {
-    use crate::oxigraph::io::RdfFormat;
+    use crate::RdfSyntax;
     use crate::{CompiledShapes, IndexedShapesSource, Options, parse_graph};
     let shapes = "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode \"\u{1e5f1}\"; sh:pattern \"^\\\\d$\".";
     for newer in [false, true] {
         let compiled = {
             let lexical = Lexical { new_unicode: newer };
             CompiledShapes::compile_with_host_policy(
-                IndexedShapesSource::parse_graph(shapes, RdfFormat::Turtle, None).unwrap(),
+                IndexedShapesSource::parse_graph(shapes, RdfSyntax::Turtle, None).unwrap(),
                 false,
                 true,
                 &[],
@@ -141,7 +141,7 @@ fn compiled_shape_constraints_receive_the_required_host_policy() {
             )
             .unwrap()
         };
-        let mut data = parse_graph("", RdfFormat::Turtle, None).unwrap();
+        let mut data = parse_graph("", RdfSyntax::Turtle, None).unwrap();
         assert_eq!(
             compiled
                 .validate(&mut data, Options::default())

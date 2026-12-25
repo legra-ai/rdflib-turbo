@@ -1,6 +1,7 @@
 //! Lazy lists exercise indexed traversal without constructing their RDF graph.
 
-use pyshacl_turbo_engine::oxigraph::{io::RdfFormat, model::*};
+use pyshacl_turbo_engine::RdfSyntax;
+use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{
     CompiledShapes, Error, GraphRead, IndexedShapesSource, Options, Result,
 };
@@ -100,7 +101,7 @@ impl GraphRead for LazyList {
 fn program(count: usize) -> CompiledShapes {
     CompiledShapes::compile(IndexedShapesSource::parse_graph(&format!(
         "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:list:0>; sh:minListLength {count}."
-    ), RdfFormat::Turtle, None).unwrap(), false).unwrap()
+    ), RdfSyntax::Turtle, None).unwrap(), false).unwrap()
 }
 
 #[test]

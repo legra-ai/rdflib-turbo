@@ -1,18 +1,18 @@
 //! Standalone SELECT reports preserve the absence of a result message.
+use crate::RdfSyntax;
 use crate::graph::*;
 use crate::{CompiledShapes, IndexedShapesSource, Options};
-use oxigraph::io::RdfFormat;
 
 #[test]
 fn standalone_select_without_messages_does_not_invent_a_generic_message() {
     let shapes = IndexedShapesSource::parse_graph(
         "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:f>; sh:sparql <urn:Q>. <urn:Q> sh:select \"SELECT $this WHERE {}\".",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
     let program = CompiledShapes::compile(shapes, false).unwrap();
-    let mut data = parse("<urn:f> <urn:p> \"value\"@de.", RdfFormat::Turtle, None).unwrap();
+    let mut data = parse("<urn:f> <urn:p> \"value\"@de.", RdfSyntax::Turtle, None).unwrap();
     let report = program.validate(&mut data, Options::default()).unwrap();
     assert!(!report.conforms);
     assert!(
@@ -41,12 +41,12 @@ fn standalone_select_keeps_interpolated_shape_query_and_explicit_empty_messages(
             &format!(
                 "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:f>; sh:sparql <urn:Q> {shape_message}. <urn:Q> sh:select \"SELECT $this WHERE {{}}\" {query_message}."
             ),
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap();
         let program = CompiledShapes::compile(shapes, false).unwrap();
-        let mut data = parse("<urn:f> <urn:p> \"value\"@de.", RdfFormat::Turtle, None).unwrap();
+        let mut data = parse("<urn:f> <urn:p> \"value\"@de.", RdfSyntax::Turtle, None).unwrap();
         let report = program.validate(&mut data, Options::default()).unwrap();
         assert!(!report.conforms);
         let messages: Vec<_> = report
@@ -84,7 +84,7 @@ fn parameterized_ask_reports_keep_the_reference_generic_message_and_title() {
             &format!(
                 "@prefix sh:<{SH}>. @prefix ex:<{namespace}>. ex:Shape a sh:{kind}; sh:targetNode ex:focus; {path} ex:expected true. ex:Component a sh:ConstraintComponent; sh:parameter [sh:path ex:expected]; sh:validator [a sh:SPARQLAskValidator; sh:ask \"ASK {{ FILTER($value = $expected) }}\"]."
             ),
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap();
@@ -92,7 +92,7 @@ fn parameterized_ask_reports_keep_the_reference_generic_message_and_title() {
             CompiledShapes::compile_with_namespaces(shapes, false, true, &namespaces).unwrap();
         let mut data = parse(
             &format!("@prefix ex:<{namespace}>. ex:focus ex:p ex:value."),
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap();

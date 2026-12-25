@@ -1,4 +1,4 @@
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 
 use super::*;
 
@@ -8,13 +8,13 @@ fn messages(shape: &str) -> Vec<String> {
         &format!(
             "{prefixes} <urn:A> sh:datatype xsd:string. <urn:B> sh:class <urn:K>. <urn:S> a sh:NodeShape; sh:targetNode <urn:a>; {shape}."
         ),
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
     let mut data = parse(
         "<urn:a> <urn:p> 1, <urn:o>; <urn:r> <urn:o>; <urn:s> <urn:z>.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();

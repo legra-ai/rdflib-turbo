@@ -1,6 +1,7 @@
 //! Result messages of SPARQL constraint components, as pySHACL 0.40.2 with
 //! RDFLib 7.6.0 writes them for the same shapes and data.
-use pyshacl_turbo_engine::oxigraph::{io::RdfFormat, model::Term};
+use pyshacl_turbo_engine::RdfSyntax;
+use pyshacl_turbo_engine::oxigraph::model::Term;
 use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options, parse_dataset};
 
 /// Result messages of the one result for `ex:a`, whose `ex:v` is `"x"`.
@@ -10,10 +11,10 @@ fn messages(shape: &str, validator: &str) -> Vec<String> {
          ex:S sh:targetNode ex:a ; ex:min 1 ; {shape} .
          ex:C a sh:ConstraintComponent ; sh:parameter [ sh:path ex:min ] ; {validator} ."
     );
-    let shapes = IndexedShapesSource::parse_graph(&shapes, RdfFormat::Turtle, None).unwrap();
+    let shapes = IndexedShapesSource::parse_graph(&shapes, RdfSyntax::Turtle, None).unwrap();
     let mut data = parse_dataset(
         "<http://example.org/a> <http://example.org/v> 'x' .",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();

@@ -50,6 +50,21 @@
       "total": 31,
       "turbo": 31,
       "rdflib": 20
+    },
+    "RDF11_XML": {
+      "total": 166,
+      "turbo": 164,
+      "rdflib": 166
+    },
+    "RDF12_XML_EVAL": {
+      "total": 31,
+      "turbo": 29,
+      "rdflib": 2
+    },
+    "JSONLD11_TORDF": {
+      "total": 426,
+      "turbo": 416,
+      "rdflib": 276
     }
   },
   "known_failures": [
@@ -58,6 +73,90 @@
       "case": "ntriples-version-1",
       "rdflib_passes": false,
       "reason": "oxttl 0.2 line-based (N-Triples/N-Quads) parsers have no VERSION directive (Turtle and TriG do): rejects a positive N-Triples 1.2 version announcement"
+    },
+    {
+      "suite": "RDF11_XML",
+      "case": "xml-canon-test001",
+      "rdflib_passes": true,
+      "reason": "oxrdfxml writes every inherited namespace declaration into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
+    },
+    {
+      "suite": "RDF11_XML",
+      "case": "xml-canon-test002",
+      "rdflib_passes": true,
+      "reason": "oxrdfxml writes every inherited namespace declaration into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
+    },
+    {
+      "suite": "RDF12_XML_EVAL",
+      "case": "rdf12-xml-an-13",
+      "rdflib_passes": false,
+      "reason": "oxrdfxml writes every inherited namespace declaration into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
+    },
+    {
+      "suite": "RDF12_XML_EVAL",
+      "case": "rdf12-xml-an-14",
+      "rdflib_passes": false,
+      "reason": "oxrdfxml writes every inherited namespace declaration into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "t0122",
+      "rdflib_passes": false,
+      "reason": "oxjsonld keeps the ./ and ../ segments of an @base with dot segments when it resolves a relative IRI"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "t0123",
+      "rdflib_passes": false,
+      "reason": "oxjsonld keeps the ./ and ../ segments of an @base with dot segments when it resolves a relative IRI"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tc013",
+      "rdflib_passes": false,
+      "reason": "oxjsonld takes the containing term's scoped context for a type map's nodes instead of the one from the type index"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tdi02",
+      "rdflib_passes": true,
+      "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tdi04",
+      "rdflib_passes": true,
+      "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tdi05",
+      "rdflib_passes": true,
+      "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tdi06",
+      "rdflib_passes": true,
+      "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "te062",
+      "rdflib_passes": true,
+      "reason": "oxjsonld keeps the ./ and ../ segments of an @base with dot segments when it resolves a relative IRI"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "te091",
+      "rdflib_passes": true,
+      "reason": "oxjsonld keeps the ./ and ../ segments of an @base with dot segments when it resolves a relative IRI"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tli12",
+      "rdflib_passes": false,
+      "reason": "oxjsonld refuses a document with an invalid @base; the suite expects the IRIs that need it to be left out"
     }
   ],
   "rdfc10": {

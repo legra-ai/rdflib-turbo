@@ -2,7 +2,7 @@
 //! but keeps every description it has finished for the rest of the run. An
 //! inner result is described before the outer one, so its text is reused there
 //! in full. The expected texts below are those of pySHACL with RDFLib 7.6.0.
-use pyshacl_turbo_engine::oxigraph::io::RdfFormat;
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options, parse_dataset};
 
 const CUT: &str = "<http://recursion.too.deep>";
@@ -23,9 +23,9 @@ fn report(shape: &str, data: &str) -> String {
         "@prefix ex: <http://example.org/> . @prefix sh: <http://www.w3.org/ns/shacl#> .
          ex:S a sh:NodeShape ; sh:targetNode ex:a ; {shape} ."
     );
-    let shapes = IndexedShapesSource::parse_graph(&shapes, RdfFormat::Turtle, None).unwrap();
+    let shapes = IndexedShapesSource::parse_graph(&shapes, RdfSyntax::Turtle, None).unwrap();
     let data = format!("@prefix ex: <http://example.org/> . {data}");
-    let mut data = parse_dataset(&data, RdfFormat::Turtle, None).unwrap();
+    let mut data = parse_dataset(&data, RdfSyntax::Turtle, None).unwrap();
     let options = Options {
         namespaces: vec![("ex".into(), "http://example.org/".into())],
         ..Options::default()

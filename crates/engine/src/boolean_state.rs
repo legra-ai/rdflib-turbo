@@ -132,12 +132,8 @@ mod consumer_tests {
     fn actual_datatype_consumer_rejects_invalid_canonical_boolean_and_retains_report_slot() {
         let shapes = r#"@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:path <urn:p>; sh:datatype <http://www.w3.org/2001/XMLSchema#boolean>."#;
         let compiled = CompiledShapes::compile(
-            crate::IndexedShapesSource::parse_graph(
-                shapes,
-                crate::oxigraph::io::RdfFormat::Turtle,
-                None,
-            )
-            .unwrap(),
+            crate::IndexedShapesSource::parse_graph(shapes, crate::RdfSyntax::Turtle, None)
+                .unwrap(),
             false,
         )
         .unwrap();

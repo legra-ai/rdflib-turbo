@@ -8,10 +8,10 @@
 //! validation is accepted.
 use std::sync::Arc;
 
-use oxigraph::io::RdfFormat;
 use oxigraph::model::{Dataset, GeneralizedQuad, GraphName, NamedNode};
 use pyo3::prelude::*;
 use pyshacl_turbo_engine::GraphRead;
+use turbo_rdf_io::RdfSyntax;
 
 use crate::inference::BorrowedInference;
 use crate::{Result, error};
@@ -31,7 +31,7 @@ impl Inoculation {
     #[new]
     fn new(py: Python<'_>, source: &str) -> PyResult<Self> {
         py.detach(|| {
-            pyshacl_turbo_engine::parse_graph(source, RdfFormat::NTriples, None)
+            pyshacl_turbo_engine::parse_graph(source, RdfSyntax::NTriples, None)
                 .map(|ontology| Self {
                     ontology: Arc::new(ontology),
                 })

@@ -42,7 +42,7 @@ fn committed_copy_does_not_reserve_a_second_writer_or_read_pending_rows() {
         writer
             .execute(Operation::Load {
                 source: "<urn:pending> <urn:p> 'pending'.".into(),
-                format: oxigraph::io::RdfFormat::Turtle,
+                format: turbo_rdf_io::RdfSyntax::Turtle,
                 base: None,
             })
             .unwrap();
@@ -146,7 +146,7 @@ fn copying_pending_quads_keeps_prepared_validation_acceptable() {
     let shapes = pyshacl_turbo_engine::CompiledShapes::compile(
         pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
             "",
-            oxigraph::io::RdfFormat::Turtle,
+            turbo_rdf_io::RdfSyntax::Turtle,
             None,
         )
         .unwrap(),

@@ -1,10 +1,6 @@
 //! The explicit 1.2 mode must execute the shared scheduler, not the AF loop.
 use inference_engine::shacl12::Limits;
-use pyshacl_turbo_engine::{
-    InferenceRules,
-    oxigraph::{io::RdfFormat, model::*},
-    parse_graph,
-};
+use pyshacl_turbo_engine::{InferenceRules, RdfSyntax, oxigraph::model::*, parse_graph};
 use std::{num::NonZeroU64, sync::atomic::AtomicBool};
 
 fn limits() -> Limits {
@@ -21,7 +17,7 @@ fn global_same_order_rules_see_one_frozen_phase_without_mutating_the_base() {
         @prefix sh: <http://www.w3.org/ns/shacl#> .
         <urn:p> a sh:SPARQLRule ; sh:construct "CONSTRUCT { <urn:s> <urn:p> true } WHERE { FILTER NOT EXISTS { <urn:s> <urn:q> true } }" .
         <urn:q> a sh:SPARQLRule ; sh:construct "CONSTRUCT { <urn:s> <urn:q> true } WHERE { FILTER NOT EXISTS { <urn:s> <urn:p> true } }" .
-    "#, RdfFormat::Turtle, None).unwrap();
+    "#, RdfSyntax::Turtle, None).unwrap();
     let program = InferenceRules::compile(&rules, &[], 10).unwrap();
     let base = Dataset::new();
     let output =
@@ -38,7 +34,7 @@ fn cancellation_and_limits_do_not_publish_partial_output() {
         @prefix sh: <http://www.w3.org/ns/shacl#> .
         <urn:r> a sh:SPARQLRule ; sh:construct "CONSTRUCT { <urn:s> <urn:p> [] } WHERE {}" .
     "#,
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
@@ -65,7 +61,7 @@ fn unsupported_required_semantics_fail_at_compilation() {
         let rules = parse_graph(&format!(r#"
             @prefix sh: <http://www.w3.org/ns/shacl#> .
             <urn:r> a sh:SPARQLRule ; sh:{property} ; sh:construct "CONSTRUCT {{ <urn:s> <urn:p> true }} WHERE {{}}" .
-        "#), RdfFormat::Turtle, None).unwrap();
+        "#), RdfSyntax::Turtle, None).unwrap();
         assert!(
             InferenceRules::compile(&rules, &[], 10).is_err(),
             "{property}"
@@ -79,7 +75,7 @@ fn declared_custom_functions_cannot_silently_become_expression_errors() {
         @prefix sh: <http://www.w3.org/ns/shacl#> .
         <urn:function> a sh:SPARQLFunction ; sh:select "SELECT (true AS ?result) WHERE {}" .
         <urn:r> a sh:SPARQLRule ; sh:construct "CONSTRUCT { <urn:s> <urn:p> ?v } WHERE { BIND(<urn:function>() AS ?v) }" .
-    "#, RdfFormat::Turtle, None).unwrap();
+    "#, RdfSyntax::Turtle, None).unwrap();
     assert!(InferenceRules::compile(&rules, &[], 10).is_err());
 }
 
@@ -95,7 +91,7 @@ fn original_w3c_same_order_matches_its_original_expected_rdf_list() {
         "a17904e4d30a7f505c06d286ce4b896c53c98a2106c553d0073701d994c6b5bb"
     );
     let base_iri = "https://example.org/same-order";
-    let graph = parse_graph(source, RdfFormat::Turtle, Some(base_iri)).unwrap();
+    let graph = parse_graph(source, RdfSyntax::Turtle, Some(base_iri)).unwrap();
     let program = InferenceRules::compile(
         &graph,
         &[("ex".into(), "http://example.com/ns#".into())],
@@ -164,7 +160,7 @@ fn layers_and_run_once_are_executed_by_the_shared_controller() {
         <urn:second> a sh:SPARQLRule ; sh:layer 0.5 ;
             sh:construct "CONSTRUCT { <urn:s> <urn:q> ?v } WHERE { <urn:s> <urn:p> ?v }" .
     "#,
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
@@ -196,9 +192,9 @@ fn query_reads_obey_work_budget_even_without_output() {
     let rules = parse_graph(r#"
         @prefix sh: <http://www.w3.org/ns/shacl#> .
         <urn:r> a sh:SPARQLRule ; sh:construct "CONSTRUCT { ?s <urn:q> ?o } WHERE { ?s <urn:p> ?o FILTER(isLiteral(?o)) }" .
-    "#, RdfFormat::Turtle, None).unwrap();
+    "#, RdfSyntax::Turtle, None).unwrap();
     let program = InferenceRules::compile(&rules, &[], 10).unwrap();
-    let base = parse_graph("<urn:s> <urn:p> <urn:o> .", RdfFormat::Turtle, None).unwrap();
+    let base = parse_graph("<urn:s> <urn:p> <urn:o> .", RdfSyntax::Turtle, None).unwrap();
     assert!(
         futures_lite::future::block_on(program.infer(&base, limits(), &AtomicBool::new(false)))
             .unwrap()
@@ -222,12 +218,12 @@ fn named_graphs_and_literal_lexical_forms_are_preserved() {
     let rules = parse_graph(r#"
         @prefix sh: <http://www.w3.org/ns/shacl#> .
         <urn:r> a sh:SPARQLRule ; sh:construct "CONSTRUCT { ?s <urn:q> ?o } WHERE { GRAPH <urn:g> { ?s <urn:p> ?o } }" .
-    "#, RdfFormat::Turtle, None).unwrap();
+    "#, RdfSyntax::Turtle, None).unwrap();
     let program = InferenceRules::compile(&rules, &[], 10).unwrap();
     let base = pyshacl_turbo_engine::parse_dataset(
         r#"<urn:g> { <urn:s> <urn:p> "01"^^<http://www.w3.org/2001/XMLSchema#integer> }
         <urn:other> { <urn:s> <urn:p> "02"^^<http://www.w3.org/2001/XMLSchema#integer> }"#,
-        RdfFormat::TriG,
+        RdfSyntax::TriG,
         None,
     )
     .unwrap();
