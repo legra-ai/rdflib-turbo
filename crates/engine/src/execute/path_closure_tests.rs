@@ -63,7 +63,7 @@ fn closures_over_a_tree_read_each_node_once() {
         ));
     }
     let data = CountingGraph {
-        data: parse(&text, oxigraph::io::RdfFormat::NTriples, None).unwrap(),
+        data: parse(&text, crate::RdfSyntax::NTriples, None).unwrap(),
         reads: Cell::new(0),
     };
     let path = Path::ZeroOrMore(Box::new(predicate("up")));
@@ -111,7 +111,7 @@ fn random_graph(seed: u64, nodes: usize, edges: usize) -> Dataset {
             ));
         }
     }
-    parse(&text, oxigraph::io::RdfFormat::NTriples, None).unwrap()
+    parse(&text, crate::RdfSyntax::NTriples, None).unwrap()
 }
 
 #[test]

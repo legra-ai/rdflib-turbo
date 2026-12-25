@@ -71,6 +71,8 @@ pub use query_graph::QueryGraph;
 pub use regex_policy::{RegexClass, RegexClasses, RegexLexicalResolver, RegexPolicy};
 pub use revision::fingerprint as engine_fingerprint;
 pub use shapes_source::IndexedShapesSource;
+use turbo_rdf_io::ParseError;
+pub use turbo_rdf_io::RdfSyntax;
 pub use value::comparison::{
     ComparisonFailure, ComparisonOperator, ComparisonRole, ComparisonSignal, CoreComparisonPolicy,
     FiniteNumber, NumericComparisonContext, NumericKind, NumericOperand, NumericValue,
@@ -110,6 +112,17 @@ pub enum Error {
     Extension,
     #[error("SPARQL evaluation failed: {0}")]
     Query(#[from] oxigraph::sparql::QueryEvaluationError),
+}
+
+impl From<ParseError> for Error {
+    fn from(error: ParseError) -> Self {
+        Self::Invalid(match error {
+            ParseError::BaseIri(_) => format!("Invalid base IRI: {error}"),
+            ParseError::Syntax(_) | ParseError::TripleTermNesting { .. } => {
+                format!("RDF parse error: {error}")
+            }
+        })
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

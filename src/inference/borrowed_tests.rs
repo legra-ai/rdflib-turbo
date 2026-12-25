@@ -163,7 +163,7 @@ fn borrowed_validation_view_does_not_clone_large_base_lexical_storage() {
     let shapes = pyshacl_turbo_engine::CompiledShapes::compile(
         pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
             "",
-            oxigraph::io::RdfFormat::Turtle,
+            turbo_rdf_io::RdfSyntax::Turtle,
             None,
         )
         .unwrap(),

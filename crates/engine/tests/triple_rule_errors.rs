@@ -1,6 +1,6 @@
 //! TripleRule cardinality failures preserve the pinned pySHACL error contract.
 
-use oxigraph::io::RdfFormat;
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::{CompiledShapes, Error, IndexedShapesSource};
 
 #[test]
@@ -20,7 +20,7 @@ fn missing_and_duplicate_rule_roles_are_reference_runtime_errors() {
             if duplicate {
                 text.push_str(&format!(" <urn:rule> sh:{role} <urn:duplicate>."));
             }
-            let source = IndexedShapesSource::parse_graph(&text, RdfFormat::Turtle, None).unwrap();
+            let source = IndexedShapesSource::parse_graph(&text, RdfSyntax::Turtle, None).unwrap();
             let error = match CompiledShapes::compile(source, true) {
                 Ok(_) => panic!("Malformed TripleRule compiled"),
                 Err(error) => error,

@@ -2,10 +2,10 @@
 
 use std::collections::HashSet;
 
-use oxigraph::io::RdfFormat;
 use oxigraph::model::*;
 use oxigraph::sparql::{QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::{CompiledShapes, GraphRead, IndexedShapesSource, Options, QueryGraph};
 use spareval::QueryableDataset;
 
@@ -79,27 +79,27 @@ fn ask(source: &impl GraphRead, query: &str) -> bool {
 fn parsed_shapes_stream_exact_terms_into_their_owned_indexed_source() {
     let text =
         "<urn:s> <urn:p> \"0001\"^^<urn:exact> <urn:a> .\n<urn:s> <urn:p> \"value\" <urn:b> .";
-    let source = IndexedShapesSource::parse(text, RdfFormat::NQuads, None, None).unwrap();
+    let source = IndexedShapesSource::parse(text, RdfSyntax::NQuads, None, None).unwrap();
     assert!(ask(
         &source,
         "ASK { GRAPH <urn:a> { <urn:s> <urn:p> \"0001\"^^<urn:exact> } }"
     ));
     let selected =
-        IndexedShapesSource::parse(text, RdfFormat::NQuads, None, Some(iri("urn:a").into()))
+        IndexedShapesSource::parse(text, RdfSyntax::NQuads, None, Some(iri("urn:a").into()))
             .unwrap();
     assert_eq!(selected.matching_quads(None, None, None, None).count(), 1);
     assert!(!ask(&selected, "ASK { GRAPH <urn:b> { ?s ?p ?o } }"));
     assert!(
         IndexedShapesSource::parse(
             "<urn:s> <urn:p> \"unterminated",
-            RdfFormat::NTriples,
+            RdfSyntax::NTriples,
             None,
             None,
         )
         .is_err()
     );
     assert!(
-        IndexedShapesSource::parse("", RdfFormat::Turtle, Some("relative-base"), None,).is_err()
+        IndexedShapesSource::parse("", RdfSyntax::Turtle, Some("relative-base"), None,).is_err()
     );
 }
 
@@ -281,7 +281,7 @@ fn equal_shape_unions_do_not_erase_named_graph_placement() {
 fn generalized_literal_focus_reads_are_not_silently_skipped_by_closed_shapes() {
     let shapes = IndexedShapesSource::parse(
         "@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode 'focus'; sh:closed true.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
         Some(GraphName::DefaultGraph),
     )

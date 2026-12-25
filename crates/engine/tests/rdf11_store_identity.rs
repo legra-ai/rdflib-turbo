@@ -1,4 +1,4 @@
-use pyshacl_turbo_engine::oxigraph::io::RdfFormat;
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::oxigraph::store::Store;
 use pyshacl_turbo_engine::{CompiledShapes, Options};
@@ -10,7 +10,7 @@ fn rdf11_convenience_queries_coalesce_strings_without_changing_exact_owners() {
         <urn:S> sh:targetNode <urn:s>;
           sh:sparql [sh:select 'SELECT $this WHERE { FILTER NOT EXISTS { $this <urn:value> "value"^^<http://www.w3.org/2001/XMLSchema#string> } }'];
           sh:sparql [sh:select 'SELECT $this WHERE { { SELECT $this (COUNT(?value) AS ?count) WHERE { $this <urn:value> ?value } GROUP BY $this } FILTER (?count != 1) }']."#,
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();

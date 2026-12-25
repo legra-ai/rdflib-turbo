@@ -1,10 +1,10 @@
 //! Validation sees inference without publishing base or derived private state.
 use std::sync::{Arc, Mutex};
 
-use oxigraph::io::RdfFormat;
 use oxigraph::model::*;
 use oxigraph::store::Store;
 use pyshacl_turbo_engine::{CompiledShapes, Options};
+use turbo_rdf_io::RdfSyntax;
 
 use super::*;
 use crate::inference::InferenceRequest;
@@ -19,7 +19,7 @@ fn node(local: &str) -> NamedNode {
 fn shapes() -> Arc<CompiledShapes> {
     let graph = pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
         "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> sh:targetSubjectsOf <urn:parent>; sh:class <urn:Required>.",
-        RdfFormat::Turtle, None,
+        RdfSyntax::Turtle, None,
     ).unwrap();
     Arc::new(CompiledShapes::compile(graph, false).unwrap())
 }
@@ -236,7 +236,7 @@ fn publication_keeps_full_inference_roles_and_exact_override_graph_kinds() {
 fn subclass_ontology() -> Dataset {
     pyshacl_turbo_engine::parse_graph(
         "<urn:child> <http://www.w3.org/2000/01/rdf-schema#subPropertyOf> <urn:parent> .",
-        RdfFormat::NTriples,
+        RdfSyntax::NTriples,
         None,
     )
     .unwrap()
@@ -327,7 +327,7 @@ fn readonly_inoculation_validates_the_committed_snapshot_unchanged() {
 fn rule_expansion_reads_inoculated_and_inferred_overlays_and_keeps_every_delta() {
     let graph_source = pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
         "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:R> sh:targetSubjectsOf <urn:parent>; sh:rule [a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:derived>; sh:object <urn:value>].",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();

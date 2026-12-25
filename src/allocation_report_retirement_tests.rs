@@ -1,10 +1,10 @@
 //! Existing scalar report ownership; no source presentation or wire changes.
-use oxigraph::io::RdfFormat;
 use oxigraph::model::{
     BlankNode, Dataset, GraphName, Literal, NamedNode, NamedOrBlankNode, Quad, Term,
 };
 use oxrdf::dataset::CanonicalizationAlgorithm;
 use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options};
+use turbo_rdf_io::RdfSyntax;
 
 const SH: &str = "http://www.w3.org/ns/shacl#";
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -43,7 +43,7 @@ fn report_arm(nested: bool, query_message: bool, points: usize) {
             "<urn:report-retirement:S> sh:path <urn:report-retirement:p>;sh:maxCount 0;sh:message \"{message}\"."
         ));
     }
-    let source = IndexedShapesSource::parse_graph(&shapes, RdfFormat::Turtle, None).unwrap();
+    let source = IndexedShapesSource::parse_graph(&shapes, RdfSyntax::Turtle, None).unwrap();
     let program = CompiledShapes::compile(source, true).unwrap();
     let mut data = Dataset::new();
     for index in 0..COUNT {

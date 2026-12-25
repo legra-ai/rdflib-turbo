@@ -1,15 +1,15 @@
 //! Inoculation stages pySHACL's ontology copy privately over a borrowed source.
-use oxigraph::io::RdfFormat;
 use oxigraph::model::*;
 use oxigraph::store::Store;
 use pyshacl_turbo_engine::GraphRead;
+use turbo_rdf_io::RdfSyntax;
 
 use super::*;
 
 const ONTOLOGY: &str = "<urn:Child> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Parent> .\n<urn:Child> <urn:note> \"ignored\" .\n";
 
 fn ontology() -> Dataset {
-    pyshacl_turbo_engine::parse_graph(ONTOLOGY, RdfFormat::NTriples, None).unwrap()
+    pyshacl_turbo_engine::parse_graph(ONTOLOGY, RdfSyntax::NTriples, None).unwrap()
 }
 
 fn axiom(graph: GraphNameRef<'_>) -> QuadRef<'_> {

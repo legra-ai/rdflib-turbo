@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 use oxigraph::model::*;
 
 use crate::{
@@ -125,7 +125,7 @@ impl ExtensionHost for Host {
 fn program(body: &str, advanced: bool) -> CompiledShapes {
     let source = crate::IndexedShapesSource::parse_graph(
         &format!("{PREFIXES}{body}"),
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
@@ -135,7 +135,7 @@ fn program(body: &str, advanced: bool) -> CompiledShapes {
 fn data() -> Dataset {
     parse_dataset(
         "<urn:ex:a> <urn:ex:p> <urn:ex:b> .\n<urn:ex:b> <urn:ex:p> <urn:ex:c> .\n",
-        RdfFormat::NTriples,
+        RdfSyntax::NTriples,
         None,
     )
     .unwrap()

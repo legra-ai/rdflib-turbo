@@ -1,12 +1,12 @@
 use super::*;
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 
 fn graph(body: &str) -> Dataset {
     crate::parse_graph(
         &format!(
             "@prefix sh: <http://www.w3.org/ns/shacl#>. @prefix ex: <https://example.org/>. {body}"
         ),
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap()

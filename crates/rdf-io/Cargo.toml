@@ -1,0 +1,26 @@
+[package]
+name = "turbo-rdf-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "RDF documents to and from the store's exact terms"
+publish = false
+include = ["src/**", "Cargo.toml", "README.md"]
+
+[dependencies]
+# The syntaxes that have not moved to a codec yet (ADR 0093).
+oxigraph = { workspace = true, features = ["rdf-12"] }
+oxrdf = { version = "=0.3.5", features = ["rdf-10-string-identity", "rdf-12"] }
+# N3 input only: no codec reads N3 yet.
+oxttl = { version = "0.2.5", features = ["rdf-12"] }
+borrow-or-share = "0.2.4"
+iri-rfc3987 = "0.3.22"
+rdf-line-codec = "0.0.28"
+rdf-structural-model = "0.7.40"
+thiserror.workspace = true
+
+[lints.rust]
+missing_docs = "deny"

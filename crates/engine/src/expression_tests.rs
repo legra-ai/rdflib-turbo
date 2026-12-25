@@ -1,13 +1,13 @@
 use super::*;
+use crate::RdfSyntax;
 use crate::model::{ExpressionForm as K, NodeExpression as E, ShaclPath};
-use oxigraph::io::RdfFormat;
 
 fn graph(body: &str) -> Dataset {
     crate::parse_graph(
         &format!(
             "@prefix sh: <http://www.w3.org/ns/shacl#>. @prefix ex: <https://example.org/>. {body}"
         ),
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap()

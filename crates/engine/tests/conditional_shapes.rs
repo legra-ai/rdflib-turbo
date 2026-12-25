@@ -1,6 +1,7 @@
 //! Execution contracts for SHACL Core 1.2 WD 2026-11-26, section 3.1.7.
 
-use pyshacl_turbo_engine::oxigraph::{io::RdfFormat, model::*};
+use pyshacl_turbo_engine::RdfSyntax;
+use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{
     CompiledShapes, Error, GraphRead, IndexedShapesSource, Options, Result, parse_graph,
 };
@@ -8,12 +9,12 @@ use pyshacl_turbo_engine::{
 const PREFIX: &str = "@prefix sh:<http://www.w3.org/ns/shacl#>. @prefix rdfs:<http://www.w3.org/2000/01/rdf-schema#>.";
 
 fn source(text: &str) -> IndexedShapesSource {
-    IndexedShapesSource::parse_graph(&format!("{PREFIX}{text}"), RdfFormat::Turtle, None).unwrap()
+    IndexedShapesSource::parse_graph(&format!("{PREFIX}{text}"), RdfSyntax::Turtle, None).unwrap()
 }
 
 fn validate(shapes: &str, data: &str) -> pyshacl_turbo_engine::ValidationReport {
     let program = CompiledShapes::compile_conditional_shapes(source(shapes), false).unwrap();
-    let data = parse_graph(data, RdfFormat::Turtle, None).unwrap();
+    let data = parse_graph(data, RdfSyntax::Turtle, None).unwrap();
     program
         .validate_readonly(&data, Options::default())
         .unwrap()

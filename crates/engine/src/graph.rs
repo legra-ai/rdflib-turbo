@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
-use oxigraph::io::{RdfFormat, RdfParser};
 use oxigraph::model::*;
+use turbo_rdf_io::{DocumentParser, DocumentWriter, RdfSyntax};
 
 use crate::{Error, GraphRead, Result};
 
@@ -30,11 +30,11 @@ pub fn subject(term: &Term) -> Result<NamedOrBlankNode> {
 
 /// Preserve blank-node identities and literal spellings/types while parsing.
 /// Oxigraph Store would canonicalize terms; oxrdf Dataset retains exact terms.
-pub fn parse(input: &str, format: RdfFormat, base_iri: Option<&str>) -> Result<Dataset> {
+pub fn parse(input: &str, format: RdfSyntax, base_iri: Option<&str>) -> Result<Dataset> {
     parse_with_graphs(input, format, base_iri, false, false)
 }
 
-pub fn parse_dataset(input: &str, format: RdfFormat, base_iri: Option<&str>) -> Result<Dataset> {
+pub fn parse_dataset(input: &str, format: RdfSyntax, base_iri: Option<&str>) -> Result<Dataset> {
     parse_with_graphs(input, format, base_iri, true, false)
 }
 
@@ -42,7 +42,7 @@ pub fn parse_dataset(input: &str, format: RdfFormat, base_iri: Option<&str>) -> 
 /// Their N-Quads writer abbreviates the datatype, so restore that adapter
 /// identity while parsing, without altering ordinary document/Graph input.
 pub fn parse_store_snapshot(input: &str) -> Result<Dataset> {
-    parse_with_graphs(input, RdfFormat::NQuads, None, true, true)
+    parse_with_graphs(input, RdfSyntax::NQuads, None, true, true)
 }
 
 pub fn store_quad(mut quad: Quad) -> Quad {
@@ -57,40 +57,35 @@ pub fn store_quad(mut quad: Quad) -> Quad {
 
 fn parse_with_graphs(
     input: &str,
-    format: RdfFormat,
+    format: RdfSyntax,
     base_iri: Option<&str>,
     named: bool,
     store_strings: bool,
 ) -> Result<Dataset> {
-    let mut store = Dataset::new();
-    let mut parser = RdfParser::from_format(format);
+    let mut parser = DocumentParser::new(format).with_base_iri(base_iri);
     if !named {
         parser = parser.without_named_graphs();
     }
-    if let Some(base) = base_iri {
-        parser = parser
-            .with_base_iri(base)
-            .map_err(|e| Error::Invalid(format!("Invalid base IRI: {e}")))?;
-    }
-    let quads = parser
-        .for_slice(input.as_bytes())
-        .map(|q| q.map(|q| if store_strings { store_quad(q) } else { q }))
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|e| Error::Invalid(format!("RDF parse error: {e}")))?;
-    store.extend(quads);
+    let mut store = Dataset::new();
+    parser.parse(input, |quad| {
+        if store_strings {
+            store.insert(&store_quad(quad.into_owned()));
+        } else {
+            store.insert(quad);
+        }
+        Ok::<_, Error>(())
+    })?;
     Ok(store)
 }
 
 pub fn serialize(store: &Dataset) -> Result<String> {
-    let mut writer =
-        oxigraph::io::RdfSerializer::from_format(RdfFormat::NQuads).for_writer(Vec::new());
+    let mut writer = DocumentWriter::new(RdfSyntax::NQuads);
     for quad in store.iter() {
         writer
-            .serialize_quad(quad)
+            .write(quad)
             .map_err(|e| Error::Runtime(e.to_string()))?;
     }
-    String::from_utf8(writer.finish().map_err(|e| Error::Runtime(e.to_string()))?)
-        .map_err(|e| Error::Runtime(e.to_string()))
+    writer.finish().map_err(|e| Error::Runtime(e.to_string()))
 }
 
 #[cfg(test)]
