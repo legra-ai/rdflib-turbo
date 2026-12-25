@@ -4,8 +4,8 @@ use crate::model;
 
 use std::collections::HashMap;
 
+use crate::RdfSyntax;
 use crate::model::{Component, Severity, Target};
-use oxigraph::io::RdfFormat;
 use oxigraph::model::*;
 
 use crate::functions::Functions;
@@ -21,7 +21,7 @@ fn graph(body: &str) -> Dataset {
         @prefix xsd: <http://www.w3.org/2001/XMLSchema#>.
         {body}"#
         ),
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap()
@@ -35,7 +35,7 @@ fn shape_graph(body: &str) -> crate::IndexedShapesSource {
         @prefix xsd: <http://www.w3.org/2001/XMLSchema#>.
         {body}"#
         ),
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap()

@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from importlib.metadata import version
 from pathlib import Path
-from typing import Self
+from typing import Any, ClassVar, Self
 
 import rdflib
 import rdflib_turbo
@@ -26,6 +26,7 @@ from rdflib.compare import isomorphic
 from rdflib.graph import DATASET_DEFAULT_GRAPH_ID
 from rdflib.term import Node
 from rdflib_turbo import TripleTerm
+from rdflib_turbo._parsing import references_remote_context
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITE_ROOT = ROOT / "vendor" / "w3c-rdf-tests"
@@ -33,6 +34,7 @@ BASELINE = ROOT / "tests" / "conformance-baseline.json"
 CHECKSUMS = SUITE_ROOT / "SHA256SUMS"
 # The published location the manifests assume as their base IRI.
 PUBLISHED_ROOT = "https://w3c.github.io/rdf-tests/"
+JSONLD_PUBLISHED_ROOT = "https://w3c.github.io/"
 
 MF = Namespace("http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#")
 RDFT = Namespace("http://www.w3.org/ns/rdftest#")
@@ -48,6 +50,8 @@ class Syntax(Enum):
     TRIG = ("trig", True)
     NTRIPLES = ("nt", False)
     NQUADS = ("nquads", True)
+    XML = ("xml", False)
+    JSONLD = ("json-ld", True)
 
     def __init__(self, rdflib_format: str, quads: bool) -> None:
         self.rdflib_format = rdflib_format
@@ -72,16 +76,22 @@ class Suite(Enum):
     RDF12_TRIG_EVAL = "rdf/rdf12/rdf-trig/eval"
     RDF12_NTRIPLES_SYNTAX = "rdf/rdf12/rdf-n-triples/syntax"
     RDF12_NQUADS_SYNTAX = "rdf/rdf12/rdf-n-quads/syntax"
+    RDF11_XML = "rdf/rdf11/rdf-xml"
+    RDF12_XML_EVAL = "rdf/rdf12/rdf-xml/eval"
+    JSONLD11_TORDF = "json-ld-api/tests"
 
     @property
     def syntax(self) -> Syntax:
         """The concrete syntax every case of this suite is written in."""
+        if self is Suite.JSONLD11_TORDF:
+            return Syntax.JSONLD
         family = self.value.split("/")[2]
         return {
             "rdf-turtle": Syntax.TURTLE,
             "rdf-trig": Syntax.TRIG,
             "rdf-n-triples": Syntax.NTRIPLES,
             "rdf-n-quads": Syntax.NQUADS,
+            "rdf-xml": Syntax.XML,
         }[family]
 
     @property
@@ -91,10 +101,16 @@ class Suite(Enum):
     @property
     def base(self) -> str:
         """The manifest's mf:assumedTestBase, which every action is parsed against."""
-        return f"{PUBLISHED_ROOT}{self.value}/"
+        root = JSONLD_PUBLISHED_ROOT if self is Suite.JSONLD11_TORDF else PUBLISHED_ROOT
+        return f"{root}{self.value}/"
 
     def cases(self) -> Iterator[ConformanceCase]:
         """Read this manifest's entries in their published order."""
+        if self is Suite.JSONLD11_TORDF:
+            manifest_text = (self.directory / "toRdf-manifest.jsonld").read_text(encoding="utf-8")
+            entries = map(JsonLdEntry, json.loads(manifest_text)["sequence"])
+            yield from (entry.case(self) for entry in entries if entry.gradable(self))
+            return
         # bounded: one manifest of at most a few hundred entries.
         manifest = Graph().parse(
             self.directory / "manifest.ttl", format="turtle", publicID=self.base + "manifest.ttl"
@@ -125,7 +141,7 @@ class CaseKind(Enum):
     @classmethod
     def from_type(cls, test_type: Node | None) -> Self:
         name = str(test_type).removeprefix(str(RDFT))
-        for prefix in ("TestTurtle", "TestTrig", "TestNTriples", "TestNQuads"):
+        for prefix in ("TestTurtle", "TestTrig", "TestNTriples", "TestNQuads", "TestXML"):
             if name.startswith(prefix):
                 return cls(name.removeprefix(prefix))
         raise ValueError(f"Unsupported rdf-tests type {test_type}")
@@ -174,6 +190,51 @@ class ConformanceCase:
     @property
     def syntax(self) -> Syntax:
         return self.id.suite.syntax
+
+
+@dataclass(frozen=True)
+class JsonLdEntry:
+    """One entry of the JSON-LD API's toRdf manifest, which is itself JSON."""
+
+    fields: dict[str, Any]
+
+    # What ``Dataset.parse(format="json-ld")`` does without further options.
+    # `useJCS` asks for canonical JSON literals, `base` replaces the location.
+    SUPPORTED_OPTIONS: ClassVar = frozenset({"specVersion", "base", "useJCS", "normative"})
+
+    @property
+    def options(self) -> dict[str, Any]:
+        return self.fields.get("option", {})
+
+    def gradable(self, suite: Suite) -> bool:
+        """Whether the native JSON-LD 1.1 parser is what the case exercises.
+
+        Cases for a JSON-LD 1.0 processor and cases with options that callers
+        cannot give are left out. So are documents that load a context by IRI:
+        RDFLib's own parser reads those, from the network.
+        """
+        if self.options.get("specVersion") == "json-ld-1.0" or "requires" in self.fields:
+            return False
+        if self.options.keys() - self.SUPPORTED_OPTIONS:
+            return False
+        document = (suite.directory / self.fields["input"]).read_text(encoding="utf-8")
+        return not references_remote_context(document)
+
+    def case(self, suite: Suite) -> ConformanceCase:
+        kinds = {
+            "jld:PositiveEvaluationTest": CaseKind.EVAL,
+            "jld:NegativeEvaluationTest": CaseKind.NEGATIVE_EVAL,
+            "jld:PositiveSyntaxTest": CaseKind.POSITIVE_SYNTAX,
+        }
+        result = self.fields.get("expect")
+        return ConformanceCase(
+            id=CaseId(suite, self.fields["@id"].removeprefix("#")),
+            label=self.fields["name"],
+            kind=next(kinds[name] for name in self.fields["@type"] if name in kinds),
+            action=suite.directory / self.fields["input"],
+            result=None if result is None else suite.directory / result,
+            base=self.options.get("base", suite.base + self.fields["input"]),
+        )
 
 
 class Engine(Enum):

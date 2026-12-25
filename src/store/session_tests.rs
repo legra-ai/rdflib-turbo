@@ -304,7 +304,7 @@ fn validation_additions_are_private_until_report_acceptance() {
     let shapes = pyshacl_turbo_engine::CompiledShapes::compile(
         pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
             "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:rule [a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:derived>; sh:object true].",
-            oxigraph::io::RdfFormat::Turtle,
+            turbo_rdf_io::RdfSyntax::Turtle,
             None,
         ).unwrap(),
         true,
@@ -332,12 +332,12 @@ fn every_mutation_attempt_invalidates_prepared_validation() {
         Operation::Update("INSERT DATA {}".into(), None),
         Operation::Load {
             source: String::new(),
-            format: oxigraph::io::RdfFormat::Turtle,
+            format: turbo_rdf_io::RdfSyntax::Turtle,
             base: None,
         },
         Operation::LoadGraph {
             source: String::new(),
-            format: oxigraph::io::RdfFormat::Turtle,
+            format: turbo_rdf_io::RdfSyntax::Turtle,
             base: None,
             graph: String::new(),
         },
@@ -366,7 +366,7 @@ fn every_mutation_attempt_invalidates_prepared_validation() {
         let shapes = pyshacl_turbo_engine::CompiledShapes::compile(
             pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
                 "",
-                oxigraph::io::RdfFormat::Turtle,
+                turbo_rdf_io::RdfSyntax::Turtle,
                 None,
             )
             .unwrap(),

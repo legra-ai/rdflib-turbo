@@ -1,4 +1,4 @@
-use pyshacl_turbo_engine::oxigraph::io::RdfFormat;
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{CompiledShapes, Error, GraphRead, Options, Result, parse_graph};
 
@@ -44,11 +44,11 @@ impl<'source> GraphRead for IndexedOnly<'source> {
 
 #[test]
 fn fixed_targets_rules_and_validation_need_no_whole_source_scan_or_copy() {
-    let shapes = pyshacl_turbo_engine::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:rule [a sh:SPARQLRule; sh:construct 'CONSTRUCT { $this <urn:derived> ?value } WHERE { $this <urn:value> ?value }']; sh:property [sh:path <urn:derived>; sh:hasValue 2].", RdfFormat::Turtle, None).unwrap();
+    let shapes = pyshacl_turbo_engine::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:rule [a sh:SPARQLRule; sh:construct 'CONSTRUCT { $this <urn:derived> ?value } WHERE { $this <urn:value> ?value }']; sh:property [sh:path <urn:derived>; sh:hasValue 2].", RdfSyntax::Turtle, None).unwrap();
     let program = CompiledShapes::compile(shapes, true).unwrap();
     let data = parse_graph(
         "<urn:s> <urn:value> 2. <urn:unrelated> <urn:p> <urn:o>.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
@@ -114,11 +114,11 @@ impl<'source> GraphRead for FailingDescription<'source> {
 
 #[test]
 fn report_description_storage_errors_are_execution_errors_not_partial_reports() {
-    let shapes = pyshacl_turbo_engine::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:property [sh:path <urn:p>; sh:nodeKind sh:IRI].", RdfFormat::Turtle, None).unwrap();
+    let shapes = pyshacl_turbo_engine::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:property [sh:path <urn:p>; sh:nodeKind sh:IRI].", RdfSyntax::Turtle, None).unwrap();
     let program = CompiledShapes::compile(shapes, false).unwrap();
     let data = parse_graph(
         "<urn:s> <urn:p> _:value. _:value <urn:label> 'description'.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
@@ -147,7 +147,7 @@ fn assert_sparql_rule_focus_binding(modifier: &str) {
            <urn:S> sh:targetNode <urn:a>, <urn:b>;
              sh:rule [a sh:SPARQLRule;
                sh:construct "CONSTRUCT {{ $this <urn:out> ?label }} WHERE {{ BIND(STR($this) AS ?label) }}{modifier}"]."#),
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();

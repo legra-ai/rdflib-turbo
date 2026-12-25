@@ -1,11 +1,11 @@
 //! The Python-visible in-memory exact-term dataset.
 use std::sync::{Arc, RwLock};
 
-use oxigraph::io::RdfParser;
 use oxigraph::model::*;
 use oxigraph::sparql::SparqlEvaluator;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
+use turbo_rdf_io::DocumentParser;
 
 use crate::dataset_output::serialize;
 use crate::rdf12::{JsonTerm, Nesting};
@@ -81,31 +81,23 @@ impl NativeDataset {
     ) -> PyResult<()> {
         let rdf_format = format(rdf_format)?;
         py.detach(|| {
-            let mut parser = RdfParser::from_format(rdf_format);
+            let mut parser = DocumentParser::new(rdf_format).with_base_iri(base);
             if !preserve_blank_nodes {
                 parser = parser.rename_blank_nodes();
             }
-            if let Some(base) = base {
-                parser = parser
-                    .with_base_iri(base)
-                    .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            }
-            let mut reader = parser.for_slice(source.as_bytes());
             let mut state = self
                 .inner
                 .write()
                 .map_err(|_| PyRuntimeError::new_err("Dataset lock poisoned"))?;
             let revision = state.next_revision().map_err(error)?;
             let mut transaction = state.data.transaction();
-            for quad in reader.by_ref() {
-                let quad = quad.map_err(|e| PyValueError::new_err(e.to_string()))?;
-                Nesting::check_quad(quad.as_ref()).map_err(|e| error(e.into()))?;
-                transaction.insert(quad.as_ref());
-            }
-            let prefixes = reader
-                .prefixes()
-                .map(|(p, n)| (p.to_owned(), n.to_owned()))
-                .collect();
+            let prefixes = parser
+                .parse(source, |quad| {
+                    Nesting::check_quad(quad)?;
+                    transaction.insert(quad);
+                    Ok(())
+                })
+                .map_err(error)?;
             transaction.commit();
             state.bind(prefixes);
             state.revision = revision;

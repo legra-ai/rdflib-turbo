@@ -3,13 +3,13 @@ use std::any::Any;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use oxigraph::io::RdfFormat;
 use oxigraph::model::*;
 use oxigraph::store::{ReadSnapshot, Store};
 use pyshacl_turbo_engine::{
     CompiledShapes, GraphRead, IndexedShapesSource, Options, ReportTermRole, SelectedLiteral,
     SelectedTerm, SelectedValueFrame, SelectedValueSource,
 };
+use turbo_rdf_io::RdfSyntax;
 
 struct Source {
     snapshot: ReadSnapshot,
@@ -185,7 +185,7 @@ fn one_value_frames_retain_one_observation_request_each() {
     let program = CompiledShapes::compile(
         IndexedShapesSource::parse_graph(
             "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> sh:targetSubjectsOf <urn:p>; sh:path <urn:p>; sh:nodeKind sh:IRI.",
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap(),
@@ -218,7 +218,7 @@ fn small_batch_budget(values: usize) {
     let program = CompiledShapes::compile(
         IndexedShapesSource::parse_graph(
             "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> sh:targetSubjectsOf <urn:p>; sh:path <urn:p>; sh:nodeKind sh:IRI.",
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap(),

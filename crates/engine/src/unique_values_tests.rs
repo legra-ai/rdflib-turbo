@@ -1,20 +1,21 @@
 //! Target-wide SHACL 1.2 uniqueness, including nested and filtered focus.
+use crate::RdfSyntax;
 use crate::*;
-use oxigraph::{io::RdfFormat, model::*};
+use oxigraph::model::*;
 
 fn shape(parameter: &str) -> CompiledShapes {
     let text = format!(
         "@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetClass <urn:C>; sh:uniqueValuesFor {parameter}."
     );
     CompiledShapes::compile(
-        IndexedShapesSource::parse_graph(&text, RdfFormat::Turtle, None).unwrap(),
+        IndexedShapesSource::parse_graph(&text, RdfSyntax::Turtle, None).unwrap(),
         false,
     )
     .unwrap()
 }
 
 fn data(text: &str) -> Dataset {
-    crate::parse_graph(text, RdfFormat::Turtle, None).unwrap()
+    crate::parse_graph(text, RdfSyntax::Turtle, None).unwrap()
 }
 
 fn violations(report: &ValidationReport, component: &str) -> usize {
@@ -73,7 +74,7 @@ fn unique_values_focus_filter_does_not_shrink_the_comparison_targets() {
 
 #[test]
 fn unique_values_nested_focus_outside_targets_is_compared_with_declared_targets() {
-    let shapes = IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetClass <urn:C>; sh:uniqueValuesFor <urn:id>. <urn:Outer> sh:targetNode <urn:outside>; sh:node <urn:S>.", RdfFormat::Turtle, None).unwrap();
+    let shapes = IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetClass <urn:C>; sh:uniqueValuesFor <urn:id>. <urn:Outer> sh:targetNode <urn:outside>; sh:node <urn:S>.", RdfSyntax::Turtle, None).unwrap();
     let mut graph = data("<urn:a> a <urn:C>; <urn:id> 'dup'. <urn:outside> <urn:id> 'dup'.");
     let program = CompiledShapes::compile(shapes, false).unwrap();
     let options = Options {
@@ -97,7 +98,7 @@ fn unique_values_rejects_non_iri_properties_and_malformed_lists() {
             "@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:a>; sh:uniqueValuesFor {parameter}."
         );
         let result = CompiledShapes::compile(
-            IndexedShapesSource::parse_graph(&text, RdfFormat::Turtle, None).unwrap(),
+            IndexedShapesSource::parse_graph(&text, RdfSyntax::Turtle, None).unwrap(),
             false,
         );
         assert!(
@@ -111,7 +112,7 @@ fn unique_values_rejects_non_iri_properties_and_malformed_lists() {
 fn unique_values_sparql_targets_keep_original_limit_before_membership() {
     let source = "@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> a sh:NodeShape; sh:uniqueValuesFor <urn:id>; sh:target [a sh:SPARQLTarget; sh:select 'SELECT ?this WHERE { VALUES ?this { <urn:a> <urn:b> } } ORDER BY ?this LIMIT 1'].";
     let program = CompiledShapes::compile(
-        IndexedShapesSource::parse_graph(source, RdfFormat::Turtle, None).unwrap(),
+        IndexedShapesSource::parse_graph(source, RdfSyntax::Turtle, None).unwrap(),
         true,
     )
     .unwrap();
@@ -144,7 +145,7 @@ fn unique_values_resolves_each_core_target_family_and_subclasses() {
             "@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:uniqueValuesFor <urn:id>; {target}."
         );
         let program = CompiledShapes::compile(
-            IndexedShapesSource::parse_graph(&source, RdfFormat::Turtle, None).unwrap(),
+            IndexedShapesSource::parse_graph(&source, RdfSyntax::Turtle, None).unwrap(),
             false,
         )
         .unwrap();

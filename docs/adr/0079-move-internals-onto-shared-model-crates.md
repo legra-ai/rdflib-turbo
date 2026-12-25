@@ -1,7 +1,8 @@
 # ADR 0079: Move the turbo internals onto the shared model crates
 
-Status: Accepted; the owner approved this record on 2026-11-28, including the
-recommended answer to each open question below
+Status: Superseded by ADR 0093, which moves parsing and serializing to our own
+codecs and keeps the other decisions. The owner approved this record on
+2026-11-28, including the recommended answer to each open question below
 
 ## Context
 

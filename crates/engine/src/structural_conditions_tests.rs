@@ -1,7 +1,7 @@
 //! Core 1.2 condition declarations retain native references without evaluation.
 
 use super::*;
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 
 #[test]
 fn shape_conditions_retain_iri_and_blank_node_references() {
@@ -15,7 +15,7 @@ fn shape_conditions_retain_iri_and_blank_node_references() {
         };
         let graph = crate::parse_graph(
             &format!("@prefix sh: <{SH}>. {body}"),
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap();
@@ -46,7 +46,7 @@ fn shape_conditions_remain_annotations_in_the_pyshacl_profile() {
         for value in ["<urn:missing>", "[sh:class <urn:Missing>]", "'metadata'"] {
             let shapes = crate::IndexedShapesSource::parse_graph(
                 &format!("@prefix sh: <{SH}>. <urn:S> a sh:NodeShape; sh:targetNode 'literal'; sh:nodeKind sh:IRI; sh:condition {value}."),
-                RdfFormat::Turtle,
+                RdfSyntax::Turtle,
                 None,
             ).unwrap();
             let program = crate::CompiledShapes::compile(shapes, advanced).unwrap();

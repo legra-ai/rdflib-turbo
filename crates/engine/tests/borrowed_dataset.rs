@@ -1,13 +1,13 @@
-use pyshacl_turbo_engine::oxigraph::io::RdfFormat;
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::{CompiledShapes, Options, parse_graph};
 
 #[test]
 fn validation_borrows_the_callers_dataset_and_preserves_the_full_report() {
-    let data = parse_graph("<urn:s> <urn:p> 1 .", RdfFormat::Turtle, None).unwrap();
+    let data = parse_graph("<urn:s> <urn:p> 1 .", RdfSyntax::Turtle, None).unwrap();
     let shapes = pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
         "@prefix sh: <http://www.w3.org/ns/shacl#> .
          <urn:S> sh:targetNode <urn:s>; sh:property [sh:path <urn:q>; sh:minCount 1].",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
@@ -38,12 +38,12 @@ fn validation_borrows_the_callers_dataset_and_preserves_the_full_report() {
 
 #[test]
 fn readonly_validation_rejects_active_rules_before_execution() {
-    let data = parse_graph("<urn:s> <urn:p> 1 .", RdfFormat::Turtle, None).unwrap();
+    let data = parse_graph("<urn:s> <urn:p> 1 .", RdfSyntax::Turtle, None).unwrap();
     let shapes = pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
         "@prefix sh: <http://www.w3.org/ns/shacl#> .
          <urn:S> sh:targetNode <urn:s>; sh:rule [a sh:TripleRule;
          sh:subject sh:this; sh:predicate <urn:q>; sh:object 2].",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();

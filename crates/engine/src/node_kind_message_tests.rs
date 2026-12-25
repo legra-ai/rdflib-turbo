@@ -1,6 +1,6 @@
 //! Node-kind report messages observed from pySHACL 0.40.1.
 use super::*;
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 
 #[test]
 fn node_kind_messages_match_all_six_reference_kinds() {
@@ -22,14 +22,14 @@ fn node_kind_messages_match_all_six_reference_kinds() {
                 &format!(
                     "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> a sh:PropertyShape; sh:targetNode <urn:s>; sh:path <urn:p>; {message} sh:nodeKind sh:{kind}."
                 ),
-                RdfFormat::Turtle,
+                RdfSyntax::Turtle,
                 None,
             )
             .unwrap();
             let program = CompiledShapes::compile(shapes, false).unwrap();
             let mut data = crate::parse_graph(
                 &format!("<urn:s> <urn:p> {value}."),
-                RdfFormat::Turtle,
+                RdfSyntax::Turtle,
                 None,
             )
             .unwrap();

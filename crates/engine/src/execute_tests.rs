@@ -1,15 +1,15 @@
 use super::*;
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 
 fn rules() -> CompiledShapes {
-    CompiledShapes::compile(crate::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:rule [a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:derived>; sh:object true].", RdfFormat::Turtle, None).unwrap(), true).unwrap()
+    CompiledShapes::compile(crate::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:rule [a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:derived>; sh:object true].", RdfSyntax::Turtle, None).unwrap(), true).unwrap()
 }
 
 #[test]
 fn numeric_role_reports_retain_the_exact_operator_bound_and_pair_predicate() {
     let mut data = parse(
         "@prefix xsd:<http://www.w3.org/2001/XMLSchema#>. <urn:s> <urn:p> \"1.0\"^^xsd:double; <urn:q> \"0.9\"^^xsd:decimal.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
@@ -47,7 +47,7 @@ fn numeric_role_reports_retain_the_exact_operator_bound_and_pair_predicate() {
     ] {
         let shapes = crate::IndexedShapesSource::parse_graph(
             &format!("@prefix sh:<http://www.w3.org/ns/shacl#>. @prefix xsd:<http://www.w3.org/2001/XMLSchema#>. <urn:S> sh:targetNode <urn:s>; sh:path <urn:p>; sh:{operator} {parameter}."),
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap();
@@ -110,7 +110,7 @@ fn rust_store_validation_and_rule_apis_commit_only_when_requested() {
 
 #[test]
 fn membership_traversal_handles_cycles_literals_and_missing_classes() {
-    let data = parse("<urn:s> a <urn:A>. <urn:A> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:B>. <urn:B> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:A>.", RdfFormat::Turtle, None).unwrap();
+    let data = parse("<urn:s> a <urn:A>. <urn:A> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:B>. <urn:B> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:A>.", RdfSyntax::Turtle, None).unwrap();
     let node: Term = iri("urn:", "s").into();
     assert!(is_instance(&data, &node, &iri("urn:", "B").into()).unwrap());
     assert!(!is_instance(&data, &node, &iri("urn:", "absent").into()).unwrap());
@@ -129,7 +129,7 @@ fn membership_traversal_handles_cycles_literals_and_missing_classes() {
 
 #[test]
 fn borrowed_rule_expansion_returns_only_additions_without_mutating_source() {
-    let data = parse("<urn:s> <urn:p> <urn:o>.", RdfFormat::Turtle, None).unwrap();
+    let data = parse("<urn:s> <urn:p> <urn:o>.", RdfSyntax::Turtle, None).unwrap();
     let expansion = rules().expand_staged(&data, Options::default()).unwrap();
     assert_eq!(data.len(), 1);
     assert_eq!(expansion.graph.len(), 1);
@@ -138,7 +138,7 @@ fn borrowed_rule_expansion_returns_only_additions_without_mutating_source() {
 
 #[test]
 fn selected_graph_validation_and_function_queries_cannot_leak_backend_union() {
-    let shapes = crate::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:lookup> a sh:SPARQLFunction; sh:parameter [sh:path <https://example.org/x>]; sh:select 'SELECT ?out WHERE { $x <urn:value> ?out }'. <urn:S> sh:targetNode <urn:s>; sh:sparql [sh:select 'SELECT $this WHERE { FILTER(<urn:lookup>($this) != 2) }']; sh:property [sh:path <urn:value>; sh:hasValue 2; sh:maxCount 1].", RdfFormat::Turtle, None).unwrap();
+    let shapes = crate::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:lookup> a sh:SPARQLFunction; sh:parameter [sh:path <https://example.org/x>]; sh:select 'SELECT ?out WHERE { $x <urn:value> ?out }'. <urn:S> sh:targetNode <urn:s>; sh:sparql [sh:select 'SELECT $this WHERE { FILTER(<urn:lookup>($this) != 2) }']; sh:property [sh:path <urn:value>; sh:hasValue 2; sh:maxCount 1].", RdfSyntax::Turtle, None).unwrap();
     let program = CompiledShapes::compile(shapes, true).unwrap();
     for physical in [
         GraphName::DefaultGraph,
@@ -173,7 +173,7 @@ fn selected_graph_validation_and_function_queries_cannot_leak_backend_union() {
 
 #[test]
 fn borrowed_rule_expansion_stages_only_additions_and_observes_pending_data() {
-    let shapes = crate::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:rule [a sh:SPARQLRule; sh:construct 'CONSTRUCT { $this <urn:derived> ?value } WHERE { $this <urn:value> ?value }']; sh:property [sh:path <urn:derived>; sh:hasValue 2].", RdfFormat::Turtle, None).unwrap();
+    let shapes = crate::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:rule [a sh:SPARQLRule; sh:construct 'CONSTRUCT { $this <urn:derived> ?value } WHERE { $this <urn:value> ?value }']; sh:property [sh:path <urn:derived>; sh:hasValue 2].", RdfSyntax::Turtle, None).unwrap();
     let program = CompiledShapes::compile(shapes, true).unwrap();
     let store = oxigraph::store::Store::new().unwrap();
     let mut transaction = store.start_transaction().unwrap();
@@ -239,7 +239,7 @@ fn store_expansion_returns_only_staged_additions_and_preserves_source_on_failure
 
 #[test]
 fn borrowed_store_strings_keep_the_explicit_rdf11_adapter_identity() {
-    let shapes = crate::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:property [sh:path <urn:value>; sh:hasValue 'plain'^^<http://www.w3.org/2001/XMLSchema#string>].", RdfFormat::Turtle, None).unwrap();
+    let shapes = crate::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:property [sh:path <urn:value>; sh:hasValue 'plain'^^<http://www.w3.org/2001/XMLSchema#string>].", RdfSyntax::Turtle, None).unwrap();
     let program = CompiledShapes::compile(shapes, true).unwrap();
     let store = oxigraph::store::Store::new().unwrap();
     store
@@ -298,14 +298,14 @@ fn abort_finishes_one_component_for_all_focuses_before_stopping() {
                  <urn:S> sh:targetNode <urn:a>,<urn:b>;sh:path <urn:p>;\
                  sh:minCount 2;sh:maxCount 0;sh:severity sh:{severity}."
             ),
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap();
         let program = CompiledShapes::compile(shapes, false).unwrap();
         let data = parse(
             "<urn:a> <urn:p> 'plain'. <urn:b> <urn:p> 'plain'.",
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap();
@@ -355,14 +355,14 @@ fn abort_keeps_all_declarations_within_the_failing_component() {
         "@prefix sh:<http://www.w3.org/ns/shacl#>. \
          <urn:S> sh:targetNode <urn:a>,<urn:b>;sh:path <urn:p>;\
          sh:class <urn:C>,<urn:D>;sh:nodeKind sh:IRI.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
     let program = CompiledShapes::compile(shapes, false).unwrap();
     let data = parse(
         "<urn:a> <urn:p> 'plain'. <urn:b> <urn:p> 'plain'.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();

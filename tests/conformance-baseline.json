@@ -43,21 +43,78 @@
     },
     "RDF12_NTRIPLES_SYNTAX": {
       "total": 34,
-      "turbo": 33,
+      "turbo": 34,
       "rdflib": 23
     },
     "RDF12_NQUADS_SYNTAX": {
       "total": 31,
       "turbo": 31,
       "rdflib": 20
+    },
+    "RDF11_XML": {
+      "total": 166,
+      "turbo": 164,
+      "rdflib": 166
+    },
+    "RDF12_XML_EVAL": {
+      "total": 31,
+      "turbo": 29,
+      "rdflib": 2
+    },
+    "JSONLD11_TORDF": {
+      "total": 426,
+      "turbo": 422,
+      "rdflib": 276
     }
   },
   "known_failures": [
     {
-      "suite": "RDF12_NTRIPLES_SYNTAX",
-      "case": "ntriples-version-1",
+      "suite": "RDF11_XML",
+      "case": "xml-canon-test001",
+      "rdflib_passes": true,
+      "reason": "oxrdfxml writes every inherited namespace declaration into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
+    },
+    {
+      "suite": "RDF11_XML",
+      "case": "xml-canon-test002",
+      "rdflib_passes": true,
+      "reason": "oxrdfxml writes every inherited namespace declaration into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
+    },
+    {
+      "suite": "RDF12_XML_EVAL",
+      "case": "rdf12-xml-an-13",
       "rdflib_passes": false,
-      "reason": "oxttl 0.2 line-based (N-Triples/N-Quads) parsers have no VERSION directive (Turtle and TriG do): rejects a positive N-Triples 1.2 version announcement"
+      "reason": "oxrdfxml writes every inherited namespace declaration into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
+    },
+    {
+      "suite": "RDF12_XML_EVAL",
+      "case": "rdf12-xml-an-14",
+      "rdflib_passes": false,
+      "reason": "oxrdfxml writes every inherited namespace declaration into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tdi02",
+      "rdflib_passes": true,
+      "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tdi04",
+      "rdflib_passes": true,
+      "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tdi05",
+      "rdflib_passes": true,
+      "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tdi06",
+      "rdflib_passes": true,
+      "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
     }
   ],
   "rdfc10": {

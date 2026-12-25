@@ -2,8 +2,8 @@
 //! and `is_filtered_out_shape`): a selected shape brings its blank-node shapes,
 //! and references to named shapes outside the selection are skipped. Every
 //! expected result below was observed with pySHACL 0.40.2 and RDFLib 7.6.0.
-use oxigraph::io::RdfFormat;
 use oxigraph::model::{NamedNode, Term};
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::{
     CompileOptions, CompiledShapes, Error, IndexedShapesSource, Options, Result, ValidationReport,
     oxigraph, parse_dataset,
@@ -28,7 +28,7 @@ fn selection(names: &[&str]) -> Vec<Term> {
 
 fn compile(shapes: &str, use_shapes: &[&str], conditional_shapes: bool) -> Result<CompiledShapes> {
     CompiledShapes::compile_options(
-        IndexedShapesSource::parse_graph(&format!("{PREFIXES}{shapes}"), RdfFormat::Turtle, None)
+        IndexedShapesSource::parse_graph(&format!("{PREFIXES}{shapes}"), RdfSyntax::Turtle, None)
             .unwrap(),
         CompileOptions {
             conditional_shapes,
@@ -40,7 +40,7 @@ fn compile(shapes: &str, use_shapes: &[&str], conditional_shapes: bool) -> Resul
 
 fn validate(program: &CompiledShapes, options: Options) -> ValidationReport {
     let data = format!("{PREFIXES}{DATA}");
-    let mut data = parse_dataset(&data, RdfFormat::Turtle, None).unwrap();
+    let mut data = parse_dataset(&data, RdfSyntax::Turtle, None).unwrap();
     program.validate(&mut data, options).unwrap()
 }
 

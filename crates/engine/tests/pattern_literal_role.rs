@@ -1,5 +1,5 @@
 //! Ordinary language patterns share the string-pattern compiler and reports.
-use pyshacl_turbo_engine::oxigraph::io::RdfFormat;
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options};
 
@@ -12,7 +12,7 @@ fn check(pattern: &str, focused: bool) {
     let text = format!(
         "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> a sh:PropertyShape; sh:path <urn:p>; sh:pattern {pattern}{target}."
     );
-    let source = IndexedShapesSource::parse_graph(&text, RdfFormat::Turtle, None).unwrap();
+    let source = IndexedShapesSource::parse_graph(&text, RdfSyntax::Turtle, None).unwrap();
     let program = CompiledShapes::compile(source, false).unwrap();
     let mut data = Dataset::new();
     for value in ["abc", "no"] {
