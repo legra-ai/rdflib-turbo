@@ -72,25 +72,25 @@
       "suite": "RDF11_XML",
       "case": "xml-canon-test001",
       "rdflib_passes": true,
-      "reason": "oxrdfxml writes every inherited namespace declaration into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
+      "reason": "As in earlier releases, every inherited namespace declaration is written into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
     },
     {
       "suite": "RDF11_XML",
       "case": "xml-canon-test002",
       "rdflib_passes": true,
-      "reason": "oxrdfxml writes every inherited namespace declaration into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
+      "reason": "As in earlier releases, every inherited namespace declaration is written into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
     },
     {
       "suite": "RDF12_XML_EVAL",
       "case": "rdf12-xml-an-13",
       "rdflib_passes": false,
-      "reason": "oxrdfxml writes every inherited namespace declaration into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
+      "reason": "As in earlier releases, every inherited namespace declaration is written into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
     },
     {
       "suite": "RDF12_XML_EVAL",
       "case": "rdf12-xml-an-14",
       "rdflib_passes": false,
-      "reason": "oxrdfxml writes every inherited namespace declaration into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
+      "reason": "As in earlier releases, every inherited namespace declaration is written into an rdf:parseType=\"Literal\" value; the expected result is exclusive canonical XML, which has only the ones in use"
     },
     {
       "suite": "JSONLD11_TORDF",
