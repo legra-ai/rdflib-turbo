@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import pytest
+import rdflib_turbo
 
 SCRIPT = """
 import sys
@@ -80,3 +81,13 @@ def test_constructs_without_a_limit_nest_deeply(syntax, construct):
     )
     assert result.returncode == 0, result.stderr[-2_000:]
     assert result.stdout.split() == ["parsed", str(20_000 * per_level + innermost)]
+
+
+def test_reified_triples_nest_as_deeply_as_triple_terms():
+    reified = nested_turtle("<< :s :p ", " >>")
+    for syntax in ("turtle", "trig"):
+        dataset = rdflib_turbo.Dataset()
+        dataset.parse(data=reified(32), format=syntax)
+        assert len(dataset) == 33
+        with pytest.raises(rdflib_turbo.TripleTermNestingError):
+            rdflib_turbo.Dataset().parse(data=reified(33), format=syntax)
