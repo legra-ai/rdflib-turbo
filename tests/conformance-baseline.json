@@ -63,7 +63,7 @@
     },
     "JSONLD11_TORDF": {
       "total": 426,
-      "turbo": 416,
+      "turbo": 422,
       "rdflib": 276
     }
   },
@@ -94,24 +94,6 @@
     },
     {
       "suite": "JSONLD11_TORDF",
-      "case": "t0122",
-      "rdflib_passes": false,
-      "reason": "oxjsonld keeps the ./ and ../ segments of an @base with dot segments when it resolves a relative IRI"
-    },
-    {
-      "suite": "JSONLD11_TORDF",
-      "case": "t0123",
-      "rdflib_passes": false,
-      "reason": "oxjsonld keeps the ./ and ../ segments of an @base with dot segments when it resolves a relative IRI"
-    },
-    {
-      "suite": "JSONLD11_TORDF",
-      "case": "tc013",
-      "rdflib_passes": false,
-      "reason": "oxjsonld takes the containing term's scoped context for a type map's nodes instead of the one from the type index"
-    },
-    {
-      "suite": "JSONLD11_TORDF",
       "case": "tdi02",
       "rdflib_passes": true,
       "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
@@ -133,24 +115,6 @@
       "case": "tdi06",
       "rdflib_passes": true,
       "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
-    },
-    {
-      "suite": "JSONLD11_TORDF",
-      "case": "te062",
-      "rdflib_passes": true,
-      "reason": "oxjsonld keeps the ./ and ../ segments of an @base with dot segments when it resolves a relative IRI"
-    },
-    {
-      "suite": "JSONLD11_TORDF",
-      "case": "te091",
-      "rdflib_passes": true,
-      "reason": "oxjsonld keeps the ./ and ../ segments of an @base with dot segments when it resolves a relative IRI"
-    },
-    {
-      "suite": "JSONLD11_TORDF",
-      "case": "tli12",
-      "rdflib_passes": false,
-      "reason": "oxjsonld refuses a document with an invalid @base; the suite expects the IRIs that need it to be left out"
     }
   ],
   "rdfc10": {
