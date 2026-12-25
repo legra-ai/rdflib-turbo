@@ -6,10 +6,12 @@ mod ready;
 mod statements;
 mod turtle;
 mod views;
+mod xml;
 
 pub(crate) use line::{LineDocument, LineOutput};
 pub(crate) use statements::Statements;
 pub(crate) use turtle::{TurtleDocument, TurtleOutput};
+pub(crate) use xml::{XmlDocument, XmlOutput};
 
 use std::num::NonZeroUsize;
 
