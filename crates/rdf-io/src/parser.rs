@@ -3,7 +3,7 @@
 use iri_rfc3987::Iri;
 use oxrdf::{GraphName, QuadRef};
 
-use crate::codec::{LineDocument, Statements, TurtleDocument};
+use crate::codec::{LineDocument, Statements, TurtleDocument, XmlDocument};
 use crate::n3::N3Document;
 use crate::oxigraph_io::OxigraphDocument;
 use crate::{ParseError, RdfSyntax};
@@ -89,7 +89,8 @@ impl<'a> DocumentParser<'a> {
             RdfSyntax::Turtle | RdfSyntax::TriG => {
                 TurtleDocument::new(&self, text)?.read(Statements::new(&self, sink))
             }
-            RdfSyntax::RdfXml | RdfSyntax::JsonLd => OxigraphDocument::new(&self, text)?.read(sink),
+            RdfSyntax::RdfXml => XmlDocument::new(&self, text)?.read(Statements::new(&self, sink)),
+            RdfSyntax::JsonLd => OxigraphDocument::new(&self, text)?.read(sink),
         }
     }
 }

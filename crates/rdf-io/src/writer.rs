@@ -2,7 +2,7 @@
 
 use oxrdf::QuadRef;
 
-use crate::codec::{LineOutput, TurtleOutput};
+use crate::codec::{LineOutput, TurtleOutput, XmlOutput};
 use crate::oxigraph_io::OxigraphOutput;
 use crate::{RdfSyntax, WriteError};
 
@@ -16,6 +16,7 @@ pub struct DocumentWriter {
 enum Output {
     Line(LineOutput),
     Turtle(Box<TurtleOutput>),
+    Xml(Box<XmlOutput>),
     Oxigraph(Box<OxigraphOutput>),
 }
 
@@ -29,9 +30,8 @@ impl DocumentWriter {
                 RdfSyntax::Turtle | RdfSyntax::TriG | RdfSyntax::N3 => {
                     Output::Turtle(Box::new(TurtleOutput::new()))
                 }
-                RdfSyntax::RdfXml | RdfSyntax::JsonLd => {
-                    Output::Oxigraph(Box::new(OxigraphOutput::new(syntax)))
-                }
+                RdfSyntax::RdfXml => Output::Xml(Box::new(XmlOutput::new())),
+                RdfSyntax::JsonLd => Output::Oxigraph(Box::new(OxigraphOutput::new(syntax))),
             },
         }
     }
@@ -49,6 +49,7 @@ impl DocumentWriter {
         match &mut self.output {
             Output::Line(output) => output.write(quad),
             Output::Turtle(output) => output.write(self.syntax, quad),
+            Output::Xml(output) => output.write(quad),
             Output::Oxigraph(output) => output.write(quad),
         }
     }
@@ -62,6 +63,7 @@ impl DocumentWriter {
         let bytes = match self.output {
             Output::Line(output) => output.finish(),
             Output::Turtle(output) => output.finish()?,
+            Output::Xml(output) => output.finish()?,
             Output::Oxigraph(output) => output.finish()?,
         };
         String::from_utf8(bytes).map_err(|error| WriteError::Unwritable(error.to_string()))

@@ -1163,6 +1163,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "rdf-xml-codec"
+version = "0.0.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "008dbf9ccc173f220018531347022a2229d5f7d4402906db737a9d7f76a5d128"
+dependencies = [
+ "borrow-or-share",
+ "iri-namespace",
+ "iri-rfc3987",
+ "memchr",
+ "memory-budget",
+ "quick-xml 0.42.0",
+ "rdf-reasoning",
+ "rdf-structural-model",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "rdflib-turbo-native"
 version = "0.2.32"
 dependencies = [
@@ -1657,6 +1675,7 @@ dependencies = [
  "rdf-line-codec",
  "rdf-structural-model",
  "rdf-turtle-codec",
+ "rdf-xml-codec",
  "thiserror",
 ]
 
