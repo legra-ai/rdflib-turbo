@@ -1,5 +1,6 @@
 //! Why a document could not be read or written.
 
+use oxrdf::QuadRef;
 use rdf_structural_model::DocumentPosition;
 
 /// Why a document could not be read.
@@ -31,6 +32,14 @@ impl ParseError {
             Some(place) => format!("Parser error at {place}: {reason}"),
             None => reason.to_string(),
         })
+    }
+}
+
+impl WriteError {
+    /// The statement has a term that no document can say: the store takes any
+    /// blank node label, and `rdf:langString` without a language.
+    pub(crate) fn term(quad: QuadRef<'_>) -> Self {
+        Self::Unwritable(format!("RDF has no syntax for a term of: {quad}"))
     }
 }
 
