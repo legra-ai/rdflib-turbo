@@ -150,3 +150,9 @@ pub(super) mod turtle {
 pub(super) mod xml {
     codec_views!(rdf_xml_codec, |view| view);
 }
+
+/// Expanded JSON-LD writes `xsd:string` without its datatype, as Oxigraph did.
+pub(super) mod jsonld {
+    codec_views!(rdf_jsonld_codec, |view| view);
+    codec_graph_view!(rdf_jsonld_codec);
+}
