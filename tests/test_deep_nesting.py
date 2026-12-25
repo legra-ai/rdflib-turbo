@@ -78,6 +78,29 @@ def test_deep_nesting_raises_and_stores_nothing(syntax, construct, depth):
     assert result.stdout.split() == ["TripleTermNestingError", "0"]
 
 
+# bounded: one entry for each JSON-LD construct that nests.
+JSON_LD = {
+    "object": ('{"urn:p":', "}"),
+    "list": ('{"urn:p":{"@list":[', "]}}"),
+}
+
+
+@pytest.mark.parametrize("depth", (2_000, 5_000, 20_000))
+@pytest.mark.parametrize("construct", JSON_LD)
+def test_deep_json_ld_raises_and_stores_nothing(construct, depth):
+    opening, closing = JSON_LD[construct]
+    result = subprocess.run(
+        [sys.executable, "-c", SCRIPT, "json-ld"],
+        input=f"{opening * depth}1{closing * depth}",
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr[-2_000:]
+    # As for other syntax errors.
+    assert result.stdout.split() == ["ValueError", "0"]
+
+
 # bounded: one entry for each syntax and construct that nests without a limit,
 # with the number of statements for each level and for the innermost value.
 UNLIMITED = {

@@ -8,11 +8,11 @@
     "reason": "Shared model re-exports, native type aliases and documentation/doctests only; no executable items. The original instrumented Rust export from CI run 47961779419 at 90ade4ef contains no mapping for these exact model.rs bytes, including the native named-role SparqlValidator alias. Executable and missing-source mapping checks remain enforced."
   },
   "crates/rdf-io/src/codec.rs": {
-    "sha256": "94339f2bdd58f5c7ac477fb51a731fdb9247bd63f74d4e7853bc8b01ea2b060c",
+    "sha256": "e27e2ce9bb31e84568da4348e7ea0aae9430f0cdccca97b7f092296e6be2c59a",
     "reason": "Module declarations, re-exports and constants only, with no executable item, so instrumented builds emit no coverage mapping for these bytes. The codec modules that it declares remain measured."
   },
   "crates/rdf-io/src/lib.rs": {
-    "sha256": "cc2e2db05516846642d88d64c023623a78b0725e163e85e01eddde385acdbc14",
+    "sha256": "dd921c4c42513f2f03a99dcc7b1035880c63535f5821e3ac667288d82e07ae02",
     "reason": "Crate root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named module whose coverage remains measured."
   },
   "crates/turbo-store/src/adapter/mod.rs": {
