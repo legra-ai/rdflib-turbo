@@ -3,11 +3,11 @@
 //! ADR 0079 slice 3: the standalone SHACL surface no longer carries a reasoner of
 //! its own. Text input reaches the same `crate::inference` closure that
 //! owlrl-turbo and shared validation use, with pySHACL's pre-inference options.
-use oxigraph::io::{RdfFormat, RdfSerializer};
 use oxigraph::model::{Dataset, GeneralizedDataset, GraphName, NamedNode, QuadRef};
 use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use shacl_bindings::InputFormat;
+use turbo_rdf_io::{DocumentWriter, RdfSyntax};
 
 use super::settings::Mode;
 use crate::inference::{self, InferenceOptions, InferenceRequest};
@@ -79,20 +79,19 @@ impl StandardRdfOutput {
     /// internal to the reasoner: pyshacl-turbo ADR 0021 keeps public inference
     /// output within standard RDF.
     fn nquads(&self) -> PyResult<String> {
-        let mut writer = RdfSerializer::from_format(RdfFormat::NQuads).for_writer(Vec::new());
+        let mut writer = DocumentWriter::new(RdfSyntax::NQuads);
         for quad in self
             .0
             .iter()
             .filter_map(|quad| QuadRef::try_from(quad).ok())
         {
             writer
-                .serialize_quad(quad)
+                .write(quad)
                 .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
         }
-        let bytes = writer
+        writer
             .finish()
-            .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
-        String::from_utf8(bytes).map_err(|error| PyRuntimeError::new_err(error.to_string()))
+            .map_err(|error| PyRuntimeError::new_err(error.to_string()))
     }
 }
 

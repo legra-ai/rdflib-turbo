@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use oxigraph::io::{RdfFormat, RdfSerializer};
-use oxigraph::model::{Quad, Term};
+use oxigraph::model::{GraphNameRef, Quad, Term};
 use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, SparqlEvaluator};
 use oxigraph::store::StorageError;
 use serde::Serialize;
+use turbo_rdf_io::{DocumentWriter, RdfSyntax};
 
 use super::operations::{invalid, runtime};
 use crate::Result;
@@ -88,29 +88,26 @@ pub(crate) fn query_output(
             ))
         }
         QueryResults::Graph(triples) => {
-            let mut writer = RdfSerializer::from_format(RdfFormat::NQuads).for_writer(Vec::new());
+            let mut writer = DocumentWriter::new(RdfSyntax::NQuads);
             for triple in triples {
-                writer.serialize_triple(&triple?).map_err(runtime)?;
+                writer
+                    .write(triple?.as_ref().in_graph(GraphNameRef::DefaultGraph))
+                    .map_err(runtime)?;
             }
-            Ok((
-                graph_kind.into(),
-                String::from_utf8(writer.finish().map_err(runtime)?).map_err(runtime)?,
-            ))
+            Ok((graph_kind.into(), writer.finish().map_err(runtime)?))
         }
     }
 }
 
 pub(super) fn dump(
     quads: impl Iterator<Item = std::result::Result<Quad, StorageError>>,
-    format: RdfFormat,
+    format: RdfSyntax,
 ) -> Result<String> {
-    let mut writer = RdfSerializer::from_format(format).for_writer(Vec::new());
+    let mut writer = DocumentWriter::new(format);
     for quad in quads {
-        writer
-            .serialize_quad(&quad.map_err(runtime)?)
-            .map_err(invalid)?;
+        writer.write(&quad.map_err(runtime)?).map_err(invalid)?;
     }
-    String::from_utf8(writer.finish().map_err(runtime)?).map_err(runtime)
+    writer.finish().map_err(runtime)
 }
 
 pub(super) use super::nt_format::{GraphNtOutput, dump_graph_nt};

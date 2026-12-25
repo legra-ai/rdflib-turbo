@@ -1,11 +1,11 @@
 use super::*;
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 
 #[test]
 fn validation_without_active_rules_never_materializes_its_validation_union() {
-    let shapes = crate::IndexedShapesSource::parse_graph("@prefix sh:<http://www.w3.org/ns/shacl#> . <urn:S> sh:targetNode <urn:s>; sh:path <urn:p>; sh:minCount 1.", RdfFormat::Turtle, None).unwrap();
+    let shapes = crate::IndexedShapesSource::parse_graph("@prefix sh:<http://www.w3.org/ns/shacl#> . <urn:S> sh:targetNode <urn:s>; sh:path <urn:p>; sh:minCount 1.", RdfSyntax::Turtle, None).unwrap();
     let program = CompiledShapes::compile(shapes, true).unwrap();
-    let mut data = parse_dataset("<urn:g> { <urn:s> <urn:p> 1 }", RdfFormat::TriG, None).unwrap();
+    let mut data = parse_dataset("<urn:g> { <urn:s> <urn:p> 1 }", RdfSyntax::TriG, None).unwrap();
     UNION_BUILDS.with(|count| count.set(0));
     assert!(
         program

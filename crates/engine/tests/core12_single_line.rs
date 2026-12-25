@@ -1,7 +1,7 @@
 //! SHACL 1.2 Core 2026-10-14 draft coverage, separate from pySHACL parity.
 
-use oxigraph::io::RdfFormat;
 use oxigraph::model::*;
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options};
 
 fn shape(enabled: &str) -> IndexedShapesSource {
@@ -11,7 +11,7 @@ fn shape(enabled: &str) -> IndexedShapesSource {
              <urn:shape> a sh:NodeShape; sh:targetNode <urn:focus>; \
              sh:property [ sh:path <urn:label>; sh:singleLine {enabled} ]."
         ),
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap()

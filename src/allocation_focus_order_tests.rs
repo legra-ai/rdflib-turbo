@@ -1,8 +1,8 @@
 //! Focus discovery must not render a wide identifier for every sort comparison.
-use oxigraph::io::RdfFormat;
 use oxigraph::model::*;
 use oxigraph::store::Store;
 use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource};
+use turbo_rdf_io::RdfSyntax;
 
 #[test]
 #[ignore = "isolated requested-allocation budget"]
@@ -28,7 +28,7 @@ fn focus_identifier_ordering_has_linear_payload_allocation() {
     writer.commit().unwrap();
     let source = IndexedShapesSource::parse_graph(
         "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:Shape> a sh:NodeShape; sh:targetClass <urn:Class>.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
@@ -65,7 +65,7 @@ fn targeting_index_shape_order_has_linear_payload_allocation() {
         ));
         expected.push(Term::from(shape));
     }
-    let source = IndexedShapesSource::parse_graph(&document, RdfFormat::Turtle, None).unwrap();
+    let source = IndexedShapesSource::parse_graph(&document, RdfSyntax::Turtle, None).unwrap();
     let program = CompiledShapes::compile(source, false).unwrap();
     let store = Store::new().unwrap();
     let reader = store.read_snapshot();
@@ -110,7 +110,7 @@ fn focus_literal_ordering_has_linear_payload_allocation() {
     writer.commit().unwrap();
     let source = IndexedShapesSource::parse_graph(
         "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:Shape> a sh:NodeShape; sh:targetObjectsOf <urn:values>.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     ).unwrap();
     let program = CompiledShapes::compile(source, false).unwrap();
@@ -153,7 +153,7 @@ fn focus_literal_ordering_has_bounded_scratch_peak() {
     writer.commit().unwrap();
     let source = IndexedShapesSource::parse_graph(
         "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:Shape> a sh:NodeShape; sh:targetObjectsOf <urn:values>.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     ).unwrap();
     let program = CompiledShapes::compile(source, false).unwrap();

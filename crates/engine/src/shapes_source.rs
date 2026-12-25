@@ -1,9 +1,9 @@
 //! Owned indexed shapes over one pinned native relation, without a base copy.
 
-use oxigraph::io::{RdfFormat, RdfParser};
 use oxigraph::model::*;
 use oxigraph::store::{ReadSnapshot, Store};
 use std::sync::Arc;
+use turbo_rdf_io::{DocumentParser, RdfSyntax};
 
 use crate::{Error, GraphRead, LogicalOrder, LogicalOrderBuilder, Result, ScopedGraph, UnionGraph};
 
@@ -46,11 +46,12 @@ impl IndexedShapesSource {
     }
 
     /// Parse one syntax graph directly into its owned indexed source.
-    pub fn parse_graph(text: &str, format: RdfFormat, base_iri: Option<&str>) -> Result<Self> {
+    pub fn parse_graph(text: &str, format: RdfSyntax, base_iri: Option<&str>) -> Result<Self> {
         Self::parse_with(
             text,
-            RdfParser::from_format(format).without_named_graphs(),
-            base_iri,
+            DocumentParser::new(format)
+                .with_base_iri(base_iri)
+                .without_named_graphs(),
             Some(GraphName::DefaultGraph),
         )
     }
@@ -62,40 +63,37 @@ impl IndexedShapesSource {
     /// programmatic term acceptance belongs to the typed shapes-input boundary.
     pub fn parse(
         text: &str,
-        format: RdfFormat,
+        format: RdfSyntax,
         base_iri: Option<&str>,
         scope: Option<GraphName>,
     ) -> Result<Self> {
-        Self::parse_with(text, RdfParser::from_format(format), base_iri, scope)
+        Self::parse_with(
+            text,
+            DocumentParser::new(format).with_base_iri(base_iri),
+            scope,
+        )
     }
 
     fn parse_with(
         text: &str,
-        mut parser: RdfParser,
-        base_iri: Option<&str>,
+        parser: DocumentParser<'_>,
         scope: Option<GraphName>,
     ) -> Result<Self> {
-        if let Some(base) = base_iri {
-            parser = parser
-                .with_base_iri(base)
-                .map_err(|error| Error::Invalid(format!("Invalid base IRI: {error}")))?;
-        }
         let store = Store::new().map_err(|error| Error::Runtime(error.to_string()))?;
         let mut transaction = store
             .start_transaction()
             .map_err(|error| Error::Runtime(error.to_string()))?;
         let mut order = LogicalOrderBuilder::default();
-        for quad in parser.for_slice(text.as_bytes()) {
-            let quad = quad.map_err(|error| Error::Invalid(format!("RDF parse error: {error}")))?;
-            transaction.insert(&quad);
-            if scope.as_ref().is_none_or(|scope| *scope == quad.graph_name) {
-                order.observe(
-                    quad.subject.as_ref().into(),
-                    quad.predicate.as_ref().into(),
-                    quad.object.as_ref(),
-                );
+        parser.parse(text, |quad| {
+            transaction.insert(quad);
+            if scope
+                .as_ref()
+                .is_none_or(|scope| scope.as_ref() == quad.graph_name)
+            {
+                order.observe(quad.subject.into(), quad.predicate.into(), quad.object);
             }
-        }
+            Ok::<_, Error>(())
+        })?;
         transaction
             .commit()
             .map_err(|error| Error::Runtime(error.to_string()))?;

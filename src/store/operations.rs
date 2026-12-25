@@ -1,9 +1,9 @@
-use oxigraph::io::{RdfFormat, RdfParser};
 use oxigraph::model::Dataset;
 use oxigraph::sparql::SparqlEvaluator;
 use oxigraph::store::Transaction;
 use pyshacl_turbo_engine::{CompiledShapes, Options};
 use std::sync::Arc;
+use turbo_rdf_io::{DocumentParser, RdfSyntax};
 
 use crate::rdf12::Nesting;
 use crate::{Error, Result};
@@ -46,7 +46,7 @@ pub(super) enum Operation {
     QueryPrepared(String, Option<String>, bool, Option<String>),
     LoadGraph {
         source: String,
-        format: RdfFormat,
+        format: RdfSyntax,
         base: Option<String>,
         graph: String,
     },
@@ -58,7 +58,7 @@ pub(super) enum Operation {
     Len,
     Load {
         source: String,
-        format: RdfFormat,
+        format: RdfSyntax,
         base: Option<String>,
     },
     Update(String, Option<String>),
@@ -71,7 +71,7 @@ pub(super) enum Operation {
         request: crate::inference::InferenceRequest,
     },
     Query(String, bool, Option<String>),
-    Dump(RdfFormat),
+    Dump(RdfSyntax),
     DumpGraphNt(Option<TermTuple>),
     CanonicalForm(
         crate::canonical::CanonicalScope,
@@ -221,23 +221,15 @@ impl Operation {
             } => {
                 // RDFLib parses a dataset document into a Graph's store: default-graph
                 // statements land in the Graph, named graphs in their own contexts.
-                let mut parser =
-                    RdfParser::from_format(format).with_default_graph(pattern::graph(&graph)?);
+                let mut parser = DocumentParser::new(format)
+                    .with_base_iri(base.as_deref())
+                    .with_default_graph(pattern::graph(&graph)?);
                 // RDFLib's JSON-LD parser retains supplied blank IDs. Other document
                 // syntaxes scope their blank labels to each parse operation.
-                if !matches!(format, RdfFormat::JsonLd { .. }) {
+                if format != RdfSyntax::JsonLd {
                     parser = parser.rename_blank_nodes();
                 }
-                if let Some(base) = base {
-                    parser = parser.with_base_iri(base).map_err(invalid)?;
-                }
-                let mut reader = parser.for_slice(source.as_bytes());
-                for quad in reader.by_ref() {
-                    let quad = quad.map_err(invalid)?;
-                    Nesting::check_quad(quad.as_ref())?;
-                    transaction.insert(&quad);
-                }
-                let prefixes = reader.prefixes().collect::<Vec<_>>();
+                let prefixes = parser.parse(&source, |quad| insert_parsed(transaction, quad))?;
                 serde_json::to_string(&prefixes)
                     .map(Reply::Text)
                     .map_err(runtime)
@@ -362,15 +354,10 @@ impl Operation {
                 format,
                 base,
             } => {
-                let mut parser = RdfParser::from_format(format).rename_blank_nodes();
-                if let Some(base) = base {
-                    parser = parser.with_base_iri(base).map_err(invalid)?;
-                }
-                for quad in parser.for_slice(source.as_bytes()) {
-                    let quad = quad.map_err(invalid)?;
-                    Nesting::check_quad(quad.as_ref())?;
-                    transaction.insert(&quad);
-                }
+                DocumentParser::new(format)
+                    .with_base_iri(base.as_deref())
+                    .rename_blank_nodes()
+                    .parse(&source, |quad| insert_parsed(transaction, quad))?;
                 Ok(Reply::Done)
             }
             Self::InferGraph {
@@ -437,6 +424,16 @@ impl Operation {
             .map(|form| Reply::Canonical(Box::new(form))),
         }
     }
+}
+
+/// Add one statement of a document to the pending transaction.
+fn insert_parsed(
+    transaction: &mut Transaction<'_>,
+    quad: oxigraph::model::QuadRef<'_>,
+) -> Result<()> {
+    Nesting::check_quad(quad)?;
+    transaction.insert(quad);
+    Ok(())
 }
 
 pub(super) fn named_graph(source: &str) -> Result<oxigraph::model::NamedOrBlankNode> {

@@ -1,16 +1,17 @@
 //! Execution coverage for the SHACL 1.2 Core 2026-10-14 list draft.
 
-use pyshacl_turbo_engine::oxigraph::{io::RdfFormat, model::*};
+use pyshacl_turbo_engine::RdfSyntax;
+use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options, parse_graph};
 
 const PREFIX: &str = "@prefix sh:<http://www.w3.org/ns/shacl#>. @prefix rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>. @prefix xsd:<http://www.w3.org/2001/XMLSchema#>.";
 
 fn graph(body: &str) -> Dataset {
-    parse_graph(&format!("{PREFIX} {body}"), RdfFormat::Turtle, None).unwrap()
+    parse_graph(&format!("{PREFIX} {body}"), RdfSyntax::Turtle, None).unwrap()
 }
 
 fn shapes(body: &str) -> IndexedShapesSource {
-    IndexedShapesSource::parse_graph(&format!("{PREFIX} {body}"), RdfFormat::Turtle, None).unwrap()
+    IndexedShapesSource::parse_graph(&format!("{PREFIX} {body}"), RdfSyntax::Turtle, None).unwrap()
 }
 
 fn program(constraint: &str) -> CompiledShapes {

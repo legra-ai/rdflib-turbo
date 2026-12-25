@@ -1,5 +1,5 @@
 use super::*;
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 
 #[test]
 fn unique_language_reports_keep_original_default_and_custom_messages() {
@@ -19,13 +19,13 @@ fn unique_language_reports_keep_original_default_and_custom_messages() {
                 &format!(
                     "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> a sh:PropertyShape; sh:targetNode <urn:s>; sh:path <urn:p>; sh:uniqueLang true {suffix}."
                 ),
-                RdfFormat::Turtle,
+                RdfSyntax::Turtle,
                 None,
             )
             .unwrap();
             let mut data = parse(
                 &format!("<urn:s> <urn:p> {values}."),
-                RdfFormat::Turtle,
+                RdfSyntax::Turtle,
                 None,
             )
             .unwrap();
@@ -66,7 +66,7 @@ fn unique_language_reports_keep_original_default_and_custom_messages() {
 fn scalar_shape_messages_render_values_without_changing_rdf_terms() {
     let mut data = parse(
         "<urn:s> <urn:p> \"HI\"@en, \"Hi\"@en.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
@@ -144,7 +144,7 @@ fn scalar_shape_messages_render_values_without_changing_rdf_terms() {
             &format!(
                 "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> a sh:PropertyShape; sh:targetNode <urn:s>; sh:path <urn:p>; sh:uniqueLang true; sh:message \"{lexical}\"^^<{XSD}{datatype}>."
             ),
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap();
@@ -193,7 +193,7 @@ fn expression_reports_keep_original_default_custom_and_source_constraint_terms()
             };
             let shapes = crate::IndexedShapesSource::parse_graph(
                 &format!("@prefix sh:<{SH}>. <urn:S> sh:targetNode <urn:f>; sh:expression {expression}{suffix}."),
-                RdfFormat::Turtle,
+                RdfSyntax::Turtle,
                 None,
             ).unwrap();
             let mut data = Dataset::new();
@@ -216,7 +216,7 @@ fn expression_reports_keep_original_default_custom_and_source_constraint_terms()
             let expected = parse(&format!(
                 "@prefix sh:<{SH}>. @prefix rdf:<{RDF}>. {} a sh:ValidationReport; sh:conforms false; sh:result {}. {} a sh:ValidationResult; sh:sourceConstraintComponent sh:ExpressionConstraintComponent; sh:sourceShape <urn:S>; sh:resultSeverity sh:Violation; sh:focusNode <urn:f>; sh:value <urn:f>; sh:sourceConstraint {expression}; sh:resultMessage {message}.",
                 edge.subject, edge.object, edge.object
-            ), RdfFormat::Turtle, None).unwrap();
+            ), RdfSyntax::Turtle, None).unwrap();
             assert_eq!(
                 report.graph.len(),
                 expected.len(),

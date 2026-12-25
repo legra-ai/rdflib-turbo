@@ -1,9 +1,9 @@
 //! Compiled SHACL shapes shared by datasets, stores and transactions.
 use std::sync::Arc;
 
-use oxigraph::io::RdfFormat;
 use pyo3::prelude::*;
 use pyshacl_turbo_engine::CompiledShapes;
+use turbo_rdf_io::RdfSyntax;
 
 use super::settings::Settings;
 use super::{Inoculation, Output, Report, dataset_validation, error, expansion, settings};
@@ -87,7 +87,7 @@ impl SharedShapes {
         let result = py.detach(|| {
             let graph = pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
                 source,
-                RdfFormat::Turtle,
+                RdfSyntax::Turtle,
                 None,
             )?;
             Ok(Self {
