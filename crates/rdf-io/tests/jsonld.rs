@@ -242,3 +242,45 @@ fn a_triple_term_is_refused() {
         "{refused:?}"
     );
 }
+
+#[test]
+fn contexts_define_the_same_prefixes_as_in_oxigraph() {
+    let document = |context: &str, name: &str| {
+        format!(r#"{{"@context": {context}, "@id": "urn:s", "{name}": "1"}}"#)
+    };
+    for (context, name) in [
+        (r#"{"x": {"@id": "urn:x#"}}"#, "x:p"),
+        (r#"{"x": {"@id": "urn:x#", "@prefix": false}}"#, "x:p"),
+        (r#"{"x": {"@reverse": "urn:x#"}}"#, "x:p"),
+        (r##"{"x#": "urn:x#"}"##, "x#:p"),
+        (r#"{"x": "urn:x#", "@vocab": "x:v/"}"#, "p"),
+        (r#"[{"x": "urn:x#"}, {"@vocab": "x:v/"}]"#, "p"),
+        (r#"{"@version": 1.1, "x": "urn:x#"}"#, "x:p"),
+    ] {
+        let text = document(context, name);
+        let found = ours(RdfSyntax::JsonLd, &text, None, GraphName::DefaultGraph).unwrap();
+        let expected = read(RdfSyntax::JsonLd, &text, None, GraphName::DefaultGraph).unwrap();
+        assert_eq!(found, expected, "{context}");
+    }
+    for (context, name) in [
+        (r#"{"a/b": "urn:x#"}"#, "a/b:p"),
+        (r#"{"x": {"@id": "urn:x#", "@prefix": null}}"#, "x:p"),
+        (
+            r#"[{"@protected": true, "x": "urn:x#"}, {"x": "urn:y#"}]"#,
+            "x:p",
+        ),
+        (r#"{"@version": 1.0, "x": "urn:x#"}"#, "x:p"),
+    ] {
+        let text = document(context, name);
+        for result in [
+            ours(RdfSyntax::JsonLd, &text, None, GraphName::DefaultGraph)
+                .map(drop)
+                .is_err(),
+            read(RdfSyntax::JsonLd, &text, None, GraphName::DefaultGraph)
+                .map(drop)
+                .is_err(),
+        ] {
+            assert!(result, "{context}");
+        }
+    }
+}
