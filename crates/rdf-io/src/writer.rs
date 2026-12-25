@@ -2,8 +2,7 @@
 
 use oxrdf::QuadRef;
 
-use crate::codec::{LineOutput, TurtleOutput, XmlOutput};
-use crate::oxigraph_io::OxigraphOutput;
+use crate::codec::{JsonLdOutput, LineOutput, TurtleOutput, XmlOutput};
 use crate::{RdfSyntax, WriteError};
 
 /// Writes one document, a statement at a time.
@@ -17,7 +16,7 @@ enum Output {
     Line(LineOutput),
     Turtle(Box<TurtleOutput>),
     Xml(Box<XmlOutput>),
-    Oxigraph(Box<OxigraphOutput>),
+    JsonLd(Box<JsonLdOutput>),
 }
 
 impl DocumentWriter {
@@ -31,7 +30,7 @@ impl DocumentWriter {
                     Output::Turtle(Box::new(TurtleOutput::new()))
                 }
                 RdfSyntax::RdfXml => Output::Xml(Box::new(XmlOutput::new())),
-                RdfSyntax::JsonLd => Output::Oxigraph(Box::new(OxigraphOutput::new(syntax))),
+                RdfSyntax::JsonLd => Output::JsonLd(Box::new(JsonLdOutput::new())),
             },
         }
     }
@@ -50,7 +49,7 @@ impl DocumentWriter {
             Output::Line(output) => output.write(quad),
             Output::Turtle(output) => output.write(self.syntax, quad),
             Output::Xml(output) => output.write(quad),
-            Output::Oxigraph(output) => output.write(quad),
+            Output::JsonLd(output) => output.write(quad),
         }
     }
 
@@ -64,7 +63,7 @@ impl DocumentWriter {
             Output::Line(output) => output.finish(),
             Output::Turtle(output) => output.finish()?,
             Output::Xml(output) => output.finish()?,
-            Output::Oxigraph(output) => output.finish()?,
+            Output::JsonLd(output) => output.finish()?,
         };
         String::from_utf8(bytes).map_err(|error| WriteError::Unwritable(error.to_string()))
     }
