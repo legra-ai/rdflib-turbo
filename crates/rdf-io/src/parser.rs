@@ -58,21 +58,6 @@ impl<'a> DocumentParser<'a> {
         self
     }
 
-    /// Hand each statement of the N-Triples document `text` to `sink`, read by
-    /// the codec.
-    ///
-    /// # Errors
-    ///
-    /// The first error of the document or of `sink`.
-    pub fn parse_ntriples<E: From<ParseError>>(
-        text: &str,
-        sink: impl FnMut(QuadRef<'_>) -> Result<(), E>,
-    ) -> Result<(), E> {
-        let parser = Self::new(RdfSyntax::NTriples);
-        LineDocument::new(parser.syntax, text).read(Statements::new(&parser, sink))?;
-        Ok(())
-    }
-
     /// Hand each statement of `text` to `sink`, in document order, and return
     /// the prefixes that the document declares.
     ///
@@ -87,12 +72,12 @@ impl<'a> DocumentParser<'a> {
     ) -> Result<Prefixes, E> {
         match self.syntax {
             RdfSyntax::N3 => N3Document::new(&self, text)?.read(sink),
-            RdfSyntax::NTriples
-            | RdfSyntax::NQuads
-            | RdfSyntax::Turtle
-            | RdfSyntax::TriG
-            | RdfSyntax::RdfXml
-            | RdfSyntax::JsonLd => OxigraphDocument::new(&self, text)?.read(sink),
+            RdfSyntax::NTriples | RdfSyntax::NQuads => {
+                LineDocument::new(self.syntax, text).read(Statements::new(&self, sink))
+            }
+            RdfSyntax::Turtle | RdfSyntax::TriG | RdfSyntax::RdfXml | RdfSyntax::JsonLd => {
+                OxigraphDocument::new(&self, text)?.read(sink)
+            }
         }
     }
 }

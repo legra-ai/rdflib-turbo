@@ -1,0 +1,49 @@
+"""Deeply nested input raises an ordinary exception, never a crash of the process.
+
+The recursive parsers of earlier releases overflowed the native stack, which kills
+the interpreter. Every case therefore runs in a process of its own.
+"""
+
+import subprocess
+import sys
+
+import pytest
+
+SCRIPT = """
+import sys
+import rdflib_turbo
+
+data = sys.stdin.read()
+dataset = rdflib_turbo.Dataset()
+try:
+    dataset.parse(data=data, format=sys.argv[1])
+except Exception as error:
+    print(type(error).__name__, len(dataset))
+else:
+    print("parsed", len(dataset))
+"""
+
+
+def triple_term_line(depth):
+    return f"<urn:s> <urn:p> {'<<( <urn:s> <urn:p> ' * depth}<urn:o>{' )>>' * depth} .\n"
+
+
+# bounded: one entry for each syntax and nesting construct.
+DOCUMENTS = {
+    ("nt", "triple term"): triple_term_line,
+    ("nquads", "triple term"): triple_term_line,
+}
+
+
+@pytest.mark.parametrize("depth", (2_000, 5_000, 20_000))
+@pytest.mark.parametrize(("syntax", "construct"), DOCUMENTS)
+def test_deep_nesting_raises_and_stores_nothing(syntax, construct, depth):
+    result = subprocess.run(
+        [sys.executable, "-c", SCRIPT, syntax],
+        input=DOCUMENTS[syntax, construct](depth),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr[-2_000:]
+    assert result.stdout.split() == ["TripleTermNestingError", "0"]

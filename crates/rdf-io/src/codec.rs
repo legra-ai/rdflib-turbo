@@ -4,15 +4,17 @@ mod blank_nodes;
 mod line;
 mod ready;
 mod statements;
+mod views;
 
-pub(crate) use line::LineDocument;
+pub(crate) use line::{LineDocument, LineOutput};
 pub(crate) use statements::Statements;
 
 use std::num::NonZeroUsize;
 
 use rdf_structural_model::MAX_TRIPLE_TERM_DEPTH;
 
-/// The one blank node scope: identities are made apart after reading.
+/// The one blank node scope: identities are made apart after reading, and
+/// labels are the caller's when writing.
 const SCOPE: &str = "urn:x-rdflib-turbo:document";
 /// The longest term or statement. The document is in memory already, so its
 /// own length is the bound; the shift leaves the codecs room to multiply.

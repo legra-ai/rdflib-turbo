@@ -3,7 +3,7 @@
 #[cfg(all(test, feature = "allocation-profiling"))]
 use crate::allocation_tests::trace;
 use oxigraph::model::*;
-use turbo_rdf_io::DocumentParser;
+use turbo_rdf_io::{DocumentParser, RdfSyntax};
 
 use super::backend::Graph;
 use super::publication::{InferenceOutput, Publication};
@@ -134,7 +134,8 @@ impl<'a> PreparedOptions<'a> {
             }
             for (selected, table) in [(self.mode != "owlrl", rdfs), (self.mode != "rdfs", owl)] {
                 if selected {
-                    DocumentParser::parse_ntriples(table, |quad| insert(quad.into_owned()))?;
+                    DocumentParser::new(RdfSyntax::NTriples)
+                        .parse(table, |quad| insert(quad.into_owned()))?;
                 }
             }
         }
