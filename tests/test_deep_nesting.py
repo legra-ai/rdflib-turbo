@@ -36,12 +36,31 @@ def nested_turtle(opening, closing):
     return lambda depth: f"PREFIX : <urn:>\n:s :p {opening * depth}1{closing * depth} .\n"
 
 
+XML_START = (
+    '<rdf:RDF rdf:version="1.2" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"'
+    ' xmlns:e="urn:e:">'
+)
+
+
+def triple_term_xml(depth):
+    opening = '<rdf:Description rdf:about="urn:s"><e:p rdf:parseType="Triple">'
+    closing = "</e:p></rdf:Description>"
+    innermost = '<rdf:Description rdf:about="urn:s" e:p="v"/>'
+    return f"{XML_START}{opening * depth}{innermost}{closing * depth}</rdf:RDF>"
+
+
+def nested_xml(depth):
+    opening, closing = "<rdf:Description><e:p>", "</e:p></rdf:Description>"
+    return f"{XML_START}{opening * depth}v{closing * depth}</rdf:RDF>"
+
+
 # bounded: one entry for each syntax and nesting construct.
 DOCUMENTS = {
     ("nt", "triple term"): triple_term_line,
     ("nquads", "triple term"): triple_term_line,
     ("turtle", "triple term"): triple_term_turtle,
     ("trig", "triple term"): triple_term_turtle,
+    ("xml", "triple term"): triple_term_xml,
 }
 
 
@@ -65,6 +84,7 @@ UNLIMITED = {
     ("turtle", "list"): (nested_turtle("(", ")"), 2, 1),
     ("turtle", "property list"): (nested_turtle("[ :p ", " ]"), 1, 1),
     ("trig", "list"): (nested_turtle("(", ")"), 2, 1),
+    ("xml", "element"): (nested_xml, 1, 0),
 }
 
 
