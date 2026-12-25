@@ -10,7 +10,7 @@ fn nested_functions_read_pending_transaction_and_preserve_exact_terms() {
           sh:select "SELECT ?result WHERE { <urn:s> <urn:p> ?result }" .
         <urn:outer> a sh:SPARQLFunction;
           sh:select "SELECT (<urn:inner>() AS ?result) WHERE {}" ."#,
-        oxigraph::io::RdfFormat::Turtle,
+        crate::RdfSyntax::Turtle,
         None,
     )
     .unwrap();

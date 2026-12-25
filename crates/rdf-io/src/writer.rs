@@ -1,0 +1,46 @@
+//! Writing one document in memory.
+
+use oxrdf::QuadRef;
+
+use crate::oxigraph_io::OxigraphOutput;
+use crate::{RdfSyntax, WriteError};
+
+/// Writes one document, a statement at a time.
+#[must_use]
+pub struct DocumentWriter {
+    syntax: RdfSyntax,
+    output: Box<OxigraphOutput>,
+}
+
+impl DocumentWriter {
+    /// A writer that keeps blank node labels.
+    pub fn new(syntax: RdfSyntax) -> Self {
+        Self {
+            syntax,
+            output: Box::new(OxigraphOutput::new(syntax)),
+        }
+    }
+
+    /// Write one statement.
+    ///
+    /// # Errors
+    ///
+    /// A statement that the syntax cannot express.
+    pub fn write<'a>(&mut self, quad: impl Into<QuadRef<'a>>) -> Result<(), WriteError> {
+        let quad = quad.into();
+        if !quad.graph_name.is_default_graph() && !self.syntax.has_named_graphs() {
+            return Err(WriteError::NamedGraph);
+        }
+        self.output.write(quad)
+    }
+
+    /// End the document and return its text.
+    ///
+    /// # Errors
+    ///
+    /// A document that the syntax cannot end.
+    pub fn finish(self) -> Result<String, WriteError> {
+        String::from_utf8(self.output.finish()?)
+            .map_err(|error| WriteError::Unwritable(error.to_string()))
+    }
+}

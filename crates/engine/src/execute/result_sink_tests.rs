@@ -3,7 +3,7 @@ use super::*;
 fn program() -> CompiledShapes {
     let shapes = crate::IndexedShapesSource::parse_graph(
         "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:x>; sh:class <urn:C>.",
-        oxigraph::io::RdfFormat::Turtle, None,
+        crate::RdfSyntax::Turtle, None,
     ).unwrap();
     CompiledShapes::compile(shapes, false).unwrap()
 }

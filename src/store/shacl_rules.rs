@@ -105,10 +105,10 @@ impl Drop for PreparedRules {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use oxigraph::io::RdfFormat;
     use oxigraph::model::*;
     use oxigraph::store::Store;
     use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options};
+    use turbo_rdf_io::RdfSyntax;
 
     use crate::store::operations::{Operation, Reply};
     use crate::store::session::{Control, Session};
@@ -120,7 +120,7 @@ mod tests {
     fn shapes() -> Arc<CompiledShapes> {
         let source = IndexedShapesSource::parse_graph(
             "@prefix sh:<http://www.w3.org/ns/shacl#>. <urn:S> a sh:NodeShape; sh:targetSubjectsOf <urn:p>; sh:class <urn:Missing>; sh:rule [a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:q>; sh:object [sh:path <urn:p>]].",
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         ).unwrap();
         Arc::new(CompiledShapes::compile(source, true).unwrap())

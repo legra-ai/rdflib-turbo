@@ -1,5 +1,5 @@
 use super::*;
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 use oxigraph::sparql::SparqlEvaluator;
 
 fn graph(body: &str) -> Dataset {
@@ -7,7 +7,7 @@ fn graph(body: &str) -> Dataset {
         &format!(
             "@prefix sh: <http://www.w3.org/ns/shacl#>. @prefix ex: <https://example.org/>. {body}"
         ),
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap()
@@ -227,7 +227,7 @@ fn shacl_functions_borrow_pending_transaction_and_nested_function_reads() {
 
 #[test]
 fn shared_evaluator_profile_preserves_term_builtins_and_rdf_union_bags() {
-    let data = crate::parse_dataset("@prefix xsd: <http://www.w3.org/2001/XMLSchema#>. <urn:g1> { <urn:s> <urn:p> '01'^^xsd:integer. <urn:t> <urn:p> '01'^^xsd:integer. } <urn:g2> { <urn:s> <urn:p> '01'^^xsd:integer. }", RdfFormat::TriG, None).unwrap();
+    let data = crate::parse_dataset("@prefix xsd: <http://www.w3.org/2001/XMLSchema#>. <urn:g1> { <urn:s> <urn:p> '01'^^xsd:integer. <urn:t> <urn:p> '01'^^xsd:integer. } <urn:g2> { <urn:s> <urn:p> '01'^^xsd:integer. }", RdfSyntax::TriG, None).unwrap();
     let QueryResults::Solutions(rows) = evaluate_query(&data, &Dataset::new(), "SELECT (STR(?o) AS ?text) (DATATYPE(?o) AS ?datatype) FROM <urn:g1> FROM <urn:g2> WHERE { ?s <urn:p> ?o }", &[]).unwrap() else { panic!("expected solutions") };
     let rows = rows.map(std::result::Result::unwrap).collect::<Vec<_>>();
     assert_eq!(

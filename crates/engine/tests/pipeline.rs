@@ -1,4 +1,4 @@
-use pyshacl_turbo_engine::oxigraph::io::RdfFormat;
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{CompiledShapes, Options, parse_graph};
 
@@ -9,12 +9,12 @@ const SHAPES: &str = include_str!("../../../tests/fixtures/pipeline-shapes.ttl")
 fn rule_delta_retains_only_new_statements_and_preserves_named_input() {
     let shapes = pyshacl_turbo_engine::IndexedShapesSource::parse_graph(
         "@prefix sh:<http://www.w3.org/ns/shacl#> . <urn:S> sh:targetSubjectsOf <urn:p>; sh:rule [a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:q>; sh:object [sh:path <urn:p>]].",
-        RdfFormat::Turtle, None,
+        RdfSyntax::Turtle, None,
     ).unwrap();
     let program = CompiledShapes::compile(shapes, true).unwrap();
     let mut data = pyshacl_turbo_engine::parse_dataset(
         "<urn:g> { _:s <urn:p> \"01\"^^<http://www.w3.org/2001/XMLSchema#integer> }",
-        RdfFormat::TriG,
+        RdfSyntax::TriG,
         None,
     )
     .unwrap();
@@ -41,12 +41,12 @@ fn rule_delta_retains_only_new_statements_and_preserves_named_input() {
 #[test]
 fn native_pipeline_derives_and_validates_without_python() {
     let program = CompiledShapes::compile(
-        pyshacl_turbo_engine::IndexedShapesSource::parse_graph(SHAPES, RdfFormat::Turtle, None)
+        pyshacl_turbo_engine::IndexedShapesSource::parse_graph(SHAPES, RdfSyntax::Turtle, None)
             .unwrap(),
         true,
     )
     .unwrap();
-    let mut data = parse_graph(DATA, RdfFormat::Turtle, None).unwrap();
+    let mut data = parse_graph(DATA, RdfSyntax::Turtle, None).unwrap();
     let report = program.validate(&mut data, Options::default()).unwrap();
     assert!(!report.conforms);
     let eligible = NamedNode::new("https://example.com/eligible").unwrap();
@@ -79,7 +79,7 @@ fn compiled_program_is_shareable_and_data_is_independent() {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<CompiledShapes>();
     let program = CompiledShapes::compile(
-        pyshacl_turbo_engine::IndexedShapesSource::parse_graph(SHAPES, RdfFormat::Turtle, None)
+        pyshacl_turbo_engine::IndexedShapesSource::parse_graph(SHAPES, RdfSyntax::Turtle, None)
             .unwrap(),
         true,
     )
@@ -88,7 +88,7 @@ fn compiled_program_is_shareable_and_data_is_independent() {
         let handles: Vec<_> = (0..4)
             .map(|_| {
                 scope.spawn(|| {
-                    let mut data = parse_graph(DATA, RdfFormat::Turtle, None).unwrap();
+                    let mut data = parse_graph(DATA, RdfSyntax::Turtle, None).unwrap();
                     program
                         .validate(&mut data, Options::default())
                         .unwrap()
@@ -105,12 +105,12 @@ fn compiled_program_is_shareable_and_data_is_independent() {
 #[test]
 fn named_data_graph_survives_validation_without_being_copied_to_default() {
     let program = CompiledShapes::compile(
-        pyshacl_turbo_engine::IndexedShapesSource::parse_graph(SHAPES, RdfFormat::Turtle, None)
+        pyshacl_turbo_engine::IndexedShapesSource::parse_graph(SHAPES, RdfSyntax::Turtle, None)
             .unwrap(),
         true,
     )
     .unwrap();
-    let mut data = parse_graph(DATA, RdfFormat::Turtle, None).unwrap();
+    let mut data = parse_graph(DATA, RdfSyntax::Turtle, None).unwrap();
     data.insert(&Quad::new(
         NamedNode::new("https://example.com/s").unwrap(),
         NamedNode::new("https://example.com/p").unwrap(),
@@ -138,13 +138,13 @@ fn named_data_graph_survives_validation_without_being_copied_to_default() {
 #[test]
 fn oxigraph_store_validates_without_serialization_and_commits_explicitly() {
     let program = CompiledShapes::compile(
-        pyshacl_turbo_engine::IndexedShapesSource::parse_graph(SHAPES, RdfFormat::Turtle, None)
+        pyshacl_turbo_engine::IndexedShapesSource::parse_graph(SHAPES, RdfSyntax::Turtle, None)
             .unwrap(),
         true,
     )
     .unwrap();
     let store = pyshacl_turbo_engine::oxigraph::store::Store::new().unwrap();
-    let data = parse_graph(DATA, RdfFormat::Turtle, None).unwrap();
+    let data = parse_graph(DATA, RdfSyntax::Turtle, None).unwrap();
     store.extend(data.iter().map(|q| q.into_owned())).unwrap();
     let before = store.len().unwrap();
     assert!(
@@ -168,7 +168,7 @@ fn literal_identity_survives_storage() {
     let source = r#"@prefix ex: <https://example.com/>.
         @prefix xsd: <http://www.w3.org/2001/XMLSchema#>.
         ex:s ex:p "01"^^xsd:integer, "1"^^xsd:integer, "300"^^xsd:byte, "4.0"^^xsd:decimal."#;
-    let data = parse_graph(source, RdfFormat::Turtle, None).unwrap();
+    let data = parse_graph(source, RdfSyntax::Turtle, None).unwrap();
     let p = NamedNodeRef::new("https://example.com/p").unwrap();
     let objects: Vec<_> = data
         .quads_for_pattern(None, Some(p), None, None)
@@ -195,7 +195,7 @@ fn plain_and_typed_strings_survive_dataset_round_trip() {
     use pyshacl_turbo_engine::{parse_dataset, serialize_graph};
     let source = r#"<urn:s> <urn:p> "value" .
         <urn:s> <urn:p> "value"^^<http://www.w3.org/2001/XMLSchema#string> ."#;
-    let data = parse_dataset(source, RdfFormat::NQuads, None).unwrap();
+    let data = parse_dataset(source, RdfSyntax::NQuads, None).unwrap();
     let plain = Quad::new(
         NamedNode::new("urn:s").unwrap(),
         NamedNode::new("urn:p").unwrap(),
@@ -212,7 +212,7 @@ fn plain_and_typed_strings_survive_dataset_round_trip() {
     assert!(data.contains(&plain) && data.contains(&typed));
     let serialized = serialize_graph(&data).unwrap();
     assert!(serialized.contains("^^<http://www.w3.org/2001/XMLSchema#string>"));
-    let mut restored = parse_dataset(&serialized, RdfFormat::NQuads, None).unwrap();
+    let mut restored = parse_dataset(&serialized, RdfSyntax::NQuads, None).unwrap();
     assert_eq!(data, restored);
     assert!(restored.remove(&plain));
     assert!(!restored.contains(&plain));

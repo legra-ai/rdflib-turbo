@@ -29,7 +29,7 @@ fn property_paths_are_reused_only_until_the_phase_changes() {
     let focus = Term::from(iri("urn:", "s"));
     let mut data = parse(
         "<urn:s> <urn:next> <urn:t> .",
-        oxigraph::io::RdfFormat::Turtle,
+        crate::RdfSyntax::Turtle,
         None,
     )
     .unwrap();
@@ -67,7 +67,7 @@ fn class_membership_survives_path_cache_turnover() {
             person % 40
         ));
     }
-    let data = parse(&text, oxigraph::io::RdfFormat::Turtle, None).unwrap();
+    let data = parse(&text, crate::RdfSyntax::Turtle, None).unwrap();
     let path = Path::Inverse(Box::new(Path::Predicate(iri("urn:", "member"))));
     let class = Term::from(iri("urn:", "Team"));
     let mut evaluation = Evaluation::new(15);
@@ -98,7 +98,7 @@ fn class_membership_follows_subclasses_within_and_beyond_the_closure_limit() {
         text.push_str(&format!("<urn:wide{index}> rdfs:subClassOf <urn:Wide> .\n"));
     }
     text.push_str("<urn:w> a <urn:wide4199> .\n");
-    let data = parse(&text, oxigraph::io::RdfFormat::Turtle, None).unwrap();
+    let data = parse(&text, crate::RdfSyntax::Turtle, None).unwrap();
     let mut evaluation = Evaluation::new(15);
     let term = |name: &str| Term::from(iri("urn:", name));
     for (value, class, expected) in [
@@ -125,7 +125,7 @@ fn a_class_beyond_the_instance_budget_is_probed_once_per_value() {
         "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
          <urn:Sub> rdfs:subClassOf <urn:A> .\n\
          <urn:a> a <urn:A> . <urn:b> a <urn:A> . <urn:c> a <urn:Sub> . <urn:d> a <urn:B> .\n",
-        oxigraph::io::RdfFormat::Turtle,
+        crate::RdfSyntax::Turtle,
         None,
     )
     .unwrap();
@@ -155,7 +155,7 @@ fn a_frequently_probed_class_reads_its_instances_once_within_the_budget() {
     for index in 0..1000 {
         text.push_str(&format!("<urn:i{index}> a <urn:A> .\n"));
     }
-    let data = parse(&text, oxigraph::io::RdfFormat::Turtle, None).unwrap();
+    let data = parse(&text, crate::RdfSyntax::Turtle, None).unwrap();
     let class = Term::from(iri("urn:", "A"));
     for (budget, expected_probes) in [(131_072, 128), (999, 1000)] {
         let mut evaluation = Evaluation::new(15);

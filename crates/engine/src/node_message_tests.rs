@@ -1,6 +1,6 @@
 //! Exact node-component messages observed from pySHACL 0.40.1.
 use super::*;
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 
 #[test]
 fn node_messages_preserve_single_multiple_nested_and_custom_shape_forms() {
@@ -46,7 +46,7 @@ fn node_messages_preserve_single_multiple_nested_and_custom_shape_forms() {
     ] {
         let shapes = crate::IndexedShapesSource::parse_graph(
             &format!("@prefix sh:<http://www.w3.org/ns/shacl#>. {body}"),
-            RdfFormat::Turtle,
+            RdfSyntax::Turtle,
             None,
         )
         .unwrap();
@@ -57,7 +57,7 @@ fn node_messages_preserve_single_multiple_nested_and_custom_shape_forms() {
         let program =
             CompiledShapes::compile_with_namespaces(shapes, false, false, &namespaces).unwrap();
         let mut data =
-            crate::parse_graph("<urn:s> <urn:p> <urn:o>.", RdfFormat::Turtle, None).unwrap();
+            crate::parse_graph("<urn:s> <urn:p> <urn:o>.", RdfSyntax::Turtle, None).unwrap();
         let report = program.validate(&mut data, Options::default()).unwrap();
         assert!(!report.conforms, "{name}");
         let subjects: Vec<_> = report

@@ -1,5 +1,5 @@
 use super::*;
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 
 fn text(value: &str) -> Term {
     Literal::new_simple_literal(value).into()
@@ -101,7 +101,7 @@ fn lowering_rejects_ambiguous_rule_bodies_and_unresolved_conditions() {
 
 #[test]
 fn custom_targets_require_exactly_one_value_for_each_mandatory_parameter() {
-    let data = crate::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:type> sh:select 'SELECT ?this WHERE {}'; sh:parameter [sh:path <https://example.org/value>].", RdfFormat::Turtle, None).unwrap();
+    let data = crate::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:type> sh:select 'SELECT ?this WHERE {}'; sh:parameter [sh:path <https://example.org/value>].", RdfSyntax::Turtle, None).unwrap();
     let path = NamedNode::new("https://example.org/value").unwrap();
     for values in [None, Some(vec![]), Some(vec![text("a"), text("b")])] {
         let target = model::CustomTarget {
@@ -122,7 +122,7 @@ fn custom_targets_require_exactly_one_value_for_each_mandatory_parameter() {
 
 #[test]
 fn equal_order_rules_are_sorted_by_node_identity() {
-    let data = crate::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:rule <urn:z>, <urn:a>. <urn:z> a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:p>; sh:object true. <urn:a> a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:p>; sh:object false.", RdfFormat::Turtle, None).unwrap();
+    let data = crate::IndexedShapesSource::parse_graph("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:S> sh:targetNode <urn:s>; sh:rule <urn:z>, <urn:a>. <urn:z> a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:p>; sh:object true. <urn:a> a sh:TripleRule; sh:subject sh:this; sh:predicate <urn:p>; sh:object false.", RdfSyntax::Turtle, None).unwrap();
     let compiled = CompiledShapes::compile(data, true).unwrap();
     let shape = compiled
         .shapes
@@ -143,7 +143,7 @@ fn equal_order_rules_are_sorted_by_node_identity() {
 fn named_shapes_compile_their_union_and_retain_original_graph_placement() {
     let source = crate::IndexedShapesSource::parse(
         "<urn:S> <http://www.w3.org/ns/shacl#targetNode> <urn:s> <urn:graph> .",
-        RdfFormat::NQuads,
+        RdfSyntax::NQuads,
         None,
         None,
     )
@@ -188,7 +188,7 @@ fn target_lowering_recognizes_direct_custom_metaclasses() {
          @prefix rdfs:<http://www.w3.org/2000/01/rdf-schema#>. \
          <urn:Meta> rdfs:subClassOf rdfs:Class. \
          <urn:S> a sh:PropertyShape, <urn:Meta>; sh:path <urn:p>.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();

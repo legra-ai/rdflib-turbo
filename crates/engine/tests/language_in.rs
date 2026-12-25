@@ -1,7 +1,7 @@
 //! Basic language-range validation at the RDF-to-structural-model boundary.
 
-use oxigraph::io::RdfFormat;
 use oxigraph::model::*;
+use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options};
 
 fn compile(member: &str) -> pyshacl_turbo_engine::Result<CompiledShapes> {
@@ -11,7 +11,7 @@ fn compile(member: &str) -> pyshacl_turbo_engine::Result<CompiledShapes> {
              <urn:shape> a sh:NodeShape; sh:targetNode <urn:focus>; \
              sh:property [ sh:path <urn:label>; sh:languageIn ({member}) ]."
         ),
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )?;
     CompiledShapes::compile(source, false)

@@ -1,5 +1,5 @@
 use super::*;
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 
 #[test]
 fn prefix_resolution_validates_literal_kinds_iris_conflicts_and_import_cycles() {
@@ -11,7 +11,7 @@ fn prefix_resolution_validates_literal_kinds_iris_conflicts_and_import_cycles() 
         "sh:prefix 'ex'; sh:namespace 'invalid IRI'",
         "sh:prefix 'ex'",
     ] {
-        let data = parse(&format!("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:prefixes> sh:declare [{declaration}]."), RdfFormat::Turtle, None).unwrap();
+        let data = parse(&format!("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:prefixes> sh:declare [{declaration}]."), RdfSyntax::Turtle, None).unwrap();
         assert!(prefixes(&data, vec![node.clone()], &[]).is_err());
     }
     assert!(
@@ -22,7 +22,7 @@ fn prefix_resolution_validates_literal_kinds_iris_conflicts_and_import_cycles() 
         )
         .is_err()
     );
-    let data = parse("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:prefixes> <http://www.w3.org/2002/07/owl#imports> <urn:prefixes>; sh:declare [sh:prefix 'ex'; sh:namespace 'urn:a:'], [sh:prefix 'ex'; sh:namespace 'urn:b:'].", RdfFormat::Turtle, None).unwrap();
+    let data = parse("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:prefixes> <http://www.w3.org/2002/07/owl#imports> <urn:prefixes>; sh:declare [sh:prefix 'ex'; sh:namespace 'urn:a:'], [sh:prefix 'ex'; sh:namespace 'urn:b:'].", RdfSyntax::Turtle, None).unwrap();
     assert!(
         prefixes(&data, vec![node], &[])
             .unwrap_err()
@@ -166,7 +166,7 @@ fn visitor_preserves_valid_nested_graph_operators_and_aggregates() {
         assert_eq!(visitor.shapes_graph, uses_shapes, "{text}");
         assert!(SparqlParser::new().parse_query(&query.to_string()).is_ok());
     }
-    let data = parse("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:prefixes> <http://www.w3.org/2002/07/owl#imports> <urn:prefixes>; sh:declare [sh:prefix 'ex'; sh:namespace 'urn:a:'].", RdfFormat::Turtle, None).unwrap();
+    let data = parse("@prefix sh: <http://www.w3.org/ns/shacl#>. <urn:prefixes> <http://www.w3.org/2002/07/owl#imports> <urn:prefixes>; sh:declare [sh:prefix 'ex'; sh:namespace 'urn:a:'].", RdfSyntax::Turtle, None).unwrap();
     assert_eq!(
         prefixes(&data, vec![iri("urn:", "prefixes").into()], &[]).unwrap(),
         "PREFIX ex: <urn:a:>\n"

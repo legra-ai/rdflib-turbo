@@ -1,6 +1,6 @@
 use super::*;
+use crate::RdfSyntax;
 use crate::{CompiledShapes, IndexedShapesSource, Options, parse_graph};
-use oxigraph::io::RdfFormat;
 
 const PREFIX: &str = "@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <urn:x:> . ";
 const NAMES: [&str; 6] = ["b", "f", "a", "e", "c", "d"];
@@ -34,11 +34,11 @@ fn message(parameter: &str, names: &[&str]) -> String {
         "{PREFIX}{declarations} ex:S a sh:NodeShape ; sh:targetNode ex:n ; sh:{parameter} {} .",
         names.iter().map(value).collect::<Vec<_>>().join(" , ")
     );
-    let source = IndexedShapesSource::parse_graph(&shapes, RdfFormat::Turtle, None).unwrap();
+    let source = IndexedShapesSource::parse_graph(&shapes, RdfSyntax::Turtle, None).unwrap();
     let report = CompiledShapes::compile(source, false)
         .unwrap()
         .validate(
-            &mut parse_graph("<urn:x:n> <urn:x:p> 1 .", RdfFormat::Turtle, None).unwrap(),
+            &mut parse_graph("<urn:x:n> <urn:x:p> 1 .", RdfSyntax::Turtle, None).unwrap(),
             Options::default(),
         )
         .unwrap();

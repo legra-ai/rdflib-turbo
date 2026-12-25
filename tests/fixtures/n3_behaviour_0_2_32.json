@@ -1,0 +1,304 @@
+{
+  "formula": {
+    "text": ":a :says { :x :y :z } .",
+    "graph": [
+      "<:a> <:says> _:0"
+    ],
+    "dataset": [
+      "<:a> <:says> _:0 <urn:x-rdflib:default>",
+      "<:x> <:y> <:z> _:0"
+    ]
+  },
+  "formula as subject": {
+    "text": "{ :x :y :z } :source :a .",
+    "graph": [
+      "_:0 <:source> <:a>"
+    ],
+    "dataset": [
+      "<:x> <:y> <:z> _:0",
+      "_:0 <:source> <:a> <urn:x-rdflib:default>"
+    ]
+  },
+  "empty formula": {
+    "text": ":a :b {} .",
+    "graph": [
+      "<:a> <:b> _:0"
+    ],
+    "dataset": [
+      "<:a> <:b> _:0 <urn:x-rdflib:default>"
+    ]
+  },
+  "nested formula": {
+    "text": ":a :says { :b :says { :x :y :z } } .",
+    "graph": [
+      "<:a> <:says> _:0"
+    ],
+    "dataset": [
+      "<:a> <:says> _:0 <urn:x-rdflib:default>",
+      "<:b> <:says> _:1 _:0",
+      "<:x> <:y> <:z> _:1"
+    ]
+  },
+  "blank node shared with a formula": {
+    "text": "_:n :says { _:n :y :z } .",
+    "graph": [
+      "_:0 <:says> _:1"
+    ],
+    "dataset": [
+      "_:0 <:says> _:1 <urn:x-rdflib:default>",
+      "_:0 <:y> <:z> _:1"
+    ]
+  },
+  "variable subject": {
+    "text": "?x :p :b .",
+    "graph": "ValueError: variables are not allowed in regular RDF subjects",
+    "dataset": "ValueError: variables are not allowed in regular RDF subjects"
+  },
+  "variable predicate": {
+    "text": ":a ?p :b .",
+    "graph": "ValueError: variables are not allowed in regular RDF predicates",
+    "dataset": "ValueError: variables are not allowed in regular RDF predicates"
+  },
+  "variable object": {
+    "text": ":a :p ?y .",
+    "graph": "ValueError: variables are not allowed in regular RDF objects",
+    "dataset": "ValueError: variables are not allowed in regular RDF objects"
+  },
+  "variables in a formula": {
+    "text": ":a :says { ?x :p ?y } .",
+    "graph": "ValueError: variables are not allowed in regular RDF subjects",
+    "dataset": "ValueError: variables are not allowed in regular RDF subjects"
+  },
+  "implication": {
+    "text": "{ :a :b :c } => { :d :e :f } .",
+    "graph": [
+      "_:0 <http://www.w3.org/2000/10/swap/log#implies> _:1"
+    ],
+    "dataset": [
+      "<:a> <:b> <:c> _:0",
+      "<:d> <:e> <:f> _:1",
+      "_:0 <http://www.w3.org/2000/10/swap/log#implies> _:1 <urn:x-rdflib:default>"
+    ]
+  },
+  "implication with variables": {
+    "text": "{ ?x :p ?y } => { ?y :q ?x } .",
+    "graph": "ValueError: variables are not allowed in regular RDF subjects",
+    "dataset": "ValueError: variables are not allowed in regular RDF subjects"
+  },
+  "implication between names": {
+    "text": ":a => :b .",
+    "graph": [
+      "<:a> <http://www.w3.org/2000/10/swap/log#implies> <:b>"
+    ],
+    "dataset": [
+      "<:a> <http://www.w3.org/2000/10/swap/log#implies> <:b> <urn:x-rdflib:default>"
+    ]
+  },
+  "reverse implication": {
+    "text": "{ :a :b :c } <= { :d :e :f } .",
+    "graph": [
+      "_:0 <http://www.w3.org/2000/10/swap/log#implies> _:1"
+    ],
+    "dataset": [
+      "<:a> <:b> <:c> _:0",
+      "<:d> <:e> <:f> _:1",
+      "_:1 <http://www.w3.org/2000/10/swap/log#implies> _:0 <urn:x-rdflib:default>"
+    ]
+  },
+  "equality": {
+    "text": ":a = :b .",
+    "graph": [
+      "<:a> <http://www.w3.org/2002/07/owl#sameAs> <:b>"
+    ],
+    "dataset": [
+      "<:a> <http://www.w3.org/2002/07/owl#sameAs> <:b> <urn:x-rdflib:default>"
+    ]
+  },
+  "forward path": {
+    "text": ":a!:mother :age 5 .",
+    "graph": [
+      "<:a> <:mother> _:0",
+      "_:0 <:age> \"5\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+    ],
+    "dataset": [
+      "<:a> <:mother> _:0 <urn:x-rdflib:default>",
+      "_:0 <:age> \"5\"^^<http://www.w3.org/2001/XMLSchema#integer> <urn:x-rdflib:default>"
+    ]
+  },
+  "reverse path": {
+    "text": ":a^:mother :age 5 .",
+    "graph": [
+      "_:0 <:age> \"5\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+      "_:0 <:mother> <:a>"
+    ],
+    "dataset": [
+      "_:0 <:age> \"5\"^^<http://www.w3.org/2001/XMLSchema#integer> <urn:x-rdflib:default>",
+      "_:0 <:mother> <:a> <urn:x-rdflib:default>"
+    ]
+  },
+  "path as object": {
+    "text": ":s :p :a!:mother^:child .",
+    "graph": [
+      "<:a> <:mother> _:0",
+      "<:s> <:p> _:1",
+      "_:1 <:child> _:0"
+    ],
+    "dataset": [
+      "<:a> <:mother> _:0 <urn:x-rdflib:default>",
+      "<:s> <:p> _:1 <urn:x-rdflib:default>",
+      "_:1 <:child> _:0 <urn:x-rdflib:default>"
+    ]
+  },
+  "list object": {
+    "text": ":a :b (1 :x) .",
+    "graph": [
+      "<:a> <:b> _:0",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:1",
+      "_:1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <:x>",
+      "_:1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>"
+    ],
+    "dataset": [
+      "<:a> <:b> _:0 <urn:x-rdflib:default>",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer> <urn:x-rdflib:default>",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:1 <urn:x-rdflib:default>",
+      "_:1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <:x> <urn:x-rdflib:default>",
+      "_:1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> <urn:x-rdflib:default>"
+    ]
+  },
+  "list subject": {
+    "text": "(1 :x) :p :b .",
+    "graph": [
+      "_:0 <:p> <:b>",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:1",
+      "_:1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <:x>",
+      "_:1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>"
+    ],
+    "dataset": [
+      "_:0 <:p> <:b> <urn:x-rdflib:default>",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer> <urn:x-rdflib:default>",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:1 <urn:x-rdflib:default>",
+      "_:1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <:x> <urn:x-rdflib:default>",
+      "_:1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> <urn:x-rdflib:default>"
+    ]
+  },
+  "empty list": {
+    "text": ":a :b () .",
+    "graph": [
+      "<:a> <:b> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>"
+    ],
+    "dataset": [
+      "<:a> <:b> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> <urn:x-rdflib:default>"
+    ]
+  },
+  "nested list": {
+    "text": ":a :b ((1) ()) .",
+    "graph": [
+      "<:a> <:b> _:0",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:1",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:2",
+      "_:1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+      "_:1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>",
+      "_:2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>",
+      "_:2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>"
+    ],
+    "dataset": [
+      "<:a> <:b> _:0 <urn:x-rdflib:default>",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:1 <urn:x-rdflib:default>",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:2 <urn:x-rdflib:default>",
+      "_:1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer> <urn:x-rdflib:default>",
+      "_:1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> <urn:x-rdflib:default>",
+      "_:2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> <urn:x-rdflib:default>",
+      "_:2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> <urn:x-rdflib:default>"
+    ]
+  },
+  "list of a formula": {
+    "text": ":a :b ({ :x :y :z }) .",
+    "graph": [
+      "<:a> <:b> _:0",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:1",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>"
+    ],
+    "dataset": [
+      "<:a> <:b> _:0 <urn:x-rdflib:default>",
+      "<:x> <:y> <:z> _:1",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:1 <urn:x-rdflib:default>",
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> <urn:x-rdflib:default>"
+    ]
+  },
+  "has": {
+    "text": ":a has :p :b .",
+    "graph": [
+      "<:a> <:p> <:b>"
+    ],
+    "dataset": [
+      "<:a> <:p> <:b> <urn:x-rdflib:default>"
+    ]
+  },
+  "is of": {
+    "text": ":a is :parent of :b .",
+    "graph": [
+      "<:b> <:parent> <:a>"
+    ],
+    "dataset": [
+      "<:b> <:parent> <:a> <urn:x-rdflib:default>"
+    ]
+  },
+  "inverse predicate": {
+    "text": ":a <- :p :b .",
+    "graph": [
+      "<:b> <:p> <:a>"
+    ],
+    "dataset": [
+      "<:b> <:p> <:a> <urn:x-rdflib:default>"
+    ]
+  },
+  "property list with an IRI": {
+    "text": ":a :b [ id :c :d :e ] .",
+    "graph": [
+      "<:a> <:b> <:c>",
+      "<:c> <:d> <:e>"
+    ],
+    "dataset": [
+      "<:a> <:b> <:c> <urn:x-rdflib:default>",
+      "<:c> <:d> <:e> <urn:x-rdflib:default>"
+    ]
+  },
+  "literal subject": {
+    "text": "\"a\" :p :b .",
+    "graph": "ValueError: literals are not allowed in regular RDF subjects",
+    "dataset": "ValueError: literals are not allowed in regular RDF subjects"
+  },
+  "literal predicate": {
+    "text": ":a \"p\" :b .",
+    "graph": "ValueError: literals are not allowed in regular RDF predicates",
+    "dataset": "ValueError: literals are not allowed in regular RDF predicates"
+  },
+  "blank node predicate": {
+    "text": ":a _:p :b .",
+    "graph": "ValueError: blank nodes are not allowed in regular RDF predicates",
+    "dataset": "ValueError: blank nodes are not allowed in regular RDF predicates"
+  },
+  "universal": {
+    "text": "@forAll :x . :x a :T .",
+    "graph": "ValueError: Parser error at line 2 between columns 1 and 8: @forAll is not a valid RDF value",
+    "dataset": "ValueError: Parser error at line 2 between columns 1 and 8: @forAll is not a valid RDF value"
+  },
+  "existential": {
+    "text": "@forSome :x . :x a :T .",
+    "graph": "ValueError: Parser error at line 2 between columns 1 and 9: @forSome is not a valid RDF value",
+    "dataset": "ValueError: Parser error at line 2 between columns 1 and 9: @forSome is not a valid RDF value"
+  },
+  "written string datatype": {
+    "text": ":a :b \"x\", \"x\"^^<http://www.w3.org/2001/XMLSchema#string> .",
+    "graph": [
+      "<:a> <:b> \"x\"",
+      "<:a> <:b> \"x\"^^<http://www.w3.org/2001/XMLSchema#string>"
+    ],
+    "dataset": [
+      "<:a> <:b> \"x\" <urn:x-rdflib:default>",
+      "<:a> <:b> \"x\"^^<http://www.w3.org/2001/XMLSchema#string> <urn:x-rdflib:default>"
+    ]
+  }
+}

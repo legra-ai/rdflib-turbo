@@ -2,7 +2,7 @@
 //! a caller's own prefix for the SHACL namespace wins, and a caller's `sh` for another
 //! namespace moves the SHACL default to `sh1`.
 use super::*;
-use oxigraph::io::RdfFormat;
+use crate::RdfSyntax;
 
 fn node_kind_message(namespaces: &[(String, String)]) -> String {
     let shapes = crate::IndexedShapesSource::parse_graph(
@@ -10,14 +10,14 @@ fn node_kind_message(namespaces: &[(String, String)]) -> String {
          <http://www.w3.org/ns/shacl#targetNode> <urn:s>; \
          <http://www.w3.org/ns/shacl#path> <urn:p>; \
          <http://www.w3.org/ns/shacl#nodeKind> <http://www.w3.org/ns/shacl#BlankNodeOrIRI>.",
-        RdfFormat::Turtle,
+        RdfSyntax::Turtle,
         None,
     )
     .unwrap();
     let program =
         CompiledShapes::compile_with_namespaces(shapes, false, false, namespaces).unwrap();
     let mut data =
-        crate::parse_graph("<urn:s> <urn:p> \"text\".", RdfFormat::Turtle, None).unwrap();
+        crate::parse_graph("<urn:s> <urn:p> \"text\".", RdfSyntax::Turtle, None).unwrap();
     let report = program.validate(&mut data, Options::default()).unwrap();
     let messages: Vec<_> = report
         .graph

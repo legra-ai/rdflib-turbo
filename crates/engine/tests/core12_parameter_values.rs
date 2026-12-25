@@ -1,13 +1,14 @@
 //! SHACL Core 1.2 WD 2026-12-04 type alternatives and property-pair paths.
 
-use pyshacl_turbo_engine::oxigraph::{io::RdfFormat, model::*};
+use pyshacl_turbo_engine::RdfSyntax;
+use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options, parse_graph};
 
 const PREFIX: &str = "@prefix sh:<http://www.w3.org/ns/shacl#>. @prefix rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>. @prefix rdfs:<http://www.w3.org/2000/01/rdf-schema#>. @prefix xsd:<http://www.w3.org/2001/XMLSchema#>.";
 
 fn compile(shapes: &str) -> pyshacl_turbo_engine::Result<CompiledShapes> {
     CompiledShapes::compile(
-        IndexedShapesSource::parse_graph(&format!("{PREFIX}{shapes}"), RdfFormat::Turtle, None)
+        IndexedShapesSource::parse_graph(&format!("{PREFIX}{shapes}"), RdfSyntax::Turtle, None)
             .unwrap(),
         false,
     )
@@ -17,7 +18,7 @@ fn validate(shapes: &str, data: &str) -> pyshacl_turbo_engine::ValidationReport 
     compile(shapes)
         .unwrap()
         .validate_readonly(
-            &parse_graph(&format!("{PREFIX}{data}"), RdfFormat::Turtle, None).unwrap(),
+            &parse_graph(&format!("{PREFIX}{data}"), RdfSyntax::Turtle, None).unwrap(),
             Options::default(),
         )
         .unwrap()

@@ -3,7 +3,6 @@ use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 
-use oxigraph::io::RdfFormat;
 use oxigraph::model::*;
 use oxigraph::store::{ReadSnapshot, Store};
 use oxrdf::dataset::CanonicalizationAlgorithm;
@@ -12,6 +11,7 @@ use pyshacl_turbo_engine::{
     GraphRead, IndexedShapesSource, Options, ValidationReport, ValueComparisonPolicy,
 };
 use serde::Serialize;
+use turbo_rdf_io::RdfSyntax;
 
 #[derive(Default)]
 struct RenderTap {
@@ -119,7 +119,7 @@ fn shapes(cache_active: bool, conforming: bool) -> CompiledShapes {
         if conforming { "BlankNode" } else { "IRI" }
     );
     CompiledShapes::compile(
-        IndexedShapesSource::parse_graph(&source, RdfFormat::Turtle, None).unwrap(),
+        IndexedShapesSource::parse_graph(&source, RdfSyntax::Turtle, None).unwrap(),
         false,
     )
     .unwrap()
