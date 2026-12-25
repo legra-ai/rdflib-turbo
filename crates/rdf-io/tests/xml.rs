@@ -100,18 +100,15 @@ fn a_written_string_datatype_is_kept_also_in_triple_terms() {
 }
 
 #[test]
-fn prefixes_are_the_ones_the_document_declares() {
-    let text = format!(
-        "{START}<rdf:Description rdf:about=\"urn:s\"><in:p xmlns:in=\"urn:in:\" xmlns=\"urn:d:\"/></rdf:Description></rdf:RDF>"
-    );
-    let (_, prefixes) = ours(RdfSyntax::RdfXml, &text, None, GraphName::DefaultGraph).unwrap();
-    let expected = [
-        ("", "urn:d:"),
-        ("ex", "urn:x:"),
-        ("in", "urn:in:"),
-        ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
+fn namespace_declarations_do_not_become_prefixes() {
+    let text = format!("{START}<rdf:Description rdf:about=\"urn:s\"/></rdf:RDF>");
+    let read = [
+        ours(RdfSyntax::RdfXml, &text, None, GraphName::DefaultGraph),
+        oxigraph::read(RdfSyntax::RdfXml, &text, None, GraphName::DefaultGraph),
     ];
-    assert_eq!(prefixes, expected.map(|(p, n)| (p.into(), n.into())));
+    for result in read {
+        assert!(result.unwrap().1.is_empty());
+    }
 }
 
 #[test]

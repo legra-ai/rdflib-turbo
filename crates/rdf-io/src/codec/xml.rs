@@ -36,8 +36,7 @@ impl<'a> XmlDocument<'a> {
             None => Config::without_base(scope(), LENGTH_LIMIT),
         }
         .with_state_limits(LENGTH_LIMIT, LENGTH_LIMIT)
-        .with_max_depth(LENGTH_LIMIT)
-        .with_declared_prefixes(LENGTH_LIMIT);
+        .with_max_depth(LENGTH_LIMIT);
         let buffers = BUFFERS.lock().ok().and_then(|mut kept| kept.take());
         Ok(Self {
             reader: RdfXmlReader::with_buffers(
@@ -53,18 +52,14 @@ impl<'a> XmlDocument<'a> {
         statements: Statements<'_, impl FnMut(QuadRef<'_>) -> Result<(), E>>,
     ) -> Result<Prefixes, E> {
         let read = ready(self.statements(statements));
-        let prefixes = read.map(|()| {
-            self.reader
-                .declared_prefixes()
-                .map(|(prefix, namespace)| {
-                    (prefix.as_str().to_owned(), namespace.as_str().to_owned())
-                })
-                .collect()
-        });
         if let Ok(mut kept) = BUFFERS.lock() {
             *kept = Some(self.reader.into_buffers());
         }
-        prefixes
+        // As before, a document's namespace declarations do not become bindings.
+        // RDFLib does bind them. The codec can report them, but the first binding
+        // builds RDFLib's namespace manager, which costs far more than a small
+        // document.
+        read.map(|()| Prefixes::new())
     }
 
     async fn statements<E: From<ParseError>>(
