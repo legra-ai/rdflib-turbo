@@ -1,8 +1,11 @@
 """Store-owned namespace metadata with constant-time lookup in both directions."""
 
+from functools import cache
 from threading import Lock
 
+from rdflib import Graph as RDFLibGraph
 from rdflib import URIRef
+from rdflib.namespace import NamespaceManager
 
 
 class NamespaceBindings:
@@ -53,6 +56,18 @@ class NamespaceBindings:
         finally:
             self._guard.release()
 
+    def seed(self, bindings):
+        """Fill an empty index with bindings of distinct prefixes and namespaces."""
+        self._acquire()
+        try:
+            self.revision += 1
+            for prefix, namespace in bindings:
+                namespace = URIRef(namespace)
+                self._namespaces[prefix] = namespace
+                self._prefixes[namespace] = prefix
+        finally:
+            self._guard.release()
+
     def copy(self):
         return type(self)(self)
 
@@ -100,3 +115,27 @@ class NamespaceBindings:
             raise RuntimeError("Namespace publication does not own this reservation")
         self._publication = None
         self._guard.release()
+
+
+@cache
+def _initial_bindings(names):
+    """The bindings that RDFLib's manager gives an empty store for a named set."""
+    # bounded: one entry for each of RDFLib's few namespace sets, each some 30 prefixes.
+    graph = RDFLibGraph(bind_namespaces=names)
+    return tuple((prefix, str(namespace)) for prefix, namespace in graph.namespaces())
+
+
+def stage_namespaces(graph):
+    """Give the private graph of a parse its initial bindings, before the document's.
+
+    RDFLib's manager binds its whole set one by one and indexes it for abbreviating
+    IRIs. A parse only adds bindings and then drops the manager, so an empty store
+    takes the finished set at once.
+    """
+    if graph.__dict__["_Graph__namespace_manager"] is not None:
+        return
+    names, bindings = graph._bind_namespaces, graph.store._namespaces
+    if names in ("rdflib", "core") and not bindings.items():
+        bindings.seed(_initial_bindings(names))
+        names = "none"
+    graph.namespace_manager = NamespaceManager(graph, names)
