@@ -5,14 +5,17 @@ use std::sync::Mutex;
 
 use iri_rfc3987::Iri;
 use oxrdf::QuadRef;
-use rdf_line_codec::{LineError, LineReader, LineSyntax, RdfVersion, ReaderBuffers};
+use rdf_line_codec::{
+    LineEncoder, LineError, LineReader, LineSyntax, QuadView, RdfVersion, ReaderBuffers,
+};
 use rdf_structural_model::GraphName;
 
 use super::ready::ready;
 use super::statements::Statements;
+use super::views::line as views;
 use super::{LENGTH_LIMIT, SCOPE, TRIPLE_TERM_LIMIT};
 use crate::parser::Prefixes;
-use crate::{ParseError, RdfSyntax};
+use crate::{ParseError, RdfSyntax, WriteError};
 
 /// The allocations of the last reader, for the next small document.
 /// bounded: one reader's buffers, twice its memory budget at most.
@@ -94,5 +97,47 @@ impl<'a> LineDocument<'a> {
             error => ParseError::at(error, reader.error_position()),
         }
         .into())
+    }
+}
+
+/// Writes N-Triples or N-Quads.
+#[derive(Debug)]
+pub(crate) struct LineOutput {
+    encoder: LineEncoder,
+    lines: Vec<u8>,
+}
+
+impl LineOutput {
+    pub(crate) fn new() -> Self {
+        Self {
+            encoder: LineEncoder::preserving_blank_node_labels(
+                RdfVersion::V12,
+                LENGTH_LIMIT,
+                TRIPLE_TERM_LIMIT,
+                scope(),
+            ),
+            lines: Vec::new(),
+        }
+    }
+
+    /// Write one statement. An N-Triples document has the default graph only.
+    pub(crate) fn write(&mut self, quad: QuadRef<'_>) -> Result<(), WriteError> {
+        let Self { encoder, lines } = self;
+        let written = views::with_triple(quad.into(), |triple| {
+            let view = QuadView::new(triple?, views::graph(quad.graph_name)?);
+            encoder.encode_nquad(view, lines).ok()
+        });
+        if written.is_none() {
+            // The store holds what RDFLib accepts, such as a blank node label
+            // with a space, or `rdf:langString` without a language. RDFLib
+            // writes those as they are, and so does the store's own text.
+            use std::io::Write;
+            writeln!(self.lines, "{quad} .").map_err(|e| WriteError::Unwritable(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish(self) -> Vec<u8> {
+        self.lines
     }
 }

@@ -9,16 +9,6 @@ use turbo_rdf_io::{DocumentParser, DocumentWriter, ParseError, RdfSyntax, WriteE
 
 use oxigraph::{ours, read};
 
-fn ntriples(text: &str) -> Result<Vec<Quad>, String> {
-    let mut quads = Vec::new();
-    DocumentParser::parse_ntriples(text, |quad| {
-        quads.push(quad.into_owned());
-        Ok::<_, ParseError>(())
-    })
-    .map_err(|error| error.to_string())?;
-    Ok(quads)
-}
-
 #[test]
 fn rdflib_names_select_a_syntax() {
     for (names, syntax) in [
@@ -47,7 +37,9 @@ fn the_built_in_axioms_are_the_statements_oxigraph_reads() {
         if path.extension().is_some_and(|extension| extension == "nt") {
             let text = std::fs::read_to_string(&path).unwrap();
             let expected = read(RdfSyntax::NTriples, &text, None, GraphName::DefaultGraph);
-            assert_eq!(ntriples(&text).unwrap(), expected.unwrap().0, "{path:?}");
+            let axioms = ours(RdfSyntax::NTriples, &text, None, GraphName::DefaultGraph);
+            assert!(axioms.is_ok());
+            assert_eq!(axioms, expected, "{path:?}");
             checked += 1;
         }
     }

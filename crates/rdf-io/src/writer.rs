@@ -2,6 +2,7 @@
 
 use oxrdf::QuadRef;
 
+use crate::codec::LineOutput;
 use crate::oxigraph_io::OxigraphOutput;
 use crate::{RdfSyntax, WriteError};
 
@@ -9,7 +10,12 @@ use crate::{RdfSyntax, WriteError};
 #[must_use]
 pub struct DocumentWriter {
     syntax: RdfSyntax,
-    output: Box<OxigraphOutput>,
+    output: Output,
+}
+
+enum Output {
+    Line(LineOutput),
+    Oxigraph(Box<OxigraphOutput>),
 }
 
 impl DocumentWriter {
@@ -17,7 +23,14 @@ impl DocumentWriter {
     pub fn new(syntax: RdfSyntax) -> Self {
         Self {
             syntax,
-            output: Box::new(OxigraphOutput::new(syntax)),
+            output: match syntax {
+                RdfSyntax::NTriples | RdfSyntax::NQuads => Output::Line(LineOutput::new()),
+                RdfSyntax::Turtle
+                | RdfSyntax::TriG
+                | RdfSyntax::RdfXml
+                | RdfSyntax::N3
+                | RdfSyntax::JsonLd => Output::Oxigraph(Box::new(OxigraphOutput::new(syntax))),
+            },
         }
     }
 
@@ -31,7 +44,10 @@ impl DocumentWriter {
         if !quad.graph_name.is_default_graph() && !self.syntax.has_named_graphs() {
             return Err(WriteError::NamedGraph);
         }
-        self.output.write(quad)
+        match &mut self.output {
+            Output::Line(output) => output.write(quad),
+            Output::Oxigraph(output) => output.write(quad),
+        }
     }
 
     /// End the document and return its text.
@@ -40,7 +56,10 @@ impl DocumentWriter {
     ///
     /// A document that the syntax cannot end.
     pub fn finish(self) -> Result<String, WriteError> {
-        String::from_utf8(self.output.finish()?)
-            .map_err(|error| WriteError::Unwritable(error.to_string()))
+        let bytes = match self.output {
+            Output::Line(output) => output.finish(),
+            Output::Oxigraph(output) => output.finish()?,
+        };
+        String::from_utf8(bytes).map_err(|error| WriteError::Unwritable(error.to_string()))
     }
 }
