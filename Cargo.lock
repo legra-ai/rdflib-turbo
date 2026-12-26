@@ -1183,9 +1183,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-turtle-codec"
-version = "0.0.38"
+version = "0.0.40"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "911813f426f89ae3dbadcef1199f37f64a30733f32e28ad0d4dd1ee6dc820a36"
+checksum = "6b79d46a027a8b6657ff74998ba192c08064a392326660981fcad633c3a1b3c8"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
@@ -1199,9 +1199,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-winnow"
-version = "0.1.6"
+version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b468048ad373fc7ff9abd88444e9f77a9de393ca413e011949ad70212e68a30"
+checksum = "b78ac6db4cf355c05811a50eeb785a1f309c18d10d9e30e2fce9caa24f8729e4"
 dependencies = [
  "iri-namespace",
  "iri-rfc3987",
