@@ -134,3 +134,12 @@ def test_reified_triples_nest_as_deeply_as_triple_terms():
         assert len(dataset) == 33
         with pytest.raises(rdflib_turbo.TripleTermNestingError):
             rdflib_turbo.Dataset().parse(data=reified(33), format=syntax)
+
+
+def test_json_ld_nests_512_levels():
+    def document(levels):
+        return '{"urn:p":' + "[" * (levels - 1) + "1" + "]" * (levels - 1) + "}"
+
+    assert len(rdflib_turbo.Graph().parse(data=document(512), format="json-ld")) == 1
+    with pytest.raises(ValueError, match="512 levels"):
+        rdflib_turbo.Graph().parse(data=document(513), format="json-ld")
