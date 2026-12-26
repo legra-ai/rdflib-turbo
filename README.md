@@ -449,6 +449,11 @@ Python execution cost. JSON-LD preserves explicitly supplied blank-node IDs;
 generated IDs remain fresh. Other document syntaxes, including Turtle, scope
 blank-node labels to each parse operation.
 
+Parsing binds the prefixes that a document declares, as RDFLib does. For RDF/XML
+this includes a prefix that later elements declare for another namespace: `ex`
+then also gives `ex1`. One difference remains: for `xmlns=""` RDFLib binds a
+made-up prefix, `default1`, to an empty namespace, and rdflib-turbo binds nothing.
+
 SPARQL uses the native processor. Queries accept strings or supported prepared
 RDFLib queries; updates require strings. Both accept RDFLib `initBindings`,
 including variables hidden by nested projections. Parameter terms remain native;

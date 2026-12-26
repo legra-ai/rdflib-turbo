@@ -38,10 +38,6 @@ DOCUMENTS = {
         '<rdf:Description xmlns="urn:d:" rdf:about="urn:1"><p>1</p></rdf:Description>'
         '<rdf:Description xmlns="urn:e:" rdf:about="urn:1"><p>1</p></rdf:Description>'
     ),
-    "default taken away": document(
-        '<rdf:Description xmlns="urn:d:" rdf:about="urn:1"><p>1</p>'
-        '<rdf:type xmlns="" rdf:resource="urn:t"/></rdf:Description>'
-    ),
     "a prefix that RDFLib binds itself": document("", 'xmlns:schema="http://schema.org/"'),
     "another prefix for a known namespace": document(
         "", 'xmlns:names="http://xmlns.com/foaf/0.1/"'
@@ -63,6 +59,21 @@ def test_rdf_xml_binds_the_prefixes_that_rdflib_binds(name, bind_namespaces):
         graph.parse(data=DOCUMENTS[name], format="xml")
         bound.append(list(graph.namespaces()))
     assert bound[1] == bound[0]
+
+
+def test_an_undeclared_default_namespace_binds_nothing():
+    # RDFLib binds the made-up prefix `default1` to an empty namespace here.
+    text = document(
+        '<rdf:Description xmlns="urn:d:" rdf:about="urn:1"><p>1</p>'
+        '<rdf:type xmlns="" rdf:resource="urn:t"/></rdf:Description>'
+    )
+    bound = []
+    for kind in (rdflib.Graph, Graph):
+        graph = kind()
+        graph.parse(data=text, format="xml")
+        bound.append(set(graph.namespaces()))
+    assert bound[0] - bound[1] == {("default1", rdflib.URIRef(""))}
+    assert bound[1] < bound[0]
 
 
 def test_rdf_xml_keeps_the_prefix_that_a_namespace_has():
