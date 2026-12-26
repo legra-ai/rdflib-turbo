@@ -1,5 +1,6 @@
 //! JSON-LD.
 
+use std::num::NonZeroUsize;
 use std::sync::Mutex;
 
 use iri_rfc3987::Iri;
@@ -15,6 +16,11 @@ use super::views::jsonld as views;
 use super::{LENGTH_LIMIT, SCOPE};
 use crate::parser::Prefixes;
 use crate::{DocumentParser, ParseError, WriteError};
+
+/// How many JSON objects and arrays may be open at once. RDFLib reads arrays of
+/// 900 levels, lists of 400 (two levels each) and `@json` values of 2,000. The
+/// time for nested contexts that are all used grows with the square of the depth.
+const NESTING_LIMIT: NonZeroUsize = NonZeroUsize::new(2_048).unwrap();
 
 /// The allocations of the last reader, for the next small document.
 /// bounded: one reader's buffers, its memory budget and what it keeps of its
@@ -40,7 +46,7 @@ impl<'a> JsonLdDocument<'a> {
         options.expanded_term_prefixes = true;
         options.rdf_direction = Some(RdfDirection::DirLangString);
         options.limits = ReadLimits::default()
-            .with_max_depth(LENGTH_LIMIT)
+            .with_max_depth(NESTING_LIMIT)
             .with_max_value_bytes(LENGTH_LIMIT)
             .with_max_item_bytes(LENGTH_LIMIT)
             .with_max_context_terms(LENGTH_LIMIT);

@@ -256,7 +256,7 @@ covers each complete native read or write. Parsing and inference commit only on
 success. Parsing separate documents gives blank nodes separate scopes.
 
 Supported native format names: turtle, nt, nquads, trig, xml, n3, json-ld.
-A JSON-LD document nests at most 512 JSON levels deep, and a deeper one raises
+A JSON-LD document nests at most 2,048 JSON levels deep, and a deeper one raises
 `ValueError`. A nested object or array is one level and a nested `@list` is two.
 N3 input has two gaps compared with RDFLib. A formula (`{ ... }`) is not kept as a
 `QuotedGraph`: a Dataset puts its statements in a named graph, and a Graph raises
