@@ -21,11 +21,6 @@ use crate::{DocumentParser, ParseError, WriteError};
 /// 900 levels, lists of 400 (two levels each) and `@json` values of 2,000.
 const NESTING_LIMIT: NonZeroUsize = NonZeroUsize::new(2_048).unwrap();
 
-/// How many terms the contexts in use at one time may define. Vocabularies with
-/// 100,000 terms fit. A property-scoped context is processed again at each use,
-/// so this also limits the work of one use.
-const CONTEXT_TERMS_LIMIT: NonZeroUsize = NonZeroUsize::new(131_072).unwrap();
-
 /// The allocations of the last reader, for the next small document.
 /// bounded: one reader's buffers, its memory budget and what it keeps of its
 /// working state.
@@ -52,8 +47,7 @@ impl<'a> JsonLdDocument<'a> {
         options.limits = ReadLimits::default()
             .with_max_depth(NESTING_LIMIT)
             .with_max_value_bytes(LENGTH_LIMIT)
-            .with_max_item_bytes(LENGTH_LIMIT)
-            .with_max_context_terms(CONTEXT_TERMS_LIMIT);
+            .with_max_item_bytes(LENGTH_LIMIT);
         let buffers = BUFFERS.lock().ok().and_then(|mut kept| kept.take());
         JsonLdReader::with_buffers(text.as_bytes(), options, buffers.unwrap_or_default())
             .map(|reader| Self { reader })

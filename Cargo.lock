@@ -1128,9 +1128,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-jsonld-codec"
-version = "0.0.35"
+version = "0.0.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe92333615d551513a8cb1ff8c590eb2b7d814552c3faee5a5f5a8bfe3a7210f"
+checksum = "9e5ac2e8535f1703be8b31be3322c33e1a06ee0db9cbadf96968baccd2bb8841"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
