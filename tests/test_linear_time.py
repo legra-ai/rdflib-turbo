@@ -6,6 +6,7 @@ the large one takes eight times as long. So the speed of the machine does not
 matter, and a disturbed attempt is repeated.
 """
 
+import io
 import time
 
 import pytest
@@ -139,6 +140,31 @@ def test_reading_takes_linear_time(syntax, token):
     def operation(size):
         document = DOCUMENTS[syntax][token](size)
         return lambda: Dataset().parse(data=document, format=syntax)
+
+    assert_linear(operation)
+
+
+class SmallReads(io.RawIOBase):
+    """A source that gives a few bytes at a time, like a network connection."""
+
+    def __init__(self, document):
+        self.rest = io.BytesIO(document)
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        return self.rest.readinto(memoryview(buffer)[:1_000])
+
+
+@pytest.mark.parametrize(
+    "syntax",
+    [pytest.param(s, marks=LONG_LINE if s in ("nt", "nquads") else ()) for s in DOCUMENTS],
+)
+def test_small_reads_take_linear_time(syntax):
+    def operation(size):
+        document = DOCUMENTS[syntax]["literal"](size).encode()
+        return lambda: Dataset().parse(file=SmallReads(document), format=syntax)
 
     assert_linear(operation)
 
