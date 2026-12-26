@@ -137,3 +137,11 @@ pub(super) mod line {
         .with_datatype_origin(DatatypeOrigin::Written));
     codec_graph_view!(rdf_line_codec);
 }
+
+pub(super) mod turtle {
+    use rdf_turtle_codec::DatatypeOrigin;
+
+    codec_views!(rdf_turtle_codec, |view| view
+        .with_datatype_origin(DatatypeOrigin::Written));
+    codec_graph_view!(rdf_turtle_codec);
+}
