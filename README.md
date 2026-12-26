@@ -263,8 +263,9 @@ The contexts in use at one time may define 131,072 terms. They, and the text tha
 bytes for each byte of the document. More raises `ValueError` too.
 
 **Untrusted JSON-LD can take very long to read.** A property-scoped context is
-processed at every use, so a document of a few MB that uses a very large one many
-times can take hours (calculated, not measured).
+processed again for every different context around it, for example when each node has
+a `@context` of its own. With 131,000 terms, each time took 0.12 s, so a document of
+5 MB could take about two hours (calculated from that, not measured).
 
 N3 input has two gaps compared with RDFLib. A formula (`{ ... }`) is not kept as a
 `QuotedGraph`: a Dataset puts its statements in a named graph, and a Graph raises
