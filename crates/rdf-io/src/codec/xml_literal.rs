@@ -1,7 +1,10 @@
 //! The text of an XML literal as RDFLib spells it.
 
-const COMMENT: (&str, &str) = ("<!--", "-->");
-const INSTRUCTION: (&str, &str) = ("<?", "?>");
+use memchr::{memchr, memchr2};
+
+const COMMENT_END: &str = "-->";
+const INSTRUCTION_END: &str = "?>";
+const CARRIAGE_RETURN: &str = "&#xD;";
 
 /// Turns the codec's text of an `rdf:parseType="Literal"` into RDFLib's.
 ///
@@ -15,53 +18,79 @@ const INSTRUCTION: (&str, &str) = ("<?", "?>");
 pub(super) struct XmlLiteralText {
     // bounded: the text of one literal of the document in memory.
     text: String,
+    /// How much of the codec's text is already in `text`.
+    copied: usize,
 }
 
 impl XmlLiteralText {
+    /// Borrows the codec's text unless something in it has to change.
     pub(super) fn rdflib<'a>(&'a mut self, canonical: &'a str) -> &'a str {
-        if !canonical.contains('<') && !canonical.contains("&#xD;") {
+        self.text.clear();
+        self.copied = 0;
+        let mut at = 0;
+        while let Some(skipped) = memchr2(b'<', b'&', &canonical.as_bytes()[at..]) {
+            let found = at + skipped;
+            let rest = &canonical[found..];
+            at = if rest.starts_with('&') {
+                self.reference(canonical, found)
+            } else if let Some(length) = Self::left_out(rest) {
+                self.replace(canonical, found, length, "")
+            } else {
+                self.tag(canonical, found)
+            };
+        }
+        if self.copied == 0 {
             return canonical;
         }
-        self.text.clear();
-        let mut rest = canonical;
-        while let Some(at) = rest.find('<') {
-            let (text, markup) = rest.split_at(at);
-            self.character_data(text);
-            rest = Self::after(markup, COMMENT)
-                .or_else(|| Self::after(markup, INSTRUCTION))
-                .unwrap_or_else(|| self.tag(markup));
-        }
-        self.character_data(rest);
+        self.text.push_str(&canonical[self.copied..]);
         &self.text
     }
 
-    /// What follows the comment or instruction that `markup` starts with.
-    fn after<'a>(markup: &'a str, (start, end): (&str, &str)) -> Option<&'a str> {
-        let (_, rest) = markup.strip_prefix(start)?.split_once(end)?;
-        Some(rest)
+    /// The length of the comment or instruction that `markup` starts with.
+    fn left_out(markup: &str) -> Option<usize> {
+        let end = match markup.as_bytes().get(1)? {
+            b'!' => COMMENT_END,
+            b'?' => INSTRUCTION_END,
+            _ => return None,
+        };
+        Some(markup.find(end)? + end.len())
     }
 
-    fn character_data(&mut self, text: &str) {
-        self.replacing(text, "&#xD;", "\r");
+    /// Put `spelled` in place of `length` bytes, and return where they end.
+    fn replace(&mut self, canonical: &str, at: usize, length: usize, spelled: &str) -> usize {
+        self.text.push_str(&canonical[self.copied..at]);
+        self.text.push_str(spelled);
+        self.copied = at + length;
+        self.copied
     }
 
-    /// Copy the tag that `markup` starts with, and return what follows it.
-    fn tag<'a>(&mut self, markup: &'a str) -> &'a str {
-        let mut rest = markup;
-        while let Some(at) = rest.find(['"', '>']) {
-            let (before, found) = rest.split_at(at);
-            self.text.push_str(before);
-            rest = &found[1..];
-            if found.starts_with('>') {
-                self.text.push('>');
-                return rest;
-            }
-            let (value, after) = rest.split_once('"').unwrap_or((rest, ""));
-            self.attribute_value(value);
-            rest = after;
+    fn reference(&mut self, canonical: &str, at: usize) -> usize {
+        if canonical[at..].starts_with(CARRIAGE_RETURN) {
+            self.replace(canonical, at, CARRIAGE_RETURN.len(), "\r")
+        } else {
+            at + 1
         }
-        self.text.push_str(rest);
-        ""
+    }
+
+    /// Spell the attributes of the tag at `start`, and return where it ends.
+    fn tag(&mut self, canonical: &str, start: usize) -> usize {
+        let bytes = canonical.as_bytes();
+        let mut from = start;
+        while let Some(skipped) = memchr2(b'"', b'>', &bytes[from..]) {
+            let at = from + skipped;
+            from = at + 1;
+            if bytes[at] == b'>' {
+                return from;
+            }
+            let end = memchr(b'"', &bytes[from..]).map_or(bytes.len(), |length| from + length);
+            let value = &canonical[from..end];
+            if memchr2(b'&', b'>', value.as_bytes()).is_some() {
+                self.replace(canonical, at, end + 1 - at, "");
+                self.attribute_value(value);
+            }
+            from = end + 1;
+        }
+        canonical.len()
     }
 
     fn attribute_value(&mut self, value: &str) {
@@ -86,14 +115,5 @@ impl XmlLiteralText {
         }
         self.text.push_str(rest);
         self.text.push(quote);
-    }
-
-    fn replacing(&mut self, text: &str, from: &str, to: &str) {
-        let mut parts = text.split(from);
-        self.text.push_str(parts.next().unwrap_or_default());
-        for part in parts {
-            self.text.push_str(to);
-            self.text.push_str(part);
-        }
     }
 }

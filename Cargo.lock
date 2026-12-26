@@ -1739,6 +1739,7 @@ version = "0.7.0"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
+ "memchr",
  "oxigraph",
  "oxrdf",
  "oxttl",
