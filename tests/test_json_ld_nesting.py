@@ -100,11 +100,13 @@ def test_the_depths_that_rdflib_reads_are_read(document):
     assert outcome(document)[0] == "parsed"
 
 
-def test_a_context_of_any_length_reads():
-    terms = 100_000
+@pytest.mark.parametrize(
+    ("terms", "expected"), [(131_072, ["parsed", "2"]), (131_073, ["ValueError", "0"])]
+)
+def test_a_context_has_at_most_131_072_terms(terms, expected):
     context = ",".join(f'"t{n}":"urn:t{n}"' for n in range(terms))
     document = f'{{"@context":{{{context}}},"t1":1,"t{terms - 1}":2}}'
-    assert outcome(document) == ["parsed", "2"]
+    assert outcome(document) == expected
 
 
 @pytest.mark.parametrize(("part", "expected"), [("v", "parsed"), ("v" * 100, "ValueError")])
@@ -118,3 +120,18 @@ def test_contexts_that_outgrow_the_document_raise_and_store_nothing(part, expect
     result, statements = outcome(document)
     assert result == expected
     assert (statements == "0") == (expected == "ValueError")
+
+
+def test_a_long_vocabulary_with_many_names_raises_and_stores_nothing():
+    vocabulary = "urn:" + "v" * 500_000
+    names = ",".join(f'"n{n}":1' for n in range(400))
+    document = f'{{"@context":{{"@vocab":"{vocabulary}"}},"@graph":[{{"urn:q":1}},{{{names}}}]}}'
+    assert outcome(document) == ["ValueError", "0"]
+
+
+def test_a_large_document_of_short_names_and_a_long_literal_read():
+    values = 200_000
+    base = "http://example.org/" + "b" * 400 + "/"
+    links = ",".join(f'{{"@id":"{n}"}}' for n in range(values))
+    document = f'{{"@context":{{"@base":"{base}"}},"urn:p":[{links}],"urn:q":"{"x" * 20_000_000}"}}'
+    assert outcome(document) == ["parsed", str(values + 1)]
