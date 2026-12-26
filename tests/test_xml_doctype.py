@@ -4,6 +4,9 @@ Older ontologies often declare their namespaces as entities, and some refer to
 an external DTD. Such a DTD is never fetched: nothing listens on this address.
 """
 
+import re
+from urllib.parse import urljoin
+
 import pytest
 import rdflib
 from rdflib_turbo import Graph
@@ -86,19 +89,50 @@ ELEMENTS = {
     "base": RDF.format('xmlns:e="http://e.org/ns#" xml:base="&e;"', CONTENTS["relative"]),
 }
 # RDFLib declares the namespaces that an element of a literal uses, we those in scope.
-IN_SCOPE = ' xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:e="http://e.org/ns#"'
+NAMESPACES = re.compile(r' xmlns:\w+="[^"]*"')
+BASE = "http://base.example/doc"
+USES = {"attribute", "text", "datatype", "literal", "literal attribute", "property attribute"}
+NOT_AN_IRI = "IRI reference"
+# What we refuse and RDFLib reads: the error, and the contents that raise it.
+REFUSED = {
+    # RDFLib only warns about an IRI with such characters.
+    "lt entity": (NOT_AN_IRI, {"attribute", "datatype", "namespace", "base"}),
+    "gt entity": (NOT_AN_IRI, {"attribute", "datatype", "namespace", "base"}),
+    "quote in entity": (NOT_AN_IRI, {"attribute", "datatype", "namespace", "base"}),
+    "entity newline": (NOT_AN_IRI, {"attribute", "datatype", "base"}),
+    "bracket in value": (NOT_AN_IRI, {"attribute", "datatype", "namespace", "base"}),
+    "bracket gt in value": (NOT_AN_IRI, {"attribute", "datatype", "namespace", "base"}),
+    "attlist default": ("literal datatype on resource property", {"attribute"}),
+    "markup entity": ("entity with markup", {"text", "literal"}),
+    "loop": ("recursive XML entity", {"plain", "predefined", "relative"}),
+    "unused loop": ("recursive XML entity", set(ELEMENTS)),
+    # RDFLib leaves out the text of an entity that it does not know.
+    "system": ("external DTD and parameter entities were not read", USES | {"base"}),
+    "public": ("external DTD and parameter entities were not read", USES | {"base"}),
+    "external entity used": ("nothing external is ever fetched", {"text", "literal"}),
+    "parameter entity used": (
+        "external DTD and parameter entities were not read",
+        USES | {"namespace", "base"},
+    ),
+}
+
+
+@pytest.fixture(autouse=True)
+def _text_as_written(monkeypatch):
+    # RDFLib otherwise parses the literal and writes its own form of it.
+    monkeypatch.setattr(rdflib, "NORMALIZE_LITERALS", False)
 
 
 def statements(graph, document):
-    """The statements, or None for a refused document."""
-    try:
-        graph.parse(data=document, format="xml", publicID="http://base.example/doc")
-    except Exception:
-        if isinstance(graph, Graph):
-            assert len(graph) == 0
-        return None
+    graph.parse(data=document, format="xml", publicID=BASE)
     return {
-        (subject, predicate, str(value).replace(IN_SCOPE, ""), getattr(value, "datatype", None))
+        (
+            subject,
+            predicate,
+            NAMESPACES.sub("", str(value)),
+            # RDFLib keeps a relative datatype as it is.
+            urljoin(BASE, getattr(value, "datatype", None) or ""),
+        )
         for subject, predicate, value in graph
     }
 
@@ -107,5 +141,15 @@ def statements(graph, document):
 @pytest.mark.parametrize("declaration", DECLARATIONS)
 def test_a_document_type_declaration_reads_as_in_rdflib(declaration, content):
     document = f"<!DOCTYPE rdf:RDF {DECLARATIONS[declaration]}>{ELEMENTS[content]}"
-    expected = statements(rdflib.Graph(), document)
-    assert statements(Graph(), document) == expected
+    reason, contents = REFUSED.get(declaration, ("", ()))
+    try:
+        expected = statements(rdflib.Graph(), document)
+    except Exception:
+        reason, contents = "", (content,)
+    if content not in contents:
+        assert statements(Graph(), document) == expected
+        return
+    graph = Graph()
+    with pytest.raises(ValueError, match=re.escape(reason)):
+        graph.parse(data=document, format="xml", publicID=BASE)
+    assert len(graph) == 0

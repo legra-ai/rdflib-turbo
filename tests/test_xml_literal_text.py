@@ -52,6 +52,12 @@ CONTENTS = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _text_as_written(monkeypatch):
+    # RDFLib otherwise parses the literal and writes its own form of it.
+    monkeypatch.setattr(rdflib, "NORMALIZE_LITERALS", False)
+
+
 def objects(graph, content):
     graph.parse(data=DOCUMENT.format(content), format="xml")
     return [(str(value), value.datatype) for value in graph.objects()]
