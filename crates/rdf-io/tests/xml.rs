@@ -100,15 +100,19 @@ fn a_written_string_datatype_is_kept_also_in_triple_terms() {
 }
 
 #[test]
-fn namespace_declarations_do_not_become_prefixes() {
-    let text = format!("{START}<rdf:Description rdf:about=\"urn:s\"/></rdf:RDF>");
-    let read = [
-        ours(RdfSyntax::RdfXml, &text, None, GraphName::DefaultGraph),
-        oxigraph::read(RdfSyntax::RdfXml, &text, None, GraphName::DefaultGraph),
-    ];
-    for result in read {
-        assert!(result.unwrap().1.is_empty());
-    }
+fn every_namespace_of_a_prefix_is_reported_in_document_order() {
+    let node = |namespace: &str| {
+        format!("<rdf:Description xmlns:again=\"{namespace}\" rdf:about=\"urn:s\"/>")
+    };
+    let (one, two) = (node("urn:1:"), node("urn:2:"));
+    let text = format!("{START}{one}{two}{one}</rdf:RDF>");
+    let (_, prefixes) = ours(RdfSyntax::RdfXml, &text, None, GraphName::DefaultGraph).unwrap();
+    let again: Vec<_> = prefixes
+        .iter()
+        .filter(|(prefix, _)| prefix == "again")
+        .map(|(_, namespace)| namespace.as_str())
+        .collect();
+    assert_eq!(again, ["urn:1:", "urn:2:"]);
 }
 
 #[test]
