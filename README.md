@@ -258,8 +258,15 @@ success. Parsing separate documents gives blank nodes separate scopes.
 Supported native format names: turtle, nt, nquads, trig, xml, n3, json-ld.
 A JSON-LD document nests at most 2,048 JSON levels deep, and a deeper one raises
 `ValueError`. A nested object or array is one level and a nested `@list` is two.
-The contexts in use at one time may take 16 MiB and another 32 bytes for each byte
-of the document; more raises `ValueError` too.
+The contexts in use at one time may define 131,072 terms. They, and the text that
+`@vocab`, prefixes and base IRIs add to names, may each take 16 MiB and another 32
+bytes for each byte of the document. More raises `ValueError` too.
+
+**Untrusted JSON-LD can take very long to read.** A property-scoped context is
+processed again for every different context around it, for example when each node has
+a `@context` of its own. With 131,000 terms, each time took 0.12 s, so a document of
+5 MB could take about two hours (calculated from that, not measured).
+
 N3 input has two gaps compared with RDFLib. A formula (`{ ... }`) is not kept as a
 `QuotedGraph`: a Dataset puts its statements in a named graph, and a Graph raises
 `ValueError` instead of losing them. Variables (`?x`) raise `ValueError` everywhere.
@@ -484,8 +491,24 @@ Intentional differences from RDFLib:
 | Lexical forms of parsed typed literals | Normalized by default: `"2020-04-22T17:56:44Z"^^xsd:dateTime` becomes `"2020-04-22T17:56:44+00:00"` | Kept as written in the document, including when read back, queried and serialized. Two spellings of one value are two RDF terms, so compare values (`literal.value`, SPARQL `=`) rather than terms when matching against graphs parsed by plain RDFLib |
 | `Graph.isomorphic(other)` | Heuristic: compares sizes and ground triples only, so it can return `True` for graphs that differ in blank-node structure | Exact, the same answer as `rdflib.compare.isomorphic` |
 | Canonical blank-node labels (`to_canonical_graph`, `graph_diff`) | `cb<hash>` from RGDA1 | RDFC-1.0 `c14n0`, `c14n1`, ...; equally deterministic, not equal to RDFLib's labels; `stats` holds only `triple_count` |
+| JSON-LD that expands far beyond its own size, such as a `@vocab` of 500 KB with 400 names | Reads it, with as much memory as that takes | Raises `ValueError` and leaves the graph unchanged |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
+| A relative path against a base without a path, as in `@base <urn:x> . <y> ...` | Refused in Turtle; RDF/XML keeps `y` | Raises `ValueError` in both |
+| An RDF/XML language tag that repeats a variant, as in `sl-rozaj-rozaj` | Read | Raises `ValueError`: the tag is not valid |
+| U+EFFFF in a Turtle or TriG name | Read | Raises `ValueError`, because RFC 3987 does not allow it in an IRI |
+
+Known bugs, all since the move to our own codecs. The first four give different
+statements without an error:
+
+| Input | RDFLib | rdflib-turbo now | Since |
+| --- | --- | --- | --- |
+| RDF/XML: an absolute IRI with dot segments, `http://e.org/a/../b` | Kept as written | Read as `http://e.org/b` | 0.2.37 |
+| Turtle, TriG and RDF/XML: `<>`, `<#p>` or `<?q>` against a base with dot segments | The base is kept as written, except its last segment for `<?q>` | The base loses its dot segments | 0.2.36, RDF/XML 0.2.37 |
+| RDF/XML: a character reference in an XML literal, `&#x41;` | `A` | `&#x41;` | 0.2.37 |
+| JSON-LD: an invalid `@base`, such as `http://e.org/{x}/` | Uses it | Drops statements with relative IRIs; 0.2.32 raised `ValueError` | 0.2.38 |
+| JSON-LD: a context term with a relative or invalid IRI | Reads the document | Raises `ValueError`, even if the term is not used | 0.2.38 |
+| JSON-LD: a string of several MB | Reads it | Reads it, but slowly: 4 MB took 2.3 s and the time grows with the square of the length | 0.2.38 |
 
 ## Transactional storage
 
