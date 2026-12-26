@@ -83,26 +83,18 @@ DOCUMENTS = {
         "literal": lambda size: JSON.format(f'"{"x" * size}"'),
         "escaped literal": lambda size: JSON.format('"' + "\\n" * (size // 2) + '"'),
         "iri": lambda size: JSON.format(f'{{"@id":"urn:{"x" * size}"}}'),
+        "unicode escapes": lambda size: JSON.format('"' + "\\u00e9" * (size // 6) + '"'),
+        "name": lambda size: f'{{"@id":"urn:s","urn:{"x" * size}":1}}',
+        "escaped name": lambda size: '{"@id":"urn:s","urn:' + "\\u00e9" * (size // 6) + '":1}',
+        "ignored string": lambda size: f'{{"@id":"urn:s","urn:p":1,"x":"{"x" * size}"}}',
+        "json literal": lambda size: JSON.format(f'{{"@type":"@json","@value":"{"x" * size}"}}'),
         "blank node label": lambda size: JSON.format(f'{{"@id":"_:{"x" * size}"}}'),
         "white space": lambda size: JSON.format(" " * size + "1"),
         "objects": lambda size: JSON.format(f"[{objects(size, ',', chr(34) + '{}' + chr(34))}]"),
         "list": lambda size: JSON.format(f'{{"@list":[{objects(size, ",", "{}")}]}}'),
     },
 }
-LONG_JSON_STRINGS = pytest.mark.xfail(
-    strict=True, reason="I: a long JSON string is read in quadratic time"
-)
-READING = [
-    pytest.param(
-        syntax,
-        token,
-        marks=LONG_JSON_STRINGS
-        if syntax == "json-ld" and token not in ("white space", "objects", "list")
-        else (),
-    )
-    for syntax, documents in DOCUMENTS.items()
-    for token in documents
-]
+READING = [(syntax, token) for syntax, documents in DOCUMENTS.items() for token in documents]
 # bounded: one graph for each kind of term.
 TERMS = {
     "literal": lambda size: [Literal("x" * size)],
