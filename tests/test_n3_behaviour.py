@@ -88,7 +88,9 @@ def test_a_formula_in_a_single_graph_raises_and_changes_nothing(receiver, source
 
 
 def test_a_formula_raises_through_the_import_alias():
-    script = (
+    # A source checkout has no site-packages .pth; run its exact line first.
+    pth = Path(__file__).resolve().parents[1] / "python/rdflib_turbo_alias.pth"
+    script = pth.read_text() + (
         "import sys, rdflib\n"
         "graph = rdflib.Graph()\n"
         "assert getattr(rdflib, '__turbo__', False)\n"
@@ -102,7 +104,7 @@ def test_a_formula_raises_through_the_import_alias():
         input=FORMULA,
         capture_output=True,
         text=True,
-        env=os.environ | {"RDFLIB_TURBO_ALIAS": "1"},
+        env=os.environ | {"RDFLIB_TURBO_ALIAS": "1", "TURBO_ALIAS": "1"},
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("0 N3 formulas ({ ... }) are not supported in a Graph yet")

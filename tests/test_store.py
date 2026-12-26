@@ -185,7 +185,9 @@ def test_transaction_accepts_calls_from_another_thread():
         lambda transaction: transaction.query("INVALID QUERY"),
         lambda transaction: transaction.parse(data=TRIPLE, format="invalid-format"),
         lambda transaction: transaction.serialize(format="invalid-format"),
-        lambda transaction: transaction._native.load_graph(TRIPLE, "invalid-format", None, ""),
+        lambda transaction: transaction._native.load_graph(
+            TRIPLE, "invalid-format", None, "", True
+        ),
         lambda transaction: transaction._native.change_graph("", False),
         lambda transaction: transaction.update(
             "INSERT DATA { <urn:a> <urn:b> <urn:c> }; LOAD <https://example.invalid/data>"
