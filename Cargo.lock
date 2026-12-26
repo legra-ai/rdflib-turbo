@@ -427,9 +427,9 @@ dependencies = [
 
 [[package]]
 name = "iri-namespace"
-version = "0.2.44"
+version = "0.2.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b69e95cac6542f0f81befd09ebe99c3146b3f14c6527d613e0d33eb02491a3a"
+checksum = "3f25763d7539b902374e9c63e0ac313ee87c32f84fb8ea3676bfe5c75f040a80"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -1212,9 +1212,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-xml-codec"
-version = "0.0.30"
+version = "0.0.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "008dbf9ccc173f220018531347022a2229d5f7d4402906db737a9d7f76a5d128"
+checksum = "2472c67e59a288ff22ffd4631ab69d7510728c203bab6608ca32da8f810962df"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",

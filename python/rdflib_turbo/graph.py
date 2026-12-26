@@ -426,8 +426,11 @@ class Graph(
                     )
                     if prefixes:
                         stage_namespaces(self)
+                    # RDFLib's RDF/XML parser keeps the prefix that a namespace has;
+                    # its other parsers take the one of the document.
+                    override = options.format not in {"xml", "rdfxml"}
                     for prefix, namespace in prefixes:
-                        self.bind(prefix, URIRef(namespace))
+                        self.bind(prefix, URIRef(namespace), override=override)
                 finally:
                     if input_source.auto_close:
                         input_source.close()
