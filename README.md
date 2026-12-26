@@ -504,14 +504,10 @@ last one counts, as in RDFLib. Those releases raised an error for a repeated
 `@id`, `@value`, `@language`, `@context` or `@graph`, and kept all values of a
 repeated property or `@type`.
 
-Known bugs, all since the move to our own codecs. The first three give different
-statements without an error:
+Known bug, since the move to our own codecs:
 
 | Input | RDFLib | rdflib-turbo now | Since |
 | --- | --- | --- | --- |
-| RDF/XML: an absolute IRI with dot segments, `http://e.org/a/../b` | Kept as written | Read as `http://e.org/b` | 0.2.37 |
-| Turtle, TriG and RDF/XML: `<>`, `<#p>` or `<?q>` against a base with dot segments | The base is kept as written, except its last segment for `<?q>` | The base loses its dot segments | 0.2.36, RDF/XML 0.2.37 |
-| RDF/XML: a character reference in an XML literal, `&#x41;` | `A` | `&#x41;` | 0.2.37 |
 | JSON-LD: a context term with a relative or invalid IRI | Reads the document | Raises `ValueError`, even if the term is not used | 0.2.38 |
 
 ## Transactional storage
