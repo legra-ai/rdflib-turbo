@@ -147,6 +147,9 @@ def test_reading_takes_linear_time(syntax, token):
 class SmallReads(io.RawIOBase):
     """A source that gives a few bytes at a time, like a network connection."""
 
+    # RDFLib asks every file object for it.
+    name = "document"
+
     def __init__(self, document):
         self.rest = io.BytesIO(document)
 
