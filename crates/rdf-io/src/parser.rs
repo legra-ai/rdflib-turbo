@@ -3,9 +3,8 @@
 use iri_rfc3987::Iri;
 use oxrdf::{GraphName, QuadRef};
 
-use crate::codec::{LineDocument, Statements, TurtleDocument, XmlDocument};
+use crate::codec::{JsonLdDocument, LineDocument, Statements, TurtleDocument, XmlDocument};
 use crate::n3::N3Document;
-use crate::oxigraph_io::OxigraphDocument;
 use crate::{ParseError, RdfSyntax};
 
 /// The prefixes that a document declares, with their namespaces.
@@ -90,7 +89,9 @@ impl<'a> DocumentParser<'a> {
                 TurtleDocument::new(&self, text)?.read(Statements::new(&self, sink))
             }
             RdfSyntax::RdfXml => XmlDocument::new(&self, text)?.read(Statements::new(&self, sink)),
-            RdfSyntax::JsonLd => OxigraphDocument::new(&self, text)?.read(sink),
+            RdfSyntax::JsonLd => {
+                JsonLdDocument::new(&self, text)?.read(Statements::new(&self, sink))
+            }
         }
     }
 }

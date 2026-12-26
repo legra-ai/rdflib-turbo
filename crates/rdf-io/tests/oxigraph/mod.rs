@@ -61,7 +61,7 @@ fn sorted(mut prefixes: Vec<(String, String)>) -> Vec<(String, String)> {
 /// The vendored W3C files with one of `extensions`.
 #[allow(dead_code)]
 pub fn w3c_files(extensions: &[&str]) -> Vec<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/w3c-rdf-tests/rdf");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/w3c-rdf-tests");
     let mut pending = vec![root];
     let mut files = Vec::new();
     while let Some(directory) = pending.pop() {

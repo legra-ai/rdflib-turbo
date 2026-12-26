@@ -3,7 +3,6 @@
 mod codec;
 mod error;
 mod n3;
-mod oxigraph_io;
 mod parser;
 mod syntax;
 mod writer;
