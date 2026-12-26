@@ -21,13 +21,10 @@ use crate::{DocumentParser, ParseError, WriteError};
 /// 900 levels, lists of 400 (two levels each) and `@json` values of 2,000.
 const NESTING_LIMIT: NonZeroUsize = NonZeroUsize::new(2_048).unwrap();
 
-/// The memory that contexts may take for each byte of the document. A term takes
-/// some 256 bytes and at least ten in the text, so contexts of any length fit.
-/// Text that nested contexts make longer at every level does not.
-const CONTEXT_BYTES_PER_BYTE: usize = 32;
-
-/// The memory that contexts may take in any document.
-const CONTEXT_BYTES: NonZeroUsize = NonZeroUsize::new(16 << 20).unwrap();
+/// How many terms the contexts in use at one time may define. Vocabularies with
+/// 100,000 terms fit. A property-scoped context is processed again at each use,
+/// so this also limits the work of one use.
+const CONTEXT_TERMS_LIMIT: NonZeroUsize = NonZeroUsize::new(131_072).unwrap();
 
 /// The allocations of the last reader, for the next small document.
 /// bounded: one reader's buffers, its memory budget and what it keeps of its
@@ -52,13 +49,11 @@ impl<'a> JsonLdDocument<'a> {
         // RDFLib takes a term with an expanded definition as a prefix, too.
         options.expanded_term_prefixes = true;
         options.rdf_direction = Some(RdfDirection::DirLangString);
-        let context_bytes = text.len().saturating_mul(CONTEXT_BYTES_PER_BYTE);
         options.limits = ReadLimits::default()
             .with_max_depth(NESTING_LIMIT)
             .with_max_value_bytes(LENGTH_LIMIT)
             .with_max_item_bytes(LENGTH_LIMIT)
-            .with_max_context_terms(LENGTH_LIMIT)
-            .with_max_context_bytes(CONTEXT_BYTES.saturating_add(context_bytes));
+            .with_max_context_terms(CONTEXT_TERMS_LIMIT);
         let buffers = BUFFERS.lock().ok().and_then(|mut kept| kept.take());
         JsonLdReader::with_buffers(text.as_bytes(), options, buffers.unwrap_or_default())
             .map(|reader| Self { reader })

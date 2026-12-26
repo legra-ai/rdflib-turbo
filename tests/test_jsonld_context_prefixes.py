@@ -12,6 +12,8 @@ CONTEXTS = {
     "expanded definition": ({"x": {"@id": "urn:x#"}}, "x:p"),
     "typed definition": ({"x": {"@id": "urn:x#", "@type": "@id"}}, "x:p"),
     "name that ends in a delimiter": ({"x#": "urn:x#"}, "x#:p"),
+    "name outside ASCII": ({"é": "urn:é#"}, "é:p"),
+    "name in another script": ({"日本": "urn:j#"}, "日本:p"),
     "vocabulary beside its prefix": ({"x": "urn:x#", "@vocab": "x:v/"}, "p"),
 }
 
