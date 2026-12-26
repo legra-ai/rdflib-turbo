@@ -18,6 +18,7 @@ pub struct DocumentParser<'a> {
     pub(crate) base: Option<&'a str>,
     pub(crate) default_graph: GraphName,
     pub(crate) named_graphs: bool,
+    pub(crate) formulas: bool,
     pub(crate) rename_blank_nodes: bool,
 }
 
@@ -29,6 +30,7 @@ impl<'a> DocumentParser<'a> {
             base: None,
             default_graph: GraphName::DefaultGraph,
             named_graphs: true,
+            formulas: true,
             rename_blank_nodes: false,
         }
     }
@@ -49,6 +51,13 @@ impl<'a> DocumentParser<'a> {
     /// Refuse statements in a named graph.
     pub const fn without_named_graphs(mut self) -> Self {
         self.named_graphs = false;
+        self
+    }
+
+    /// Refuse an N3 formula that has statements. The caller keeps one graph and
+    /// has no place for them. Other syntaxes have no formulas and ignore it.
+    pub const fn without_formulas(mut self) -> Self {
+        self.formulas = false;
         self
     }
 

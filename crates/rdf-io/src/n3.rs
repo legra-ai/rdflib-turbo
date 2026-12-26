@@ -30,7 +30,7 @@ impl<'a> N3Document<'a> {
             statements: n3.for_slice(text),
             terms: RdfTerms {
                 default_graph: parser.default_graph.clone(),
-                named_graphs: parser.named_graphs,
+                formulas: parser.formulas && parser.named_graphs,
                 renamed: parser.rename_blank_nodes.then(HashMap::new),
             },
         })
@@ -55,7 +55,8 @@ impl<'a> N3Document<'a> {
 /// N3 terms as RDF terms. N3 allows more than RDF does.
 struct RdfTerms {
     default_graph: GraphName,
-    named_graphs: bool,
+    /// Whether the caller has a place for the statements of a formula.
+    formulas: bool,
     /// The new identity of each blank node, if they are renamed.
     /// bounded: the blank nodes of the document in memory.
     renamed: Option<HashMap<BlankNode, BlankNode>>,
@@ -83,7 +84,7 @@ impl RdfTerms {
             // A formula is a graph that the parser names with a blank node.
             graph_name: match quad.graph_name {
                 GraphName::DefaultGraph => self.default_graph.clone(),
-                _ if !self.named_graphs => return Err(ParseError::named_graph()),
+                _ if !self.formulas => return Err(ParseError::formula()),
                 GraphName::NamedNode(node) => node.into(),
                 GraphName::BlankNode(node) => self.blank(node).into(),
             },

@@ -108,10 +108,6 @@ fn a_bad_base_iri_and_a_named_graph_are_told_apart() {
     for (syntax, text) in [
         (RdfSyntax::NQuads, "<urn:s> <urn:p> <urn:o> <urn:g> ."),
         (RdfSyntax::TriG, "<urn:g> { <urn:s> <urn:p> <urn:o> }"),
-        (
-            RdfSyntax::N3,
-            "{ <urn:s> <urn:p> <urn:o> } <urn:p> <urn:o> .",
-        ),
     ] {
         let parsed = DocumentParser::new(syntax)
             .without_named_graphs()
@@ -144,5 +140,27 @@ fn graph_syntaxes_refuse_statements_of_a_named_graph() {
         let mut writer = DocumentWriter::new(syntax);
         writer.write(&quad).unwrap();
         assert!(writer.finish().unwrap().contains("urn:g"));
+    }
+}
+
+#[test]
+fn a_formula_with_statements_needs_a_place_for_them() {
+    let read = |parser: DocumentParser<'_>, text: &str| {
+        let mut graphs = Vec::new();
+        parser
+            .parse(text, |quad| {
+                graphs.push(quad.graph_name.into_owned());
+                Ok::<_, ParseError>(())
+            })
+            .map(|_| graphs)
+    };
+    let formula = "<urn:s> <urn:p> { <urn:a> <urn:b> <urn:c> } .";
+    let empty = "<urn:s> <urn:p> {} .";
+    let parser = || DocumentParser::new(RdfSyntax::N3);
+    assert_eq!(read(parser(), formula).unwrap().len(), 2);
+    for single in [parser().without_formulas(), parser().without_named_graphs()] {
+        let error = read(single.clone(), formula).unwrap_err();
+        assert!(matches!(&error, ParseError::Syntax(text) if text.contains("formulas")));
+        assert_eq!(read(single, empty).unwrap(), [GraphName::DefaultGraph]);
     }
 }

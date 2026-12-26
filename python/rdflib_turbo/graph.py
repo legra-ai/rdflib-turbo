@@ -421,6 +421,7 @@ class Graph(
                             options.format,
                             options.base,
                             "" if isinstance(self, StoreDataset) else self.store._graph(self),
+                            not isinstance(self, StoreDataset),
                         )
                     )
                     for prefix, namespace in prefixes:
