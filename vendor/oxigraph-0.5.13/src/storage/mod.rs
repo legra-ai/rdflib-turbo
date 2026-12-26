@@ -33,8 +33,13 @@ use crate::storage::rocksdb::{
 use oxrdf::Quad;
 #[cfg(all(not(target_family = "wasm"), feature = "rocksdb"))]
 use std::path::Path;
-#[cfg(not(target_family = "wasm"))]
-use std::{io, thread};
+#[cfg(all(
+    not(target_family = "wasm"),
+    any(feature = "document-io", feature = "rocksdb")
+))]
+use std::io;
+#[cfg(all(not(target_family = "wasm"), feature = "document-io"))]
+use std::thread;
 
 // TURBO-PATCH: interned RDF 1.2 triple terms use the binary term encoding as
 // their dictionary key, so the encoder is also built for memory-only stores.
