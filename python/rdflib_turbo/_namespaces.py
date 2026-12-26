@@ -56,15 +56,13 @@ class NamespaceBindings:
         finally:
             self._guard.release()
 
-    def seed(self, bindings):
-        """Fill an empty index with bindings of distinct prefixes and namespaces."""
+    def seed(self, initial):
+        """Take the bindings of `initial` into an empty index."""
         self._acquire()
         try:
             self.revision += 1
-            for prefix, namespace in bindings:
-                namespace = URIRef(namespace)
-                self._namespaces[prefix] = namespace
-                self._prefixes[namespace] = prefix
+            self._namespaces.update(initial._namespaces)
+            self._prefixes.update(initial._prefixes)
         finally:
             self._guard.release()
 
@@ -122,7 +120,7 @@ def _initial_bindings(names):
     """The bindings that RDFLib's manager gives an empty store for a named set."""
     # bounded: one entry for each of RDFLib's few namespace sets, each some 30 prefixes.
     graph = RDFLibGraph(bind_namespaces=names)
-    return tuple((prefix, str(namespace)) for prefix, namespace in graph.namespaces())
+    return NamespaceBindings(graph.namespaces())
 
 
 def stage_namespaces(graph):
