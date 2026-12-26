@@ -507,10 +507,11 @@ last one counts, as in RDFLib. Those releases raised an error for a repeated
 `@id`, `@value`, `@language`, `@context` or `@graph`, and kept all values of a
 repeated property or `@type`.
 
-Known bug, since the move to our own codecs:
+Known bugs, all since the move to our own codecs:
 
 | Input | RDFLib | rdflib-turbo now | Since |
 | --- | --- | --- | --- |
+| N-Triples and N-Quads: one line of more than about 50 MB, or 2 MB on Windows | Reads it | Reads it, but slowly: 256 MB took 4.9 s, and 0.25 s in 0.2.32. The time grows with the square of the length | 0.2.34 |
 | JSON-LD: a context term with a relative or invalid IRI | Reads the document | Raises `ValueError`, even if the term is not used | 0.2.38 |
 
 ## Transactional storage
