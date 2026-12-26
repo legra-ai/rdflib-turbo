@@ -73,7 +73,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "shlex",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -230,9 +230,9 @@ dependencies = [
 
 [[package]]
 name = "datalog-structural-model"
-version = "3.2.51"
+version = "3.2.52"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0063dc9baa7b2052c5288d28776d75e71d9335fc69a62ac24049145bc4e101b1"
+checksum = "b8f8aee1de88ebf950ceb0d792c3442f9ca59fc1a02c1f3012a9763c3840c096"
 dependencies = [
  "blake3",
  "rhusky",
@@ -411,9 +411,9 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.41"
+version = "0.1.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cfbb0b869a3b3b6d9dee76bad77e677b7f39d9f50caa9edabe6e6005946733e3"
+checksum = "5e72092f7a4b022a780e966a945aead6fa91b8058ae25e0da91b80e78f19dacb"
 dependencies = [
  "datalog-structural-model",
  "iri-rfc3987",
@@ -1155,9 +1155,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-reasoning"
-version = "2.23.25"
+version = "2.23.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25e5f49bd3701d251a5c0c970ec84ad9a86fbb2cf2c0a8be6db833d02eae66b2"
+checksum = "4dae6269cf54ef2aebd088da0f10ea01f15483f953002573a1f419a45aa74f1c"
 dependencies = [
  "datalog-structural-model",
  "iri-rfc3987",
@@ -1444,9 +1444,9 @@ dependencies = [
 
 [[package]]
 name = "shacl-structural-model"
-version = "6.5.28"
+version = "6.5.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e6d3f09dcf564aa61331af6aa81ede2e924e2b092a6ee8030485983bc92129a"
+checksum = "0b55cd523c8063735e3a26b4f1b5574a40900d9e64abd4972b22bd30be3f7a6f"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -1625,7 +1625,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -1633,18 +1633,18 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1787,9 +1787,9 @@ dependencies = [
 
 [[package]]
 name = "uuid"
-version = "1.29.3"
+version = "1.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
+checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
 dependencies = [
  "getrandom 0.4.4",
  "js-sys",
