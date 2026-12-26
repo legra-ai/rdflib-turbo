@@ -494,6 +494,21 @@ Intentional differences from RDFLib:
 | JSON-LD that expands far beyond its own size, such as a `@vocab` of 500 KB with 400 names | Reads it, with as much memory as that takes | Raises `ValueError` and leaves the graph unchanged |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
+| A relative path against a base without a path, as in `@base <urn:x> . <y> ...` | Refused in Turtle; RDF/XML keeps `y` | Raises `ValueError` in both |
+| An RDF/XML language tag that repeats a variant, as in `sl-rozaj-rozaj` | Read | Raises `ValueError`: the tag is not valid |
+| U+EFFFF in a Turtle or TriG name | Read | Raises `ValueError`, because RFC 3987 does not allow it in an IRI |
+
+Known bugs, all since the move to our own codecs. The first four give different
+statements without an error:
+
+| Input | RDFLib | rdflib-turbo now | Since |
+| --- | --- | --- | --- |
+| RDF/XML: an absolute IRI with dot segments, `http://e.org/a/../b` | Kept as written | Read as `http://e.org/b` | 0.2.37 |
+| Turtle, TriG and RDF/XML: `<>`, `<#p>` or `<?q>` against a base with dot segments | The base is kept as written, except its last segment for `<?q>` | The base loses its dot segments | 0.2.36, RDF/XML 0.2.37 |
+| RDF/XML: a character reference in an XML literal, `&#x41;` | `A` | `&#x41;` | 0.2.37 |
+| JSON-LD: an invalid `@base`, such as `http://e.org/{x}/` | Uses it | Drops statements with relative IRIs; 0.2.32 raised `ValueError` | 0.2.38 |
+| JSON-LD: a context term with a relative or invalid IRI | Reads the document | Raises `ValueError`, even if the term is not used | 0.2.38 |
+| JSON-LD: a string of several MB | Reads it | Reads it, but slowly: 4 MB took 2.3 s and the time grows with the square of the length | 0.2.38 |
 
 ## Transactional storage
 

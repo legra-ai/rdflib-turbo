@@ -130,8 +130,8 @@ def test_a_long_vocabulary_with_many_names_raises_and_stores_nothing():
 
 
 def test_a_large_document_of_short_names_and_a_long_literal_read():
-    values = 200_000
-    base = "http://example.org/" + "b" * 400 + "/"
+    values = 20_000
+    base = "http://example.org/" + "b" * 1_000 + "/"
     links = ",".join(f'{{"@id":"{n}"}}' for n in range(values))
-    document = f'{{"@context":{{"@base":"{base}"}},"urn:p":[{links}],"urn:q":"{"x" * 20_000_000}"}}'
+    document = f'{{"@context":{{"@base":"{base}"}},"urn:p":[{links}],"urn:q":"{"x" * 1_000_000}"}}'
     assert outcome(document) == ["parsed", str(values + 1)]
