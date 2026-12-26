@@ -49,7 +49,7 @@ pub fn ours(syntax: RdfSyntax, text: &str, base: Option<&str>, graph: GraphName)
             Ok::<_, ParseError>(())
         })
         .map_err(|error| error.to_string())?;
-    Ok((quads, sorted(prefixes)))
+    Ok((quads, sorted(prefixes.prefixes)))
 }
 
 /// Oxigraph lists prefixes in no fixed order.

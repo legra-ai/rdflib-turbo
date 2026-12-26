@@ -269,6 +269,11 @@ node fit. What does not fit is a large property-scoped or type-scoped context th
 processed again for thousands of nodes, because each node has a `@context` of its own.
 Up to the limit, such a document can take about one second, and two more for each MB.
 
+**A term whose IRI is not valid is ignored**, as in `{"@context": {"t": "x"}}` without a
+`@vocab`. The rest of the document is read, without the statements that need the term.
+The logger `rdflib_turbo` gets a warning with the position of up to five such terms, and
+the number of others.
+
 N3 input has two gaps compared with RDFLib. A formula (`{ ... }`) is not kept as a
 `QuotedGraph`: a Dataset puts its statements in a named graph, and a Graph raises
 `ValueError` instead of losing them. Variables (`?x`) raise `ValueError` everywhere.
@@ -515,7 +520,6 @@ Known bugs and differences since the move to our own codecs:
 | Input | RDFLib | rdflib-turbo now | Since |
 | --- | --- | --- | --- |
 | JSON-LD, see the example: a type-scoped context, and on such a node a term that has a `@context` of its own, even an empty one | Terms and `@language` of the type-scoped context apply in the value of that term | **They do not, without an error.** Statements get another property, lose their language tag or are dropped, unless the type-scoped context has `"@propagate": true` | 0.2.38 |
-| JSON-LD: a context term with a relative or invalid IRI | Reads the document | Raises `ValueError`, even if the term is not used | 0.2.38 |
 | JSON-LD: a term of a type-scoped context used inside `@reverse` | Reads the statement | **Drops the statement without an error**, unless the context has `"@propagate": true` | 0.2.38 |
 | JSON-LD: a type-scoped context and a term with `"@container": "@index"` | The type-scoped context does not apply in the values | **It applies, without an error**, so statements can get another property | 0.2.38 |
 

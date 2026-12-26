@@ -10,6 +10,25 @@ use crate::{ParseError, RdfSyntax};
 /// The prefixes that a document declares, with their namespaces.
 pub(crate) type Prefixes = Vec<(String, String)>;
 
+/// What a document says besides its statements.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Declarations {
+    /// The prefixes that it declares, with their namespaces.
+    pub prefixes: Vec<(String, String)>,
+    /// What was ignored in it, for the caller's log: a few messages.
+    pub warnings: Vec<String>,
+}
+
+impl From<Prefixes> for Declarations {
+    fn from(prefixes: Prefixes) -> Self {
+        Self {
+            prefixes,
+            warnings: Vec::new(),
+        }
+    }
+}
+
 /// Reads one document in memory, a statement at a time.
 #[derive(Debug, Clone)]
 #[must_use]
@@ -78,7 +97,7 @@ impl<'a> DocumentParser<'a> {
     }
 
     /// Hand each statement of `text` to `sink`, in document order, and return
-    /// the prefixes that the document declares.
+    /// what else the document declares.
     ///
     /// # Errors
     ///
@@ -88,8 +107,8 @@ impl<'a> DocumentParser<'a> {
         self,
         text: &str,
         sink: impl FnMut(QuadRef<'_>) -> Result<(), E>,
-    ) -> Result<Prefixes, E> {
-        match self.syntax {
+    ) -> Result<Declarations, E> {
+        let prefixes = match self.syntax {
             RdfSyntax::N3 => N3Document::new(&self, text)?.read(sink),
             RdfSyntax::NTriples | RdfSyntax::NQuads => {
                 LineDocument::new(self.syntax, text).read(Statements::new(&self, sink))
@@ -99,8 +118,9 @@ impl<'a> DocumentParser<'a> {
             }
             RdfSyntax::RdfXml => XmlDocument::new(&self, text)?.read(Statements::new(&self, sink)),
             RdfSyntax::JsonLd => {
-                JsonLdDocument::new(&self, text)?.read(Statements::new(&self, sink))
+                return JsonLdDocument::new(&self, text)?.read(Statements::new(&self, sink));
             }
-        }
+        }?;
+        Ok(prefixes.into())
     }
 }

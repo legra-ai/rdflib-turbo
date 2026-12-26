@@ -78,7 +78,7 @@ impl NativeDataset {
         rdf_format: &str,
         base: Option<&str>,
         preserve_blank_nodes: bool,
-    ) -> PyResult<()> {
+    ) -> PyResult<Vec<String>> {
         let rdf_format = format(rdf_format)?;
         py.detach(|| {
             let mut parser = DocumentParser::new(rdf_format).with_base_iri(base);
@@ -91,7 +91,7 @@ impl NativeDataset {
                 .map_err(|_| PyRuntimeError::new_err("Dataset lock poisoned"))?;
             let revision = state.next_revision().map_err(error)?;
             let mut transaction = state.data.transaction();
-            let prefixes = parser
+            let found = parser
                 .parse(source, |quad| {
                     Nesting::check_quad(quad)?;
                     transaction.insert(quad);
@@ -99,9 +99,9 @@ impl NativeDataset {
                 })
                 .map_err(error)?;
             transaction.commit();
-            state.bind(prefixes);
+            state.bind(found.prefixes);
             state.revision = revision;
-            Ok(())
+            Ok(found.warnings)
         })
     }
 

@@ -166,7 +166,7 @@ impl NativeTransaction {
         source: String,
         rdf_format: &str,
         base: Option<String>,
-    ) -> PyResult<()> {
+    ) -> PyResult<Vec<String>> {
         let format = match format(rdf_format) {
             Ok(format) => format,
             Err(cause) => {
@@ -181,7 +181,7 @@ impl NativeTransaction {
                     format,
                     base,
                 })
-                .map(|_| ())
+                .map(Reply::into_warnings)
         })
         .map_err(error)
     }

@@ -17,7 +17,7 @@ oxttl = { version = "0.2.5", features = ["rdf-12"] }
 borrow-or-share = "0.2.4"
 iri-rfc3987 = "0.3.22"
 memchr = "2.8.4"
-rdf-jsonld-codec = "0.0.37"
+rdf-jsonld-codec = "0.0.39"
 rdf-line-codec = "0.0.35"
 rdf-structural-model = "0.7.40"
 rdf-turtle-codec = "0.0.49"

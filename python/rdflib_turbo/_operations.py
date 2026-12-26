@@ -10,6 +10,7 @@ from rdflib.graph import Graph
 from rdflib.query import Result
 
 from ._conformance import _UNSET, _require
+from ._ignored import log_ignored
 from ._literal import restore
 from ._native import NativeDataset
 from ._rdf12 import DirectionalLiteral, TripleTerm
@@ -87,7 +88,7 @@ class GraphOperations:
             data = data.decode("utf-8")
         if not isinstance(data, str):
             raise TypeError("RDF data must be str or UTF-8 bytes")
-        self._native.load(data, format, publicID)
+        log_ignored(self._native.load(data, format, publicID))
         return self
 
     def serialize(self, *, format: str = "nquads") -> str:

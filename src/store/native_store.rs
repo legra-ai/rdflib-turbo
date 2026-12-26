@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use oxigraph::model::GraphNameRef;
 use oxigraph::store::Store;
 
-use super::operations::{Operation, runtime};
+use super::operations::{Operation, Reply, runtime};
 use super::session::{Control, Session, lock};
 use super::typed::{self, TermTuple};
 use super::typed_view::{Position, PreparedTerm};
@@ -23,6 +23,10 @@ impl NativeStore {
 
     pub(super) fn snapshot(&self) -> crate::Result<Store> {
         lock(&self.control)?.read()
+    }
+
+    pub(super) fn load_document(&self, operation: Operation) -> crate::Result<Vec<String>> {
+        Session::execute_inline(self.control.clone(), operation).map(Reply::into_warnings)
     }
 
     pub(super) fn mutate(&self, operation: Operation) -> crate::Result<()> {

@@ -118,10 +118,10 @@ fn parse_rdf(
     base: Option<&str>,
 ) -> PyResult<(String, Vec<(String, String)>)> {
     let format = InputFormat::named(rdf_format)?;
-    py.detach(|| {
+    let (output, found) = py.detach(|| {
         let value_error = |error: &dyn std::fmt::Display| PyValueError::new_err(error.to_string());
         let mut writer = DocumentWriter::new(RdfSyntax::NQuads);
-        let prefixes = DocumentParser::new(format.rdf)
+        let found = DocumentParser::new(format.rdf)
             .with_base_iri(base)
             .parse(source, |quad| {
                 if format.store_strings {
@@ -133,8 +133,20 @@ fn parse_rdf(
             })
             .map_err(|error: DocumentError| value_error(&error))?;
         let output = writer.finish().map_err(|error| value_error(&error))?;
-        Ok((output, prefixes))
-    })
+        Ok::<_, PyErr>((output, found))
+    })?;
+    log_ignored(py, found.warnings);
+    Ok((output, found.prefixes))
+}
+
+/// Warn in Python's log of what the document had that was ignored. It has been
+/// read, so an error of the log is no error of the document.
+fn log_ignored(py: Python<'_>, warnings: Vec<String>) {
+    if !warnings.is_empty() {
+        let _logged = py
+            .import("rdflib_turbo._ignored")
+            .and_then(|log| log.call_method1("log_ignored", (warnings,)));
+    }
 }
 
 #[pyfunction]

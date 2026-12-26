@@ -6,16 +6,15 @@ use std::sync::Mutex;
 use iri_rfc3987::Iri;
 use oxrdf::QuadRef;
 use rdf_jsonld_codec::{
-    DecodeError, IntegerForm, JsonLdReader, JsonLdWriter, LossKind, NoDocumentLoader, QuadView,
-    RdfDirection, ReadLimits, ReadOptions, ReaderBuffers, WriteOptions,
+    DecodeError, IntegerForm, JsonLdReader, JsonLdWriter, LossKind, LostData, NoDocumentLoader,
+    QuadView, RdfDirection, ReadLimits, ReadOptions, ReaderBuffers, WriteOptions,
 };
 
 use super::ready::ready;
 use super::statements::Statements;
 use super::views::jsonld as views;
 use super::{LENGTH_LIMIT, SCOPE};
-use crate::parser::Prefixes;
-use crate::{DocumentParser, ParseError, WriteError};
+use crate::{Declarations, DocumentParser, ParseError, WriteError};
 
 /// How many JSON objects and arrays may be open at once. RDFLib reads arrays of
 /// 900 levels, lists of 400 (two levels each) and `@json` values of 2,000.
@@ -34,6 +33,41 @@ fn scope() -> Iri<String> {
 /// caller hands documents that need one to RDFLib.
 pub(crate) struct JsonLdDocument<'a> {
     reader: JsonLdReader<&'a [u8], NoDocumentLoader>,
+    ignored: IgnoredTerms,
+}
+
+/// The terms of the document's contexts that have no valid IRI.
+#[derive(Default)]
+struct IgnoredTerms {
+    // bounded: `IgnoredTerms::SHOWN` messages.
+    warnings: Vec<String>,
+    more: u64,
+}
+
+impl IgnoredTerms {
+    /// How many terms of one document are named.
+    const SHOWN: usize = 5;
+
+    fn add(&mut self, term: &LostData) {
+        if self.warnings.len() == Self::SHOWN {
+            self.more += 1;
+            return;
+        }
+        let place = term.position().map(|place| format!(" at {place}"));
+        self.warnings.push(format!(
+            "JSON-LD term {:?}{} is ignored: its definition has no valid IRI",
+            term.text(),
+            place.unwrap_or_default(),
+        ));
+    }
+
+    fn into_warnings(mut self) -> Vec<String> {
+        if self.more > 0 {
+            let more = format!("{} more JSON-LD terms are ignored", self.more);
+            self.warnings.push(more);
+        }
+        self.warnings
+    }
 }
 
 impl<'a> JsonLdDocument<'a> {
@@ -43,6 +77,9 @@ impl<'a> JsonLdDocument<'a> {
         options.integers = IntegerForm::Digits;
         // RDFLib takes a term with an expanded definition as a prefix, too.
         options.expanded_term_prefixes = true;
+        // RDFLib reads the rest of a document that has a bad term.
+        options.ignore_invalid_terms = true;
+        options.type_context_in_reverse = true;
         options.rdf_direction = Some(RdfDirection::DirLangString);
         options.limits = ReadLimits::default()
             .with_max_depth(NESTING_LIMIT)
@@ -50,25 +87,32 @@ impl<'a> JsonLdDocument<'a> {
             .with_max_item_bytes(LENGTH_LIMIT);
         let buffers = BUFFERS.lock().ok().and_then(|mut kept| kept.take());
         JsonLdReader::with_buffers(text.as_bytes(), options, buffers.unwrap_or_default())
-            .map(|reader| Self { reader })
+            .map(|reader| Self {
+                reader,
+                ignored: IgnoredTerms::default(),
+            })
             .map_err(|error| ParseError::Syntax(error.to_string()))
     }
 
     pub(crate) fn read<E: From<ParseError>>(
         mut self,
         statements: Statements<'_, impl FnMut(QuadRef<'_>) -> Result<(), E>>,
-    ) -> Result<Prefixes, E> {
+    ) -> Result<Declarations, E> {
         let read = ready(self.statements(statements));
-        let prefixes = read.map(|()| {
-            self.reader
-                .prefixes()
-                .map(|(prefix, namespace)| (prefix.to_owned(), namespace.to_owned()))
-                .collect()
+        let declarations = read.map(|()| {
+            let mut declarations = Declarations::from(
+                self.reader
+                    .prefixes()
+                    .map(|(prefix, namespace)| (prefix.to_owned(), namespace.to_owned()))
+                    .collect::<Vec<_>>(),
+            );
+            declarations.warnings = self.ignored.into_warnings();
+            declarations
         });
         if let Ok(mut kept) = BUFFERS.lock() {
             *kept = Some(self.reader.into_buffers());
         }
-        prefixes
+        declarations
     }
 
     async fn statements<E: From<ParseError>>(
@@ -84,22 +128,27 @@ impl<'a> JsonLdDocument<'a> {
                         lent.document_label(node)
                     })?;
                 }
-                Ok(None) => return Ok(self.refuse_invalid_base()?),
+                Ok(None) => return Ok(self.look_at_losses()?),
                 Err(error) => break error,
             }
-            self.refuse_invalid_base()?;
+            self.look_at_losses()?;
         };
         Err(ParseError::at(failure, self.reader.error_position()).into())
     }
 
     /// Refuse the document if a `@base` in it is no IRI: every relative IRI
-    /// under it would be left out, and the statements with it. The codec tells
-    /// what else JSON-LD leaves out, which RDFLib leaves out as well.
-    fn refuse_invalid_base(&mut self) -> Result<(), ParseError> {
+    /// under it would be left out, and the statements with it. Remember the
+    /// terms that are ignored. The codec tells what else JSON-LD leaves out,
+    /// which RDFLib leaves out as well.
+    fn look_at_losses(&mut self) -> Result<(), ParseError> {
         while let Some(lost) = self.reader.next_loss() {
-            if lost.kind() == LossKind::InvalidBase {
-                let reason = format!("invalid @base {:?}", lost.text());
-                return Err(ParseError::at(reason, lost.position()));
+            match lost.kind() {
+                LossKind::InvalidBase => {
+                    let reason = format!("invalid @base {:?}", lost.text());
+                    return Err(ParseError::at(reason, lost.position()));
+                }
+                LossKind::InvalidTerm => self.ignored.add(&lost),
+                _ => {}
             }
         }
         Ok(())

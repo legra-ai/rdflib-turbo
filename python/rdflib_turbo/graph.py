@@ -19,6 +19,7 @@ from rdflib.util import from_n3, guess_format
 
 from ._canonical import GraphCanonicalization
 from ._conformance import _UNSET, _options, _require
+from ._ignored import log_ignored
 from ._inference import GraphInference, _change_rows
 from ._namespaces import NamespaceBindings, stage_namespaces
 from ._native import NativeStore
@@ -415,7 +416,7 @@ class Graph(
                         document = document.decode("utf-8")
                     if options.parse_remote_contexts(document, input_source, self):
                         return self
-                    prefixes = json.loads(
+                    prefixes, ignored = json.loads(
                         self.store.backend._native.load_graph(
                             document,
                             options.format,
@@ -437,8 +438,16 @@ class Graph(
             except BaseException:
                 self.store.backend._native.rollback()
                 raise
+            staged = getattr(self, "_ignored", None)
+            if staged is None:
+                log_ignored(ignored)
+            else:
+                staged.extend(ignored)
         else:
+            ignored = []
             with self.transaction() as graph:
+                # Logged after the commit, when a handler may use this graph.
+                graph._ignored = ignored
                 # Dataset parsing uses its default Graph's policy, independently
                 # of a manager assigned to the Dataset itself. Keep initialization
                 # lazy in the stage so line formats do not publish extra bindings.
@@ -447,6 +456,7 @@ class Graph(
                     graph.namespace_manager = None
                     graph._bind_namespaces = target._bind_namespaces
                 graph.parse(source, publicID, format, location, file, data, **args)
+            log_ignored(ignored)
         return self
 
     @contextmanager
