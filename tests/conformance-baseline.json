@@ -63,7 +63,7 @@
     },
     "JSONLD11_TORDF": {
       "total": 426,
-      "turbo": 422,
+      "turbo": 421,
       "rdflib": 276
     }
   },
@@ -115,6 +115,12 @@
       "case": "tdi06",
       "rdflib_passes": true,
       "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tli12",
+      "rdflib_passes": false,
+      "reason": "Deliberate: the @base is no IRI, and JSON-LD would drop every statement that needs it. We raise an error instead of losing data silently"
     }
   ],
   "rdfc10": {
