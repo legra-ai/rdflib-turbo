@@ -26,6 +26,15 @@ impl ParseError {
         Self::Syntax("Named graphs are not allowed".into())
     }
 
+    /// An N3 formula with statements, in a document that must be one graph.
+    pub(crate) fn formula() -> Self {
+        Self::Syntax(
+            "N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside \
+             the formula would be lost. A Dataset keeps them in a named graph"
+                .into(),
+        )
+    }
+
     /// A codec's reason with the place it was found.
     pub(crate) fn at(reason: impl std::fmt::Display, place: Option<DocumentPosition>) -> Self {
         Self::Syntax(match place {

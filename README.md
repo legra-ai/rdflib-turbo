@@ -258,6 +258,9 @@ success. Parsing separate documents gives blank nodes separate scopes.
 Supported native format names: turtle, nt, nquads, trig, xml, n3, json-ld.
 A JSON-LD document nests at most 512 JSON levels deep, and a deeper one raises
 `ValueError`. A nested object or array is one level and a nested `@list` is two.
+N3 input has two gaps compared with RDFLib. A formula (`{ ... }`) is not kept as a
+`QuotedGraph`: a Dataset puts its statements in a named graph, and a Graph raises
+`ValueError` instead of losing them. Variables (`?x`) raise `ValueError` everywhere.
 Store accepts UTF-8 text, bytes or a local path; its source URL and file-object
 inputs are not implemented. Graph and Dataset use RDFLib input-source handling.
 Dataset queries use the default graph unless `default_union=True` is selected.

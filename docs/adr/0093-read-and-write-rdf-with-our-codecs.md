@@ -50,8 +50,9 @@ check of the codecs.
 8. **N3 input is the exception.** No codec reads N3 yet. `crates/rdf-io/src/n3.rs`
    calls `oxttl`'s N3 parser and is its only user, so a codec can replace it.
    N3 output is Turtle. `tests/test_n3_behaviour.py` records what N3 input gives
-   today, including where it differs from RDFLib: a `Graph` drops the contents
-   of a formula, and variables are refused. The new parser's changes will show
+   today, including where it differs from RDFLib: a `Graph` refuses a
+   formula that has statements, because it would lose them, and variables are
+   refused. The new parser's changes will show
    there.
 9. **No syntax gets slower.** Each syntax moves on its own, after CPU and
    instruction counts for parsing into the store and for writing are no worse

@@ -1,9 +1,7 @@
 {
   "formula": {
     "text": ":a :says { :x :y :z } .",
-    "graph": [
-      "<:a> <:says> _:0"
-    ],
+    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
     "dataset": [
       "<:a> <:says> _:0 <urn:x-rdflib:default>",
       "<:x> <:y> <:z> _:0"
@@ -11,9 +9,7 @@
   },
   "formula as subject": {
     "text": "{ :x :y :z } :source :a .",
-    "graph": [
-      "_:0 <:source> <:a>"
-    ],
+    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
     "dataset": [
       "<:x> <:y> <:z> _:0",
       "_:0 <:source> <:a> <urn:x-rdflib:default>"
@@ -30,9 +26,7 @@
   },
   "nested formula": {
     "text": ":a :says { :b :says { :x :y :z } } .",
-    "graph": [
-      "<:a> <:says> _:0"
-    ],
+    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
     "dataset": [
       "<:a> <:says> _:0 <urn:x-rdflib:default>",
       "<:b> <:says> _:1 _:0",
@@ -41,9 +35,7 @@
   },
   "blank node shared with a formula": {
     "text": "_:n :says { _:n :y :z } .",
-    "graph": [
-      "_:0 <:says> _:1"
-    ],
+    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
     "dataset": [
       "_:0 <:says> _:1 <urn:x-rdflib:default>",
       "_:0 <:y> <:z> _:1"
@@ -71,9 +63,7 @@
   },
   "implication": {
     "text": "{ :a :b :c } => { :d :e :f } .",
-    "graph": [
-      "_:0 <http://www.w3.org/2000/10/swap/log#implies> _:1"
-    ],
+    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
     "dataset": [
       "<:a> <:b> <:c> _:0",
       "<:d> <:e> <:f> _:1",
@@ -96,9 +86,7 @@
   },
   "reverse implication": {
     "text": "{ :a :b :c } <= { :d :e :f } .",
-    "graph": [
-      "_:0 <http://www.w3.org/2000/10/swap/log#implies> _:1"
-    ],
+    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
     "dataset": [
       "<:a> <:b> <:c> _:0",
       "<:d> <:e> <:f> _:1",
@@ -215,11 +203,7 @@
   },
   "list of a formula": {
     "text": ":a :b ({ :x :y :z }) .",
-    "graph": [
-      "<:a> <:b> _:0",
-      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:1",
-      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>"
-    ],
+    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
     "dataset": [
       "<:a> <:b> _:0 <urn:x-rdflib:default>",
       "<:x> <:y> <:z> _:1",

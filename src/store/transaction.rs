@@ -85,6 +85,7 @@ impl NativeTransaction {
         rdf_format: &str,
         base: Option<String>,
         graph: String,
+        single_graph: bool,
     ) -> PyResult<String> {
         let format = match format(rdf_format) {
             Ok(format) => format,
@@ -99,6 +100,7 @@ impl NativeTransaction {
                 format,
                 base,
                 graph,
+                single_graph,
             })? {
                 Reply::Text(text) => Ok(text),
                 _ => unreachable!("native graph load reply type"),
