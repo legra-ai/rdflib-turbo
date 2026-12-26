@@ -151,8 +151,8 @@ fn nesting_is_bounded() {
         let text = format!("{}1{}", r#"{"urn:p":"#.repeat(depth), "}".repeat(depth));
         ours(RdfSyntax::JsonLd, &text, None, GraphName::DefaultGraph)
     };
-    assert_eq!(nested(500).unwrap().0.len(), 500);
-    for depth in [600, 100_000] {
+    assert_eq!(nested(2_048).unwrap().0.len(), 2_048);
+    for depth in [2_049, 100_000] {
         assert!(nested(depth).is_err());
     }
 }
