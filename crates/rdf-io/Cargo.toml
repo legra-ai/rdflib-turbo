@@ -19,7 +19,7 @@ iri-rfc3987 = "0.3.22"
 rdf-jsonld-codec = "0.0.23"
 rdf-line-codec = "0.0.28"
 rdf-structural-model = "0.7.40"
-rdf-turtle-codec = "0.0.30"
+rdf-turtle-codec = "0.0.38"
 rdf-xml-codec = "0.0.35"
 thiserror.workspace = true
 

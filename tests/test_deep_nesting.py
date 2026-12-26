@@ -126,14 +126,13 @@ def test_constructs_without_a_limit_nest_deeply(syntax, construct):
     assert result.stdout.split() == ["parsed", str(20_000 * per_level + innermost)]
 
 
-def test_reified_triples_nest_as_deeply_as_triple_terms():
+def test_reified_triples_nest_beyond_the_limit_of_triple_terms():
+    # Each one gives the triple around it only its reifier, a blank node.
     reified = nested_turtle("<< :s :p ", " >>")
     for syntax in ("turtle", "trig"):
         dataset = rdflib_turbo.Dataset()
-        dataset.parse(data=reified(32), format=syntax)
-        assert len(dataset) == 33
-        with pytest.raises(rdflib_turbo.TripleTermNestingError):
-            rdflib_turbo.Dataset().parse(data=reified(33), format=syntax)
+        dataset.parse(data=reified(5_000), format=syntax)
+        assert len(dataset) == 5_001
 
 
 def test_json_ld_nests_512_levels():
