@@ -20,6 +20,7 @@ borrow-or-share = "0.2.4"
 iri-rfc3987 = "0.3.22"
 rdf-line-codec = "0.0.28"
 rdf-structural-model = "0.7.40"
+rdf-turtle-codec = "0.0.30"
 thiserror.workspace = true
 
 [lints.rust]

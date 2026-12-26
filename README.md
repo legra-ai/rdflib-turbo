@@ -374,7 +374,8 @@ form; `DirectionalLiteral` is an `rdflib.Literal` whose equality includes its
 With the import alias on, RDF 1.2 data read through `import rdflib` yields these
 classes; import them from `rdflib_turbo`, since the alias adds no names to
 `rdflib`. Triple terms nest at most `MAX_TRIPLE_TERM_DEPTH` (32) levels in
-parsing and conversion (`TripleTermNestingError`). A path that cannot carry an
+parsing and conversion (`TripleTermNestingError`). In Turtle and TriG input,
+reified triples (`<< … >>`) inside one another count towards the same limit. A path that cannot carry an
 RDF 1.2 term, such as a SHACL report record, raises `UnrepresentableTermError`
 instead of dropping it. See
 [ADR 0086](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0086-rdf12-term-mapping.md).

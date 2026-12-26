@@ -4,10 +4,12 @@ mod blank_nodes;
 mod line;
 mod ready;
 mod statements;
+mod turtle;
 mod views;
 
 pub(crate) use line::{LineDocument, LineOutput};
 pub(crate) use statements::Statements;
+pub(crate) use turtle::{TurtleDocument, TurtleOutput};
 
 use std::num::NonZeroUsize;
 

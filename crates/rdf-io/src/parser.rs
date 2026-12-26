@@ -1,8 +1,9 @@
 //! Reading one document in memory.
 
+use iri_rfc3987::Iri;
 use oxrdf::{GraphName, QuadRef};
 
-use crate::codec::{LineDocument, Statements};
+use crate::codec::{LineDocument, Statements, TurtleDocument};
 use crate::n3::N3Document;
 use crate::oxigraph_io::OxigraphDocument;
 use crate::{ParseError, RdfSyntax};
@@ -58,6 +59,16 @@ impl<'a> DocumentParser<'a> {
         self
     }
 
+    /// The base IRI, checked.
+    pub(crate) fn base_iri(&self) -> Result<Option<Iri<String>>, ParseError> {
+        self.base
+            .map(|base| {
+                Iri::parse_owned(base.to_owned())
+                    .map_err(|(error, _)| ParseError::BaseIri(error.to_string()))
+            })
+            .transpose()
+    }
+
     /// Hand each statement of `text` to `sink`, in document order, and return
     /// the prefixes that the document declares.
     ///
@@ -75,9 +86,10 @@ impl<'a> DocumentParser<'a> {
             RdfSyntax::NTriples | RdfSyntax::NQuads => {
                 LineDocument::new(self.syntax, text).read(Statements::new(&self, sink))
             }
-            RdfSyntax::Turtle | RdfSyntax::TriG | RdfSyntax::RdfXml | RdfSyntax::JsonLd => {
-                OxigraphDocument::new(&self, text)?.read(sink)
+            RdfSyntax::Turtle | RdfSyntax::TriG => {
+                TurtleDocument::new(&self, text)?.read(Statements::new(&self, sink))
             }
+            RdfSyntax::RdfXml | RdfSyntax::JsonLd => OxigraphDocument::new(&self, text)?.read(sink),
         }
     }
 }
