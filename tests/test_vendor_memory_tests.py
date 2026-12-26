@@ -431,7 +431,8 @@ def test_persistence_contract_keeps_its_own_locked_graph():
     arguments = [
         "cargo",
         "metadata",
-        "--offline",
+        # Not offline: its lock has crates of its own, which no build has fetched
+        # while the cache of a changed vendor directory is still empty.
         "--locked",
         "--manifest-path",
         str(root / "tests/store-contract/Cargo.toml"),
