@@ -10,6 +10,7 @@ use oxrdf::{
 use rdf_structural_model as model;
 use rdf_structural_model::{BlankNodeId, DatatypeOrigin, LiteralFacets};
 
+use super::TRIPLE_TERM_LIMIT;
 use super::blank_nodes::BlankNodes;
 use crate::{DocumentParser, ParseError};
 
@@ -76,7 +77,7 @@ impl<'p, S> Statements<'p, S> {
                 Self::literal(literal, origin, &mut self.language).into()
             }
             model::Term::Triple(triple) => {
-                nested = Self::triple(triple, origin, &identity, &mut self.language);
+                nested = Self::triple(triple, origin, &identity, &mut self.language, 1)?;
                 TermRef::Triple(&nested)
             }
             model::Term::Extension(never) => match *never {},
@@ -141,14 +142,21 @@ impl<'p, S> Statements<'p, S> {
         buffer
     }
 
-    /// A triple term, which the store's borrowed terms hold by reference. The
-    /// codec bounds the nesting.
+    /// A triple term, which the store's borrowed terms hold by reference.
+    /// `depth` counts it and the ones around it: a codec may allow more than
+    /// the store does.
     fn triple<T: Text>(
         triple: &model::Triple<T>,
         origin: Option<DatatypeOrigin>,
         identity: &impl Fn(&BlankNodeId<T>) -> BlankNode,
         language: &mut String,
-    ) -> oxrdf::Triple {
+        depth: usize,
+    ) -> Result<oxrdf::Triple, ParseError> {
+        if depth > TRIPLE_TERM_LIMIT {
+            return Err(ParseError::TripleTermNesting {
+                limit: TRIPLE_TERM_LIMIT,
+            });
+        }
         let subject: NamedOrBlankNode = match triple.subject() {
             model::Subject::Iri(iri) => NamedNode::new_unchecked(iri.as_str()).into(),
             model::Subject::BlankNode(blank) => identity(blank).into(),
@@ -160,13 +168,15 @@ impl<'p, S> Statements<'p, S> {
             model::Term::Literal(literal) => {
                 Self::literal(literal, origin, language).into_owned().into()
             }
-            model::Term::Triple(triple) => Self::triple(triple, origin, identity, language).into(),
+            model::Term::Triple(triple) => {
+                Self::triple(triple, origin, identity, language, depth + 1)?.into()
+            }
             model::Term::Extension(never) => match *never {},
         };
-        oxrdf::Triple::new(
+        Ok(oxrdf::Triple::new(
             subject,
             NamedNode::new_unchecked(triple.predicate().as_str()),
             object,
-        )
+        ))
     }
 }
