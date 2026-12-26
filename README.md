@@ -258,9 +258,8 @@ success. Parsing separate documents gives blank nodes separate scopes.
 Supported native format names: turtle, nt, nquads, trig, xml, n3, json-ld.
 A JSON-LD document nests at most 2,048 JSON levels deep, and a deeper one raises
 `ValueError`. A nested object or array is one level and a nested `@list` is two.
-For untrusted input, limit the size of the document too: nested contexts take memory
-that grows with the square of their depth. A 0.5 MB document at the limit, with ten
-terms in each context, took 1.7 GiB.
+The contexts in use at one time may take 16 MiB and another 32 bytes for each byte
+of the document; more raises `ValueError` too.
 N3 input has two gaps compared with RDFLib. A formula (`{ ... }`) is not kept as a
 `QuotedGraph`: a Dataset puts its statements in a named graph, and a Graph raises
 `ValueError` instead of losing them. Variables (`?x`) raise `ValueError` everywhere.

@@ -98,3 +98,23 @@ def test_deeper_input_raises_and_stores_nothing(shape, levels):
 )
 def test_the_depths_that_rdflib_reads_are_read(document):
     assert outcome(document)[0] == "parsed"
+
+
+def test_a_context_of_any_length_reads():
+    terms = 100_000
+    context = ",".join(f'"t{n}":"urn:t{n}"' for n in range(terms))
+    document = f'{{"@context":{{{context}}},"t1":1,"t{terms - 1}":2}}'
+    assert outcome(document) == ["parsed", "2"]
+
+
+@pytest.mark.parametrize(("part", "expected"), [("v", "parsed"), ("v" * 100, "ValueError")])
+def test_contexts_that_outgrow_the_document_raise_and_store_nothing(part, expected):
+    # A relative `@vocab` is added to the one around it, so the text of all of
+    # them grows with the square of the depth.
+    levels = LIMIT - 4
+    opening = f'{{"@context":{{"@vocab":"{part}"}},"p":' * levels
+    nested = f"{opening}1{'}' * levels}"
+    document = f'{{"@context":{{"@vocab":"urn:"}},"@graph":[{{"q":1}},{nested}]}}'
+    result, statements = outcome(document)
+    assert result == expected
+    assert (statements == "0") == (expected == "ValueError")
