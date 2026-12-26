@@ -1,10 +1,11 @@
-"""Graph-scoped native output for the ordinary N-Triples return-value path."""
+"""Graph-scoped serialization: native N-Triples, and RDFLib for everything else."""
 
 from rdflib import plugin
 from rdflib.plugins.serializers.nt import NT11Serializer, NTSerializer
 from rdflib.serializer import Serializer
 
 from ._reads import encode_graph
+from ._turtle import permitted_format
 
 
 class GraphSerialization:
@@ -25,4 +26,9 @@ class GraphSerialization:
             return self.store.backend._native._dump_graph_nt(
                 encode_graph(self.store, self), as_bytes=encoding is not None
             )
-        return super().serialize(destination, format, base, encoding, **args)
+        return super().serialize(destination, permitted_format(format), base, encoding, **args)
+
+
+class DatasetSerialization:
+    def serialize(self, destination=None, format="trig", base=None, encoding=None, **args):
+        return super().serialize(destination, permitted_format(format), base, encoding, **args)
