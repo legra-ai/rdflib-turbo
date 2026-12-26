@@ -427,9 +427,9 @@ dependencies = [
 
 [[package]]
 name = "iri-namespace"
-version = "0.2.47"
+version = "0.2.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f25763d7539b902374e9c63e0ac313ee87c32f84fb8ea3676bfe5c75f040a80"
+checksum = "383e5245698ba1127a44ebaee168261023ea73349a4220d4f65e9688d6b77b69"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -440,9 +440,9 @@ dependencies = [
 
 [[package]]
 name = "iri-rfc3987"
-version = "0.3.26"
+version = "0.3.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3686161b8149d5d934892ccf3974154217fa15c55517a6d95de6a2979f0498d"
+checksum = "f71c9185222951a1c0fca128b71a748fc5f6c3122f4abaddf1309fff69a49774"
 dependencies = [
  "borrow-or-share",
  "ref-cast",
@@ -1038,6 +1038,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "quick-xml"
+version = "0.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1212,16 +1221,16 @@ dependencies = [
 
 [[package]]
 name = "rdf-xml-codec"
-version = "0.0.35"
+version = "0.0.42"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2472c67e59a288ff22ffd4631ab69d7510728c203bab6608ca32da8f810962df"
+checksum = "a9043622784755191fe0dee880cd7cfb5d1b03acab36edf18ae68c91ae7c4ef7"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
  "iri-rfc3987",
  "memchr",
  "memory-budget",
- "quick-xml 0.42.0",
+ "quick-xml 0.43.0",
  "rdf-reasoning",
  "rdf-structural-model",
  "thiserror",

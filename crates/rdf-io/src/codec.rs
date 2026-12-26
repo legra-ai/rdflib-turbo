@@ -8,6 +8,7 @@ mod statements;
 mod turtle;
 mod views;
 mod xml;
+mod xml_literal;
 
 pub(crate) use jsonld::{JsonLdDocument, JsonLdOutput};
 pub(crate) use line::{LineDocument, LineOutput};
