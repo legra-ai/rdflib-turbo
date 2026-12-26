@@ -18,7 +18,9 @@ import rdflib
 from rdflib import BNode, Literal, URIRef
 from rdflib_turbo import Dataset, Graph
 
-RECORD = json.loads((Path(__file__).parent / "fixtures" / "recorded_reading.json").read_text())
+RECORD = json.loads(
+    (Path(__file__).parent / "fixtures" / "recorded_reading.json").read_text("utf-8")
+)
 BASE = "http://base.example/d/doc"
 WITNESS = URIRef("http://w/s")
 CASES = [(syntax, name) for syntax, documents in RECORD["documents"].items() for name in documents]
