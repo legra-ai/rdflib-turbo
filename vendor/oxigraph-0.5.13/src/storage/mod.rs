@@ -37,9 +37,7 @@ use std::path::Path;
     not(target_family = "wasm"),
     any(feature = "document-io", feature = "rocksdb")
 ))]
-use std::io;
-#[cfg(all(not(target_family = "wasm"), feature = "document-io"))]
-use std::thread;
+use std::{io, thread};
 
 // TURBO-PATCH: interned RDF 1.2 triple terms use the binary term encoding as
 // their dictionary key, so the encoder is also built for memory-only stores.
