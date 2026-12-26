@@ -94,10 +94,10 @@ assert!(store.is_empty()?);
 ### Validate before committing
 
 ```rust
-use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options};
-use pyshacl_turbo_engine::oxigraph::{io::RdfFormat, store::Store};
+use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options, RdfSyntax};
+use pyshacl_turbo_engine::oxigraph::store::Store;
 
-let shapes = IndexedShapesSource::parse_graph("", RdfFormat::Turtle, None)?;
+let shapes = IndexedShapesSource::parse_graph("", RdfSyntax::Turtle, None)?;
 let program = CompiledShapes::compile(shapes, false)?;
 let store = Store::new()?;
 let mut transaction = store.start_transaction()?;
