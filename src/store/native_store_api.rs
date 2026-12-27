@@ -264,10 +264,10 @@ impl NativeStore {
         source: String,
         rdf_format: &str,
         base: Option<String>,
-    ) -> PyResult<()> {
+    ) -> PyResult<Vec<String>> {
         let format = format(rdf_format)?;
         py.detach(|| {
-            self.mutate(Operation::Load {
+            self.load_document(Operation::Load {
                 source,
                 format,
                 base,

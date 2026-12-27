@@ -58,6 +58,12 @@ check of the codecs.
    instruction counts for parsing into the store and for writing are no worse
    than the previous release. A syntax that is slower, or that fails a
    compatibility test, stays on Oxigraph until its codec is fixed.
+10. **RDFLib decides how JSON-LD is read.** Where RDFLib differs from the JSON-LD
+    1.1 specification, the codec's options for RDFLib are on, although fewer
+    W3C tests pass. What still differs from RDFLib is in the README and in
+    `tests/test_json_ld_rdflib_differences.py`, each with its reason. A term
+    without a valid IRI is never ignored in silence: that gives a warning in the
+    `rdflib_turbo` log, or an error.
 
 ## What stays from ADR 0079
 

@@ -95,6 +95,7 @@ pub(super) enum Reply {
     StagedValidation(Box<(crate::shacl::Report, super::shacl::ValidationDelta)>),
     PreparedValidation(Box<(crate::shacl::Report, u64)>),
     Done,
+    Warnings(Vec<String>),
     Store(oxigraph::store::Store),
     Bool(bool),
     Count(usize),
@@ -103,6 +104,16 @@ pub(super) enum Reply {
     Canonical(Box<crate::canonical::CanonicalForm>),
     Query(String, String),
     Inference(crate::inference::InferenceOutcome),
+}
+
+impl Reply {
+    /// What the document of a `Load` had that was ignored.
+    pub(super) fn into_warnings(self) -> Vec<String> {
+        match self {
+            Self::Warnings(warnings) => warnings,
+            _ => unreachable!("native load reply type"),
+        }
+    }
 }
 
 impl Operation {
@@ -235,8 +246,8 @@ impl Operation {
                 if single_graph {
                     parser = parser.without_formulas();
                 }
-                let prefixes = parser.parse(&source, |quad| insert_parsed(transaction, quad))?;
-                serde_json::to_string(&prefixes)
+                let found = parser.parse(&source, |quad| insert_parsed(transaction, quad))?;
+                serde_json::to_string(&(found.prefixes, found.warnings))
                     .map(Reply::Text)
                     .map_err(runtime)
             }
@@ -360,11 +371,11 @@ impl Operation {
                 format,
                 base,
             } => {
-                DocumentParser::new(format)
+                let found = DocumentParser::new(format)
                     .with_base_iri(base.as_deref())
                     .rename_blank_nodes()
                     .parse(&source, |quad| insert_parsed(transaction, quad))?;
-                Ok(Reply::Done)
+                Ok(Reply::Warnings(found.warnings))
             }
             Self::InferGraph {
                 mode,

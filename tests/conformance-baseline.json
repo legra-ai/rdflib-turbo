@@ -63,7 +63,7 @@
     },
     "JSONLD11_TORDF": {
       "total": 426,
-      "turbo": 421,
+      "turbo": 414,
       "rdflib": 276
     }
   },
@@ -94,6 +94,42 @@
     },
     {
       "suite": "JSONLD11_TORDF",
+      "case": "tc013",
+      "rdflib_passes": false,
+      "reason": "deliberate: the scope of a context is RDFLib's"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tc015",
+      "rdflib_passes": false,
+      "reason": "deliberate: the scope of a context is RDFLib's"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tc032",
+      "rdflib_passes": false,
+      "reason": "deliberate: a term without a valid IRI is ignored with a warning, as in RDFLib"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tc033",
+      "rdflib_passes": false,
+      "reason": "deliberate: a term without a valid IRI is ignored with a warning, as in RDFLib"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tc037",
+      "rdflib_passes": false,
+      "reason": "deliberate: the scope of a context is RDFLib's"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "tc038",
+      "rdflib_passes": false,
+      "reason": "deliberate: the scope of a context is RDFLib's"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
       "case": "tdi02",
       "rdflib_passes": true,
       "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
@@ -115,6 +151,12 @@
       "case": "tdi06",
       "rdflib_passes": true,
       "reason": "Base directions become RDF 1.2 rdf:dirLangString literals; JSON-LD 1.1 drops them unless rdfDirection is set"
+    },
+    {
+      "suite": "JSONLD11_TORDF",
+      "case": "ter20",
+      "rdflib_passes": false,
+      "reason": "deliberate: a term without a valid IRI is ignored with a warning, as in RDFLib"
     },
     {
       "suite": "JSONLD11_TORDF",
