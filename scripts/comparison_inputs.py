@@ -7,7 +7,7 @@ import tarfile
 import tomllib
 
 from audit_sdist import audit
-from comparison_identity import derive, verify_receipt
+from comparison_identity import compiled_metadata, derive, verify_receipt
 from comparison_model import prepare as prepare_model
 from comparison_model import verify as verify_model
 from comparison_source import (
@@ -96,25 +96,9 @@ def build(source, output, commit):
     ):
         raise ValueError("Comparison requires the original locked release profile")
     features = project["tool"]["maturin"]["features"]
-    with (output / "cargo-metadata.json").open("w") as stream:
-        subprocess.run(
-            [
-                "cargo",
-                "metadata",
-                "--locked",
-                "--format-version",
-                "1",
-                "--filter-platform",
-                "x86_64-unknown-linux-gnu",
-                "--features",
-                ",".join(features),
-            ],
-            cwd=extracted,
-            stdout=stream,
-            check=True,
-        )
     metadata_path = output / "cargo-metadata.json"
-    metadata = json.loads(metadata_path.read_text())
+    metadata = compiled_metadata(extracted, "x86_64-unknown-linux-gnu", features)
+    json_file(metadata_path, metadata)
     identity = derive(extracted, metadata)
     payload = verify_tree(extracted, archive, archive_sha)
     model = prepare_model(extracted, metadata, output / "model")

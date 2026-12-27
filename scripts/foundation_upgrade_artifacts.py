@@ -8,13 +8,12 @@ import argparse
 import json
 import platform
 import re
-import subprocess
 import tarfile
 import tomllib
 from pathlib import Path
 from urllib.request import urlopen
 
-from comparison_identity import derive
+from comparison_identity import compiled_metadata, derive
 from comparison_source import sha, verify_tree
 from foundation_cohort_artifacts import (
     ROOT,
@@ -95,24 +94,8 @@ def source_authority(arm, archive, checkout, output, host, *, case=CASE):
     ):
         raise ValueError("Expected the declared version and original locked release profile")
     metadata_path = output / "authority" / f"{arm}-cargo-metadata.json"
-    with metadata_path.open("w") as stream:
-        subprocess.run(
-            [
-                "cargo",
-                "metadata",
-                "--locked",
-                "--format-version",
-                "1",
-                "--filter-platform",
-                host["target"],
-                "--features",
-                ",".join(maturin["features"]),
-            ],
-            cwd=source,
-            stdout=stream,
-            check=True,
-        )
-    metadata = json.loads(metadata_path.read_text())
+    metadata = compiled_metadata(source, host["target"], maturin["features"])
+    write_json(metadata_path, metadata)
     identity = derive(source, metadata)
     models = original_models(
         source, metadata, case.cohorts[arm], output / "originals" / "models" / arm

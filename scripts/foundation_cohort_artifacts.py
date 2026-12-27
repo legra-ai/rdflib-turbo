@@ -10,7 +10,7 @@ import tomllib
 from pathlib import Path
 from urllib.request import urlopen
 
-from comparison_identity import derive
+from comparison_identity import compiled_metadata, derive
 from comparison_source import sha, verify_tree
 from foundation_cohort_inputs import verify_archive_payload, verify_locked_cohort
 
@@ -192,24 +192,8 @@ def source_authority(arm, archive, checkout_path, output, target):
     ):
         raise ValueError("Expected the original locked release profile")
     metadata_path = output / "authority" / (arm + "-cargo-metadata.json")
-    with metadata_path.open("w") as stream:
-        subprocess.run(
-            [
-                "cargo",
-                "metadata",
-                "--locked",
-                "--format-version",
-                "1",
-                "--filter-platform",
-                target,
-                "--features",
-                ",".join(project["tool"]["maturin"]["features"]),
-            ],
-            cwd=source,
-            stdout=stream,
-            check=True,
-        )
-    metadata = json.loads(metadata_path.read_text())
+    metadata = compiled_metadata(source, target, project["tool"]["maturin"]["features"])
+    write_json(metadata_path, metadata)
     identity = derive(source, metadata)
     models = original_models(source, metadata, COHORTS[arm], output / "originals" / "models" / arm)
     verify_tree(source, archive, sha(archive))
