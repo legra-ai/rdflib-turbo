@@ -508,11 +508,17 @@ last one counts, as in RDFLib. Those releases raised an error for a repeated
 `@id`, `@value`, `@language`, `@context` or `@graph`, and kept all values of a
 repeated property or `@type`.
 
-Known bug, since the move to our own codecs:
+Known bugs and differences since the move to our own codecs:
 
 | Input | RDFLib | rdflib-turbo now | Since |
 | --- | --- | --- | --- |
 | JSON-LD: a context term with a relative or invalid IRI | Reads the document | Raises `ValueError`, even if the term is not used | 0.2.38 |
+| JSON-LD: a term of a type-scoped context used inside `@reverse` | Reads the statement | **Drops the statement without an error**, unless the context has `"@propagate": true` | 0.2.38 |
+
+Two rare documents follow the JSON-LD 1.1 specification where RDFLib does not. A term of a
+type-scoped context inside `@nest` is read, and RDFLib drops it. An item of a list that
+names a term defined as `null` leaves a list node without `rdf:first`, and RDFLib reads the
+item as a relative IRI.
 
 ## Transactional storage
 
