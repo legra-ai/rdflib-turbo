@@ -514,14 +514,42 @@ Known bugs and differences since the move to our own codecs:
 
 | Input | RDFLib | rdflib-turbo now | Since |
 | --- | --- | --- | --- |
+| JSON-LD, see the example: a type-scoped context, and on such a node a term that has a `@context` of its own, even an empty one | Terms and `@language` of the type-scoped context apply in the value of that term | **They do not, without an error.** Statements get another property, lose their language tag or are dropped, unless the type-scoped context has `"@propagate": true` | 0.2.38 |
 | JSON-LD: a context term with a relative or invalid IRI | Reads the document | Raises `ValueError`, even if the term is not used | 0.2.38 |
 | JSON-LD: a term of a type-scoped context used inside `@reverse` | Reads the statement | **Drops the statement without an error**, unless the context has `"@propagate": true` | 0.2.38 |
-| JSON-LD: a type-scoped context with a term that has a `@context` of its own, and terms of the first one used in the value | Reads the statements | **Drops the statements without an error, or reads them with the property that `@vocab` gives**, unless the type-scoped context has `"@propagate": true` | 0.2.38 |
+| JSON-LD: a type-scoped context and a term with `"@container": "@index"` | The type-scoped context does not apply in the values | **It applies, without an error**, so statements can get another property | 0.2.38 |
 
-Two rare documents follow the JSON-LD 1.1 specification where RDFLib does not. A term of a
-type-scoped context inside `@nest` is read, and RDFLib drops it. An item of a list that
-names a term defined as `null` leaves a list node without `rdf:first`, and RDFLib reads the
-item as a relative IRI.
+An example of the first one. The context of the type `Person` defines `name`, and the
+property `knows` has a `@context` of its own:
+
+```json
+{
+  "@context": {
+    "name": "http://example.org/name",
+    "Person": {
+      "@id": "http://example.org/Person",
+      "@context": {"name": "http://example.org/personName"}
+    },
+    "knows": {"@id": "http://example.org/knows", "@context": {}}
+  },
+  "@type": "Person",
+  "knows": {"name": "Bob"}
+}
+```
+
+RDFLib reads Bob's name as `http://example.org/personName`, and rdflib-turbo reads it as
+`http://example.org/name`. The specification says the same as rdflib-turbo. RDFLib also
+uses `personName` for the nodes below Bob, but rdflib-turbo 0.2.32 did not.
+
+Some JSON-LD documents follow the JSON-LD 1.1 specification where RDFLib does not:
+
+- A type-scoped context applies inside `@nest`. RDFLib uses the outer context there.
+- On a node with several types, the scoped contexts of all types apply, in alphabetical
+  order. RDFLib uses the first type only.
+- A type-scoped context that is `null` removes the outer context. RDFLib ignores it.
+- An item of a list that names a term defined as `null` leaves a list node without
+  `rdf:first`. RDFLib reads the item as a relative IRI.
+- A `@list` as the value of a reverse property raises `ValueError`. RDFLib reads it.
 
 ## Transactional storage
 
