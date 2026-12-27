@@ -110,3 +110,25 @@ def test_a_namespace_manager_of_rdflib_gives_the_same_names(syntax):
     graph = graph_of("µm")
     graph.namespace_manager = rdflib.namespace.NamespaceManager(rdflib.Graph())
     assert triples(rdflib.Graph, graph.serialize(format=syntax)) == set(graph)
+
+
+@pytest.mark.parametrize("syntax", FORMATS)
+def test_a_new_prefix_is_not_one_of_the_graph(syntax):
+    graph = graph_of("µm")
+    graph.bind("p1", "http://other.org/")
+    text = graph.serialize(format=syntax)
+    assert "<p2:m" in text
+    assert triples(rdflib.Graph, text) == set(graph)
+
+
+@pytest.mark.parametrize("syntax", FORMATS)
+def test_an_empty_graph_is_that_of_rdflib(syntax):
+    assert Graph().serialize(format=syntax) == rdflib.Graph().serialize(format=syntax)
+
+
+@pytest.mark.parametrize("syntax", FORMATS)
+def test_a_file_gets_the_same_text(syntax, tmp_path):
+    graph = graph_of("µm", "other")
+    target = tmp_path / "graph.rdf"
+    graph.serialize(target, format=syntax)
+    assert target.read_text(encoding="utf-8") == graph.serialize(format=syntax)
