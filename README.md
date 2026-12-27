@@ -515,45 +515,31 @@ last one counts, as in RDFLib. Those releases raised an error for a repeated
 `@id`, `@value`, `@language`, `@context` or `@graph`, and kept all values of a
 repeated property or `@type`.
 
-Known bugs and differences since the move to our own codecs:
+**The scope of a JSON-LD context is RDFLib's**, also where the JSON-LD 1.1 specification
+says something else:
 
-| Input | RDFLib | rdflib-turbo now | Since |
-| --- | --- | --- | --- |
-| JSON-LD, see the example: a type-scoped context, and on such a node a term that has a `@context` of its own, even an empty one | Terms and `@language` of the type-scoped context apply in the value of that term | **They do not, without an error.** Statements get another property, lose their language tag or are dropped, unless the type-scoped context has `"@propagate": true` | 0.2.38 |
-| JSON-LD: a term of a type-scoped context used inside `@reverse` | Reads the statement | **Drops the statement without an error**, unless the context has `"@propagate": true` | 0.2.38 |
-| JSON-LD: a type-scoped context and a term with `"@container": "@index"` | The type-scoped context does not apply in the values | **It applies, without an error**, so statements can get another property | 0.2.38 |
+- The context of a type also applies in the value of a term that has a `@context` of its
+  own, and inside `@reverse`. It does not apply inside `@nest` or in the values of a term
+  with `"@container": "@index"`.
+- The `@context` of a term does not apply to the nodes in its value if it has
+  `"@propagate": false`. Version 0.2.32 did apply it.
 
-An example of the first one. The context of the type `Person` defines `name`, and the
-property `knows` has a `@context` of its own:
+Versions 0.2.38 to 0.2.46 followed the specification in the first point. They read some
+statements with another property, or dropped them, **without an error**.
 
-```json
-{
-  "@context": {
-    "name": "http://example.org/name",
-    "Person": {
-      "@id": "http://example.org/Person",
-      "@context": {"name": "http://example.org/personName"}
-    },
-    "knows": {"@id": "http://example.org/knows", "@context": {}}
-  },
-  "@type": "Person",
-  "knows": {"name": "Bob"}
-}
-```
+Some rare JSON-LD documents are still read differently:
 
-RDFLib reads Bob's name as `http://example.org/personName`, and rdflib-turbo reads it as
-`http://example.org/name`. The specification says the same as rdflib-turbo. RDFLib also
-uses `personName` for the nodes below Bob, but rdflib-turbo 0.2.32 did not.
+| Input | RDFLib | rdflib-turbo |
+| --- | --- | --- |
+| A node with several types | Uses the context of the first type only | Uses the contexts of all types, in alphabetical order |
+| A type whose `@context` is `null` or contains `null` | Ignores that context | Removes the outer context |
+| A type with a `@protected` context, and a term with its own `@context` that defines the same name | The protected definition wins | The definition of the term wins |
+| A list item that names a term defined as `null` | Reads a relative IRI | Leaves a list node without `rdf:first` |
+| A `@list` as the value of a reverse property | Reads it | Raises `ValueError` |
+| A list item, or a datatype, that needs a term without a valid IRI | Reads something that is no IRI | Raises `ValueError` |
 
-Some JSON-LD documents follow the JSON-LD 1.1 specification where RDFLib does not:
-
-- A type-scoped context applies inside `@nest`. RDFLib uses the outer context there.
-- On a node with several types, the scoped contexts of all types apply, in alphabetical
-  order. RDFLib uses the first type only.
-- A type-scoped context that is `null` removes the outer context. RDFLib ignores it.
-- An item of a list that names a term defined as `null` leaves a list node without
-  `rdf:first`. RDFLib reads the item as a relative IRI.
-- A `@list` as the value of a reverse property raises `ValueError`. RDFLib reads it.
+RDF/XML is read as UTF-8 only. RDFLib also reads files in ISO-8859-1, Windows-1252 and
+UTF-16; rdflib-turbo raises an error for them, as it always has.
 
 ## Transactional storage
 

@@ -32,6 +32,38 @@ def test_the_rest_of_the_document_is_read(kind, term, use, caplog):
     assert 'JSON-LD term "t" at line 1, byte ' in record.getMessage()
 
 
+@pytest.mark.parametrize(
+    ("term", "kept"),
+    [
+        # The term cannot be a prefix, so t:x is an IRI. RDFLib reads the same.
+        ('"x"', 1),
+        ('"http://e.org/a b"', 1),
+        # RDFLib reads an IRI with a space or a brace. 0.2.32 left the statement out, too.
+        ('"http://e.org/a b#"', 0),
+        ('"http://e.org/{x}/"', 0),
+    ],
+)
+def test_a_name_that_starts_with_an_ignored_term(term, kept, caplog):
+    graph = Graph().parse(data=document(term, '"t:x":"y",'), format="json-ld")
+    assert len(list(graph.triples((None, URIRef("t:x"), None)))) == kept
+    assert len(graph) == 1 + kept
+    assert caplog.records
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        '"urn:l":{"@list":["a",{"@id":"t:x"}]},',
+        '"urn:l":{"@value":"v","@type":"t"},',
+    ],
+)
+def test_a_list_or_literal_that_would_change_is_refused(use):
+    graph = Graph()
+    with pytest.raises(ValueError, match="JSON-LD processing failed"):
+        graph.parse(data=document('"http://e.org/a b#"', use), format="json-ld")
+    assert len(graph) == 0
+
+
 def test_a_store_warns_as_well(caplog):
     with Store() as store:
         store.parse(data=document(BAD["relative"]), format="json-ld")

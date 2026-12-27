@@ -79,7 +79,9 @@ impl<'a> JsonLdDocument<'a> {
         options.expanded_term_prefixes = true;
         // RDFLib reads the rest of a document that has a bad term.
         options.ignore_invalid_terms = true;
-        options.type_context_in_reverse = true;
+        // The scope of a context, and null as a datatype, as in RDFLib.
+        options.rdflib_scoped_contexts = true;
+        options.ignore_null_datatypes = true;
         options.rdf_direction = Some(RdfDirection::DirLangString);
         options.limits = ReadLimits::default()
             .with_max_depth(NESTING_LIMIT)

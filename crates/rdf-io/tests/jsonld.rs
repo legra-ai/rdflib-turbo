@@ -28,11 +28,17 @@ fn objects(text: &str) -> Vec<Term> {
     quads.into_iter().map(|quad| quad.object).collect()
 }
 
-/// Documents that Oxigraph reads against the specification.
-const OXIGRAPH_ERRORS: [&str; 6] = [
+/// Documents that Oxigraph reads against the specification, that we read as
+/// RDFLib does, or whose terms without a valid IRI we ignore as RDFLib does.
+const DIFFERENT: [&str; 11] = [
     "0122-in.jsonld",
     "0123-in.jsonld",
-    "c013-in.jsonld",
+    "c015-in.jsonld",
+    "c032-in.jsonld",
+    "c033-in.jsonld",
+    "c037-in.jsonld",
+    "c038-in.jsonld",
+    "er20-in.jsonld",
     "e062-in.jsonld",
     "e091-in.jsonld",
     "li12-in.jsonld",
@@ -45,7 +51,7 @@ fn the_w3c_files_read_as_oxigraph_reads_them() {
     for path in w3c_files(&["jsonld"]) {
         let text = std::fs::read_to_string(&path).unwrap();
         let name = path.file_name().unwrap().to_str().unwrap();
-        if OXIGRAPH_ERRORS.contains(&name) {
+        if DIFFERENT.contains(&name) {
             continue;
         }
         let found = ours(

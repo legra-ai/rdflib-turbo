@@ -15,13 +15,13 @@ oxrdf = { version = "=0.3.5", features = ["rdf-10-string-identity", "rdf-12"] }
 # N3 input only: no codec reads N3 yet.
 oxttl = { version = "0.2.5", features = ["rdf-12"] }
 borrow-or-share = "0.2.4"
-iri-rfc3987 = "0.3.22"
+iri-rfc3987 = "0.3.31"
 memchr = "2.8.4"
-rdf-jsonld-codec = "0.0.39"
+rdf-jsonld-codec = "0.0.40"
 rdf-line-codec = "0.0.35"
 rdf-structural-model = "0.7.40"
-rdf-turtle-codec = "0.0.49"
-rdf-xml-codec = "0.0.44"
+rdf-turtle-codec = "0.0.50"
+rdf-xml-codec = "0.0.45"
 thiserror.workspace = true
 
 [dev-dependencies]
