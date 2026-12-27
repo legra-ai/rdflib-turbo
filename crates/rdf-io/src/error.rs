@@ -35,6 +35,16 @@ impl ParseError {
         )
     }
 
+    /// An N3 variable: the caller keeps RDF terms only.
+    pub(crate) fn variable() -> Self {
+        Self::Syntax("N3 variables (?x and the names of @forAll) are not supported yet".into())
+    }
+
+    /// N3 terms go anywhere, RDF terms do not.
+    pub(crate) fn misplaced(terms: &str, position: &str) -> Self {
+        Self::Syntax(format!("{terms} are not allowed in regular RDF {position}"))
+    }
+
     /// A codec's reason with the place it was found.
     pub(crate) fn at(reason: impl std::fmt::Display, place: Option<DocumentPosition>) -> Self {
         Self::Syntax(match place {

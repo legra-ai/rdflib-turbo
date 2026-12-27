@@ -276,7 +276,10 @@ the number of others.
 
 N3 input has two gaps compared with RDFLib. A formula (`{ ... }`) is not kept as a
 `QuotedGraph`: a Dataset puts its statements in a named graph, and a Graph raises
-`ValueError` instead of losing them. Variables (`?x`) raise `ValueError` everywhere.
+`ValueError` instead of losing them. Variables (`?x`, and names of `@forAll`) raise
+`ValueError` everywhere.
+N3 input also accepts the RDF 1.2 syntax of Turtle, such as `<<( ... )>>`, `{| ... |}`
+and `"text"@ar--rtl`, which RDFLib's N3 parser refuses.
 pyshacl-turbo reads an N3 text with formulas as pySHACL does: the statements inside a
 formula are no facts, and the formula itself is a node without statements. A result that
 points at a formula shows a blank node, where pySHACL makes an invalid IRI from the text

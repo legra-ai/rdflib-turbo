@@ -2,7 +2,6 @@
 
 mod codec;
 mod error;
-mod n3;
 mod parser;
 mod syntax;
 mod writer;

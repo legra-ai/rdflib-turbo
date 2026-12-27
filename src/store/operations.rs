@@ -3,7 +3,7 @@ use oxigraph::sparql::SparqlEvaluator;
 use oxigraph::store::Transaction;
 use pyshacl_turbo_engine::{CompiledShapes, Options};
 use std::sync::Arc;
-use turbo_rdf_io::{DocumentParser, RdfSyntax};
+use turbo_rdf_io::{Declarations, DocumentParser, RdfSyntax};
 
 use crate::rdf12::Nesting;
 use crate::{Error, Result};
@@ -246,7 +246,7 @@ impl Operation {
                 if single_graph {
                     parser = parser.without_formulas();
                 }
-                let found = parser.parse(&source, |quad| insert_parsed(transaction, quad))?;
+                let found = load(parser, format, &source, transaction)?;
                 serde_json::to_string(&(found.prefixes, found.warnings))
                     .map(Reply::Text)
                     .map_err(runtime)
@@ -371,10 +371,10 @@ impl Operation {
                 format,
                 base,
             } => {
-                let found = DocumentParser::new(format)
+                let parser = DocumentParser::new(format)
                     .with_base_iri(base.as_deref())
-                    .rename_blank_nodes()
-                    .parse(&source, |quad| insert_parsed(transaction, quad))?;
+                    .rename_blank_nodes();
+                let found = load(parser, format, &source, transaction)?;
                 Ok(Reply::Warnings(found.warnings))
             }
             Self::InferGraph {
@@ -443,14 +443,25 @@ impl Operation {
     }
 }
 
-/// Add one statement of a document to the pending transaction.
-fn insert_parsed(
+/// Add the statements of a document to the pending transaction.
+fn load(
+    parser: DocumentParser<'_>,
+    format: RdfSyntax,
+    source: &str,
     transaction: &mut Transaction<'_>,
-    quad: oxigraph::model::QuadRef<'_>,
-) -> Result<()> {
-    Nesting::check_quad(quad)?;
-    transaction.insert(quad);
-    Ok(())
+) -> Result<Declarations> {
+    if format == RdfSyntax::N3 {
+        return parser.parse_generalized(source, |quad| {
+            Nesting::check_term(quad.object)?;
+            transaction.insert_generalized(quad);
+            Ok(())
+        });
+    }
+    parser.parse(source, |quad| {
+        Nesting::check_quad(quad)?;
+        transaction.insert(quad);
+        Ok(())
+    })
 }
 
 pub(super) fn named_graph(source: &str) -> Result<oxigraph::model::NamedOrBlankNode> {

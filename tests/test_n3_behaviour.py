@@ -2,8 +2,9 @@
 
 This is a record, not a specification. RDFLib keeps a formula as a QuotedGraph
 and reads variables; here a Graph refuses a formula that has statements, and
-variables are refused everywhere. Until 0.2.36 a Graph lost those statements. A new N3 parser is expected to change entries, and each change has
-to show up here.
+variables are refused everywhere. Until 0.2.36 a Graph lost those statements.
+Since 0.2.50 our own codec reads N3: literal subjects, literal and blank node
+predicates, @forSome and @keywords give what RDFLib gives.
 """
 
 import itertools

@@ -1,10 +1,11 @@
 //! Reading one document in memory.
 
 use iri_rfc3987::Iri;
-use oxrdf::{GraphName, QuadRef};
+use oxrdf::{GeneralizedQuadRef, GraphName, NamedOrBlankNodeRef, QuadRef, TermRef};
 
-use crate::codec::{JsonLdDocument, LineDocument, Statements, TurtleDocument, XmlDocument};
-use crate::n3::N3Document;
+use crate::codec::{
+    JsonLdDocument, LineDocument, N3Document, Statements, TurtleDocument, XmlDocument,
+};
 use crate::{ParseError, RdfSyntax};
 
 /// The prefixes that a document declares, with their namespaces.
@@ -111,15 +112,16 @@ impl<'a> DocumentParser<'a> {
     ///
     /// # Errors
     ///
-    /// The first error of the document or of `sink`. The statements before it
+    /// The first error of the document or of `sink`, or an N3 statement that
+    /// is not RDF: see [`Self::parse_generalized`]. The statements before it
     /// have been handed over: a caller that needs all or nothing stages them.
     pub fn parse<E: From<ParseError>>(
         self,
         text: &str,
-        sink: impl FnMut(QuadRef<'_>) -> Result<(), E>,
+        mut sink: impl FnMut(QuadRef<'_>) -> Result<(), E>,
     ) -> Result<Declarations, E> {
         let prefixes = match self.syntax {
-            RdfSyntax::N3 => N3Document::new(&self, text)?.read(sink),
+            RdfSyntax::N3 => N3Document::new(&self, text)?.read(|quad| sink(Self::narrow(quad)?)),
             RdfSyntax::NTriples | RdfSyntax::NQuads => {
                 LineDocument::new(self.syntax, text).read(Statements::new(&self, sink))
             }
@@ -132,5 +134,44 @@ impl<'a> DocumentParser<'a> {
             }
         }?;
         Ok(prefixes.into())
+    }
+    /// As [`Self::parse`], also for the N3 statements that RDF does not allow
+    /// but RDFLib does: a literal as the subject, and a literal or a blank node
+    /// as the predicate.
+    ///
+    /// # Errors
+    ///
+    /// The first error of the document or of `sink`.
+    pub fn parse_generalized<E: From<ParseError>>(
+        self,
+        text: &str,
+        mut sink: impl FnMut(GeneralizedQuadRef<'_>) -> Result<(), E>,
+    ) -> Result<Declarations, E> {
+        if self.syntax == RdfSyntax::N3 {
+            Ok(N3Document::new(&self, text)?.read(sink)?.into())
+        } else {
+            self.parse(text, |quad| sink(quad.into()))
+        }
+    }
+
+    fn narrow(quad: GeneralizedQuadRef<'_>) -> Result<QuadRef<'_>, ParseError> {
+        let subject: NamedOrBlankNodeRef<'_> = match quad.subject {
+            TermRef::NamedNode(node) => node.into(),
+            TermRef::BlankNode(node) => node.into(),
+            _ => return Err(ParseError::misplaced("literals", "subjects")),
+        };
+        let predicate = match quad.predicate {
+            TermRef::NamedNode(node) => node,
+            TermRef::BlankNode(_) => {
+                return Err(ParseError::misplaced("blank nodes", "predicates"));
+            }
+            _ => return Err(ParseError::misplaced("literals", "predicates")),
+        };
+        Ok(QuadRef::new(
+            subject,
+            predicate,
+            quad.object,
+            quad.graph_name,
+        ))
     }
 }

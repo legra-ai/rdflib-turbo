@@ -43,23 +43,23 @@
   },
   "variable subject": {
     "text": "?x :p :b .",
-    "graph": "ValueError: variables are not allowed in regular RDF subjects",
-    "dataset": "ValueError: variables are not allowed in regular RDF subjects"
+    "graph": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet",
+    "dataset": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet"
   },
   "variable predicate": {
     "text": ":a ?p :b .",
-    "graph": "ValueError: variables are not allowed in regular RDF predicates",
-    "dataset": "ValueError: variables are not allowed in regular RDF predicates"
+    "graph": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet",
+    "dataset": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet"
   },
   "variable object": {
     "text": ":a :p ?y .",
-    "graph": "ValueError: variables are not allowed in regular RDF objects",
-    "dataset": "ValueError: variables are not allowed in regular RDF objects"
+    "graph": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet",
+    "dataset": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet"
   },
   "variables in a formula": {
     "text": ":a :says { ?x :p ?y } .",
-    "graph": "ValueError: variables are not allowed in regular RDF subjects",
-    "dataset": "ValueError: variables are not allowed in regular RDF subjects"
+    "graph": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet",
+    "dataset": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet"
   },
   "implication": {
     "text": "{ :a :b :c } => { :d :e :f } .",
@@ -72,8 +72,8 @@
   },
   "implication with variables": {
     "text": "{ ?x :p ?y } => { ?y :q ?x } .",
-    "graph": "ValueError: variables are not allowed in regular RDF subjects",
-    "dataset": "ValueError: variables are not allowed in regular RDF subjects"
+    "graph": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet",
+    "dataset": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet"
   },
   "implication between names": {
     "text": ":a => :b .",
@@ -251,28 +251,44 @@
   },
   "literal subject": {
     "text": "\"a\" :p :b .",
-    "graph": "ValueError: literals are not allowed in regular RDF subjects",
-    "dataset": "ValueError: literals are not allowed in regular RDF subjects"
+    "graph": [
+      "\"a\" <:p> <:b>"
+    ],
+    "dataset": [
+      "\"a\" <:p> <:b> <urn:x-rdflib:default>"
+    ]
   },
   "literal predicate": {
     "text": ":a \"p\" :b .",
-    "graph": "ValueError: literals are not allowed in regular RDF predicates",
-    "dataset": "ValueError: literals are not allowed in regular RDF predicates"
+    "graph": [
+      "<:a> \"p\" <:b>"
+    ],
+    "dataset": [
+      "<:a> \"p\" <:b> <urn:x-rdflib:default>"
+    ]
   },
   "blank node predicate": {
     "text": ":a _:p :b .",
-    "graph": "ValueError: blank nodes are not allowed in regular RDF predicates",
-    "dataset": "ValueError: blank nodes are not allowed in regular RDF predicates"
+    "graph": [
+      "<:a> _:0 <:b>"
+    ],
+    "dataset": [
+      "<:a> _:0 <:b> <urn:x-rdflib:default>"
+    ]
   },
   "universal": {
     "text": "@forAll :x . :x a :T .",
-    "graph": "ValueError: Parser error at line 2 between columns 1 and 8: @forAll is not a valid RDF value",
-    "dataset": "ValueError: Parser error at line 2 between columns 1 and 8: @forAll is not a valid RDF value"
+    "graph": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet",
+    "dataset": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet"
   },
   "existential": {
     "text": "@forSome :x . :x a :T .",
-    "graph": "ValueError: Parser error at line 2 between columns 1 and 9: @forSome is not a valid RDF value",
-    "dataset": "ValueError: Parser error at line 2 between columns 1 and 9: @forSome is not a valid RDF value"
+    "graph": [
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <:T>"
+    ],
+    "dataset": [
+      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <:T> <urn:x-rdflib:default>"
+    ]
   },
   "written string datatype": {
     "text": ":a :b \"x\", \"x\"^^<http://www.w3.org/2001/XMLSchema#string> .",
@@ -283,6 +299,23 @@
     "dataset": [
       "<:a> <:b> \"x\" <urn:x-rdflib:default>",
       "<:a> <:b> \"x\"^^<http://www.w3.org/2001/XMLSchema#string> <urn:x-rdflib:default>"
+    ]
+  },
+  "existential in a formula": {
+    "text": "@forSome :x . :a :says { :x a :T } .",
+    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
+    "dataset": [
+      "<:a> <:says> _:0 <urn:x-rdflib:default>",
+      "<:x> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <:T> _:0"
+    ]
+  },
+  "keywords": {
+    "text": "@keywords a, is, of . s a T .",
+    "graph": [
+      "<:s> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <:T>"
+    ],
+    "dataset": [
+      "<:s> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <:T> <urn:x-rdflib:default>"
     ]
   }
 }

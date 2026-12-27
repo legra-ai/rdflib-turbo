@@ -1180,6 +1180,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rdf-n3-codec"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e3a42e61c4b934ab672b8fa14fb90c876bf305f417477174f1795b0a0442f32"
+dependencies = [
+ "iri-namespace",
+ "iri-rfc3987",
+ "memchr",
+ "memory-budget",
+ "rdf-structural-model",
+ "rdf-winnow",
+ "tokio",
+]
+
+[[package]]
 name = "rdf-reasoning"
 version = "2.23.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1766,9 +1781,9 @@ dependencies = [
  "memchr",
  "oxigraph",
  "oxrdf",
- "oxttl",
  "rdf-jsonld-codec",
  "rdf-line-codec",
+ "rdf-n3-codec",
  "rdf-structural-model",
  "rdf-turtle-codec",
  "rdf-xml-codec",

@@ -47,21 +47,12 @@ fn the_built_in_axioms_are_the_statements_oxigraph_reads() {
 }
 
 #[test]
-fn n3_statements_and_refusals_are_those_of_oxigraph() {
+fn n3_statements_are_those_of_oxigraph() {
     let graph: GraphName = NamedNode::new_unchecked("urn:g").into();
     for text in [
         "@prefix ex: <urn:x:> . ex:s ex:p 1, \"a\", \"a\"^^<http://www.w3.org/2001/XMLSchema#string>, \"b\"@EN .",
         "@prefix : <#> . @prefix q: </q/> . :s a q:T ; :p _:x , <rel> .",
         "<urn:s> => <urn:o> . <urn:a> = <urn:b> .",
-        "<urn:s> <urn:p> <<( <urn:a> <urn:b> _:c )>> .",
-        // RDF has no place for these.
-        "\"literal\" <urn:p> <urn:o> .",
-        "<urn:s> \"literal\" <urn:o> .",
-        "<urn:s> _:p <urn:o> .",
-        "?x <urn:p> <urn:o> .",
-        "<urn:s> ?p <urn:o> .",
-        "<urn:s> <urn:p> ?o .",
-        "<urn:s> <urn:p> .",
     ] {
         let base = Some("http://example.org/doc");
         let expected = read(RdfSyntax::N3, text, base, graph.clone());
@@ -71,6 +62,7 @@ fn n3_statements_and_refusals_are_those_of_oxigraph() {
             "{text}"
         );
     }
+    assert!(ours(RdfSyntax::N3, "<urn:s> <urn:p> .", None, graph).is_err());
 }
 
 #[test]

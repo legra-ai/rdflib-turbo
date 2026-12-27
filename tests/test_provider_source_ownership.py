@@ -57,7 +57,7 @@ def test_shared_binding_crate_cannot_build_a_second_extension_or_enable_abi3():
     assert not any("abi3" in str(value) for value in manifest.values())
 
 
-def test_only_the_n3_module_uses_an_oxigraph_parser():
+def test_no_module_uses_an_oxigraph_parser():
     # ADR 0093. The oxigraph dependency links its parsers and serializers for tests only.
     manifest = tomllib.loads((ROOT / "Cargo.toml").read_text())
     for dependency in (
@@ -73,4 +73,4 @@ def test_only_the_n3_module_uses_an_oxigraph_parser():
         for path in source.rglob("*.rs")
         if not path.name.endswith("tests.rs") and parser.search(path.read_text(encoding="utf-8"))
     }
-    assert users == {"crates/rdf-io/src/n3.rs"}
+    assert users == set()

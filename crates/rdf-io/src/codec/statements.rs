@@ -29,6 +29,48 @@ struct LiteralText {
     xml: XmlLiteralText,
 }
 
+/// The literal of a codec whose terms are not the shared model's, with
+/// RDFLib's identity. `written` tells `"a"^^xsd:string` from `"a"`. `buffer`
+/// holds a language tag that is not in lower case.
+pub(super) fn literal_ref<'a>(
+    lexical: &'a str,
+    datatype: &'a str,
+    written: bool,
+    language: Option<(&'a str, Option<model::BaseDirection>)>,
+    buffer: &'a mut String,
+) -> LiteralRef<'a> {
+    let Some((tag, direction)) = language else {
+        return if datatype == model::XSD_STRING && !written {
+            LiteralRef::new_simple_literal(lexical)
+        } else {
+            LiteralRef::new_typed_literal(lexical, NamedNodeRef::new_unchecked(datatype))
+        };
+    };
+    let tag = lower_case(tag, buffer);
+    match direction {
+        None => LiteralRef::new_language_tagged_literal_unchecked(lexical, tag),
+        Some(direction) => LiteralRef::new_directional_language_tagged_literal_unchecked(
+            lexical,
+            tag,
+            match direction {
+                model::BaseDirection::Ltr => BaseDirection::Ltr,
+                model::BaseDirection::Rtl => BaseDirection::Rtl,
+            },
+        ),
+    }
+}
+
+/// `tag` in lower case, in `buffer` unless it is already.
+fn lower_case<'a>(tag: &'a str, buffer: &'a mut String) -> &'a str {
+    if !tag.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        return tag;
+    }
+    buffer.clear();
+    buffer.push_str(tag);
+    buffer.make_ascii_lowercase();
+    buffer
+}
+
 /// Takes the statements of a codec and hands them to the caller's sink.
 ///
 /// The codec has validated every IRI, label and language tag, so nothing is
@@ -129,33 +171,27 @@ impl<'p, S> Statements<'p, S> {
                     LiteralRef::new_typed_literal(lexical, NamedNodeRef::new_unchecked(datatype))
                 }
             }
-            LiteralFacets::Language(tag) => LiteralRef::new_language_tagged_literal_unchecked(
-                lexical,
-                Self::lower_case(tag.as_str(), &mut text.language),
-            ),
+            LiteralFacets::Language(tag) => {
+                Self::tagged(literal, (tag.as_str(), None), &mut text.language)
+            }
             LiteralFacets::Directional {
                 language: tag,
                 direction,
-            } => LiteralRef::new_directional_language_tagged_literal_unchecked(
-                lexical,
-                Self::lower_case(tag.as_str(), &mut text.language),
-                match direction {
-                    model::BaseDirection::Ltr => BaseDirection::Ltr,
-                    model::BaseDirection::Rtl => BaseDirection::Rtl,
-                },
+            } => Self::tagged(
+                literal,
+                (tag.as_str(), Some(*direction)),
+                &mut text.language,
             ),
         }
     }
 
-    /// `tag` in lower case, in `buffer` unless it is already.
-    fn lower_case<'a>(tag: &'a str, buffer: &'a mut String) -> &'a str {
-        if !tag.bytes().any(|byte| byte.is_ascii_uppercase()) {
-            return tag;
-        }
-        buffer.clear();
-        buffer.push_str(tag);
-        buffer.make_ascii_lowercase();
-        buffer
+    fn tagged<'a, T: Text>(
+        literal: &'a model::Literal<T>,
+        language: (&'a str, Option<model::BaseDirection>),
+        buffer: &'a mut String,
+    ) -> LiteralRef<'a> {
+        let datatype = literal.metadata().datatype().as_str();
+        literal_ref(literal.lexical(), datatype, false, Some(language), buffer)
     }
 
     /// A triple term, which the store's borrowed terms hold by reference.
