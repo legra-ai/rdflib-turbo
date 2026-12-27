@@ -36,7 +36,7 @@ from ._reads import (
     physical_rows,
     union_rows,
 )
-from ._serialization import GraphSerialization
+from ._serialization import DatasetSerialization, GraphSerialization
 from ._validation import GraphValidation
 from .store import Store, Transaction
 
@@ -478,7 +478,12 @@ class Graph(
 
 
 class StoreDataset(
-    GraphOwnership, GraphCanonicalization, GraphInference, GraphValidation, RDFLibDataset
+    GraphOwnership,
+    GraphCanonicalization,
+    GraphInference,
+    GraphValidation,
+    DatasetSerialization,
+    RDFLibDataset,
 ):
     """RDFLib Dataset over the transactional native store."""
 
