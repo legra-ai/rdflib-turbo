@@ -33,6 +33,11 @@ def objects(size, separator, form):
     return separator.join(form.format(number) for number in range(size // 40))
 
 
+def long_then_many(long, tiny):
+    """One long token, then very many tiny ones in the rest of the document."""
+    return lambda size: long("x" * (size // 2)) + tiny * (size // 2 // len(tiny))
+
+
 LINES = {
     "literal": lambda size: STATEMENT.format(f'"{"x" * size}"'),
     "escaped literal": lambda size: STATEMENT.format('"' + "\\n" * (size // 2) + '"'),
@@ -40,8 +45,21 @@ LINES = {
     "blank node label": lambda size: STATEMENT.format(f"_:{'x' * size}"),
     "comment": lambda size: f"#{'x' * size}\n{STATEMENT.format('<urn:o>')}",
     "white space": lambda size: STATEMENT.format(" " * size + "<urn:o>"),
+    "long literal, then statements": long_then_many(
+        lambda text: STATEMENT.format(f'"{text}"') + "\n", "<a:a><a:a><a:a>.\n"
+    ),
+    "long comment, then statements": long_then_many(
+        lambda text: f"#{text}\n", "<a:a><a:a><a:a>.\n"
+    ),
+    "long comment, then comments": long_then_many(lambda text: f"#{text}\n", "#\n"),
 }
 TURTLE = LINES | {
+    "long comment, then objects": lambda size: (
+        f"#{'x' * (size // 2)}\n<urn:s> <urn:p> 1" + ",1" * (size // 4) + "."
+    ),
+    "long literal, then objects": lambda size: STATEMENT.format(
+        f'"{"x" * (size // 2)}"' + ",1" * (size // 4)
+    ),
     "long literal": lambda size: STATEMENT.format(f'"""{"x" * size}"""'),
     "objects": lambda size: STATEMENT.format(objects(size, ",", '"{}"')),
     "list": lambda size: STATEMENT.format(f"({objects(size, ' ', '{}')})"),
@@ -79,6 +97,22 @@ DOCUMENTS = {
             + "x" * size
             + "</e:p></rdf:Description>"
         ),
+        "long comment, then elements": lambda size: XML.format(
+            f'<!--{"x" * (size // 2)}--><rdf:Description rdf:about="urn:s">'
+            + "<e:p/>" * (size // 12)
+            + "</rdf:Description>"
+        ),
+        "long literal, then elements": lambda size: XML.format(
+            f'<rdf:Description rdf:about="urn:s"><e:p>{"x" * (size // 2)}</e:p>'
+            + "<e:p/>" * (size // 12)
+            + "</rdf:Description>"
+        ),
+        "long comment, then comments": lambda size: NODE.format(
+            f"<!--{'x' * (size // 2)}-->" + "<!---->" * (size // 14)
+        ),
+        "long comment, then references": lambda size: NODE.format(
+            f"<!--{'x' * (size // 2)}-->" + "&lt;" * (size // 8)
+        ),
     },
     "json-ld": {
         "literal": lambda size: JSON.format(f'"{"x" * size}"'),
@@ -93,6 +127,15 @@ DOCUMENTS = {
         "white space": lambda size: JSON.format(" " * size + "1"),
         "objects": lambda size: JSON.format(f"[{objects(size, ',', chr(34) + '{}' + chr(34))}]"),
         "list": lambda size: JSON.format(f'{{"@list":[{objects(size, ",", "{}")}]}}'),
+        "long literal, then objects": lambda size: JSON.format(
+            f'["{"x" * (size // 2)}"' + ",1" * (size // 4) + "]"
+        ),
+        "long ignored string, then objects": lambda size: (
+            f'{{"@id":"urn:s","x":"{"x" * (size // 2)}","urn:p":[1' + ",1" * (size // 4) + "]}"
+        ),
+        "long white space, then objects": lambda size: JSON.format(
+            " " * (size // 2) + "[1" + ",1" * (size // 4) + "]"
+        ),
     },
 }
 READING = [(syntax, token) for syntax, documents in DOCUMENTS.items() for token in documents]
