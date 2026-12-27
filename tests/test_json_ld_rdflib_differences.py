@@ -127,3 +127,14 @@ def test_a_list_in_a_reverse_property_is_refused():
     assert len(read(rdflib, body)) > 0
     with pytest.raises(ValueError, match="invalid reverse property value"):
         ours(body)
+
+
+def test_a_datatype_that_is_no_term_is_resolved_against_the_base():
+    """RDFLib gives a plain string. 0.2.32 resolved the name, and so do we."""
+    document = '{"@id": "urn:s", "urn:p": {"@value": "v", "@type": "x"}}'
+    arguments = {"data": document, "format": "json-ld", "publicID": "http://e.org/d/"}
+
+    assert list(rdflib.Graph().parse(**arguments).objects()) == [Literal("v")]
+    assert list(Graph().parse(**arguments).objects()) == [
+        Literal("v", datatype=URIRef("http://e.org/d/x"))
+    ]

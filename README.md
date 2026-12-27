@@ -524,6 +524,10 @@ says something else:
 - The `@context` of a term does not apply to the nodes in its value if it has
   `"@propagate": false`. Version 0.2.32 did apply it.
 
+This has a price: 414 of the 426 W3C tests for reading JSON-LD 1.1 pass, and 421 did
+before. The seven come from following RDFLib, which passes 276 of the 426 itself: four from
+the scope of contexts, and three from ignoring terms without a valid IRI.
+
 Versions 0.2.38 to 0.2.46 followed the specification in the first point. They read some
 statements with another property, or dropped them, **without an error**.
 
@@ -535,7 +539,10 @@ Some rare JSON-LD documents are still read differently:
 | A type whose `@context` is `null` or contains `null` | Ignores that context | Removes the outer context |
 | A type with a `@protected` context, and a term with its own `@context` that defines the same name | The protected definition wins | The definition of the term wins |
 | A list item that names a term defined as `null` | Reads a relative IRI | Leaves a list node without `rdf:first` |
+| A value of a term with `"@type": "@vocab"` that names a term without a valid IRI | Reads an IRI from the name | Leaves the statement out, with the warning |
+| A term with `"@container": "@list"` and an IRI that is not valid | Uses the IRI | Leaves the list out, with the warning |
 | A `@list` as the value of a reverse property | Reads it | Raises `ValueError` |
+| `"@type"` of a value names something that is neither a term nor an IRI, such as `{"@value": "v", "@type": "x"}` | Gives a plain string | Resolves the name against the base IRI, as 0.2.32 did. If only the context rules above make the name undefined, RDFLib and the specification both give another literal |
 | A list item, or a datatype, that needs a term without a valid IRI | Reads something that is no IRI | Raises `ValueError` |
 
 RDF/XML is read as UTF-8 only. RDFLib also reads files in ISO-8859-1, Windows-1252 and
