@@ -22,6 +22,19 @@ JSONLD_OPTIONS = frozenset(
 # bounded: the native alias and the two RDFLib JSON-LD format names.
 JSONLD_FORMATS = frozenset({"json-ld", "jsonld", "application/ld+json"})
 
+# bounded: the native names of RDF/XML and its media type.
+XML_FORMATS = frozenset({"xml", "rdfxml", "application/rdf+xml"})
+
+
+def given_bytes(source, data):
+    """The document that a caller of ``parse`` gave as bytes, or ``None``.
+
+    RDFLib takes these for UTF-8, whatever an RDF/XML document declares. Here
+    such a document is read as a file with the same bytes.
+    """
+    document = source if data is None else data
+    return bytes(document) if isinstance(document, (bytes, bytearray)) else None
+
 
 def _context_metadata(source):
     # Inspect capability without evaluating descriptors or consuming link iterators.
@@ -76,7 +89,8 @@ class JsonLdOptions:
     def __init__(self, rdf_format, options, base):
         self.base = base
         self.is_jsonld = rdf_format in JSONLD_FORMATS
-        self.format = "json-ld" if self.is_jsonld else rdf_format
+        self.is_xml = rdf_format in XML_FORMATS
+        self.format = "json-ld" if self.is_jsonld else "xml" if self.is_xml else rdf_format
         self.plugin_format = "json-ld" if rdf_format == "jsonld" else rdf_format
         self.requested_options = options
         self.plugin_options = None

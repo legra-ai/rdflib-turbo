@@ -1,5 +1,7 @@
 //! Why a document could not be read or written.
 
+use std::string::FromUtf8Error;
+
 use oxrdf::QuadRef;
 use rdf_structural_model::DocumentPosition;
 
@@ -12,6 +14,9 @@ pub enum ParseError {
     /// The document is not valid in its syntax.
     #[error("{0}")]
     Syntax(String),
+    /// The document is not in UTF-8, although it is read as UTF-8.
+    #[error(transparent)]
+    Utf8(#[from] FromUtf8Error),
     /// Triple terms nest deeper than the shared model allows.
     #[error("triple term nesting exceeds the limit of {limit}")]
     TripleTermNesting {
@@ -43,6 +48,17 @@ impl ParseError {
     /// N3 terms go anywhere, RDF terms do not.
     pub(crate) fn misplaced(terms: &str, position: &str) -> Self {
         Self::Syntax(format!("{terms} are not allowed in regular RDF {position}"))
+    }
+
+    /// The text of a document in UTF-8. The error keeps a copy of the document
+    /// for the caller's own exception.
+    ///
+    /// # Errors
+    ///
+    /// [`Self::Utf8`] if the bytes are not UTF-8.
+    pub fn check_utf_8(document: &[u8]) -> Result<&str, Self> {
+        std::str::from_utf8(document)
+            .map_err(|_| String::from_utf8(document.to_vec()).unwrap_err().into())
     }
 
     /// A codec's reason with the place it was found.

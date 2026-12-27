@@ -10,6 +10,7 @@ use super::nt_python_output::nt_python_output;
 use super::operations::{Operation, Reply};
 use super::session::Session;
 use super::typed::{QuadInput, TermTuple};
+use crate::document::Document;
 use crate::{error, format};
 
 #[pyclass(frozen, module = "rdflib_turbo._native")]
@@ -20,6 +21,19 @@ pub(crate) struct NativeTransaction {
 impl NativeTransaction {
     pub(crate) fn conformance_request(&self) -> turbo_conformance::Request {
         self.session.policy().request().clone()
+    }
+
+    /// The document in `source`. Bytes that cannot be decoded doom the
+    /// transaction, as every other error of a document does.
+    fn document(&self, source: &Bound<'_, PyAny>, encoding: Option<&str>) -> PyResult<Document> {
+        let document = Document::extract(source, encoding);
+        if document.is_err() && source.is_instance_of::<pyo3::types::PyBytes>() {
+            source
+                .py()
+                .detach(|| self.session.finish(false))
+                .map_err(error)?;
+        }
+        document
     }
 }
 
@@ -78,14 +92,17 @@ impl NativeTransaction {
         })
         .map_err(error)
     }
+    #[pyo3(signature = (source, rdf_format, base, graph, single_graph, encoding=None))]
+    #[allow(clippy::too_many_arguments)]
     fn load_graph(
         &self,
         py: Python<'_>,
-        source: String,
+        source: &Bound<'_, PyAny>,
         rdf_format: &str,
         base: Option<String>,
         graph: String,
         single_graph: bool,
+        encoding: Option<&str>,
     ) -> PyResult<String> {
         let format = match format(rdf_format) {
             Ok(format) => format,
@@ -94,6 +111,7 @@ impl NativeTransaction {
                 return Err(cause);
             }
         };
+        let source = self.document(source, encoding)?;
         py.detach(|| {
             match self.session.execute(Operation::LoadGraph {
                 source,
@@ -163,7 +181,7 @@ impl NativeTransaction {
     fn load(
         &self,
         py: Python<'_>,
-        source: String,
+        source: &Bound<'_, PyAny>,
         rdf_format: &str,
         base: Option<String>,
     ) -> PyResult<Vec<String>> {
@@ -174,6 +192,7 @@ impl NativeTransaction {
                 return Err(cause);
             }
         };
+        let source = self.document(source, None)?;
         py.detach(|| {
             self.session
                 .execute(Operation::Load {

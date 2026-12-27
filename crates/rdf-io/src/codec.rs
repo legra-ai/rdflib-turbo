@@ -10,6 +10,7 @@ mod turtle;
 mod views;
 mod xml;
 mod xml_literal;
+mod xml_start;
 
 pub(crate) use jsonld::{JsonLdDocument, JsonLdOutput};
 pub(crate) use line::{LineDocument, LineOutput};
@@ -17,6 +18,7 @@ pub(crate) use n3::N3Document;
 pub(crate) use statements::Statements;
 pub(crate) use turtle::{TurtleDocument, TurtleOutput};
 pub(crate) use xml::{XmlDocument, XmlOutput};
+pub use xml_start::XmlStart;
 
 use std::num::NonZeroUsize;
 

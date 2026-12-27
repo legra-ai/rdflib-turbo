@@ -16,6 +16,7 @@ use super::{
     changes, context_read, fork, import, input_terms, output, pattern, prepared_changes, quad_read,
     read_input, term_output, union_read,
 };
+use crate::document::Document;
 use crate::inference::InferenceOptions;
 use crate::{error, format};
 
@@ -261,11 +262,12 @@ impl NativeStore {
     fn load(
         &self,
         py: Python<'_>,
-        source: String,
+        source: &Bound<'_, PyAny>,
         rdf_format: &str,
         base: Option<String>,
     ) -> PyResult<Vec<String>> {
         let format = format(rdf_format)?;
+        let source = Document::extract(source, None)?;
         py.detach(|| {
             self.load_document(Operation::Load {
                 source,

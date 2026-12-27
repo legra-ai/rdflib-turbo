@@ -6,6 +6,7 @@ Its in-memory graph stores and Python SPARQL evaluators never execute here.
 
 import json
 from contextlib import contextmanager
+from io import BytesIO
 
 from rdflib import BNode, URIRef, Variable
 from rdflib.graph import DATASET_DEFAULT_GRAPH_ID
@@ -26,7 +27,7 @@ from ._native import NativeStore
 from ._operations import _encode, _term
 from ._output import DEFAULT_OUTPUT, InferenceOutput
 from ._ownership import GraphOwnership
-from ._parsing import JsonLdOptions
+from ._parsing import XML_FORMATS, JsonLdOptions, given_bytes
 from ._reads import (
     _INPUT_TERMS,
     _TERM_FACTORIES,
@@ -377,6 +378,9 @@ class Graph(
             # A caller-defined sink owns insertion callbacks and their ordering.
             # Parsing through a new base Graph would bypass that actual owner.
             try:
+                document = given_bytes(source, data) if format in XML_FORMATS else None
+                if document is not None and (source is None or data is None):
+                    source, data = BytesIO(document), None
                 return RDFLibGraph.parse(
                     self, source, publicID, format, location, file, data, **args
                 )
@@ -410,9 +414,13 @@ class Graph(
                         stage_namespaces(self)
                     if options.parse_plugin(input_source, self):
                         return self
-                    stream = input_source.getCharacterStream() or input_source.getByteStream()
-                    document = stream.read()
-                    if isinstance(document, bytes):
+                    document = given_bytes(source, data) if options.is_xml else None
+                    encoding = None
+                    if document is None:
+                        stream = input_source.getCharacterStream() or input_source.getByteStream()
+                        document = stream.read()
+                        encoding = input_source.getEncoding()
+                    if isinstance(document, bytes) and not options.is_xml:
                         document = document.decode("utf-8")
                     if options.parse_remote_contexts(document, input_source, self):
                         return self
@@ -423,13 +431,14 @@ class Graph(
                             options.base,
                             "" if isinstance(self, StoreDataset) else self.store._graph(self),
                             not isinstance(self, StoreDataset),
+                            encoding,
                         )
                     )
                     if prefixes:
                         stage_namespaces(self)
                     # RDFLib's RDF/XML parser keeps the prefix that a namespace has;
                     # its other parsers take the one of the document.
-                    override = options.format not in {"xml", "rdfxml"}
+                    override = not options.is_xml
                     for prefix, namespace in prefixes:
                         self.bind(prefix, URIRef(namespace), override=override)
                 finally:

@@ -11,6 +11,7 @@ use rdf_xml_codec::{CharacterEncoding, Config, Error, RdfXmlReader, ReaderBuffer
 use super::ready::ready;
 use super::statements::Statements;
 use super::views::xml as views;
+use super::xml_start::XmlStart;
 use super::{LENGTH_LIMIT, SCOPE, TRIPLE_TERM_LIMIT};
 use crate::parser::Prefixes;
 use crate::{DocumentParser, ParseError, WriteError};
@@ -26,62 +27,54 @@ fn scope() -> Iri<String> {
 
 /// One RDF/XML document in memory.
 pub(crate) struct XmlDocument<'a> {
+    bytes: &'a [u8],
     reader: RdfXmlReader<&'a [u8]>,
 }
 
 impl<'a> XmlDocument<'a> {
-    pub(crate) fn new(parser: &DocumentParser<'_>, text: &'a str) -> Result<Self, ParseError> {
-        Self::check_declared_encoding(text)?;
-        let config = match parser.base_iri()? {
+    /// A document that is already decoded, whatever its XML declaration says.
+    pub(crate) fn from_text(
+        parser: &DocumentParser<'_>,
+        text: &'a str,
+    ) -> Result<Self, ParseError> {
+        XmlStart::new(text.as_bytes()).check_ignored_name()?;
+        // `RdfXmlReader::from_text` reads the same, but takes no buffers.
+        Self::new(parser, text.as_bytes(), Some(CharacterEncoding::UTF_8))
+    }
+
+    /// A document as it was stored or sent.
+    pub(crate) fn from_bytes(
+        parser: &DocumentParser<'_>,
+        bytes: &'a [u8],
+    ) -> Result<Self, ParseError> {
+        let start = XmlStart::new(bytes);
+        if parser.encoding.is_some() {
+            start.check_ignored_name()?;
+        }
+        let encoding = start.encoding(parser.encoding);
+        Self::new(parser, bytes, encoding)
+    }
+
+    fn new(
+        parser: &DocumentParser<'_>,
+        bytes: &'a [u8],
+        encoding: Option<CharacterEncoding>,
+    ) -> Result<Self, ParseError> {
+        let mut config = match parser.base_iri()? {
             Some(base) => Config::new(scope(), base, LENGTH_LIMIT),
             None => Config::without_base(scope(), LENGTH_LIMIT),
         }
         .with_state_limits(LENGTH_LIMIT, LENGTH_LIMIT)
         .with_max_depth(LENGTH_LIMIT)
-        .with_declared_prefixes(LENGTH_LIMIT)
-        .with_encoding(CharacterEncoding::UTF_8);
+        .with_declared_prefixes(LENGTH_LIMIT);
+        if let Some(encoding) = encoding {
+            config = config.with_encoding(encoding);
+        }
         let buffers = BUFFERS.lock().ok().and_then(|mut kept| kept.take());
         Ok(Self {
-            reader: RdfXmlReader::with_buffers(
-                text.as_bytes(),
-                config,
-                buffers.unwrap_or_default(),
-            ),
+            bytes,
+            reader: RdfXmlReader::with_buffers(bytes, config, buffers.unwrap_or_default()),
         })
-    }
-
-    /// Refuses a document that says it has another encoding. The text is UTF-8
-    /// here, so the codec must not decode it again. Whether the declaration is
-    /// valid is for the codec to tell.
-    fn check_declared_encoding(text: &str) -> Result<(), ParseError> {
-        let document = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let declared = document
-            .strip_prefix("<?xml")
-            .filter(|rest| rest.starts_with([' ', '\t', '\r', '\n']))
-            .and_then(|rest| rest.split_once("?>"))
-            .and_then(|(attributes, _)| Self::encoding_in(attributes));
-        if declared.is_none_or(|name| name.eq_ignore_ascii_case("UTF-8")) {
-            return Ok(());
-        }
-        let position = text.len() - document.len();
-        let reason = Error::Unsupported("only UTF-8 XML 1.0");
-        Err(ParseError::Syntax(format!(
-            "Parser error at line 1, byte {position}: {reason}"
-        )))
-    }
-
-    /// The value of `encoding` among the attributes of an XML declaration.
-    fn encoding_in(mut attributes: &str) -> Option<&str> {
-        loop {
-            let (name, rest) = attributes.split_once('=')?;
-            let rest = rest.trim_ascii_start();
-            let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-            let (value, rest) = rest[1..].split_once(quote)?;
-            if name.trim_ascii() == "encoding" {
-                return Some(value);
-            }
-            attributes = rest;
-        }
     }
 
     pub(crate) fn read<E: From<ParseError>>(
@@ -121,6 +114,11 @@ impl<'a> XmlDocument<'a> {
                 Err(error) => break error,
             }
         };
+        if reader.encoding() == Some(CharacterEncoding::UTF_8)
+            && let Err(invalid) = ParseError::check_utf_8(self.bytes)
+        {
+            return Err(invalid.into());
+        }
         Err(match failure {
             Error::TripleTermLimit { .. } => ParseError::TripleTermNesting {
                 limit: TRIPLE_TERM_LIMIT,
