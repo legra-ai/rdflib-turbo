@@ -12,7 +12,7 @@
     "reason": "Module declarations, re-exports and constants only, with no executable item, so instrumented builds emit no coverage mapping for these bytes. The codec modules that it declares remain measured."
   },
   "crates/rdf-io/src/lib.rs": {
-    "sha256": "dd921c4c42513f2f03a99dcc7b1035880c63535f5821e3ac667288d82e07ae02",
+    "sha256": "ee314451186737b605dbc0e1145df8e745f22ca99e4d93f19e2ebf4c1ed7bc0a",
     "reason": "Crate root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named module whose coverage remains measured."
   },
   "crates/turbo-store/src/adapter/mod.rs": {
