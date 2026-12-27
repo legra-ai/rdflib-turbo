@@ -21,7 +21,7 @@ rdf-jsonld-codec = "0.0.37"
 rdf-line-codec = "0.0.35"
 rdf-structural-model = "0.7.40"
 rdf-turtle-codec = "0.0.49"
-rdf-xml-codec = "0.0.42"
+rdf-xml-codec = "0.0.44"
 thiserror.workspace = true
 
 [dev-dependencies]
