@@ -258,14 +258,16 @@ success. Parsing separate documents gives blank nodes separate scopes.
 Supported native format names: turtle, nt, nquads, trig, xml, n3, json-ld.
 A JSON-LD document nests at most 2,048 JSON levels deep, and a deeper one raises
 `ValueError`. A nested object or array is one level and a nested `@list` is two.
-The contexts in use at one time may define 131,072 terms. They, and the text that
-`@vocab`, prefixes and base IRIs add to names, may each take 16 MiB and another 32
-bytes for each byte of the document. More raises `ValueError` too.
+The text of the contexts in use at one time, and the text that `@vocab`, prefixes and
+base IRIs add to names, may each take 16 MiB and another 32 bytes for each byte of
+the document. More raises `ValueError` too.
 
-**Untrusted JSON-LD can take very long to read.** A property-scoped context is
-processed again for every different context around it, for example when each node has
-a `@context` of its own. With 131,000 terms, each time took 0.12 s, so a document of
-5 MB could take about two hours (calculated from that, not measured).
+**A document that needs far more work than its size raises `ValueError`.** Processing
+the contexts may take 1,048,576 steps and two for each byte of the document, where one
+term definition is about one step. Large vocabularies and a small `@context` in every
+node fit. What does not fit is a large property-scoped or type-scoped context that is
+processed again for thousands of nodes, because each node has a `@context` of its own.
+Up to the limit, such a document can take about one second, and two more for each MB.
 
 N3 input has two gaps compared with RDFLib. A formula (`{ ... }`) is not kept as a
 `QuotedGraph`: a Dataset puts its statements in a named graph, and a Graph raises
@@ -507,12 +509,17 @@ last one counts, as in RDFLib. Those releases raised an error for a repeated
 `@id`, `@value`, `@language`, `@context` or `@graph`, and kept all values of a
 repeated property or `@type`.
 
-Known bugs, all since the move to our own codecs:
+Known bugs and differences since the move to our own codecs:
 
 | Input | RDFLib | rdflib-turbo now | Since |
 | --- | --- | --- | --- |
-| N-Triples and N-Quads: one line of more than about 50 MB, or 2 MB on Windows | Reads it | Reads it, but slowly: 256 MB took 4.9 s, and 0.25 s in 0.2.32. The time grows with the square of the length | 0.2.34 |
 | JSON-LD: a context term with a relative or invalid IRI | Reads the document | Raises `ValueError`, even if the term is not used | 0.2.38 |
+| JSON-LD: a term of a type-scoped context used inside `@reverse` | Reads the statement | **Drops the statement without an error**, unless the context has `"@propagate": true` | 0.2.38 |
+
+Two rare documents follow the JSON-LD 1.1 specification where RDFLib does not. A term of a
+type-scoped context inside `@nest` is read, and RDFLib drops it. An item of a list that
+names a term defined as `null` leaves a list node without `rdf:first`, and RDFLib reads the
+item as a relative IRI.
 
 ## Transactional storage
 

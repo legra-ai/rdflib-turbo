@@ -100,13 +100,35 @@ def test_the_depths_that_rdflib_reads_are_read(document):
     assert outcome(document)[0] == "parsed"
 
 
-@pytest.mark.parametrize(
-    ("terms", "expected"), [(131_072, ["parsed", "2"]), (131_073, ["ValueError", "0"])]
-)
-def test_a_context_has_at_most_131_072_terms(terms, expected):
+@pytest.mark.parametrize("terms", (65_000, 200_000))
+def test_a_large_context_reads(terms):
     context = ",".join(f'"t{n}":"urn:t{n}"' for n in range(terms))
     document = f'{{"@context":{{{context}}},"t1":1,"t{terms - 1}":2}}'
-    assert outcome(document) == expected
+    assert outcome(document) == ["parsed", "2"]
+
+
+def test_a_small_context_in_every_node_reads():
+    nodes = ",".join(
+        f'{{"@context":{{"name":"urn:name{n % 7}","knows":{{"@id":"urn:knows","@type":"@id"}}}},'
+        f'"@id":"urn:s{n}","name":"n{n}","knows":"urn:s{n // 2}"}}'
+        for n in range(100_000)
+    )
+    assert outcome(f"[{nodes}]") == ["parsed", "200000"]
+
+
+@pytest.mark.parametrize("kind", ("property-scoped", "type-scoped"))
+def test_too_much_context_work_raises_and_stores_nothing(kind):
+    # Each node has a context of its own, so the large one is processed again.
+    terms = ",".join(f'"t{n}":"urn:t{n}"' for n in range(65_000))
+    nodes = ",".join(
+        f'{{"@context":{{"own{n}":"urn:own"}},"p":{{"t1":1}}}}'
+        if kind == "property-scoped"
+        else f'{{"@context":{{"own{n}":"urn:own"}},"@type":"p","t1":1}}'
+        for n in range(1_000)
+    )
+    context = f'{{"p":{{"@id":"urn:p","@context":{{{terms}}}}}}}'
+    document = f'{{"@context":{context},"@graph":[{{"urn:q":1}},{nodes}]}}'
+    assert outcome(document) == ["ValueError", "0"]
 
 
 @pytest.mark.parametrize(("part", "expected"), [("v", "parsed"), ("v" * 100, "ValueError")])
