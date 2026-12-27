@@ -6,8 +6,8 @@ use std::sync::Mutex;
 use iri_rfc3987::Iri;
 use oxrdf::QuadRef;
 use rdf_jsonld_codec::{
-    DecodeError, IntegerForm, JsonLdReader, JsonLdWriter, NoDocumentLoader, QuadView, RdfDirection,
-    ReadLimits, ReadOptions, ReaderBuffers, WriteOptions,
+    DecodeError, IntegerForm, JsonLdReader, JsonLdWriter, LossKind, NoDocumentLoader, QuadView,
+    RdfDirection, ReadLimits, ReadOptions, ReaderBuffers, WriteOptions,
 };
 
 use super::ready::ready;
@@ -81,8 +81,8 @@ impl<'a> JsonLdDocument<'a> {
         &mut self,
         mut statements: Statements<'_, impl FnMut(QuadRef<'_>) -> Result<(), E>>,
     ) -> Result<(), E> {
-        let reader = &mut self.reader;
         let failure: DecodeError = loop {
+            let reader = &mut self.reader;
             match reader.lend_quad().await {
                 Ok(Some(lent)) => {
                     let (origin, quad) = (lent.datatype_origin(), lent.quad());
@@ -90,11 +90,25 @@ impl<'a> JsonLdDocument<'a> {
                         lent.document_label(node)
                     })?;
                 }
-                Ok(None) => return Ok(()),
+                Ok(None) => return Ok(self.refuse_invalid_base()?),
                 Err(error) => break error,
             }
+            self.refuse_invalid_base()?;
         };
-        Err(ParseError::at(failure, reader.error_position()).into())
+        Err(ParseError::at(failure, self.reader.error_position()).into())
+    }
+
+    /// Refuse the document if a `@base` in it is no IRI: every relative IRI
+    /// under it would be left out, and the statements with it. The codec tells
+    /// what else JSON-LD leaves out, which RDFLib leaves out as well.
+    fn refuse_invalid_base(&mut self) -> Result<(), ParseError> {
+        while let Some(lost) = self.reader.next_loss() {
+            if lost.kind() == LossKind::InvalidBase {
+                let reason = format!("invalid @base {:?}", lost.text());
+                return Err(ParseError::at(reason, lost.position()));
+            }
+        }
+        Ok(())
     }
 }
 

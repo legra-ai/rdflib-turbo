@@ -491,6 +491,10 @@ Intentional differences from RDFLib:
 | Lexical forms of parsed typed literals | Normalized by default: `"2020-04-22T17:56:44Z"^^xsd:dateTime` becomes `"2020-04-22T17:56:44+00:00"` | Kept as written in the document, including when read back, queried and serialized. Two spellings of one value are two RDF terms, so compare values (`literal.value`, SPARQL `=`) rather than terms when matching against graphs parsed by plain RDFLib |
 | `Graph.isomorphic(other)` | Heuristic: compares sizes and ground triples only, so it can return `True` for graphs that differ in blank-node structure | Exact, the same answer as `rdflib.compare.isomorphic` |
 | Canonical blank-node labels (`to_canonical_graph`, `graph_diff`) | `cb<hash>` from RGDA1 | RDFC-1.0 `c14n0`, `c14n1`, ...; equally deterministic, not equal to RDFLib's labels; `stats` holds only `triple_count` |
+| JSON-LD with a `@base` that is no IRI, such as `http://e.org/{x}/` | Uses it | Raises `ValueError`, because relative IRIs would have no base |
+| `<x/y>` in Turtle or TriG against a base with dot segments, such as `http://e.org/a/../b` | `http://e.org/a/../x/y` | `http://e.org/x/y`, as RFC 3986 says and RDFLib reads it in RDF/XML |
+| An RDF/XML entity that contains markup, refers to itself, or could only be declared in an external DTD | Reads the document; leaves out an entity it does not know | Raises `ValueError`. Nothing external is ever fetched |
+| Namespace declarations in an XML literal | Those that its elements use | All that are in scope |
 | JSON-LD that expands far beyond its own size, such as a `@vocab` of 500 KB with 400 names | Reads it, with as much memory as that takes | Raises `ValueError` and leaves the graph unchanged |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
@@ -498,17 +502,17 @@ Intentional differences from RDFLib:
 | An RDF/XML language tag that repeats a variant, as in `sl-rozaj-rozaj` | Read | Raises `ValueError`: the tag is not valid |
 | U+EFFFF in a Turtle or TriG name | Read | Raises `ValueError`, because RFC 3987 does not allow it in an IRI |
 
-Known bugs, all since the move to our own codecs. The first four give different
-statements without an error:
+JSON-LD differs from releases up to 0.2.37 where an object repeats a member. The
+last one counts, as in RDFLib. Those releases raised an error for a repeated
+`@id`, `@value`, `@language`, `@context` or `@graph`, and kept all values of a
+repeated property or `@type`.
+
+Known bugs, all since the move to our own codecs:
 
 | Input | RDFLib | rdflib-turbo now | Since |
 | --- | --- | --- | --- |
-| RDF/XML: an absolute IRI with dot segments, `http://e.org/a/../b` | Kept as written | Read as `http://e.org/b` | 0.2.37 |
-| Turtle, TriG and RDF/XML: `<>`, `<#p>` or `<?q>` against a base with dot segments | The base is kept as written, except its last segment for `<?q>` | The base loses its dot segments | 0.2.36, RDF/XML 0.2.37 |
-| RDF/XML: a character reference in an XML literal, `&#x41;` | `A` | `&#x41;` | 0.2.37 |
-| JSON-LD: an invalid `@base`, such as `http://e.org/{x}/` | Uses it | Drops statements with relative IRIs; 0.2.32 raised `ValueError` | 0.2.38 |
+| N-Triples and N-Quads: one line of more than about 50 MB, or 2 MB on Windows | Reads it | Reads it, but slowly: 256 MB took 4.9 s, and 0.25 s in 0.2.32. The time grows with the square of the length | 0.2.34 |
 | JSON-LD: a context term with a relative or invalid IRI | Reads the document | Raises `ValueError`, even if the term is not used | 0.2.38 |
-| JSON-LD: a string of several MB | Reads it | Reads it, but slowly: 4 MB took 2.3 s and the time grows with the square of the length | 0.2.38 |
 
 ## Transactional storage
 

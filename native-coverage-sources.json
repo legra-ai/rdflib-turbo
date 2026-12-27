@@ -8,7 +8,7 @@
     "reason": "Shared model re-exports, native type aliases and documentation/doctests only; no executable items. The original instrumented Rust export from CI run 47961779419 at 90ade4ef contains no mapping for these exact model.rs bytes, including the native named-role SparqlValidator alias. Executable and missing-source mapping checks remain enforced."
   },
   "crates/rdf-io/src/codec.rs": {
-    "sha256": "e27e2ce9bb31e84568da4348e7ea0aae9430f0cdccca97b7f092296e6be2c59a",
+    "sha256": "09f745a84c7e884320cb4eb9161da24ad80ada59949522c8486a4ec061b524ae",
     "reason": "Module declarations, re-exports and constants only, with no executable item, so instrumented builds emit no coverage mapping for these bytes. The codec modules that it declares remain measured."
   },
   "crates/rdf-io/src/lib.rs": {

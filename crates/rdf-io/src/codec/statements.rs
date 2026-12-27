@@ -12,11 +12,22 @@ use rdf_structural_model::{BlankNodeId, DatatypeOrigin, LiteralFacets};
 
 use super::TRIPLE_TERM_LIMIT;
 use super::blank_nodes::BlankNodes;
+use super::xml_literal::XmlLiteralText;
 use crate::{DocumentParser, ParseError};
 
 /// The text of a codec term: owned, or lent by the reader.
 pub(super) trait Text: Bos<str> + AsRef<str> {}
 impl<T: Bos<str> + AsRef<str>> Text for T {}
+
+const RDF_XML_LITERAL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral";
+
+/// Buffers for literal text that differs from the codec's.
+#[derive(Default)]
+struct LiteralText {
+    /// A language tag in lower case.
+    language: String,
+    xml: XmlLiteralText,
+}
 
 /// Takes the statements of a codec and hands them to the caller's sink.
 ///
@@ -26,8 +37,8 @@ pub(crate) struct Statements<'p, S> {
     default_graph: GraphNameRef<'p>,
     named_graphs: bool,
     blank_nodes: BlankNodes,
-    /// The lower-case language tag of the statement in hand.
-    language: String,
+    /// Text of the statement in hand that the document spells differently.
+    text: LiteralText,
     sink: S,
 }
 
@@ -37,7 +48,7 @@ impl<'p, S> Statements<'p, S> {
             default_graph: parser.default_graph.as_ref(),
             named_graphs: parser.named_graphs,
             blank_nodes: BlankNodes::new(!parser.rename_blank_nodes),
-            language: String::new(),
+            text: LiteralText::default(),
             sink,
         }
     }
@@ -73,11 +84,9 @@ impl<'p, S> Statements<'p, S> {
                 object_node = identity(blank);
                 object_node.as_ref().into()
             }
-            model::Term::Literal(literal) => {
-                Self::literal(literal, origin, &mut self.language).into()
-            }
+            model::Term::Literal(literal) => Self::literal(literal, origin, &mut self.text).into(),
             model::Term::Triple(triple) => {
-                nested = Self::triple(triple, origin, &identity, &mut self.language, 1)?;
+                nested = Self::triple(triple, origin, &identity, &mut self.text, 1)?;
                 TermRef::Triple(&nested)
             }
             model::Term::Extension(never) => match *never {},
@@ -101,7 +110,7 @@ impl<'p, S> Statements<'p, S> {
     fn literal<'a, T: Text>(
         literal: &'a model::Literal<T>,
         origin: Option<DatatypeOrigin>,
-        language: &'a mut String,
+        text: &'a mut LiteralText,
     ) -> LiteralRef<'a> {
         let lexical = literal.lexical();
         match literal.metadata().facets() {
@@ -110,19 +119,26 @@ impl<'p, S> Statements<'p, S> {
                 if datatype == model::XSD_STRING && origin != Some(DatatypeOrigin::Written) {
                     LiteralRef::new_simple_literal(lexical)
                 } else {
+                    // Only RDF/XML implies this datatype, by its parse type.
+                    let lexical =
+                        if datatype == RDF_XML_LITERAL && origin == Some(DatatypeOrigin::Implied) {
+                            text.xml.rdflib(lexical)
+                        } else {
+                            lexical
+                        };
                     LiteralRef::new_typed_literal(lexical, NamedNodeRef::new_unchecked(datatype))
                 }
             }
             LiteralFacets::Language(tag) => LiteralRef::new_language_tagged_literal_unchecked(
                 lexical,
-                Self::lower_case(tag.as_str(), language),
+                Self::lower_case(tag.as_str(), &mut text.language),
             ),
             LiteralFacets::Directional {
                 language: tag,
                 direction,
             } => LiteralRef::new_directional_language_tagged_literal_unchecked(
                 lexical,
-                Self::lower_case(tag.as_str(), language),
+                Self::lower_case(tag.as_str(), &mut text.language),
                 match direction {
                     model::BaseDirection::Ltr => BaseDirection::Ltr,
                     model::BaseDirection::Rtl => BaseDirection::Rtl,
@@ -149,7 +165,7 @@ impl<'p, S> Statements<'p, S> {
         triple: &model::Triple<T>,
         origin: Option<DatatypeOrigin>,
         identity: &impl Fn(&BlankNodeId<T>) -> BlankNode,
-        language: &mut String,
+        text: &mut LiteralText,
         depth: usize,
     ) -> Result<oxrdf::Triple, ParseError> {
         if depth > TRIPLE_TERM_LIMIT {
@@ -166,10 +182,10 @@ impl<'p, S> Statements<'p, S> {
             model::Term::Iri(iri) => NamedNode::new_unchecked(iri.as_str()).into(),
             model::Term::BlankNode(blank) => identity(blank).into(),
             model::Term::Literal(literal) => {
-                Self::literal(literal, origin, language).into_owned().into()
+                Self::literal(literal, origin, text).into_owned().into()
             }
             model::Term::Triple(triple) => {
-                Self::triple(triple, origin, identity, language, depth + 1)?.into()
+                Self::triple(triple, origin, identity, text, depth + 1)?.into()
             }
             model::Term::Extension(never) => match *never {},
         };
