@@ -17,11 +17,11 @@ oxttl = { version = "0.2.5", features = ["rdf-12"] }
 borrow-or-share = "0.2.4"
 iri-rfc3987 = "0.3.31"
 memchr = "2.8.4"
-rdf-jsonld-codec = "0.0.40"
+rdf-jsonld-codec = "0.0.43"
 rdf-line-codec = "0.0.35"
 rdf-structural-model = "0.7.40"
-rdf-turtle-codec = "0.0.50"
-rdf-xml-codec = "0.0.45"
+rdf-turtle-codec = "0.0.52"
+rdf-xml-codec = "0.0.47"
 thiserror.workspace = true
 
 [dev-dependencies]

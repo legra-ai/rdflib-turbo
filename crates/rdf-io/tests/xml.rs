@@ -249,3 +249,34 @@ fn what_xml_cannot_say_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_declaration_of_another_encoding_is_refused() {
+    let read = |declaration: &str| {
+        let text = format!("{declaration}{START}</rdf:RDF>");
+        ours(RdfSyntax::RdfXml, &text, None, GraphName::DefaultGraph)
+    };
+    for declaration in [
+        "<?xml version=\"1.0\"?>",
+        "\u{feff}<?xml version='1.0' encoding = 'utf-8'?>",
+        "<?xml-stylesheet encoding=\"UTF-16\"?>",
+    ] {
+        assert!(read(declaration).is_ok(), "{declaration}");
+    }
+    for (declaration, byte) in [
+        ("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>", 0),
+        ("\u{feff}<?xml version='1.0' encoding='UTF-16'?>", 3),
+    ] {
+        assert_eq!(
+            read(declaration).unwrap_err(),
+            format!(
+                "Parser error at line 1, byte {byte}: \
+                 unsupported RDF/XML construct: only UTF-8 XML 1.0"
+            )
+        );
+    }
+    // The codec tells what is wrong with these.
+    for declaration in ["<?xml version=1.0?>", "<?xml version=\"1.0?>", "<?xml ?>"] {
+        assert!(read(declaration).is_err(), "{declaration}");
+    }
+}
