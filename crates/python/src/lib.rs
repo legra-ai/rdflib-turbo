@@ -123,6 +123,7 @@ fn parse_rdf(
         let mut writer = DocumentWriter::new(RdfSyntax::NQuads);
         let found = DocumentParser::new(format.rdf)
             .with_base_iri(base)
+            .without_formula_statements()
             .parse(source, |quad| {
                 if format.store_strings {
                     writer.write(&pyshacl_turbo_engine::store_quad(quad.into_owned()))
