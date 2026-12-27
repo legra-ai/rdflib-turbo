@@ -267,6 +267,7 @@ the contexts may take 1,048,576 steps and two for each byte of the document, whe
 term definition is about one step. Large vocabularies and a small `@context` in every
 node fit. What does not fit is a large property-scoped or type-scoped context that is
 processed again for thousands of nodes, because each node has a `@context` of its own.
+Up to the limit, such a document can take about one second, and two more for each MB.
 
 N3 input has two gaps compared with RDFLib. A formula (`{ ... }`) is not kept as a
 `QuotedGraph`: a Dataset puts its statements in a named graph, and a Graph raises
