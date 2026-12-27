@@ -29,6 +29,19 @@ def test_a_type_scoped_term_inside_reverse_is_read(extra):
     assert set(Graph().parse(data=document, format="json-ld")) == expected
 
 
+@pytest.mark.parametrize("extra", ['"@propagate": true, ', pytest.param("", marks=NOT_PROPAGATED)])
+def test_a_type_scoped_context_applies_inside_a_term_with_its_own_context(extra):
+    document = (
+        '{"@context": {"Z": {"@id": "http://e.org/Z", "@context": {%s"n": "http://e.org/n",'
+        ' "t": {"@id": "http://e.org/t", "@context": {"u": "http://e.org/u"}}}}},'
+        ' "@id": "http://e.org/s", "@type": "Z", "t": {"@id": "http://e.org/r", "n": "w"}}'
+    ) % extra
+    expected = set(read(rdflib, document))
+
+    assert len(expected) == 3
+    assert set(Graph().parse(data=document, format="json-ld")) == expected
+
+
 def test_a_type_scoped_term_inside_nest_is_read():
     """RDFLib drops the statement. The specification keeps it: @nest is no other object."""
     document = (

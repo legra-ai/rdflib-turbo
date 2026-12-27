@@ -516,6 +516,7 @@ Known bugs and differences since the move to our own codecs:
 | --- | --- | --- | --- |
 | JSON-LD: a context term with a relative or invalid IRI | Reads the document | Raises `ValueError`, even if the term is not used | 0.2.38 |
 | JSON-LD: a term of a type-scoped context used inside `@reverse` | Reads the statement | **Drops the statement without an error**, unless the context has `"@propagate": true` | 0.2.38 |
+| JSON-LD: a type-scoped context with a term that has a `@context` of its own, and terms of the first one used in the value | Reads the statements | **Drops the statements without an error, or reads them with the property that `@vocab` gives**, unless the type-scoped context has `"@propagate": true` | 0.2.38 |
 
 Two rare documents follow the JSON-LD 1.1 specification where RDFLib does not. A term of a
 type-scoped context inside `@nest` is read, and RDFLib drops it. An item of a list that
