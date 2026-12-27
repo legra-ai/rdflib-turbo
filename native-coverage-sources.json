@@ -8,11 +8,11 @@
     "reason": "Shared model re-exports, native type aliases and documentation/doctests only; no executable items. The original instrumented Rust export from CI run 47961779419 at 90ade4ef contains no mapping for these exact model.rs bytes, including the native named-role SparqlValidator alias. Executable and missing-source mapping checks remain enforced."
   },
   "crates/rdf-io/src/codec.rs": {
-    "sha256": "255c805c27e520585bad12fed24abe9c27086ea0f4c3226bba0ec348f5429e83",
+    "sha256": "5ef74ec6db6b9361b6a75ba602bc4d7a7f2cdbc2588c81552f0148614ed48fec",
     "reason": "Module declarations, re-exports and constants only, with no executable item, so instrumented builds emit no coverage mapping for these bytes. The codec modules that it declares remain measured."
   },
   "crates/rdf-io/src/lib.rs": {
-    "sha256": "604ef89bc80f6b356b3155b8694b0a79097327f5eb022108762352c7664f40cc",
+    "sha256": "61f8bbb2a35245b6c2bd8fcd7b4d8ad7b6d5ed611fb88fa783695f3573f98b7b",
     "reason": "Crate root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named module whose coverage remains measured."
   },
   "crates/turbo-store/src/adapter/mod.rs": {
@@ -84,7 +84,7 @@
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/lib.rs": {
-    "sha256": "0b65d6d3b0d07f93fa6e365b10ea54d19befbfea38cc980c1b77242abcf77426",
+    "sha256": "b585aa029373ce830231d713b4877152f385b85debc475274be89f3026762ea7",
     "reason": "Module declarations and imports only, with no executable items; adding the conformance and rdf12 modules does not add an executable mapping to this root. Its registration runs in src/python_module.rs and its implementations in src/conformance.rs, which remain measured. Executable and missing-source mapping checks remain enforced."
   },
   "src/rdf12/mod.rs": {

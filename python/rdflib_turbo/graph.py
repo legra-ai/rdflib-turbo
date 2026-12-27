@@ -419,9 +419,11 @@ class Graph(
                     if document is None:
                         stream = input_source.getCharacterStream() or input_source.getByteStream()
                         document = stream.read()
-                        encoding = input_source.getEncoding()
-                    if isinstance(document, bytes) and not options.is_xml:
-                        document = document.decode("utf-8")
+                        if isinstance(document, bytes):
+                            if options.is_xml:
+                                encoding = input_source.getEncoding()
+                            else:
+                                document = document.decode("utf-8")
                     if options.parse_remote_contexts(document, input_source, self):
                         return self
                     prefixes, ignored = json.loads(
