@@ -23,9 +23,10 @@ _START = (
 _FURTHER = _START + "0-9_\u00b7\u0300-\u036f\u203f\u2040\\-"
 _ESCAPED = r"%[0-9A-Fa-f]{2}|\\[_~.\-!$&'()*+,;=/?#@%]"
 # PNAME_NS and PNAME_LN of https://www.w3.org/TR/turtle/#sec-grammar-grammar
+# Possessive repeats keep no state for each letter of a very long name.
 _PREFIXED_NAME = re.compile(
-    rf"(?:[{_START}](?:[{_FURTHER}.]*[{_FURTHER}])?)?:"
-    rf"(?:(?:[{_START}_:0-9]|{_ESCAPED})(?:[{_FURTHER}.:]|{_ESCAPED})*(?<!(?<!\\)\.))?"
+    rf"(?:[{_START}][{_FURTHER}.]*+(?<!\.))?:"
+    rf"(?:(?:[{_START}_:0-9]|{_ESCAPED})(?:[{_FURTHER}.:]++|{_ESCAPED})*+(?<!(?<!\\)\.))?"
 )
 _PARTIAL_ESCAPE = re.compile(r"%[0-9A-Fa-f]?$")
 
