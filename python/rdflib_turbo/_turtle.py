@@ -16,19 +16,19 @@ from rdflib.plugins.serializers.trig import TrigSerializer
 from rdflib.plugins.serializers.turtle import TurtleSerializer
 from rdflib.serializer import Serializer
 
-_START = (
+NAME_START = (
     "A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02ff\u0370-\u037d\u037f-\u1fff\u200c\u200d"
     "\u2070-\u218f\u2c00-\u2fef\u3001-\ud7ff\uf900-\ufdcf\ufdf0-\ufffd\U00010000-\U000effff"
 )
-_FURTHER = _START + "0-9_\u00b7\u0300-\u036f\u203f\u2040\\-"
+NAME_FURTHER = NAME_START + "0-9_\u00b7\u0300-\u036f\u203f\u2040\\-"
 _ESCAPED = r"%[0-9A-Fa-f]{2}|\\[_~.\-!$&'()*+,;=/?#@%]"
 # PNAME_NS and PNAME_LN of https://www.w3.org/TR/turtle/#sec-grammar-grammar
 # Possessive repeats keep no state for each letter of a very long name.
 _PREFIXED_NAME = re.compile(
-    rf"(?:[{_START}][{_FURTHER}.]*+(?<!\.))?:"
-    rf"(?:(?:[{_START}_:0-9]|{_ESCAPED})(?:[{_FURTHER}.:]++|{_ESCAPED})*+(?<!(?<!\\)\.))?"
+    rf"(?:[{NAME_START}][{NAME_FURTHER}.]*+(?<!\.))?:"
+    rf"(?:(?:[{NAME_START}_:0-9]|{_ESCAPED})(?:[{NAME_FURTHER}.:]++|{_ESCAPED})*+(?<!(?<!\\)\.))?"
 )
-_PARTIAL_ESCAPE = re.compile(r"%[0-9A-Fa-f]?$")
+PARTIAL_ESCAPE = re.compile(r"%[0-9A-Fa-f]?$")
 
 
 class _PermittedNames:
@@ -45,7 +45,7 @@ class _PermittedNames:
         name = super().get_pname(uri, gen_prefix)
         if name is None:
             return None
-        if _PREFIXED_NAME.fullmatch(name) and not _PARTIAL_ESCAPE.search(
+        if _PREFIXED_NAME.fullmatch(name) and not PARTIAL_ESCAPE.search(
             self.namespaces[name.partition(":")[0]]
         ):
             self._permitted[uri] = name
@@ -72,7 +72,7 @@ class PermittedN3Serializer(_PermittedNames, N3Serializer):
     pass
 
 
-_PERMITTED = {
+PERMITTED = {
     permitted.__mro__[2]: f"rdflib-turbo:{permitted.__name__}"
     for permitted in (
         PermittedTurtleSerializer,
@@ -81,14 +81,5 @@ _PERMITTED = {
         PermittedN3Serializer,
     )
 }
-for _name in _PERMITTED.values():
+for _name in PERMITTED.values():
     plugin.register(_name, Serializer, __name__, _name.partition(":")[2])
-
-
-def permitted_format(format):
-    """The plugin name of our variant, if RDFLib's own serializer has `format`."""
-    try:
-        return _PERMITTED.get(plugin.get(format, Serializer), format)
-    except plugin.PluginException:
-        # RDFLib reports the unknown format itself.
-        return format
