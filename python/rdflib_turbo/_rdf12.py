@@ -13,6 +13,7 @@ from enum import StrEnum
 
 from rdflib.term import BNode, Identifier, Literal, URIRef
 
+from ._literal_text import corrected
 from ._native import MAX_TRIPLE_TERM_DEPTH, TripleTermNestingError, UnrepresentableTermError
 
 __all__ = [
@@ -197,8 +198,14 @@ class TripleTerm(Identifier):
         return json.dumps(self.components_record(), ensure_ascii=False)
 
     def n3(self, namespace_manager=None) -> str:
-        parts = (self._subject, self._predicate, self._object)
-        return "<<( {} {} {} )>>".format(*(part.n3(namespace_manager) for part in parts))
+        parts = [
+            part.n3(namespace_manager) for part in (self._subject, self._predicate, self._object)
+        ]
+        if isinstance(self._object, Literal):
+            parts[2] = corrected(
+                self._object, parts[2], lambda datatype: datatype.n3(namespace_manager)
+            )
+        return "<<( {} {} {} )>>".format(*parts)
 
     def toPython(self) -> TripleTerm:
         return self

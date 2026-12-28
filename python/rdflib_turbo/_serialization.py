@@ -4,10 +4,10 @@ from rdflib import plugin
 from rdflib.plugins.serializers.nt import NT11Serializer, NTSerializer
 from rdflib.serializer import Serializer
 
-from . import _rdfxml, _turtle
+from . import _jsonld, _rdfxml, _turtle
 from ._reads import encode_graph
 
-_PERMITTED = {**_turtle.PERMITTED, **_rdfxml.PERMITTED}
+_PERMITTED = {**_turtle.PERMITTED, **_rdfxml.PERMITTED, **_jsonld.PERMITTED}
 
 
 def permitted_format(graph, destination, format):

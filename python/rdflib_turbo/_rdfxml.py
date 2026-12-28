@@ -10,13 +10,19 @@ import re
 from xml.sax.saxutils import escape
 
 from rdflib import RDF, plugin
-from rdflib.plugins.serializers.rdfxml import PrettyXMLSerializer, XMLSerializer
+from rdflib.plugins.parsers.RDFVOC import RDFVOC
+from rdflib.plugins.serializers.rdfxml import PrettyXMLSerializer, XMLSerializer, fix
 from rdflib.serializer import Serializer
+from rdflib.term import BNode, URIRef
 
+from ._lists import list_items, mentions
 from ._turtle import NAME_FURTHER, NAME_START, PARTIAL_ESCAPE
 
 # NCName of https://www.w3.org/TR/xml-names/#NT-NCName
 _NCNAME = re.compile(rf"[{NAME_START}_][{NAME_FURTHER}.]*+")
+
+
+_FIRST, _REST = RDF.first, RDF.rest
 
 
 class _XmlNames:
@@ -94,9 +100,80 @@ class PermittedXMLSerializer(XMLSerializer):
         _check(graph, set(graph.predicates()))
 
 
+class _CompleteXmlGraph(_XmlGraph):
+    """Makes RDFLib's serializer write every blank node, and only complete lists as such.
+
+    RDFLib reads the subjects twice: for the nodes that nothing mentions, and for the
+    rest. Its loop for the blank nodes that are left writes another node instead, so
+    they are written at the end of the second reading.
+    """
+
+    def __init__(self, graph, serializer):
+        super().__init__(graph)
+        self._serializer = serializer
+        self._readings = 0
+        self._mentions = None
+
+    def subjects(self, *pattern, **options):
+        node = None
+        for node in self._graph.subjects(*pattern, **options):
+            yield node
+        if pattern or options:
+            return
+        self._readings += 1
+        if self._readings == 2:
+            # The last one is the node that RDFLib writes.
+            remaining = {node: None, **dict.fromkeys(self._graph.subjects())}
+            for wanted in (lambda other: other is node, self._starts_no_list, None):
+                for subject in filter(wanted, remaining):
+                    if isinstance(subject, BNode):
+                        self._serializer.subject(subject, 1)
+
+    def _starts_no_list(self, node):
+        return (node, _REST, None) not in self._graph
+
+    def objects(self, subject=None, predicate=None, unique=False):
+        if predicate == _FIRST and not self._is_collection(subject):
+            return iter(())
+        return self._graph.objects(subject, predicate, unique)
+
+    def _is_collection(self, head):
+        cells = []
+
+        def is_free(cell, first):
+            cells.append(cell)
+            return self._is_unwritten(cell)
+
+        items = list_items(self._graph, head, is_free)
+        if not items or not all(isinstance(item, (BNode, URIRef)) for item in items):
+            return False
+        # RDFLib marks only the first cell as written.
+        self._serializer.written.update(dict.fromkeys(cells[1:], 1))
+        return True
+
+    def _is_unwritten(self, node):
+        if self._mentions is None:
+            self._mentions = mentions(self._graph)
+        return self._mentions[node] == 1 and node not in self._serializer.written
+
+
 class PermittedPrettyXMLSerializer(PrettyXMLSerializer):
     def __init__(self, store):
-        super().__init__(_XmlGraph(store))
+        super().__init__(_CompleteXmlGraph(store, self))
+
+    @property
+    def written(self):
+        return self._PrettyXMLSerializer__serialized
+
+    def subject(self, subject, depth=None):
+        # Only the items of a collection have no depth. RDFLib leaves out one that is
+        # already written.
+        if depth is None and isinstance(subject, BNode) and subject in self.written:
+            self.writer.push(RDFVOC.Description)
+            self.writer.attribute(RDFVOC.nodeID, fix(subject))
+            self.writer.pop(RDFVOC.Description)
+        else:
+            super().subject(subject, depth or 1)
 
     @staticmethod
     def check(graph):
