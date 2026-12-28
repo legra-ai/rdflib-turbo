@@ -99,10 +99,8 @@ def read_bundle(bundle, version, revision, output):
                 raise ValueError(f"Release bundle package identity mismatch: {name}")
 
 
-def inventory(directory, version):
-    packages = sorted(directory.iterdir())
-    if any(not path.is_file() for path in packages):
-        raise ValueError("Every release archive must be a regular file")
+def expected_names(version):
+    """The source archive and the wheels of one release."""
     platforms = [
         "manylinux_2_28_x86_64",
         "manylinux_2_28_aarch64",
@@ -119,6 +117,14 @@ def inventory(directory, version):
         platforms.append(f"macosx_{minimum}_{architecture}")
     expected = {f"rdflib_turbo-{version}.tar.gz"}
     expected.update(f"rdflib_turbo-{version}-cp311-abi3-{platform}.whl" for platform in platforms)
+    return expected
+
+
+def inventory(directory, version):
+    packages = sorted(directory.iterdir())
+    if any(not path.is_file() for path in packages):
+        raise ValueError("Every release archive must be a regular file")
+    expected = expected_names(version)
     actual = {path.name for path in packages}
     if actual != expected:
         raise ValueError(

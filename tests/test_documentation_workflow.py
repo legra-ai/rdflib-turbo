@@ -36,9 +36,16 @@ def test_snapshot_accepts_only_successful_main_package_runs():
         run(2, head_branch="feature"),
         run(1),
     ]
-    assert snapshot().select(candidates) == 1
+    assert snapshot().select(candidates, lambda identifier: True) == 1
     with pytest.raises(ValueError, match="successful main"):
-        snapshot().select(candidates[:-1])
+        snapshot().select(candidates[:-1], lambda identifier: True)
+
+
+def test_snapshot_passes_over_runs_that_measured_nothing():
+    """The run for a commit that was already published skips its tests."""
+    assert snapshot().select([run(3), run(2), run(1)], {1, 2}.__contains__) == 2
+    with pytest.raises(ValueError, match="successful main"):
+        snapshot().select([run(3)], {1, 2}.__contains__)
 
 
 def test_docs_deployment_is_independent_and_coverage_refreshes_after_ci():
