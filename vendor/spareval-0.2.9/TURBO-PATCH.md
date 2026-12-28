@@ -25,6 +25,11 @@ matches correlated-context merge precedence and global-binding reinstatement.
 Ordinary SPARQL preparation and strict substitution scope remain unchanged.
 See rdflib-turbo ADR 0042 and native/public initial-binding regressions.
 
+With strict substitutions, a group starts from its input row. Upstream started from
+an empty row, so a substituted variable had no value in HAVING, in expressions of
+the SELECT, in ORDER BY and outside an aggregating subquery. See
+`tests/test_shacl_aggregate_queries.py`.
+
 The opt-in `cached-query-plans` feature reuses immutable optimized graph patterns
 in a process-local 128-entry LRU. Exact parsed patterns and sorted initial bound
 variable names form the key; execution values, current data and registered

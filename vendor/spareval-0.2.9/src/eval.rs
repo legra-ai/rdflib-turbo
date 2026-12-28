@@ -2057,8 +2057,16 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     .map(|(variable, _)| encode_variable(encoded_variables, variable))
                     .collect::<Vec<_>>();
                 let dataset = self.dataset.clone();
+                let rdflib = self.initial_bindings.is_some();
                 Rc::new(move |from| {
                     let tuple_size = from.capacity();
+                    // A substituted variable keeps its value after grouping, as after any
+                    // other operator. RDFLib's bindings are put back by the projection.
+                    let outer = if rdflib {
+                        InternalTuple::with_capacity(tuple_size)
+                    } else {
+                        from.clone()
+                    };
                     let key_variables = Rc::clone(&key_variables);
                     let mut errors = Vec::default();
                     let mut accumulators_for_group = FxHashMap::<
@@ -2103,7 +2111,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             .map(Err)
                             .chain(accumulators_for_group.into_iter().map(
                                 move |(key, accumulators)| {
-                                    let mut result = InternalTuple::with_capacity(tuple_size);
+                                    let mut result = outer.clone();
                                     for (variable, value) in key_variables.iter().zip(key) {
                                         if let Some(value) = value {
                                             result.set(*variable, value);
