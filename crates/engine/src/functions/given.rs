@@ -109,10 +109,22 @@ impl Given<'_> {
         match pattern {
             // A remote endpoint evaluates its own query.
             G::Bgp { .. } | G::Path { .. } | G::Values { .. } | G::Service { .. } => (),
-            G::Join { left, right }
-            | G::Union { left, right }
-            | G::Minus { left, right }
-            | G::Lateral { left, right } => {
+            G::Join { left, right } | G::Union { left, right } | G::Lateral { left, right } => {
+                self.pattern(left);
+                self.pattern(right);
+            }
+            G::Minus {
+                left,
+                right,
+                unshared,
+            } => {
+                // Read what the sides return before their projections are extended.
+                unshared.extend(
+                    self.0
+                        .iter()
+                        .filter(|variable| !(shares(left, variable) && shares(right, variable)))
+                        .cloned(),
+                );
                 self.pattern(left);
                 self.pattern(right);
             }
@@ -203,5 +215,40 @@ fn assigns(pattern: &GraphPattern, wanted: &Variable) -> bool {
         | G::Distinct { inner }
         | G::Reduced { inner }
         | G::Slice { inner, .. } => assigns(inner, wanted),
+    }
+}
+
+/// Whether a side of `MINUS` has the given variable, so that both sides can share it.
+///
+/// SHACL joins the values to each basic graph pattern. So a side with a pattern of its own has
+/// all of them, and one that is only a subquery has those that the subquery returns.
+fn shares(side: &GraphPattern, wanted: &Variable) -> bool {
+    matches!(side, GraphPattern::Bgp { patterns } if patterns.is_empty()) || has(side, wanted)
+}
+
+fn has(pattern: &GraphPattern, wanted: &Variable) -> bool {
+    use GraphPattern as G;
+    match pattern {
+        G::Bgp { patterns } => !patterns.is_empty(),
+        G::Path { .. } | G::Values { .. } | G::Service { .. } => true,
+        G::Join { left, right }
+        | G::Union { left, right }
+        | G::Lateral { left, right }
+        | G::LeftJoin { left, right, .. } => has(left, wanted) || has(right, wanted),
+        G::Extend {
+            inner, variable, ..
+        } => variable == wanted || has(inner, wanted),
+        G::Graph { name, inner } => {
+            matches!(name, NamedNodePattern::Variable(_)) || has(inner, wanted)
+        }
+        G::Project { variables, .. }
+        | G::ProjectWithSourceScope { variables, .. }
+        | G::Group { variables, .. } => variables.contains(wanted),
+        G::Minus { left: inner, .. }
+        | G::Filter { inner, .. }
+        | G::OrderBy { inner, .. }
+        | G::Distinct { inner }
+        | G::Reduced { inner }
+        | G::Slice { inner, .. } => has(inner, wanted),
     }
 }

@@ -27,3 +27,5 @@ OPTIONAL metadata is optional: None denotes a translated EXISTS graph that never
 received RDFLib's `_addVars` pass and therefore skips the unmatched-row retry.
 Pinned source-set and explicit-versus-wildcard result regressions protect these
 observed distinctions; no alternate Python evaluator is used.
+
+`GraphPattern::Minus` carries spargebra's list `unshared` through all optimizer passes.

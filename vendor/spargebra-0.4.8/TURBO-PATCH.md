@@ -33,3 +33,10 @@ syntax; lowering consumes the annotation into an ordinary execution projection.
 The parser rewrites these three to a DELETE/INSERT whose pattern without GRAPH means the
 default graph itself. `copies_graph` tells such a pattern from the WHERE of a user, which
 may search all graphs (`with_default_graph_as_union` in oxigraph).
+
+## Variables that MINUS does not count as shared
+
+`GraphPattern::Minus` has a list `unshared`. The parser always leaves it empty. A caller that
+substitutes variables fills it with those that a side does not return: the evaluator passes
+them through on both sides, so MINUS would take them as shared. The SHACL engine does this for
+`$this`, parameters and arguments. The list has no SPARQL syntax and is not printed.

@@ -38,6 +38,10 @@ aggregate has the name of an outer variable and is used by that name in `HAVING`
 gives; a later change settles it. Only the class `Store` runs queries without bindings;
 `Graph.query` and `Dataset.query` always pass them.
 
+MINUS does not count the variables in spargebra's list `unshared` when it looks for a
+shared one. The list is empty for ordinary queries, so they do not change. See
+`tests/test_shacl_given_variables_in_subqueries.py`.
+
 The opt-in `cached-query-plans` feature reuses immutable optimized graph patterns
 in a process-local 128-entry LRU. Exact parsed patterns and sorted initial bound
 variable names form the key; execution values, current data and registered

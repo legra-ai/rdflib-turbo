@@ -825,7 +825,7 @@ fn add_defined_variables<'a>(pattern: &'a GraphPattern, set: &mut HashSet<&'a Va
         | GraphPattern::LeftJoin { left, right, .. }
         | GraphPattern::Lateral { left, right }
         | GraphPattern::Union { left, right }
-        | GraphPattern::Minus { left, right } => {
+        | GraphPattern::Minus { left, right, .. } => {
             add_defined_variables(left, set);
             add_defined_variables(right, set);
         }
@@ -1546,7 +1546,7 @@ parser! {
                         g = GraphPattern::Lateral { left: Box::new(g), right: Box::new(p) }
                     }
                     PartialGraphPattern::Minus(p) => {
-                        g = GraphPattern::Minus { left: Box::new(g), right: Box::new(p) }
+                        g = GraphPattern::Minus { left: Box::new(g), right: Box::new(p), unshared: Vec::new() }
                     }
                     PartialGraphPattern::Bind(expression, variable) => {
                         let mut contains = false;
