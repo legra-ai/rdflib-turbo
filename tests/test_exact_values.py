@@ -9,6 +9,7 @@ round a decimal of more than 28 digits, and raises an exception for MIN and MAX 
 import random
 
 import pytest
+from rdflib import Variable
 from rdflib_turbo import Graph
 
 XSD = "http://www.w3.org/2001/XMLSchema#"
@@ -58,8 +59,10 @@ EXPRESSIONS = [
 
 
 def terms(query):
-    rows = Graph().query(f"PREFIX xsd: <{XSD}> {query}")
-    return [None if row[0] is None else row[0].n3().replace(XSD, "") for row in rows]
+    # Iterating over a result leaves out the rows without any value, as in RDFLib.
+    rows = Graph().query(f"PREFIX xsd: <{XSD}> {query}").bindings
+    values = [row.get(Variable("v")) for row in rows]
+    return [None if value is None else value.n3().replace(XSD, "") for value in values]
 
 
 @pytest.mark.parametrize(("expression", "expected"), EXPRESSIONS)
