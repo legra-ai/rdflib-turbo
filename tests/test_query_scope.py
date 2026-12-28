@@ -199,6 +199,19 @@ def test_an_update_with_exists_changes_what_the_query_finds():
     assert letters(graph, "SELECT ?s { ?s :k ?n }") == "abc"
 
 
+NESTED_OPTIONAL = "<urn:r> ?y OPTIONAL { ?n <urn:r> <urn:a> OPTIONAL { ?z <urn:q> ?y } }"
+NESTED_DATA = "@prefix : <urn:> . :c :q 1 ; :r :a . :b :r :c . :d :r :c ."
+
+
+def test_an_optional_in_an_optional_beside_another_join():
+    # The inner OPTIONAL gives ?y the value 1, so its group never joins (18.5, LeftJoin).
+    graph = TurboGraph().parse(data=NESTED_DATA, format="turtle")
+    query = f"SELECT ?w ?n {{ ?w {NESTED_OPTIONAL} VALUES ?y {{ <urn:c> }} }}"
+    for bindings in (None, {"unused": Literal(1)}):
+        found = sorted(graph.query(query, initBindings=bindings))
+        assert found == [(URIRef("urn:b"), None), (URIRef("urn:d"), None)]
+
+
 def test_order_by_an_aggregate_uses_a_given_value():
     graph = TurboGraph().parse(data="@prefix : <urn:> . :a :p 1, 2, 3 . :b :p 1 . :c :p 1, 2 .")
     query = "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY (COUNT(?v) * ?factor)"
@@ -304,3 +317,9 @@ def test_a_target_outside_the_data_reaches_itself_in_a_shape(pattern):
     select = f"SELECT $this ?value {{ {pattern} }}"
     found = focus_values("<urn:a> <urn:p> <urn:b> .", "<urn:absent>, 9", select)
     assert found == ["9", "urn:absent"]
+
+
+def test_an_optional_in_an_optional_of_a_shape_beside_another_join():
+    # Without a ?value, the value of a result is its target.
+    select = f"SELECT $this (?n AS ?value) {{ ?w {NESTED_OPTIONAL} $this <urn:r> ?y }}"
+    assert focus_values(NESTED_DATA, "<urn:b>, <urn:d>", select) == ["urn:b", "urn:d"]

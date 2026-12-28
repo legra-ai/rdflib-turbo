@@ -37,3 +37,9 @@ hash, which depends on the names of the variables. `?date + ?duration` could so 
 neither the value nor the error, so those are still sorted.
 
 `GraphPattern::Minus` carries spargebra's list `unshared` through all optimizer passes.
+
+A loop join hands each row of its left side to its right side. That is wrong if an OPTIONAL
+in the right side binds a variable of that row, and upstream checks it, but not for an
+OPTIONAL inside the right side of another one. `?w :r ?y OPTIONAL { ?n :r :a OPTIONAL
+{ ?z :q ?y } } VALUES ?y { :c }` so gave `?n` a value (18.5, LeftJoin). Now both sides are
+checked. See `test_an_optional_in_an_optional_beside_another_join` in the Python tests.
