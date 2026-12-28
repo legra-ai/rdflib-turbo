@@ -1181,9 +1181,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-n3-codec"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "667536e452921531ea3b47f59a30bcb59642746e69678e9cad7a5f3218ede606"
+checksum = "021fc417a078f78fda44b60d8489f068df230fa78dc0f24bc1c6d13a7e360dd6"
 dependencies = [
  "iri-namespace",
  "iri-rfc3987",

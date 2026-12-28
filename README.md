@@ -280,6 +280,8 @@ N3 input has two gaps compared with RDFLib. A formula (`{ ... }`) is not kept as
 `ValueError` everywhere.
 N3 input also accepts the RDF 1.2 syntax of Turtle, such as `<<( ... )>>`, `{| ... |}`
 and `"text"@ar--rtl`, which RDFLib's N3 parser refuses.
+An undeclared `:x` is `<#x>` for the `@base` before it, as in RDFLib. If that base has a
+fragment, `http://e/x#f`, it gives `http://e/x#x`; RDFLib gives `http://e/x#f#x`, which is no IRI.
 pyshacl-turbo reads an N3 text with formulas as pySHACL does: the statements inside a
 formula are no facts, and the formula itself is a node without statements. A result that
 points at a formula shows a blank node, where pySHACL makes an invalid IRI from the text
