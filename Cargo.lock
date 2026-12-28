@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "rdflib-turbo-native"
-version = "0.2.52"
+version = "0.2.53"
 dependencies = [
  "datalog-structural-model",
  "oxigraph",
