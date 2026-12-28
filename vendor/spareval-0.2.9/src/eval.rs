@@ -15,6 +15,7 @@ use crate::expression::{
 };
 use crate::model::{QuerySolutionIter, QueryTripleIter};
 use crate::service::ServiceHandlerRegistry;
+use crate::row_labels::RowLabels;
 use crate::term_constructors;
 use crate::outer_row::OuterRow;
 use crate::variable_scope::{GroupScope, variables_in_scope, variables_without_certain_value};
@@ -528,6 +529,8 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     in_exists: bool,
     /// The row for which the EXISTS around this pattern is evaluated.
     outer_row: Option<OuterRow<D::InternalTerm>>,
+    /// The blank nodes of the labels in the current row, if this is part of a chain of BIND.
+    row_labels: Option<RowLabels>,
     explain: bool,
 }
 
@@ -554,6 +557,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             initial_bindings: None,
             in_exists: false,
             outer_row: None,
+            row_labels: None,
             explain,
         })
     }
@@ -1945,22 +1949,38 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 variable,
                 expression,
             } => {
-                let (child, child_stats) = self.graph_pattern_evaluator(inner, encoded_variables);
+                let labels = self.row_labels.clone().unwrap_or_else(RowLabels::of_rows);
+                let is_first = !matches!(&**inner, GraphPattern::Extend { .. });
+                let (child, child_stats) = Self {
+                    row_labels: (!is_first).then(|| labels.clone()),
+                    ..self.clone()
+                }
+                .graph_pattern_evaluator(inner, encoded_variables);
                 stat_children.push(child_stats);
                 let child = child?;
+                let row_labels = labels.clone();
+                let start_row = move || {
+                    if is_first {
+                        row_labels.next_row();
+                    }
+                };
+                let evaluator = Self {
+                    row_labels: Some(labels),
+                    ..self.clone()
+                };
 
                 let position = encode_variable(encoded_variables, variable);
                 if let Some(scope) = self.group_scope(&[inner], encoded_variables)? {
                     let dataset = self.dataset.clone();
                     let value: Rc<dyn Fn(&InternalTuple<D::InternalTerm>) -> Option<Result<_, _>>> =
-                        if let Some(expression) = self.internal_expression_evaluator(
+                        if let Some(expression) = evaluator.internal_expression_evaluator(
                             expression,
                             encoded_variables,
                             stat_children,
                         )? {
                             Rc::new(move |row| expression(row).map(Ok))
                         } else {
-                            let expression = self.expression_evaluator(
+                            let expression = evaluator.expression_evaluator(
                                 expression,
                                 encoded_variables,
                                 stat_children,
@@ -1972,11 +1992,13 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     return Ok(Rc::new(move |from| {
                         let value = Rc::clone(&value);
                         let scope = scope.clone();
+                        let start_row = start_row.clone();
                         Box::new(child(from.clone()).filter_map(move |row| {
                             let mut row = match row {
                                 Ok(row) => row,
                                 Err(error) => return Some(Err(error)),
                             };
+                            start_row();
                             match value(&scope.of(&row, &from)) {
                                 None => (),
                                 Some(Err(error)) => return Some(Err(error)),
@@ -1993,15 +2015,17 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         }))
                     }));
                 }
-                if let Some(expression) = self.internal_expression_evaluator(
+                if let Some(expression) = evaluator.internal_expression_evaluator(
                     expression,
                     encoded_variables,
                     stat_children,
                 )? {
                     return Ok(Rc::new(move |from| {
                         let expression = Rc::clone(&expression);
+                        let start_row = start_row.clone();
                         Box::new(child(from).map(move |tuple| {
                             let mut tuple = tuple?;
+                            start_row();
                             if let Some(value) = expression(&tuple) {
                                 tuple.set(position, value);
                             }
@@ -2011,13 +2035,15 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 }
 
                 let expression =
-                    self.expression_evaluator(expression, encoded_variables, stat_children)?;
+                    evaluator.expression_evaluator(expression, encoded_variables, stat_children)?;
                 let dataset = self.dataset.clone();
                 Rc::new(move |from| {
                     let expression = Rc::clone(&expression);
                     let dataset = dataset.clone();
+                    let start_row = start_row.clone();
                     Box::new(child(from).map(move |tuple| {
                         let mut tuple = tuple?;
+                        start_row();
                         if let Some(value) = expression(&tuple) {
                             tuple.set(position, dataset.internalize_expression_term(value)?);
                         }
@@ -2856,6 +2882,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             initial_bindings: self.initial_bindings.clone(),
             in_exists: self.in_exists,
             outer_row: self.outer_row.clone(),
+            row_labels: self.row_labels.clone(),
             explain: self.explain,
         }
     }
@@ -2873,6 +2900,10 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
     type Tuple = InternalTuple<D::InternalTerm>;
     type Term = D::InternalTerm;
     type Error = QueryEvaluationError;
+
+    fn row_labels(&mut self) -> RowLabels {
+        self.evaluator.row_labels.clone().unwrap_or_default()
+    }
 
     fn build_variable_lookup(
         &mut self,
@@ -2898,6 +2929,7 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
         let evaluator = SimpleEvaluator {
             in_exists: true,
             outer_row: Some(outer_row.clone()),
+            row_labels: None,
             ..self.evaluator.clone()
         };
         let (eval, stats) = evaluator.graph_pattern_evaluator(plan, self.encoded_variables);

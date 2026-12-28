@@ -5,6 +5,7 @@ use crate::big_number::{
     is_big_number, negate, round,
 };
 use crate::dataset::ExpressionTerm;
+use crate::row_labels::RowLabels;
 use crate::term_constructors;
 use bigdecimal::RoundingMode;
 use md5::{Digest, Md5};
@@ -43,6 +44,8 @@ pub trait ExpressionEvaluatorContext<'a> {
     type Tuple: 'a;
     type Error;
 
+    /// The labels of `BNODE("label")` in the current row.
+    fn row_labels(&mut self) -> RowLabels;
     fn build_variable_lookup(
         &mut self,
         variable: &Variable,
@@ -651,10 +654,9 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::BNode => match parameters.first() {
                 Some(id) => {
                     let id = build_term_evaluator(id, context)?;
+                    let labels = context.row_labels();
                     Rc::new(move |tuple| {
-                        Some(ExpressionTerm::BlankNode(term_constructors::blank_node(
-                            &id(tuple)?,
-                        )?))
+                        Some(ExpressionTerm::BlankNode(labels.blank_node(id(tuple)?)?))
                     })
                 }
                 None => Rc::new(|_| Some(ExpressionTerm::BlankNode(BlankNode::default()))),
