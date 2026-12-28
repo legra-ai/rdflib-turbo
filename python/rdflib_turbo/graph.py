@@ -27,7 +27,7 @@ from ._native import NativeStore
 from ._operations import _encode, _term
 from ._output import DEFAULT_OUTPUT, InferenceOutput
 from ._ownership import GraphOwnership
-from ._parsing import XML_FORMATS, JsonLdOptions, given_bytes
+from ._parsing import XML_FORMATS, JsonLdOptions, bytes_for_rdflib, given_bytes
 from ._reads import (
     _INPUT_TERMS,
     _TERM_FACTORIES,
@@ -378,7 +378,7 @@ class Graph(
             # A caller-defined sink owns insertion callbacks and their ordering.
             # Parsing through a new base Graph would bypass that actual owner.
             try:
-                document = given_bytes(source, data) if format in XML_FORMATS else None
+                document = bytes_for_rdflib(source, data) if format in XML_FORMATS else None
                 if document is not None and (source is None or data is None):
                     source, data = BytesIO(document), None
                 return RDFLibGraph.parse(

@@ -25,6 +25,11 @@ JSONLD_FORMATS = frozenset({"json-ld", "jsonld", "application/ld+json"})
 # bounded: the native names of RDF/XML and its media type.
 XML_FORMATS = frozenset({"xml", "rdfxml", "application/rdf+xml"})
 
+# RDFLib's own parser refuses a file that calls UTF-8 "utf8", but not such bytes.
+_UTF_8_DECLARED = re.compile(
+    rb"""(?:\xef\xbb\xbf)?<\?xml[^>]*\sencoding\s*=\s*["']utf[-_]?8["']""", re.IGNORECASE
+)
+
 
 def given_bytes(source, data):
     """The document that a caller of ``parse`` gave as bytes, or ``None``.
@@ -34,6 +39,15 @@ def given_bytes(source, data):
     """
     document = source if data is None else data
     return bytes(document) if isinstance(document, (bytes, bytearray)) else None
+
+
+def bytes_for_rdflib(source, data):
+    """The RDF/XML bytes that RDFLib's own parser has to read as a file.
+
+    These are the ones that do not declare UTF-8, for which RDFLib takes them.
+    """
+    document = given_bytes(source, data)
+    return None if document is None or _UTF_8_DECLARED.match(document) else document
 
 
 def _context_metadata(source):

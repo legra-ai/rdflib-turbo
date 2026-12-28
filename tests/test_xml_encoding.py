@@ -223,6 +223,19 @@ def test_a_caller_defined_graph_reads_the_same_bytes():
         read(document, data=document, graph=Mine())
 
 
+@pytest.mark.parametrize("name", ["utf8", "UTF8", "utf_8", "UTF-8", "utf-8"])
+@pytest.mark.parametrize("mark", [b"", codecs.BOM_UTF8])
+def test_a_caller_defined_graph_reads_utf_8_by_any_name(name, mark):
+    """RDFLib's parser knows no "utf8", but RDFLib takes given bytes for UTF-8."""
+
+    class Mine(Graph):
+        pass
+
+    document = mark + declared(name).encode()
+    assert read(data=document, graph=Mine()) == [Literal("é")]
+    assert list(rdflib.Graph().parse(data=document, format="xml").objects()) == [Literal("é")]
+
+
 @pytest.mark.parametrize("charset", ("", "; charset=utf-8", "; charset=iso-8859-1"))
 def test_a_response_is_read_as_the_document_declares(charset):
     class Handler(BaseHTTPRequestHandler):
@@ -352,12 +365,13 @@ def test_a_decoding_error_dooms_the_transaction(name):
     assert len(store) == 0
 
 
-def test_other_syntaxes_are_utf_8():
+@pytest.mark.parametrize("syntax", ["turtle", "n3"])
+def test_other_syntaxes_are_utf_8(syntax):
     native = NativeStore()
-    native.load('<urn:s> <urn:p> "é".'.encode(), "turtle")
+    native.load('<urn:s> <urn:p> "é".'.encode(), syntax)
     with pytest.raises(UnicodeDecodeError):
-        native.load('<urn:s> <urn:p> "é".'.encode("latin-1"), "turtle")
+        native.load('<urn:s> <urn:p> "é".'.encode("latin-1"), syntax)
     assert len(native) == 1
-    for name in ("turtle", "nt", "json-ld"):
+    for name in (syntax, "nt", "json-ld"):
         with pytest.raises(UnicodeDecodeError):
             read(data=b'"\xe9"', format=name)
