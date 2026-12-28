@@ -147,7 +147,19 @@ fn numbers_beyond_the_fixed_size_types_compare_and_calculate_by_value() {
         truth(&format!("{BIG} = \"0{BIG}\"^^xsd:integer")),
         Some(true)
     );
+    // A large number is no text, boolean or date, like any other number.
+    for other in ["\"a\"", "true", "\"a\"@en", "<urn:a>"] {
+        assert_eq!(truth(&format!("{BIG} = {other}")), Some(false), "{other}");
+        assert_eq!(truth(&format!("{other} != {BIG}")), Some(true), "{other}");
+        assert_eq!(truth(&format!("{BIG} NOT IN ({other})")), Some(true));
+    }
+    assert_eq!(truth(&format!("{BIG} = \"a\"^^<urn:type>")), None);
     for (expression, expected) in [
+        ("ABS(-9223372036854775808)", "9223372036854775808"),
+        ("CEIL(170141183460469231731.5)", "170141183460469231732"),
+        ("FLOOR(-170141183460469231731.5)", "-170141183460469231732"),
+        ("ROUND(170141183460469231731.5)", "170141183460469231732"),
+        ("ROUND(-170141183460469231731.5)", "-170141183460469231731"),
         ("9223372036854775807 + 1", "9223372036854775808"),
         ("-9223372036854775807 - 2", "-9223372036854775809"),
         ("99999999999999999999 - 99999999999999999998", "1"),
