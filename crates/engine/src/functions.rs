@@ -20,7 +20,7 @@ mod tests;
 
 mod given;
 mod query;
-pub(crate) use given::{parse, project_bindings};
+pub(crate) use given::{can_bind, parse, project_bindings};
 pub(crate) use query::NativeQuery;
 #[cfg(test)]
 use query::{Checked, NativePrepared};

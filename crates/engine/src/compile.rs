@@ -159,10 +159,17 @@ fn query(
         )));
     }
     if let Query::Select { pattern, .. } = &parsed {
+        let this = Variable::new_unchecked("this");
         let mut has_this = false;
-        pattern.on_in_scope_variable(|v| has_this |= v.as_str() == "this");
+        pattern.on_in_scope_variable(|v| has_this |= *v == this);
         if !has_this {
             return Err(Error::Invalid("SPARQL target must project ?this".into()));
+        }
+        // Without this error, a target that finds nothing would look like a check that passed.
+        if !given.contains(&this) && !crate::functions::can_bind(pattern, &this) {
+            return Err(Error::Invalid(
+                "SPARQL target never gives ?this a value, so it cannot find a focus node".into(),
+            ));
         }
     }
     // The focus node holds in the template and in each subquery.

@@ -249,7 +249,7 @@ def test_minus_in_a_function_does_not_invent_a_violation():
 @pytest.mark.parametrize(
     ("where", "expected"),
     [
-        ("?x a :T", []),
+        ("?x a :T OPTIONAL { ?this :p 4 . ?x :p 4 }", []),
         ("{ ?this :p 3 } UNION { ?x a :T }", ["a"]),
         ("BIND (1 AS ?x) OPTIONAL { ?this :p ?x FILTER (?x > $max) }", []),
     ],
@@ -261,3 +261,29 @@ def test_a_target_type_skips_rows_without_a_focus_node(where, expected):
         :S a sh:NodeShape ; sh:target [ a :Some ; :max 2 ] ; sh:nodeKind sh:Literal .
         :O a sh:NodeShape ; sh:targetNode :b ; sh:nodeKind sh:Literal ."""
     assert validate(shapes) == [*expected, "b"]
+
+
+# A check that can never find a focus node must not look like one that passed.
+@pytest.mark.parametrize(
+    "select",
+    [
+        "SELECT ?x WHERE { ?x a :T }",
+        "SELECT ?ths WHERE { ?ths a :T }",
+        "SELECT ?this WHERE { ?ths a :T }",
+        "SELECT ?this WHERE { ?x a :T FILTER (?this = :a) }",
+        "SELECT ?this WHERE { ?x a :T MINUS { ?this :p 1 } }",
+        "SELECT ?this WHERE { { SELECT ?this WHERE { ?x a :T } } }",
+        "SELECT ?this WHERE { ?x a :T } GROUP BY ?this",
+        "SELECT ?this WHERE { ?ths a :None }",
+    ],
+)
+@pytest.mark.parametrize("kind", ["target", "target type"])
+def test_a_target_query_that_never_sets_this_is_an_error(select, kind):
+    query = f'sh:prefixes <http://e/> ; sh:select "{select}"'
+    if kind == "target":
+        shapes = f":S sh:target [ a sh:SPARQLTarget ; {query} ]"
+    else:
+        shapes = f""":Some a sh:SPARQLTargetType ; rdfs:subClassOf sh:Target ;
+            sh:parameter [ sh:path :max ] ; {query} . :S sh:target [ a :Some ; :max 2 ]"""
+    with pytest.raises(ValueError, match="this"):
+        validate(shapes + " ; a sh:NodeShape ; sh:nodeKind sh:Literal .")

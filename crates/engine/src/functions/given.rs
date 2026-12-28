@@ -218,6 +218,48 @@ fn assigns(pattern: &GraphPattern, wanted: &Variable) -> bool {
     }
 }
 
+/// Whether a solution of the pattern can have a value for the variable at all.
+///
+/// A subquery can list a variable to which its pattern never gives a value.
+pub(crate) fn can_bind(pattern: &GraphPattern, wanted: &Variable) -> bool {
+    use GraphPattern as G;
+    match pattern {
+        G::Bgp { .. } | G::Path { .. } | G::Values { .. } => {
+            let mut found = false;
+            pattern.on_in_scope_variable(|variable| found |= variable == wanted);
+            found
+        }
+        G::Join { left, right }
+        | G::Union { left, right }
+        | G::Lateral { left, right }
+        | G::LeftJoin { left, right, .. } => can_bind(left, wanted) || can_bind(right, wanted),
+        G::Graph { name, inner } | G::Service { name, inner, .. } => {
+            matches!(name, NamedNodePattern::Variable(v) if v == wanted) || can_bind(inner, wanted)
+        }
+        G::Extend {
+            inner, variable, ..
+        } => variable == wanted || can_bind(inner, wanted),
+        G::Group {
+            inner,
+            variables,
+            aggregates,
+        } => {
+            aggregates.iter().any(|(variable, _)| variable == wanted)
+                || (variables.contains(wanted) && can_bind(inner, wanted))
+        }
+        G::Project { inner, variables }
+        | G::ProjectWithSourceScope {
+            inner, variables, ..
+        } => variables.contains(wanted) && can_bind(inner, wanted),
+        G::Minus { left: inner, .. }
+        | G::Filter { inner, .. }
+        | G::OrderBy { inner, .. }
+        | G::Distinct { inner }
+        | G::Reduced { inner }
+        | G::Slice { inner, .. } => can_bind(inner, wanted),
+    }
+}
+
 /// Whether a side of `MINUS` has the given variable, so that both sides can share it.
 ///
 /// SHACL joins the values to each basic graph pattern, also to an empty one, such as in a group
