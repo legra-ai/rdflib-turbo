@@ -36,6 +36,8 @@ All earlier versions of pyshacl-turbo with rdflib-turbo have this fault. A liter
 
 **A group in a query no longer sees the variables of the group around it.** In `?s :age ?v . { BIND(?v + 1 AS ?z) }` the inner group has no `?v`, so `?z` has no value. This applies to `BIND`, to the condition of an `OPTIONAL` in a nested group, and to a subquery, which hides the variables that it does not return. A filter in a nested group of `EXISTS` does see the row outside `EXISTS`. It is what SPARQL 1.1 says (18.2.1) and other engines do; RDFLib 7.6.0 lets some variables through, so results can differ from RDFLib. Move the `BIND` out of the braces to use the outer variable. Values in `initBindings` are visible everywhere, as before.
 
+**A row of `VALUES` stays when a following `OPTIONAL` finds nothing for it.** `VALUES ?s { :a :absent } OPTIONAL { ?s :p ?o }` could lose the row of `:absent`, as RDFLib still does.
+
 **Two groups that give one variable different values no longer make a row, and joins with a subquery keep duplicates.** RDFLib keeps the value of the outer group, and loses equal rows.
 
 **Paths with `*` and `?` find the fixed term itself, also when it is not in the graph.** `<urn:a> :p* ?o` always includes `<urn:a>`, as in RDFLib and the standard. Inside `EXISTS` this also holds for a value of the row outside.

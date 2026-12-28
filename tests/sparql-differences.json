@@ -779,5 +779,21 @@
     "dateTime +02:00": "\"2020-01-03T04:05:06.5+02:00\"^^xsd:dateTime"
    }
   }
+ },
+ {
+  "reason": "GROUP BY of a missing value: RDFLib binds the variable to Python's None. A COUNT outside then counts it, a join raises AlreadyBound, and the result cannot be written as XML. In SPARQL 1.1 the variable has no value (18.5.1).",
+  "answers": {
+   "COUNT(?missing)": {
+    "{ SELECT ?missing { VALUES ?x { 1 } } GROUP BY ?missing }": "\"0\"^^xsd:integer"
+   }
+  }
+ },
+ {
+  "reason": "VALUES before an OPTIONAL without a match: RDFLib forgets the variables of VALUES in its second attempt, finds a match for another value, and loses the row. SPARQL 1.1 keeps it (18.5, LeftJoin), and so does RDFLib with BIND instead of VALUES.",
+  "answers": {
+   "COUNT(?left)": {
+    "VALUES ?left { 1 } OPTIONAL { VALUES ?left { 2 } }": "\"1\"^^xsd:integer"
+   }
+  }
  }
 ]

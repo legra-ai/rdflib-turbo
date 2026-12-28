@@ -5773,5 +5773,11 @@
  },
  "GROUP_CONCAT(?x; SEPARATOR=\", \")": {
   "VALUES ?x { \"a\" 1 \"b\"@en }": "\"a, 1, b\"^^xsd:string"
+ },
+ "COUNT(?missing)": {
+  "{ SELECT ?missing { VALUES ?x { 1 } } GROUP BY ?missing }": "\"1\"^^xsd:integer"
+ },
+ "COUNT(?left)": {
+  "VALUES ?left { 1 } OPTIONAL { VALUES ?left { 2 } }": "\"0\"^^xsd:integer"
  }
 }

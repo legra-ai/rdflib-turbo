@@ -128,6 +128,8 @@ FIXED = {
     "COUNT(*)": "VALUES ?x { UNDEF 1 1 }",
     "COUNT(DISTINCT *)": "VALUES ?x { UNDEF 1 1 }",
     'GROUP_CONCAT(?x; SEPARATOR=", ")': 'VALUES ?x { "a" 1 "b"@en }',
+    "COUNT(?missing)": "{ SELECT ?missing { VALUES ?x { 1 } } GROUP BY ?missing }",
+    "COUNT(?left)": "VALUES ?left { 1 } OPTIONAL { VALUES ?left { 2 } }",
 }
 
 
