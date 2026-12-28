@@ -273,6 +273,9 @@ aggregates. HAVING gets the outer value through SAMPLE, as in RDFLib.
 In the ordinary mode a subquery in EXISTS hides those variables too, but its triple patterns
 and paths see the whole outer row (`seeing_outer_row`), as in RDFLib and pySHACL: upstream
 gives `FILTER EXISTS { { SELECT ?v { ?s :q ?v } } }` the same answer for every `?s`.
+Conditions, BIND and nested EXISTS there don't see a value that the outer row has
+(`hidden_outer_value`, used by the lookup of every variable), while aggregates and group keys
+do. An open difference: the optimizer replaces `BOUND(?s)` by true before that.
 RdfLibIndependent joins keep duplicates. The keys and aggregates of a group see a given value,
 also after a subquery that does not return it, as in RDFLib.
 

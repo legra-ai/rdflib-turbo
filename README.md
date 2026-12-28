@@ -605,6 +605,7 @@ Intentional differences from RDFLib:
 | SPARQL `GROUP_CONCAT` or `COUNT` of an expression with an error, such as `1/?x` for 0 | Joins the message `divide by 0`, or counts the error | `GROUP_CONCAT` gives no value, `COUNT` leaves the error out |
 | SPARQL `MIN` and `MAX` of IRIs | A string with the text of the IRI | The IRI |
 | SPARQL `VALUES` before an `OPTIONAL` without a match, as in `VALUES ?s { :a :absent } OPTIONAL { ?s :p ?o }` | Can lose the row of `:absent` | Keeps the row |
+| SPARQL paths from a term that is not in the graph, through a second open end: `:absent :p?/:q? ?z`, or `:absent :p* ?z . ?y :p* ?z` | One row, with `:absent` for `?z` and `?y` | No row. In both, a path of length zero starts at a variable, and SPARQL 1.1 section 18.4 then takes only the nodes of the graph. `:absent :p* ?z` gives `:absent` in both |
 | SPARQL `STRDT` of a number, date, IRI or text with a language, and `STRLANG("a", "")` | A literal | No value, as the W3C tests want |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
 | `DELETE WHERE { ... }`, `DELETE DATA { ... }` and `CLEAR DEFAULT` on a `Dataset`, without `GRAPH` | Also delete from the named graphs, with and without `default_union` | Delete only from the default graph, as SPARQL says. To delete a statement everywhere, run `DELETE { GRAPH ?g { ... } } WHERE { GRAPH ?g { ... } } ; DELETE WHERE { ... }`, and `CLEAR ALL` to empty all graphs |
@@ -621,6 +622,11 @@ nothing for `IRI(12)`, `IRI("abc")` without a `BASE`, `BNODE(12)`, `STRDT("a", "
 `STRLANG("a", "nl"@en)` or `MD5("a"@en)`. SPARQL 1.1 allows such values in section 17.6. It
 also leaves open how `ORDER BY`, `MIN` and `MAX` sort values of different types: as in RDFLib
 they follow each other by the IRI of their datatype, and all numbers stand where `xsd:integer` does.
+
+A condition in a subquery of `EXISTS` sees only the variables that the subquery returns, as in
+RDFLib: `?s :r ?o FILTER EXISTS { SELECT ?v { ?s :r ?v FILTER(?s = :b) } }` finds nothing.
+Aggregates such as `COUNT(?s)` do see it. The standard isn't settled here: SPARQL 1.2 is still
+discussing it. Return `?s` too, and the condition sees it.
 
 JSON-LD differs from releases up to 0.2.37 where an object repeats a member. The
 last one counts, as in RDFLib. Those releases raised an error for a repeated
