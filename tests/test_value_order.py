@@ -27,6 +27,10 @@ SMALLER_AND_LARGER = [
 ]
 
 
+def _typed(text, datatype):
+    return f'"{text}"^^<{XSD_PREFIX}{datatype}>'
+
+
 def values(query, data=""):
     graph = Graph().parse(data=PREFIXES + data, format="turtle")
     return [None if row[0] is None else str(row[0]) for row in graph.query(PREFIXES + query)]
@@ -142,3 +146,34 @@ def test_shapes_compare_booleans(constraint, expected):
     found = set(report.objects(None, ReferenceGraph().namespace_manager.expand_curie("sh:value")))
     assert found == {Literal(value, datatype=XSD.boolean) for value in expected}
     assert conforms is not bool(expected)
+
+
+@pytest.mark.parametrize("name", ["start", "s", "from", "x", "a", "begin"])
+@pytest.mark.parametrize("length", ["length", "d", "m", "y", None])
+@pytest.mark.parametrize(
+    "start,end,duration",
+    [
+        ("2020-01-31", "2020-03-31", _typed("P1M", "yearMonthDuration")),
+        ("2020-01-31T10:00:00Z", "2020-01-31T12:00:00Z", _typed("PT1H", "dayTimeDuration")),
+        ("2020-01-31T10:00:00", "2020-02-02T10:00:00", _typed("P1D", "dayTimeDuration")),
+    ],
+)
+def test_a_duration_added_to_a_date_is_found_whatever_the_names(start, end, duration, name, length):
+    # The engine once sorted the operands of + by the hash of the names of the variables.
+    datatype = "dateTime" if "T" in start else "date"
+    data = (
+        f"<urn:a> <urn:start> {_typed(start, datatype)} ; <urn:end> {_typed(end, datatype)} ; "
+        f"<urn:length> {duration} ."
+    )
+    pattern = f"$this <urn:start> ?{name} ; <urn:end> ?end . "
+    pattern += f"$this <urn:length> ?{length} . " if length else ""
+    condition = f"?end > ?{name} + {f'?{length}' if length else duration}"
+    shapes = (
+        "<urn:shape> a sh:NodeShape ; sh:targetNode <urn:a> ; sh:sparql [ sh:select "
+        f"'''SELECT $this WHERE {{ {pattern} FILTER({condition}) }}''' ] ."
+    )
+    conforms, _, text = validate(
+        ReferenceGraph().parse(data=PREFIXES + data, format="turtle"),
+        shacl_graph=ReferenceGraph().parse(data=PREFIXES + shapes, format="turtle"),
+    )
+    assert not conforms, text

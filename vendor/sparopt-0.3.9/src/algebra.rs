@@ -596,8 +596,8 @@ impl Add for Expression {
     type Output = Self;
 
     fn add(self, rhs: Self) -> Self {
-        let (left, right) = order_pair(self, rhs);
-        Self::Add(Box::new(left), Box::new(right))
+        // Not sorted: a duration can be added to a date, but a date not to a duration.
+        Self::Add(Box::new(self), Box::new(rhs))
     }
 }
 

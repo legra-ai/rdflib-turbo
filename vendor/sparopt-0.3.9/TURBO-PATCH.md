@@ -30,3 +30,8 @@ observed distinctions; no alternate Python evaluator is used.
 
 `x IN ()` is false for a value of every type. Upstream took the effective boolean value of
 `x` first, so it was an error for an IRI or a date.
+
+The operands of `+` keep their order, as in sparopt 0.3.10. Upstream sorted them by their
+hash, which depends on the names of the variables. `?date + ?duration` could so become
+`?duration + ?date`, which is an error. Sorting `*`, `=`, `sameTerm`, `&&` and `||` changes
+neither the value nor the error, so those are still sorted.
