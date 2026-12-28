@@ -508,6 +508,18 @@ Intentional differences from RDFLib:
 | Namespace declarations in an XML literal | Those that its elements use | All that are in scope |
 | JSON-LD that expands far beyond its own size, such as a `@vocab` of 500 KB with 400 names | Reads it, with as much memory as that takes | Raises `ValueError` and leaves the graph unchanged |
 | Turtle, TriG and N3 names that the grammar forbids, such as `e:µm`, a prefix `1`, or a namespace cut inside `%E6` | Written, and refused by other readers | Written as full IRIs |
+| The case of a language tag, such as `en-US` | Kept | `en-us` is returned and written, in every format. Both compare language tags without regard to case |
+| A number or boolean in Turtle, TriG or N3 whose text has no short form with the same meaning, such as `"1"^^xsd:boolean`, `"1."^^xsd:decimal` or `" 1"^^xsd:integer` | Written without quotes, and then an integer, other text or an error when it is read | Written in quotes with its datatype. `"1"^^xsd:decimal` is `1.0` and `"1"^^xsd:double` is `1e+00`, as in RDFLib |
+| A string of several lines in Turtle, TriG or N3 that ends with `\"` | Written with that quote unescaped, which Turtle does not allow. RDFLib reads it, other parsers do not | Written with the last quote escaped |
+| A list in Turtle or N3 below a blank node that is used twice, a list that shares cells, has no end or runs in a circle | Can be written twice in part, loses a statement or never finishes, depending on the names of the blank nodes | Written once and completely |
+| JSON-LD with a list that several nodes mention, or that is circular | The list is written again for each of them, or its statements are lost | Such a list is written as `rdf:first` and `rdf:rest` nodes; `@list` only if that says everything |
+| JSON-LD or `pretty-xml` with blank nodes that only mention each other | Left out | Written |
+| JSON-LD context with a `@container: @list` term, for several lists, no list, or items of another type | Lists are joined, `TypeError`, or items are lost | The term is used only if it fits |
+| JSON-LD of a `Dataset` with named graphs, whose default graph has several nodes | An object with only `@graph` beside the others, which means a graph without a name | The nodes themselves. A document with only the default graph is the same as RDFLib's |
+| `pretty-xml` with a blank node that is used twice more than `max_depth` levels deep | Its statements are lost | Written |
+| `pretty-xml` with literals, or an item written before, in a list | `parseType="Collection"`, which no longer has them, or `ValueError` when it is read | Ordinary `rdf:first` and `rdf:rest`, or a reference to the item |
+| JSON-LD values `INF`, `-INF` and `NaN` of `xsd:double` | The words `Infinity` and `NaN`, which are no JSON | Text with its datatype |
+| JSON-LD with a context: text that is no number or boolean, such as `"x"^^xsd:double` | A plain string | Text with its datatype |
 | RDF/XML predicates and types that XML does not allow as a name, such as `e:µm` or `e:a%20b` | Written, and refused by every XML parser | Split later, as in `p1:m`, or `ValueError` with nothing written if that is impossible |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
