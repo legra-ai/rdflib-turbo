@@ -1,6 +1,6 @@
 {
   "crates/engine/src/lib.rs": {
-    "sha256": "7af542763da6627054a9389548fa4d18c8c2946df24dcd0b4b7129392415d0ec",
+    "sha256": "2527e2d9b27b953dfece1eecc13e84ab7c482534696e05e39eb96ae8fcccb0d0",
     "reason": "Module declarations, re-exports, type aliases and derived errors only; no executable item. The current change re-exports the RDF syntax type of turbo-rdf-io; the shape_selection module and CompileOptions are measured in their own files; the html_fragment module's rdf:HTML strict-parse predicate is measured in its own files; the extension host interface and its evaluator hooks are measured in their own files. The production uniqueness evaluator and revision implementation remain measured. Executable-item and missing-source mapping checks remain enforced."
   },
   "crates/engine/src/model.rs": {

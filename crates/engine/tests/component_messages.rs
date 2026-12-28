@@ -197,3 +197,39 @@ fn a_query_that_cannot_be_parsed_is_a_failure() {
         );
     }
 }
+
+/// SHACL 1.0, section 6.2.3: without a suitable validator, the constraint is ignored.
+#[test]
+fn a_component_without_a_suitable_validator_is_ignored() {
+    let property_only = SELECT.replace("sh:nodeValidator", "sh:propertyValidator");
+    assert!(messages("a sh:NodeShape", &format!("{property_only} ]")).is_empty());
+    let node_only = format!("{SELECT} ]");
+    assert!(messages("sh:path ex:v", &node_only).is_empty());
+    assert_eq!(messages("a sh:NodeShape", &node_only).len(), 1);
+}
+
+/// The report cannot show an ignored constraint, so the compiled shapes name it, once.
+#[test]
+fn an_ignored_constraint_is_named_once_for_each_shape_and_component() {
+    let ignored = |shape: &str| {
+        let shapes = format!(
+            "@prefix ex: <http://example.org/> . @prefix sh: <http://www.w3.org/ns/shacl#> .
+             ex:S sh:targetNode ex:a ; {shape} .
+             ex:C a sh:ConstraintComponent ; sh:parameter [ sh:path ex:min ] ; {SELECT} ] ."
+        );
+        let shapes = IndexedShapesSource::parse_graph(&shapes, RdfSyntax::Turtle, None).unwrap();
+        CompiledShapes::compile(shapes, false)
+            .unwrap()
+            .ignored_constraints()
+            .iter()
+            .map(|ignored| (ignored.shape.to_string(), ignored.component.to_string()))
+            .collect::<Vec<_>>()
+    };
+    let expected = (
+        "<http://example.org/S>".to_owned(),
+        "<http://example.org/C>".to_owned(),
+    );
+    assert_eq!(ignored("sh:path ex:v ; ex:min 1, 2"), [expected]);
+    assert!(ignored("a sh:NodeShape ; ex:min 1").is_empty());
+    assert!(ignored("sh:path ex:v ; ex:min 1 ; sh:deactivated true").is_empty());
+}
