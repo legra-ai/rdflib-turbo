@@ -78,7 +78,8 @@ source values, adverse results and both SVG variants.
 ## Coverage URLs
 
 `scripts/coverage_snapshot.py` selects the latest successful main-branch package
-CI run, excluding PRs, failed runs and comparison-only dispatches. The workflow
+CI run that measured coverage, excluding PRs, failed runs, comparison-only
+dispatches and runs for a commit that was already published. The workflow
 downloads its original measured coverage artifact, verifies the source commit is
 an ancestor of the checked-out main, and preserves its measurement date and
 revision. It never relabels historical counters as a new measurement. If that
