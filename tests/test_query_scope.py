@@ -98,3 +98,10 @@ def test_a_label_gives_a_new_blank_node_in_each_row():
     result = list(graph.query(query))
     assert all(row.x == row.y and isinstance(row.x, BNode) for row in result)
     assert len({node for row in result for node in row}) == 6
+
+
+def test_a_row_of_values_stays_without_a_match_in_optional():
+    graph = Graph().parse(data="<urn:a> <urn:p> 1 .", format="turtle")
+    query = "SELECT ?s ?o { VALUES ?s { <urn:a> <urn:absent> } OPTIONAL { ?s <urn:p> ?o } }"
+    rows = {(str(row.s), row.o and row.o.toPython()) for row in graph.query(query)}
+    assert rows == {("urn:a", 1), ("urn:absent", None)}

@@ -604,6 +604,7 @@ Intentional differences from RDFLib:
 | SPARQL `AVG` over values that are not all numbers, such as 1, `"a"` and 3 | The average of the numbers: 2 | No value, as the W3C tests want. A missing value, as with `OPTIONAL`, is left out in both |
 | SPARQL `GROUP_CONCAT` or `COUNT` of an expression with an error, such as `1/?x` for 0 | Joins the message `divide by 0`, or counts the error | `GROUP_CONCAT` gives no value, `COUNT` leaves the error out |
 | SPARQL `MIN` and `MAX` of IRIs | A string with the text of the IRI | The IRI |
+| SPARQL `VALUES` before an `OPTIONAL` without a match, as in `VALUES ?s { :a :absent } OPTIONAL { ?s :p ?o }` | Can lose the row of `:absent` | Keeps the row |
 | SPARQL `STRDT` of a number, date, IRI or text with a language, and `STRLANG("a", "")` | A literal | No value, as the W3C tests want |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
 | `DELETE WHERE { ... }`, `DELETE DATA { ... }` and `CLEAR DEFAULT` on a `Dataset`, without `GRAPH` | Also delete from the named graphs, with and without `default_union` | Delete only from the default graph, as SPARQL says. To delete a statement everywhere, run `DELETE { GRAPH ?g { ... } } WHERE { GRAPH ?g { ... } } ; DELETE WHERE { ... }`, and `CLEAR ALL` to empty all graphs |

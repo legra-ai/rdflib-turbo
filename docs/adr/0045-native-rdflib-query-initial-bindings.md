@@ -29,8 +29,9 @@ so COUNT, GROUP BY, BOUND and BIND in the group find it without a value. Checked
 60,000 random queries against a literal evaluator of section 18: without given values
 both modes agree with it. SPARQL does not define given values, so there RDFLib decides:
 expressions and aggregates always see them, and MINUS only where the group has them.
-With a given value 7 of the 60,000 answers differ from both. In these RDFLib turns a
-missing GROUP BY value into the text "None" or loses its row.
+With a given value RDFLib differs in 7 of the 60,000 answers because of two errors of its
+own, which need no given value: it binds a missing GROUP BY value to None, and it can lose
+a row of VALUES before an OPTIONAL without a match.
 
 Transport parameter terms through the existing typed exact-term boundary.
 Never interpolate values into query text or invoke RDFLib's Python evaluator.
