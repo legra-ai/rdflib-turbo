@@ -181,3 +181,38 @@ fn extremes_and_samples_keep_the_term() {
         );
     }
 }
+
+#[test]
+fn group_concat_joins_the_text_of_every_value() {
+    let concat = |argument: &str, values: &str| {
+        rows(&format!(
+            "SELECT (GROUP_CONCAT({argument}) AS ?v) {{ VALUES ?x {{ {values} }} }}"
+        ))
+    };
+    for (argument, values, expected) in [
+        ("?x", "\"a\" 1 true", "a 1 true"),
+        ("?x", "<urn:a> \"b\"", "urn:a b"),
+        ("?x", "\"a\"@en \"b\"@en", "a b"),
+        ("?x", "UNDEF 1 UNDEF", "1"),
+        ("?x", "UNDEF", ""),
+        ("STR(?x)", "1 UNDEF 2", "1 2"),
+        ("?x + 1", "UNDEF 2", "3"),
+        ("DISTINCT ?x", "1 1 \"1\" 2", "1 1 2"),
+        ("?x; SEPARATOR=\"\"", "\"\" 1 2", "12"),
+    ] {
+        assert_eq!(
+            concat(argument, values),
+            [Some(expected.to_owned())],
+            "{argument} {values}"
+        );
+    }
+    // Unlike a missing value, an expression error makes the result an error.
+    assert_eq!(concat("1 / ?x", "1 0"), [None]);
+    assert_eq!(concat("1 / ?x", "0 UNDEF 1"), [None]);
+    if cfg!(feature = "exact-term-builtins") {
+        assert_eq!(
+            concat("?x", "\"01\"^^xsd:integer 1.50"),
+            [Some("01 1.50".to_owned())]
+        );
+    }
+}

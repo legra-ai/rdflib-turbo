@@ -34,6 +34,7 @@ GUARDS = (
     "order_tests::ordering_of_mixed_types_is_a_total_order",
     "order_tests::numbers_beyond_the_fixed_size_types_compare_and_calculate_by_value",
     "order_tests::extremes_and_samples_keep_the_term",
+    "order_tests::group_concat_joins_the_text_of_every_value",
     "construct_cache::tests::compact_result_identities_halve_actual_requested_key_storage",
     "construct_cache::tests::construct_cache_preserves_all_positions_and_clear_reuse",
     "construct_cache::tests::wide_result_identities_never_alias_small_keys_in_any_position",

@@ -187,3 +187,12 @@ These return the very term of the input, not its canonical value: `"1"^^xsd:long
 ORDER BY sorts texts without a language first, then by language tag and by text, as
 RDFLib does. `=` and `!=` compare two values of the same type xsd:normalizedString,
 xsd:token or xsd:language.
+
+# GROUP_CONCAT
+
+It joins the text of every value: of literals of any type as written, of IRIs, and the
+label of blank nodes. The result has no language, which the W3C tests agg-groupconcat-04
+and -06 want too. A solution in which a variable of the expression has no value is left
+out, as in RDFLib. SPARQL calls that an error, and section 17.6 allows a value instead of
+an error. Other expression errors still make the result an error. In 0.2.10 one value
+that is not a string does that.

@@ -2320,27 +2320,17 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     })
                 }
                 AggregateFunction::GroupConcat { separator } => {
-                    let separator = Rc::from(separator.as_deref().unwrap_or(" "));
-                    if *distinct {
-                        let evaluator =
-                            self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
-                        Box::new(move || AccumulatorWrapper::DistinctExpression {
-                            evaluator: Rc::clone(&evaluator),
-                            seen: FxHashSet::default(),
-                            accumulator: Some(Box::new(GroupConcatAccumulator::new(Rc::clone(
-                                &separator,
-                            )))),
-                        })
-                    } else {
-                        let evaluator =
-                            self.expression_evaluator(expr, encoded_variables, stat_children)?;
-                        Box::new(move || AccumulatorWrapper::Expression {
-                            evaluator: Rc::clone(&evaluator),
-                            accumulator: Some(Box::new(GroupConcatAccumulator::new(Rc::clone(
-                                &separator,
-                            )))),
-                        })
-                    }
+                    let separator: Rc<str> = Rc::from(separator.as_deref().unwrap_or(" "));
+                    let distinct = *distinct;
+                    let evaluator = self.text_evaluator(expr, encoded_variables, stat_children)?;
+                    let lacks_value = self.lacks_value(expr, encoded_variables);
+                    Box::new(move || AccumulatorWrapper::GroupConcat {
+                        evaluator: Rc::clone(&evaluator),
+                        seen: distinct.then(FxHashSet::default),
+                        lacks_value: Rc::clone(&lacks_value),
+                        separator: Rc::clone(&separator),
+                        text: Ok(None),
+                    })
                 }
                 AggregateFunction::Custom(function_name) => {
                     let Some(function) = self.custom_aggregate_functions.get(function_name) else {
@@ -2395,6 +2385,59 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
 
     /// Evaluate an expression for its value, together with the exact term when there is one
     #[expect(clippy::type_complexity)]
+    /// Has one of the variables of the expression no value in a solution? RDFLib leaves
+    /// such solutions out of an aggregate. Other expression errors stay errors.
+    fn lacks_value(
+        &self,
+        expression: &Expression,
+        encoded_variables: &mut Vec<Variable>,
+    ) -> LacksValue<'a, D::InternalTerm> {
+        let variables = expression
+            .used_variables()
+            .into_iter()
+            .filter(|variable| {
+                self.initial_bindings
+                    .as_ref()
+                    .is_none_or(|bindings| !bindings.contains_key(*variable))
+            })
+            .map(|variable| encode_variable(encoded_variables, variable))
+            .collect::<Vec<_>>();
+        Rc::new(move |tuple| variables.iter().any(|variable| !tuple.contains(*variable)))
+    }
+
+    /// The text of each value as it is in the data, with the term for DISTINCT.
+    fn text_evaluator(
+        &self,
+        expression: &Expression,
+        encoded_variables: &mut Vec<Variable>,
+        stat_children: &mut Vec<Rc<EvalNodeWithStats>>,
+    ) -> Result<
+        Rc<
+            dyn Fn(
+                    &InternalTuple<D::InternalTerm>,
+                ) -> Option<(Accumulated<D::InternalTerm>, String)>
+                + 'a,
+        >,
+        QueryEvaluationError,
+    > {
+        if let Some(evaluator) =
+            self.internal_expression_evaluator(expression, encoded_variables, stat_children)?
+        {
+            let dataset = self.dataset.clone();
+            return Ok(Rc::new(move |tuple| {
+                let internal = evaluator(tuple)?;
+                let term = dataset.externalize_term(internal.clone()).ok()?;
+                Some((Accumulated::Internal(internal), term_text(term)))
+            }));
+        }
+        let evaluator = self.expression_evaluator(expression, encoded_variables, stat_children)?;
+        Ok(Rc::new(move |tuple| {
+            let value = evaluator(tuple)?;
+            let text = term_text(value.clone().into());
+            Some((Accumulated::Value(value), text))
+        }))
+    }
+
     fn kept_term_evaluator(
         &self,
         expression: &Expression,
@@ -2640,72 +2683,6 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
     }
 }
 
-#[cfg(feature = "sparql-12")]
-type LanguageWithMaybeBaseDirection = (String, Option<BaseDirection>);
-#[cfg(not(feature = "sparql-12"))]
-type LanguageWithMaybeBaseDirection = String;
-
-#[cfg(feature = "sparql-12")]
-fn to_string_and_language(
-    term: ExpressionTerm,
-) -> Option<(String, Option<LanguageWithMaybeBaseDirection>)> {
-    match term {
-        ExpressionTerm::StringLiteral(value) => Some((value, None)),
-        ExpressionTerm::LangStringLiteral { value, language } => {
-            Some((value, Some((language, None))))
-        }
-        ExpressionTerm::DirLangStringLiteral {
-            value,
-            language,
-            direction,
-        } => Some((value, Some((language, Some(direction))))),
-        _ => None,
-    }
-}
-
-#[cfg(not(feature = "sparql-12"))]
-fn to_string_and_language(
-    term: ExpressionTerm,
-) -> Option<(String, Option<LanguageWithMaybeBaseDirection>)> {
-    match term {
-        ExpressionTerm::StringLiteral(value) => Some((value, None)),
-        ExpressionTerm::LangStringLiteral { value, language } => Some((value, Some(language))),
-        _ => None,
-    }
-}
-
-#[cfg(feature = "sparql-12")]
-fn build_plain_literal(
-    value: String,
-    language: Option<LanguageWithMaybeBaseDirection>,
-) -> ExpressionTerm {
-    if let Some((language, direction)) = language {
-        if let Some(direction) = direction {
-            ExpressionTerm::DirLangStringLiteral {
-                value,
-                language,
-                direction,
-            }
-        } else {
-            ExpressionTerm::LangStringLiteral { value, language }
-        }
-    } else {
-        ExpressionTerm::StringLiteral(value)
-    }
-}
-
-#[cfg(not(feature = "sparql-12"))]
-fn build_plain_literal(
-    value: String,
-    language: Option<LanguageWithMaybeBaseDirection>,
-) -> ExpressionTerm {
-    if let Some(language) = language {
-        ExpressionTerm::LangStringLiteral { value, language }
-    } else {
-        ExpressionTerm::StringLiteral(value)
-    }
-}
-
 fn select_projection(pattern: &GraphPattern) -> &[Variable] {
     match pattern {
         GraphPattern::Project { variables, .. } => variables,
@@ -2837,6 +2814,20 @@ impl<T> KeptTerm<T> {
     }
 }
 
+/// Tells for a solution where an expression has no value if a missing value is the reason.
+type LacksValue<'a, T> = Rc<dyn Fn(&InternalTuple<T>) -> bool + 'a>;
+
+/// The text of a term: of a literal without its language or datatype.
+fn term_text(term: Term) -> String {
+    match term {
+        Term::NamedNode(term) => term.into_string(),
+        Term::BlankNode(term) => term.into_string(),
+        Term::Literal(term) => term.destruct().0,
+        #[cfg(feature = "sparql-12")]
+        term @ Term::Triple(_) => term.to_string(),
+    }
+}
+
 enum AccumulatorWrapper<'a, T> {
     CountTuple {
         count: u64,
@@ -2873,6 +2864,16 @@ enum AccumulatorWrapper<'a, T> {
         seen: FxHashSet<Accumulated<T>>,
         evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<KeptTerm<T>> + 'a>,
         accumulator: Option<Box<dyn Accumulator>>,
+    },
+    /// Joins the text of every value and leaves out missing ones. The text is None before
+    /// the first value, and an error after an expression error.
+    GroupConcat {
+        evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<(Accumulated<T>, String)> + 'a>,
+        lacks_value: LacksValue<'a, T>,
+        /// The terms so far, for DISTINCT only.
+        seen: Option<FxHashSet<Accumulated<T>>>,
+        separator: Rc<str>,
+        text: Result<Option<String>, ()>,
     },
 }
 
@@ -2964,6 +2965,32 @@ impl<T: Clone + Eq + Hash> AccumulatorWrapper<'_, T> {
                     accumulator.accumulate(value);
                 }
             }
+            Self::GroupConcat {
+                evaluator,
+                lacks_value,
+                seen,
+                separator,
+                text,
+            } => {
+                let Ok(current) = text else {
+                    return; // Already failed
+                };
+                let Some((term, value)) = evaluator(tuple) else {
+                    if !lacks_value(tuple) {
+                        *text = Err(());
+                    }
+                    return;
+                };
+                if seen.as_mut().is_some_and(|seen| !seen.insert(term)) {
+                    return;
+                }
+                if let Some(current) = current {
+                    current.push_str(separator);
+                    current.push_str(&value);
+                } else {
+                    *current = Some(value);
+                }
+            }
         }
     }
 
@@ -2977,6 +3004,9 @@ impl<T: Clone + Eq + Hash> AccumulatorWrapper<'_, T> {
             ),
             Self::Sample { value, .. } => value?.into_term(),
             Self::Extreme { value, .. } => value.ok()??.into_term(),
+            Self::GroupConcat { text, .. } => Accumulated::Value(ExpressionTerm::StringLiteral(
+                text.ok()?.unwrap_or_default(),
+            )),
             Self::Expression { accumulator, .. } | Self::DistinctExpression { accumulator, .. } => {
                 Accumulated::Value(accumulator?.finish()?)
             }
@@ -3096,49 +3126,6 @@ impl Accumulator for AvgAccumulator {
 }
 
 #[expect(clippy::option_option)]
-struct GroupConcatAccumulator {
-    concat: Option<String>,
-    language: Option<Option<LanguageWithMaybeBaseDirection>>,
-    separator: Rc<str>,
-}
-
-impl GroupConcatAccumulator {
-    fn new(separator: Rc<str>) -> Self {
-        Self {
-            concat: Some(String::new()),
-            language: None,
-            separator,
-        }
-    }
-}
-
-impl Accumulator for GroupConcatAccumulator {
-    fn accumulate(&mut self, element: ExpressionTerm) {
-        let Some(concat) = self.concat.as_mut() else {
-            return;
-        };
-        let Some((value, e_language)) = to_string_and_language(element) else {
-            self.concat = None;
-            return;
-        };
-        if let Some(lang) = &self.language {
-            if *lang != e_language {
-                self.language = Some(None)
-            }
-            concat.push_str(&self.separator);
-        } else {
-            self.language = Some(e_language)
-        }
-        concat.push_str(&value);
-    }
-
-    fn finish(&mut self) -> Option<ExpressionTerm> {
-        self.concat
-            .take()
-            .map(|result| build_plain_literal(result, self.language.take().flatten()))
-    }
-}
-
 struct CustomAccumulator(Box<dyn AggregateFunctionAccumulator + Send + Sync>);
 
 impl Accumulator for CustomAccumulator {
