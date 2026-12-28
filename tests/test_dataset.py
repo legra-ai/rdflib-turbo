@@ -3,7 +3,7 @@ import sys
 from importlib.metadata import version
 
 import pytest
-from rdflib import BNode, Literal, URIRef
+from rdflib import BNode, Literal, URIRef, plugin
 from rdflib import Dataset as ReferenceDataset
 from rdflib.namespace import XSD
 from rdflib_turbo import Dataset
@@ -108,7 +108,7 @@ def test_query_errors_and_unsupported_formats():
     dataset = Dataset()
     with pytest.raises(ValueError):
         dataset.query("INVALID")
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(plugin.PluginException):
         dataset.parse(data="", format="unknown")
     with pytest.raises(ValueError):
         dataset.parse(data="", source="also-specified")

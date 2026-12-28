@@ -8,6 +8,7 @@ use super::NativeStore;
 use super::input_terms::{NativeInputTerms, PinnedPattern, PinnedTerm};
 use super::operations::Operation;
 use super::session::Session;
+use super::typed::QuadInput;
 use super::typed_view::{Position, PreparedTerm};
 use crate::{Result, error};
 
@@ -17,6 +18,8 @@ const BATCH_SIZE: usize = 128;
 pub(super) enum Batch {
     Records(Vec<PinnedPattern>),
     Graphs(Vec<Option<PinnedTerm>>),
+    /// The rows that a parser of RDFLib added, at most as many as Python holds back.
+    Terms(Vec<QuadInput>),
 }
 
 impl Batch {
@@ -46,6 +49,11 @@ impl Batch {
                 for graph in graphs.into_iter().flatten() {
                     let graph = PreparedTerm::new(graph.view(), Position::GraphName)?;
                     transaction.insert_named_graph(graph.graph_name_ref());
+                }
+            }
+            Self::Terms(rows) => {
+                for row in rows {
+                    transaction.insert_generalized(&row.quad()?);
                 }
             }
         }

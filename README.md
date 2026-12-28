@@ -375,8 +375,9 @@ built on RDFLib.
 Unsupported RDFLib APIs fail explicitly, never by silently falling back to
 RDFLib's Python store: `rdflib.Graph(store=...)` with a plugin or custom store
 raises `UnsupportedStoreError` (use `rdflib.graph.Graph(store=...)` for those),
-and formats, parser options or SPARQL features the native engine lacks raise
-`NotImplementedError`, `TypeError` or `RuntimeError`. Turn the overlay off with:
+and parser options or SPARQL features the native engine lacks raise
+`NotImplementedError`, `TypeError` or `RuntimeError`. A format that nobody
+registered raises RDFLib's `PluginException`. Turn the overlay off with:
 
 ```sh
 RDFLIB_TURBO_ALIAS=0 python app.py   # this package only
@@ -479,7 +480,8 @@ Pending views see the same transaction's writes; normal exit commits statements
 and namespace changes together, while exceptions abort them. Native operation
 failures abort even when caught inside the scope. Nested transactions and manual
 commit()/rollback() on the RDFLib adapter are unsupported. Parsing is atomic and
-uses RDFLib input-source handling followed by the native parser. JSON-LD accepts
+uses RDFLib input-source handling followed by the native parser, or by the parser
+registered with RDFLib for other formats. JSON-LD accepts
 `version` and `base`; ordinary string/file input in the default 1.1 mode uses
 the native parser. Input sources exposing JSON-LD HTTP context-link metadata
 execute the selected RDFLib plugin so that metadata is preserved.
@@ -487,7 +489,7 @@ Options such as `context`, `skolemize`, `encoding`, `extract_all_scripts`, and
 version 1.0 execute the selected RDFLib JSON-LD parser directly into the same
 native transaction. Plugin errors abort its writes and namespace changes.
 Unknown options, unsupported versions, generalized RDF output, and keyword
-options for other formats raise explicit errors. Plugin parsing has its own
+options for other native formats raise explicit errors. Plugin parsing has its own
 Python execution cost. JSON-LD preserves explicitly supplied blank-node IDs;
 generated IDs remain fresh. Other document syntaxes, including Turtle, scope
 blank-node labels to each parse operation.
@@ -537,6 +539,9 @@ its store. `graph.store`, identifiers, namespaces and statements stay. From then
 - pyshacl-turbo validates the facts, of a graph or of an N3 text. Each formula and variable
   is a blank node there, and the statements inside formulas are no facts. In a `Dataset` with
   pre-inference pySHACL does count them, and reports violations that are not there.
+- TriX, HexTuples, RDF Patch and your own registered parsers read into the graph itself, so
+  a patch also deletes from it. An error undoes all they changed. Formulas that such a parser
+  adds need a graph that has moved before: otherwise they raise `NotImplementedError`.
 - While a graph moves, a write from another thread raises `RuntimeError`, as it does during
   a transaction.
 
@@ -596,6 +601,8 @@ Intentional differences from RDFLib:
 | JSON-LD with a context: text that is no number or boolean, such as `"x"^^xsd:double` | A plain string | Text with its datatype |
 | RDF/XML predicates and types that XML does not allow as a name, such as `e:µm` or `e:a%20b` | Written, and refused by every XML parser | Split later, as in `p1:m`, or `ValueError` with nothing written if that is impossible |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
+| `LOAD <address>` in an update | Reads Turtle, RDF/XML, N3 or N-Triples from a web address or a file | Not supported: raises `RuntimeError`, and `LOAD SILENT` loads nothing. Use `parse` |
+| `SERVICE <endpoint> { ... }` in a query | Asks the endpoint, once for each row found before it. With `SILENT`, a prefixed name or a variable as the endpoint, it asks nothing and gives no rows | Not supported: raises `RuntimeError`. **`SERVICE SILENT` gives no error:** the endpoint is never asked, and the rows come without its data, as if it had failed |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
 | A relative path against a base without a path, as in `@base <urn:x> . <y> ...` | Refused in Turtle; RDF/XML keeps `y` | Raises `ValueError` in both |
 | An RDF/XML language tag that repeats a variant, as in `sl-rozaj-rozaj` | Read | Raises `ValueError`: the tag is not valid |
@@ -635,6 +642,19 @@ Some rare JSON-LD documents are still read differently:
 | A `@list` as the value of a reverse property | Reads it | Raises `ValueError` |
 | `"@type"` of a value names something that is neither a term nor an IRI, such as `{"@value": "v", "@type": "x"}` | Gives a plain string | Resolves the name against the base IRI, as 0.2.32 did. If only the context rules above make the name undefined, RDFLib and the specification both give another literal |
 | A list item, or a datatype, that needs a term without a valid IRI | Reads something that is no IRI | Raises `ValueError` |
+
+**Formats without a reader of our own** are read by the parser registered with RDFLib, into
+the same transaction: TriX (`trix`), HexTuples (`hext`), RDF Patch (`patch`), and every parser
+that you or a package registers with `rdflib.plugin.register(name, Parser, ...)`. A parser
+registered under a name of ours, such as `turtle`, is used instead of ours, as in RDFLib.
+These parsers run in Python. They make their own literals, so RDFLib normalizes those: `"01"`
+becomes the integer `1`. Three things differ from RDFLib:
+
+| Input | RDFLib 7.6 | rdflib-turbo |
+|---|---|---|
+| A document that fails halfway | The graph keeps what was read before the error | The graph stays as it was. The parser gets a staged graph as its sink, not the object on which you called `parse` |
+| HexTuples, or N-Quads, into a `Dataset` that has a default graph | Empties the default graph first | Keeps it |
+| TriX bytes given as `data=` or as the source | Reads them as UTF-8, whatever the document declares | Reads them as a file with the same bytes, like RDF/XML below |
 
 RDF/XML is read in the encoding that its byte order mark, `InputSource.setEncoding` or its
 XML declaration names, as RDFLib does: UTF-8, UTF-16, ISO-8859-1, ISO-8859-15, Windows-1252

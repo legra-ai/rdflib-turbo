@@ -6,7 +6,6 @@ Its in-memory graph stores and Python SPARQL evaluators never execute here.
 
 import json
 from contextlib import contextmanager
-from io import BytesIO
 
 from rdflib import BNode, URIRef, Variable
 from rdflib.graph import DATASET_DEFAULT_GRAPH_ID
@@ -16,7 +15,7 @@ from rdflib.namespace import NamespaceManager
 from rdflib.parser import create_input_source
 from rdflib.query import Result
 from rdflib.store import Store as ReferenceStore
-from rdflib.util import from_n3, guess_format
+from rdflib.util import from_n3
 
 from ._canonical import GraphCanonicalization
 from ._conformance import _UNSET, _options
@@ -36,7 +35,15 @@ from ._native import FormulaDocumentError, NativeStore
 from ._operations import _encode, _term
 from ._output import DEFAULT_OUTPUT, InferenceOutput
 from ._ownership import GraphOwnership
-from ._parsing import XML_FORMATS, JsonLdOptions, bytes_for_rdflib, given_bytes
+from ._parsers import Reader
+from ._parsing import (
+    TRIX_FORMATS,
+    XML_FORMATS,
+    JsonLdOptions,
+    as_file,
+    bytes_encoding,
+    given_bytes,
+)
 from ._reads import (
     _INPUT_TERMS,
     _TERM_FACTORIES,
@@ -440,9 +447,8 @@ class Graph(
             # A caller-defined sink owns insertion callbacks and their ordering.
             # Parsing through a new base Graph would bypass that actual owner.
             try:
-                document = bytes_for_rdflib(source, data) if format in XML_FORMATS else None
-                if document is not None and (source is None or data is None):
-                    source, data = BytesIO(document), None
+                if format in XML_FORMATS or format in TRIX_FORMATS:
+                    source, data = as_file(source, data)
                 return RDFLibGraph.parse(
                     self, source, publicID, format, location, file, data, **args
                 )
@@ -452,6 +458,8 @@ class Graph(
                 raise
         if isinstance(self.store.backend, Transaction):
             try:
+                if format in TRIX_FORMATS:
+                    source, data = as_file(source, data)
                 input_source = create_input_source(
                     source=source,
                     publicID=publicID,
@@ -461,18 +469,17 @@ class Graph(
                     format=format,
                 )
                 try:
-                    rdf_format = (
-                        format
-                        or input_source.content_type
-                        or guess_format(input_source.getPublicId())
-                        or "turtle"
-                    )
+                    reader = Reader.of(format, input_source)
+                    if reader.native is None:
+                        with self._sink() as (sink, home):
+                            reader.parse(input_source, sink, args, home)
+                        return self
                     options = JsonLdOptions(
-                        rdf_format, args, publicID or input_source.getPublicId() or self.base
+                        reader.native, args, publicID or input_source.getPublicId() or self.base
                     )
                     # RDFLib's Turtle/TriG parser accesses the manager while
                     # resolving its base, even when the document has no prefixes.
-                    if options.format in {"turtle", "ttl", "trig"}:
+                    if options.format in {"turtle", "trig"}:
                         stage_namespaces(self)
                     if options.parse_plugin(input_source, self):
                         return self
@@ -485,7 +492,9 @@ class Graph(
                             if options.is_xml:
                                 encoding = input_source.getEncoding()
                             else:
-                                document = document.decode("utf-8")
+                                document = document.decode(
+                                    bytes_encoding(input_source) if options.is_jsonld else "utf-8"
+                                )
                     if options.parse_remote_contexts(document, input_source, self):
                         return self
                     try:
@@ -497,7 +506,8 @@ class Graph(
                             encoding,
                         )
                     except FormulaDocumentError:
-                        if getattr(self, "_ignored", None) is None:
+                        # Inside another document, moving this graph would lose the rest.
+                        if getattr(self, "_target", None) is None:
                             raise FormulaGraphError("An explicit transaction") from None
                         raise FormulaDocument(document, options.base) from None
                     prefixes, ignored = json.loads(found)
@@ -529,6 +539,7 @@ class Graph(
                 with stage() as graph:
                     # Logged after the commit, when a handler may use this graph.
                     graph._ignored = ignored
+                    graph._target = self
                     # Keep initialization lazy in the stage so line formats do not
                     # publish extra bindings.
                     if target.__dict__["_Graph__namespace_manager"] is None:
@@ -540,6 +551,42 @@ class Graph(
             else:
                 log_ignored(ignored)
         return self
+
+    @contextmanager
+    def _sink(self):
+        """The graph for a registered parser, and its lasting store if it holds formulas.
+
+        The parser may also read the graph, and remove from it.
+
+        A graph with formulas has no transaction: there it is the graph itself, with
+        the prefixes of this stage.
+        """
+        target = getattr(self, "_target", None)
+        if target is None:
+            yield self, None
+            return
+        if not holds_formulas(target):
+            self._target = None
+            try:
+                yield self, None
+            except FormulaGraphError:
+                raise FormulaGraphError("A registered parser, for a graph without them,") from None
+            finally:
+                self._target = target
+            return
+        store = RDFLibStore(
+            target.store.backend, default_identifier=target.store.default_identifier
+        )
+        store._namespaces = self.store._namespaces
+        if isinstance(target, StoreDataset):
+            sink = StoreDataset._from_store(
+                store,
+                default_union=target.default_union,
+                default_graph_base=target.default_graph.base,
+            )
+        else:
+            sink = Graph(store, target.identifier, base=target.base, bind_namespaces="none")
+        yield sink, target.store
 
     @contextmanager
     def _document(self):
@@ -887,6 +934,7 @@ class StoreDataset(
 
     parse = Graph.parse
     _document = Graph._document
+    _sink = Graph._sink
 
     @contextmanager
     def transaction(self):
