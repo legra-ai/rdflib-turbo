@@ -4,7 +4,7 @@ mod oxigraph;
 
 use oxrdf::dataset::CanonicalizationAlgorithm;
 use oxrdf::{
-    BaseDirection, BlankNode, Dataset, GraphName, Literal, NamedNode, Quad, Term, Triple,
+    BaseDirection, BlankNode, Dataset, GraphName, Literal, NamedNode, Quad, Term, TermRef, Triple,
     vocab::{rdf, xsd},
 };
 use turbo_rdf_io::{DocumentParser, DocumentWriter, ParseError, RdfSyntax, WriteError};
@@ -251,7 +251,7 @@ fn what_xml_cannot_say_is_refused() {
 }
 
 #[test]
-fn a_declaration_of_another_encoding_is_refused() {
+fn text_is_read_whatever_encoding_it_declares() {
     let read = |declaration: &str| {
         let text = format!("{declaration}{START}</rdf:RDF>");
         ours(RdfSyntax::RdfXml, &text, None, GraphName::DefaultGraph)
@@ -259,24 +259,95 @@ fn a_declaration_of_another_encoding_is_refused() {
     for declaration in [
         "<?xml version=\"1.0\"?>",
         "\u{feff}<?xml version='1.0' encoding = 'utf-8'?>",
-        "<?xml-stylesheet encoding=\"UTF-16\"?>",
+        "<?xml-stylesheet encoding=\"\"?>",
+        "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>",
+        "\u{feff}<?xml version='1.0' encoding='x-none'?>",
     ] {
         assert!(read(declaration).is_ok(), "{declaration}");
     }
     for (declaration, byte) in [
-        ("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>", 0),
-        ("\u{feff}<?xml version='1.0' encoding='UTF-16'?>", 3),
+        ("<?xml version=\"1.0\" encoding=\"\"?>", 0),
+        ("\u{feff}<?xml version='1.0' encoding='8859-1'?>", 3),
     ] {
-        assert_eq!(
-            read(declaration).unwrap_err(),
-            format!(
-                "Parser error at line 1, byte {byte}: \
-                 unsupported RDF/XML construct: only UTF-8 XML 1.0"
-            )
-        );
+        let refused = read(declaration).unwrap_err();
+        let place = format!("Parser error at line 1, byte {byte}: the XML declaration names");
+        assert!(refused.starts_with(&place), "{refused}");
     }
     // The codec tells what is wrong with these.
     for declaration in ["<?xml version=1.0?>", "<?xml version=\"1.0?>", "<?xml ?>"] {
         assert!(read(declaration).is_err(), "{declaration}");
     }
+}
+
+/// The literals of a document in bytes, or the error.
+fn literals(
+    syntax: RdfSyntax,
+    document: &[u8],
+    encoding: Option<&str>,
+) -> Result<Vec<String>, ParseError> {
+    let mut found = Vec::new();
+    DocumentParser::new(syntax)
+        .with_encoding(encoding.map(|name| name.parse().unwrap()))
+        .parse_bytes(document, |quad| {
+            if let TermRef::Literal(literal) = quad.object {
+                found.push(literal.value().to_owned());
+            }
+            Ok::<_, ParseError>(())
+        })?;
+    Ok(found)
+}
+
+fn accented(declaration: &str) -> String {
+    format!(
+        "{declaration}{START}<rdf:Description><e:p xmlns:e=\"urn:e:\">\u{e9}</e:p>\
+         </rdf:Description></rdf:RDF>"
+    )
+}
+
+#[test]
+fn bytes_are_read_in_the_encoding_that_they_are_in() {
+    let latin = |text: &str| -> Vec<u8> {
+        let byte = |c| u8::try_from(u32::from(c)).unwrap();
+        text.chars().map(byte).collect()
+    };
+    let wide = |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+    let named = accented("<?xml version='1.0' encoding='ISO-8859-1'?>");
+    let read = |document: &[u8], given| literals(RdfSyntax::RdfXml, document, given);
+    for (document, given) in [
+        (latin(&named), None),
+        (named.clone().into_bytes(), Some("UTF-8")),
+        (latin(&accented("")), Some("ISO-8859-1")),
+        (
+            wide(&accented("<?xml version='1.0' encoding='UTF-16'?>")),
+            None,
+        ),
+        (wide(&accented("<?xml version='1.0'?>")), None),
+        (wide(&accented("")), None),
+        (wide(&accented("")), Some("UTF-8")),
+        (wide(&accented("")), Some("UTF-16")),
+    ] {
+        assert_eq!(read(&document, given).unwrap(), ["\u{e9}"], "{given:?}");
+    }
+    let wrong = wide(&accented("<?xml version='1.0' encoding='UTF-8'?>"));
+    assert!(matches!(read(&wrong, None), Err(ParseError::Syntax(_))));
+    assert!(read(&wide(&accented("")), Some("windows-1252")).is_err());
+}
+
+#[test]
+fn bytes_that_are_not_utf_8_are_given_back() {
+    for syntax in [RdfSyntax::RdfXml, RdfSyntax::Turtle] {
+        let mut document = accented("").into_bytes();
+        let place = document.iter().position(|byte| *byte == 0xC3).unwrap();
+        document.remove(place);
+        let Err(ParseError::Utf8(invalid)) = literals(syntax, &document, None) else {
+            panic!("{syntax:?}");
+        };
+        assert_eq!(invalid.utf8_error().valid_up_to(), place);
+        assert_eq!(invalid.into_bytes(), document);
+    }
+    let turtle = "<urn:s> <urn:p> \"\u{e9}\" .".as_bytes();
+    assert_eq!(
+        literals(RdfSyntax::Turtle, turtle, None).unwrap(),
+        ["\u{e9}"]
+    );
 }

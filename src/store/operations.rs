@@ -5,6 +5,7 @@ use pyshacl_turbo_engine::{CompiledShapes, Options};
 use std::sync::Arc;
 use turbo_rdf_io::{Declarations, DocumentParser, RdfSyntax};
 
+use crate::document::Document;
 use crate::rdf12::Nesting;
 use crate::{Error, Result};
 
@@ -45,7 +46,7 @@ pub(super) enum Operation {
     QueryGraph(String, String, Option<String>),
     QueryPrepared(String, Option<String>, bool, Option<String>),
     LoadGraph {
-        source: String,
+        source: Document,
         format: RdfSyntax,
         base: Option<String>,
         graph: String,
@@ -59,7 +60,7 @@ pub(super) enum Operation {
     Graph(String, bool),
     Len,
     Load {
-        source: String,
+        source: Document,
         format: RdfSyntax,
         base: Option<String>,
     },
@@ -447,17 +448,17 @@ impl Operation {
 fn load(
     parser: DocumentParser<'_>,
     format: RdfSyntax,
-    source: &str,
+    source: &Document,
     transaction: &mut Transaction<'_>,
 ) -> Result<Declarations> {
     if format == RdfSyntax::N3 {
-        return parser.parse_generalized(source, |quad| {
+        return source.parse_generalized(parser, |quad| {
             Nesting::check_term(quad.object)?;
             transaction.insert_generalized(quad);
             Ok(())
         });
     }
-    parser.parse(source, |quad| {
+    source.parse(parser, |quad| {
         Nesting::check_quad(quad)?;
         transaction.insert(quad);
         Ok(())

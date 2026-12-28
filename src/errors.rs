@@ -1,10 +1,12 @@
 //! Typed native failures; construct Python exceptions after native locks drop.
 
+use std::string::FromUtf8Error;
+
 use pyo3::exceptions::{
     PyAttributeError, PyIndexError, PyNotImplementedError, PyRuntimeError, PyValueError,
 };
 use pyo3::prelude::*;
-use pyo3::types::PyType;
+use pyo3::types::{PyBytes, PyType};
 
 use turbo_rdf_io::ParseError;
 
@@ -15,6 +17,8 @@ use crate::rdf12::NestingTooDeep;
 pub(crate) enum Error {
     #[error("{0}")]
     Invalid(String),
+    #[error(transparent)]
+    Utf8(#[from] FromUtf8Error),
     #[error("Unsupported feature: {0}")]
     Unsupported(String),
     #[error("{0}")]
@@ -43,6 +47,7 @@ impl From<ParseError> for Error {
                 depth: limit + 1,
                 limit,
             }),
+            ParseError::Utf8(invalid) => Self::Utf8(invalid),
             ParseError::BaseIri(_) | ParseError::Syntax(_) => Self::Invalid(error.to_string()),
         }
     }
@@ -54,6 +59,7 @@ pub(crate) fn error(error: Error) -> PyErr {
     match error {
         Error::Shacl(cause) => crate::shacl::error(cause),
         Error::Invalid(_) => PyValueError::new_err(error.to_string()),
+        Error::Utf8(invalid) => utf8_error(&invalid),
         Error::Unsupported(_) => PyNotImplementedError::new_err(error.to_string()),
         Error::Attribute(message) => PyAttributeError::new_err(message),
         Error::Lexical(failure) => lexical_error(failure),
@@ -64,6 +70,16 @@ pub(crate) fn error(error: Error) -> PyErr {
         }
         _ => PyRuntimeError::new_err(error.to_string()),
     }
+}
+
+/// Python's own `UnicodeDecodeError` for the same bytes.
+fn utf8_error(invalid: &FromUtf8Error) -> PyErr {
+    Python::attach(|py| {
+        PyBytes::new(py, invalid.as_bytes())
+            .call_method1("decode", ("utf-8",))
+            .err()
+            .unwrap_or_else(|| PyValueError::new_err(invalid.to_string()))
+    })
 }
 
 fn lexical_error(failure: inference::LexicalFailure) -> PyErr {

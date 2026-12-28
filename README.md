@@ -286,7 +286,8 @@ pyshacl-turbo reads an N3 text with formulas as pySHACL does: the statements ins
 formula are no facts, and the formula itself is a node without statements. A result that
 points at a formula shows a blank node, where pySHACL makes an invalid IRI from the text
 of the Python object.
-Store accepts UTF-8 text, bytes or a local path; its source URL and file-object
+Store accepts text, bytes or a local path; bytes and files are UTF-8, or for
+RDF/XML in the encoding that they are in; its source URL and file-object
 inputs are not implemented. Graph and Dataset use RDFLib input-source handling.
 Dataset queries use the default graph unless `default_union=True` is selected.
 Low-level Store serializers reject graph-only formats with named-graph data;
@@ -567,8 +568,18 @@ Some rare JSON-LD documents are still read differently:
 | `"@type"` of a value names something that is neither a term nor an IRI, such as `{"@value": "v", "@type": "x"}` | Gives a plain string | Resolves the name against the base IRI, as 0.2.32 did. If only the context rules above make the name undefined, RDFLib and the specification both give another literal |
 | A list item, or a datatype, that needs a term without a valid IRI | Reads something that is no IRI | Raises `ValueError` |
 
-RDF/XML is read as UTF-8 only. RDFLib also reads files in ISO-8859-1, Windows-1252 and
-UTF-16; rdflib-turbo raises an error for them, as it always has.
+RDF/XML is read in the encoding that its byte order mark, `InputSource.setEncoding` or its
+XML declaration names, as RDFLib does: UTF-8, UTF-16, ISO-8859-1, ISO-8859-15, Windows-1252
+and every other encoding with one byte for each character that Python has. A `str` is already
+decoded, so its declaration does not count. Bytes that are wrong in the encoding, and unknown
+encodings, are an error and leave the graph as it was. Four things differ from RDFLib:
+
+| Input | RDFLib 7.6 | rdflib-turbo |
+|---|---|---|
+| Bytes given as `data=` or as the source | Reads them as UTF-8, whatever the document declares, and fails for anything else | Reads them as a file with the same bytes. UTF-8 bytes that declare ISO-8859-1 are therefore read as ISO-8859-1: correct the declaration, or pass a `str` |
+| A UTF-8 byte order mark and a declaration of another encoding | Follows the declaration, so `é` becomes `Ã©` | Raises `ValueError` |
+| Shift_JIS, GB18030, Big5, EUC-JP and EUC-KR | Raises `ValueError` | Reads them |
+| A name for UTF-8 or US-ASCII other than `UTF-8` and `US-ASCII`, such as `utf8` | Refuses every character outside ASCII | Reads `utf8` as UTF-8 |
 
 ## Transactional storage
 

@@ -2,6 +2,7 @@
 
 use iri_rfc3987::Iri;
 use oxrdf::{GeneralizedQuadRef, GraphName, NamedOrBlankNodeRef, QuadRef, TermRef};
+use rdf_xml_codec::CharacterEncoding;
 
 use crate::codec::{
     JsonLdDocument, LineDocument, N3Document, Statements, TurtleDocument, XmlDocument,
@@ -41,6 +42,7 @@ pub struct DocumentParser<'a> {
     pub(crate) formulas: bool,
     pub(crate) skip_formulas: bool,
     pub(crate) rename_blank_nodes: bool,
+    pub(crate) encoding: Option<CharacterEncoding>,
 }
 
 impl<'a> DocumentParser<'a> {
@@ -54,6 +56,7 @@ impl<'a> DocumentParser<'a> {
             formulas: true,
             skip_formulas: false,
             rename_blank_nodes: false,
+            encoding: None,
         }
     }
 
@@ -97,6 +100,14 @@ impl<'a> DocumentParser<'a> {
         self
     }
 
+    /// Read the bytes of an RDF/XML document in `encoding`, which is known from
+    /// outside it, instead of the one that its XML declaration names. A byte
+    /// order mark outranks both. Text and other syntaxes ignore it.
+    pub const fn with_encoding(mut self, encoding: Option<CharacterEncoding>) -> Self {
+        self.encoding = encoding;
+        self
+    }
+
     /// The base IRI, checked.
     pub(crate) fn base_iri(&self) -> Result<Option<Iri<String>>, ParseError> {
         self.base
@@ -128,13 +139,36 @@ impl<'a> DocumentParser<'a> {
             RdfSyntax::Turtle | RdfSyntax::TriG => {
                 TurtleDocument::new(&self, text)?.read(Statements::new(&self, sink))
             }
-            RdfSyntax::RdfXml => XmlDocument::new(&self, text)?.read(Statements::new(&self, sink)),
+            RdfSyntax::RdfXml => {
+                XmlDocument::from_text(&self, text)?.read(Statements::new(&self, sink))
+            }
             RdfSyntax::JsonLd => {
                 return JsonLdDocument::new(&self, text)?.read(Statements::new(&self, sink));
             }
         }?;
         Ok(prefixes.into())
     }
+
+    /// As [`Self::parse`], for the bytes of a document as they were stored or
+    /// sent. RDF/XML is read in the encoding that it is in, every other syntax
+    /// in UTF-8.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::parse`]. Bytes that are wrong in the document's encoding are
+    /// an error, never replaced.
+    pub fn parse_bytes<E: From<ParseError>>(
+        self,
+        document: &[u8],
+        sink: impl FnMut(QuadRef<'_>) -> Result<(), E>,
+    ) -> Result<Declarations, E> {
+        if self.syntax != RdfSyntax::RdfXml {
+            return self.parse(ParseError::check_utf_8(document)?, sink);
+        }
+        let read = XmlDocument::from_bytes(&self, document)?.read(Statements::new(&self, sink))?;
+        Ok(read.into())
+    }
+
     /// As [`Self::parse`], also for the N3 statements that RDF does not allow
     /// but RDFLib does: a literal as the subject, and a literal or a blank node
     /// as the predicate.

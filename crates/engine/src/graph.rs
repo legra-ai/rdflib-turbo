@@ -32,7 +32,7 @@ impl From<ParseError> for Error {
     fn from(error: ParseError) -> Self {
         Self::Invalid(match error {
             ParseError::BaseIri(_) => format!("Invalid base IRI: {error}"),
-            ParseError::Syntax(_) | ParseError::TripleTermNesting { .. } => {
+            ParseError::Syntax(_) | ParseError::Utf8(_) | ParseError::TripleTermNesting { .. } => {
                 format!("RDF parse error: {error}")
             }
         })

@@ -3,6 +3,7 @@ mod conformance;
 mod dataset_inference;
 mod dataset_output;
 mod dataset_state;
+mod document;
 mod errors;
 mod graph;
 mod inference;

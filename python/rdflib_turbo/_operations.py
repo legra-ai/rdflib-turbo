@@ -13,6 +13,7 @@ from ._conformance import _UNSET, _require
 from ._ignored import log_ignored
 from ._literal import restore
 from ._native import NativeDataset
+from ._parsing import XML_FORMATS
 from ._rdf12 import DirectionalLiteral, TripleTerm
 
 
@@ -76,18 +77,22 @@ class GraphOperations:
         format: str = "turtle",
         publicID: str | None = None,
     ) -> Self:
-        """Append a UTF-8 document atomically. source is a local file path."""
+        """Append a document atomically. source is a local file path.
+
+        Bytes and files are UTF-8, or for RDF/XML in the encoding that they declare.
+        """
         if (source is None) == (data is None):
             raise TypeError("Specify exactly one of source or data")
         if source is not None:
             path = Path(source).resolve()
-            data = path.read_text(encoding="utf-8")
+            is_xml = format in XML_FORMATS
+            data = path.read_bytes() if is_xml else path.read_text(encoding="utf-8")
             if publicID is None:
                 publicID = path.as_uri()
-        if isinstance(data, bytes):
+        if not isinstance(data, (str, bytes)):
+            raise TypeError("RDF data must be str or bytes")
+        if isinstance(data, bytes) and format not in XML_FORMATS:
             data = data.decode("utf-8")
-        if not isinstance(data, str):
-            raise TypeError("RDF data must be str or UTF-8 bytes")
         log_ignored(self._native.load(data, format, publicID))
         return self
 

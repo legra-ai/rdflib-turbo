@@ -331,12 +331,12 @@ fn every_mutation_attempt_invalidates_prepared_validation() {
     let mutations = [
         Operation::Update("INSERT DATA {}".into(), None),
         Operation::Load {
-            source: String::new(),
+            source: "".into(),
             format: turbo_rdf_io::RdfSyntax::Turtle,
             base: None,
         },
         Operation::LoadGraph {
-            source: String::new(),
+            source: "".into(),
             format: turbo_rdf_io::RdfSyntax::Turtle,
             base: None,
             graph: String::new(),
