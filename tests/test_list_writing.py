@@ -159,6 +159,13 @@ CONTEXTS = {
     "vocabulary": {"@vocab": "http://e/"},
     "list term": {"p": {"@id": "http://e/p", "@container": "@list"}},
     "list term of names": {"p": {"@id": "http://e/p", "@container": "@list", "@type": "@id"}},
+    "list term of integers": {
+        "p": {
+            "@id": "http://e/p",
+            "@container": "@list",
+            "@type": "http://www.w3.org/2001/XMLSchema#integer",
+        }
+    },
     "name term": {"p": {"@id": "http://e/p", "@type": "@id"}},
     "set term": {"p": {"@id": "http://e/p", "@container": "@set"}},
 }

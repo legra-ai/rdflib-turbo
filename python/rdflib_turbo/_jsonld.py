@@ -19,7 +19,7 @@ from itertools import islice
 
 from rdflib import RDF, XSD, plugin
 from rdflib.plugins.serializers.jsonld import Converter, JsonLDSerializer
-from rdflib.plugins.shared.jsonld.keys import ID, LIST, VOCAB
+from rdflib.plugins.shared.jsonld.keys import LIST
 from rdflib.serializer import Serializer
 from rdflib.term import BNode, Literal, URIRef
 
@@ -51,17 +51,12 @@ class _TermsForLists:
         term = self._context.find_term(*arguments, **options)
         if not term or LIST not in term.container:
             return term
-        if self._items is None or not all(self._holds(term.type, item) for item in self._items):
+        if self._items is None:
+            return None
+        # RDFLib finds a term for lists only if its type is @id, @vocab or absent.
+        if term.type and any(isinstance(item, Literal) for item in self._items):
             return None
         return term
-
-    @staticmethod
-    def _holds(coercion, item):
-        if not coercion:
-            return True
-        if coercion in (ID, VOCAB):
-            return not isinstance(item, Literal)
-        return isinstance(item, Literal) and str(item.datatype) == coercion
 
 
 class _CompleteConverter(Converter):
