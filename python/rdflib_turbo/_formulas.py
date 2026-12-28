@@ -101,7 +101,8 @@ def move_to_memory(store, fill=None):
     backend = store.backend
     if isinstance(backend, FormulaOwner):
         if fill is not None:
-            fill(MemoryView(store).add)
+            # A store with an `add` of its own records what it adds.
+            fill(store.__dict__.get("add") or MemoryView(store).add)
         return
     if type(backend) is not Store:
         raise FormulaGraphError("An explicit transaction")

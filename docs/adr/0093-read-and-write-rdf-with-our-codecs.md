@@ -63,6 +63,14 @@ check of the codecs.
     `tests/test_json_ld_rdflib_differences.py`, each with its reason. A term
     without a valid IRI is never ignored in silence: that gives a warning in the
     `rdflib_turbo` log, or an error.
+11. **RDFLib's registry decides who reads.** `Graph.parse` looks up a format name
+    or media type as RDFLib does. If the registry has RDFLib's own parser for a
+    syntax of ours, the codec reads. Any other registered parser, such as those
+    for TriX, HexTuples and RDF Patch, reads into the staged transaction, so an
+    error drops all it added. Its rows go to the store in batches of at most
+    1,024, and any read inserts them first. A graph with formulas (ADR 0094) has
+    no transaction. There the parser changes the graph itself, because a patch
+    can delete what is there, and a journal undoes its changes after an error.
 
 ## What stays from ADR 0079
 

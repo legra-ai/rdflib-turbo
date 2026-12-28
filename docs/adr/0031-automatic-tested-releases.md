@@ -42,6 +42,17 @@ hash differences and service/authentication failures are hard errors. Only a
 404 can mean an absent GitHub release. Finalize the draft after registry hash
 verification succeeds.
 
+A release writes its version commit to main, and that push starts one more run.
+When that run starts, the release is normally out. `scripts/published_release.py`
+then skips the build, test, coverage and documentation jobs, because the release
+itself passed them for this commit. It does so only if there is nothing to
+release, the version tag names this commit, its message is that of a version
+commit, the GitHub release is not a draft, and PyPI has exactly the files of that
+version. A missing or unexpected answer means that everything runs. The final
+`test` job accepts a skipped job only when `prepare` reports this case; a job
+that fails, is cancelled or is skipped for another reason fails the run. Pull
+requests, manual dispatches and the daily schedule always run everything.
+
 Shared engine source fingerprints remain the compatibility contract between
 companion wheels. Automatic publication makes updated rdflib-turbo engines
 available after successful main CI; it does not imply that independently

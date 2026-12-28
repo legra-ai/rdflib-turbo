@@ -138,6 +138,7 @@ jobs:
       revision: ${{ steps.release.outputs.revision }}
       wheel-matrix: ${{ steps.wheel-policy.outputs.wheel-matrix }}
       stable-abi: ${{ steps.wheel-policy.outputs.stable-abi }}
+      published: ${{ steps.published.outputs.published }}
     steps:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
@@ -185,6 +186,18 @@ jobs:
         env:
           PREPARED_VERSION: ${{ steps.release.outputs.version }}
         run: uv run --no-project python scripts/release_version.py
+      - name: See whether this commit is a release that is already published
+        # Without a clear yes, the output is not 'true' and every job runs.
+        id: published
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.release.outputs.release == 'false'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREPARED_RELEASE: ${{ steps.release.outputs.release }}
+          PREPARED_REVISION: ${{ steps.release.outputs.revision }}
+          RELEASE_VERSION: ${{ steps.versions.outputs.version }}
+        run: uv run --no-project python scripts/published_release.py detect
       - name: Prepare one immutable test-only pure facade cohort
         run: uv run --no-project --python 3.13.18 python -B scripts/ci_facade.py prepare --output "$RUNNER_TEMP/candidate-facade-evidence"
       - uses: actions/upload-artifact@v7
@@ -196,6 +209,7 @@ jobs:
 
   sdist:
     needs: prepare
+    if: needs.prepare.outputs.published != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -220,6 +234,7 @@ jobs:
 
   wheels:
     needs: [prepare, sdist]
+    if: needs.prepare.outputs.published != 'true'
     runs-on: ${{ matrix.os }}
     # Build once per platform, then test the identical wheel on all five interpreters.
     timeout-minutes: 90
@@ -291,6 +306,7 @@ jobs:
 
   native-coverage:
     needs: prepare
+    if: needs.prepare.outputs.published != 'true'
     uses: ./.github/workflows/native-coverage.yml
     with:
       revision: ${{ needs.prepare.outputs.revision }}
@@ -298,6 +314,7 @@ jobs:
 
   verify:
     needs: prepare
+    if: needs.prepare.outputs.published != 'true'
     runs-on: ubuntu-latest
     env:
       PYO3_PYTHON: python
@@ -366,6 +383,7 @@ jobs:
   documentation:
     name: GraphArch documentation
     needs: prepare
+    if: needs.prepare.outputs.published != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -405,15 +423,11 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.7"
+      - uses: actions/checkout@v7
       - name: Require all release checks
         env:
           RESULTS: ${{ toJSON(needs) }}
-        shell: uv run --no-project python {0}
-        run: |
-          import json, os
-          failures = [name for name, job in json.loads(os.environ['RESULTS']).items() if job['result'] != 'success']
-          if failures:
-              raise SystemExit(f'Required release checks failed: {failures}')
+        run: uv run --no-project python scripts/published_release.py require
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.revision }}
@@ -421,11 +435,13 @@ jobs:
         with:
           python-version: '3.13'
       - uses: actions/download-artifact@v8
+        if: needs.prepare.outputs.published != 'true'
         with:
           pattern: release-*
           merge-multiple: true
           path: dist
       - run: uv run --no-project python scripts/release_packages.py check-build
+        if: needs.prepare.outputs.published != 'true'
 
   publish:
     needs: [prepare, test]

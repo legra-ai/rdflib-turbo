@@ -180,3 +180,27 @@ fn identifiers_reject_literal_metadata_in_every_transport_position() {
         }
     }
 }
+
+#[test]
+fn a_batch_of_rows_is_inserted_or_aborts_the_transaction() {
+    let store = Store::new().unwrap();
+    let control = Arc::new(Mutex::new(Control::new(store.clone())));
+    let row = |object| QuadInput::new(uri("urn:s"), uri("urn:p"), object, None);
+    let literal = |text: &str| ("literal".into(), text.into(), None, None);
+    let batch = |rows| Operation::ImportBatch(crate::store::import::Batch::Terms(rows));
+    Session::execute_inline(
+        control.clone(),
+        batch(vec![
+            row(literal("1")),
+            row(literal("2")),
+            row(literal("1")),
+        ]),
+    )
+    .unwrap();
+    assert_eq!(store.len().unwrap(), 2);
+    let invalid = ("nonsense".into(), "x".into(), None, None);
+    assert!(
+        Session::execute_inline(control, batch(vec![row(literal("3")), row(invalid)])).is_err()
+    );
+    assert_eq!(store.len().unwrap(), 2);
+}

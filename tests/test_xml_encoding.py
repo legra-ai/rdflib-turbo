@@ -192,7 +192,8 @@ def test_every_route_reads_the_declared_encoding(name, tmp_path):
     expected = [Literal("é")]
     assert read(path) == read(str(path)) == read(location=str(path)) == expected
     assert read(path, format=None) == expected
-    assert read(data=document, format=None, publicID="urn:x.rdf") == expected
+    with path.open("rb") as file:
+        assert read(file=file, format=None) == expected
     with path.open("rb") as file:
         assert read(file=file) == expected
     with path.open("rb") as file:

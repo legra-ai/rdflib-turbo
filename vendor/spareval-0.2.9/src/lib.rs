@@ -608,8 +608,8 @@ impl QueryEvaluator {
     /// let GraphUpdateOperation::DeleteInsert {
     ///     delete,
     ///     insert,
-    ///     using: _,
     ///     pattern,
+    ///     ..
     /// } = &update.operations[0]
     /// else {
     ///     unreachable!()
@@ -1032,8 +1032,8 @@ impl PreparedQuery<'_> {
 /// let GraphUpdateOperation::DeleteInsert {
 ///     delete,
 ///     insert,
-///     using: _,
 ///     pattern,
+///     ..
 /// } = &update.operations[0]
 /// else {
 ///     unreachable!()

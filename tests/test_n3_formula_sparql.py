@@ -93,6 +93,8 @@ UPDATES = {
             IN_GRAPH,
             "{ ?s <urn:p> 7 }",
             f"{{ ?s <urn:p> ?o . {IN_G[1:]}",
+            f"{{ ?s <urn:p> ?o . {IN_GRAPH[1:]}",
+            "{ ?s <urn:p> ?o . ?t <urn:p> ?o }",
         )
     ],
     **{
@@ -125,19 +127,6 @@ UPDATES = {
         "INSERT DATA { <urn:i> <urn:p> 5 } ; WITH <urn:g> INSERT { ?s ?p ?o } "
         "USING <urn:h> WHERE { ?s ?p ?o } ; CLEAR DEFAULT",
     ],
-}
-# A pattern outside GRAPH finds the statements of all graphs with default_union, as in
-# RDFLib. RDFLib's DELETE WHERE also deletes them from all graphs: here it does not.
-IN_UNION = {
-    **{f"{change}  WHERE {PATTERN}": None for change in CHANGES[:4] if change != CHANGES[1]},
-    UPDATES["DELETE WHERE"][-1]: (
-        [
-            ("urn:a", "urn:p", "0", "urn:x-rdflib:default"),
-            ("urn:c", "urn:p", "2", "urn:h"),
-            ("urn:s", "urn:p", "7", "urn:h"),
-        ],
-        False,
-    ),
 }
 
 
@@ -280,11 +269,7 @@ def changed(update, *made_with):
 def test_updates_change_what_the_native_engine_changes(updates, union):
     for update in updates:
         expected = changed(update, Dataset, False, union)
-        found = changed(update, Dataset, True, union)
-        if union and update in IN_UNION:
-            assert found != expected, update
-            expected = IN_UNION[update] or changed(update, RDFLibDataset, True, union)
-        assert found == expected, update
+        assert changed(update, Dataset, True, union) == expected, update
 
 
 @pytest.mark.parametrize("moved", [False, True])

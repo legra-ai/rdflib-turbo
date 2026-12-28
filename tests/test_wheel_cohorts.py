@@ -60,7 +60,9 @@ def test_aggregate_requires_every_cohort_and_exact_complete_release_inventory():
     aggregate = workflow.split("\n  test:\n", 1)[1].split("\n  publish:\n", 1)[0]
     assert "needs: [prepare, verify, sdist, wheels, native-coverage, documentation]" in aggregate
     assert "if: always()" in aggregate
-    assert "job['result'] != 'success'" in aggregate
+    # test_published_release.py checks which results it accepts.
+    assert "RESULTS: ${{ toJSON(needs) }}" in aggregate
+    assert "python scripts/published_release.py require" in aggregate
     assert "pattern: release-*" in aggregate
     assert "python scripts/release_packages.py check-build" in aggregate
     assert workflow.count("\n  publish:\n") == 1
