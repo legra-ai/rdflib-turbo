@@ -4,16 +4,32 @@ A query as text goes through the optimizer. One with ``initBindings`` doesn't, a
 ``prepareQuery`` is read from RDFLib's own algebra.
 """
 
+import importlib.util
 from collections import Counter
+from pathlib import Path
 from random import Random
 
 import pytest
-from query_generator import OTHERS, SUBJECTS, TERMS, QueryGenerator
 from rdflib import Literal
 from rdflib.plugins.sparql import prepareQuery
 from rdflib.util import from_n3
 from rdflib_turbo import Graph
 
+
+def load_generator():
+    # CI runs the tests isolated from their folder, so an import by name fails.
+    path = Path(__file__).with_name("query_generator.py")
+    spec = importlib.util.spec_from_file_location("query_generator", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+generator_module = load_generator()
+OTHERS = generator_module.OTHERS
+SUBJECTS = generator_module.SUBJECTS
+TERMS = generator_module.TERMS
+QueryGenerator = generator_module.QueryGenerator
 SEEDS = range(600)
 
 

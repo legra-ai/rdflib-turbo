@@ -47,7 +47,6 @@ STANDARD = {
     QUERIES[22]: [],
     QUERIES[24]: [(Literal(1),), (Literal(1),)],
 }
-GROUPED_EXISTS = QUERIES[17]
 
 
 def expected_value(query, bindings):
@@ -55,8 +54,6 @@ def expected_value(query, bindings):
         query in STANDARD and "s" not in {str(k).lstrip("?") for k in bindings}
     ):
         return ReferenceGraph().query(query).vars, STANDARD[query]
-    if query == GROUPED_EXISTS and not bindings:
-        return [Variable("s")], [(EX.a,)]  # The group makes no difference to EXISTS.
     return result_value(fixture(ReferenceGraph()).query(query, initBindings=bindings))
 
 
