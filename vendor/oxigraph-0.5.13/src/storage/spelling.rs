@@ -3,6 +3,7 @@
 //! `en-GB` and `en-gb` are one tag, so ids, storage keys, equality and hashes use lower
 //! case. The capitals travel with the encoded term, in bytes that it has to spare, and
 //! on disk in the value of the index entry, which is empty when there are none.
+#[cfg(any(feature = "rdf-12", feature = "rocksdb"))]
 use super::error::{CorruptionError, StorageError};
 use super::numeric_encoder::{EncodedQuad, EncodedTerm, StrHash};
 #[cfg(feature = "rdf-12")]
@@ -89,6 +90,7 @@ impl SmallLanguage {
         Capitals::of(self.0.as_str())
     }
 
+    #[cfg(any(feature = "rdf-12", feature = "rocksdb"))]
     fn with_capitals(self, capitals: Capitals) -> Self {
         SmallString::try_from(capitals.write(self.0.as_str()).as_str()).map_or(self, Self)
     }
@@ -240,6 +242,7 @@ impl Spelling {
         }
     }
 
+    #[cfg(any(feature = "rdf-12", feature = "rocksdb"))]
     fn write(self, sink: &mut Vec<u8>) {
         match self {
             Self::Language(capitals) => sink.extend_from_slice(&capitals.0),
@@ -290,6 +293,7 @@ impl EncodedTerm {
         self.spelling().is_some_and(Spelling::has_capitals)
     }
 
+    #[cfg(any(feature = "rdf-12", feature = "rocksdb"))]
     fn read_spelling(&mut self, input: &mut &[u8]) -> Result<(), CorruptionError> {
         match self {
             Self::SmallSmallLangStringLiteral { language, .. }
@@ -322,6 +326,7 @@ impl EncodedTerm {
     }
 }
 
+#[cfg(any(feature = "rdf-12", feature = "rocksdb"))]
 fn take<const N: usize>(input: &mut &[u8]) -> Result<[u8; N], CorruptionError> {
     let (bytes, rest) = input
         .split_first_chunk()
@@ -336,6 +341,7 @@ fn take<const N: usize>(input: &mut &[u8]) -> Result<[u8; N], CorruptionError> {
 /// predicate, object. It is empty when no tag has a capital.
 pub trait SpelledTerms {
     fn terms(&self) -> [&EncodedTerm; 3];
+    #[cfg(any(feature = "rdf-12", feature = "rocksdb"))]
     fn terms_mut(&mut self) -> [&mut EncodedTerm; 3];
 
     /// Whether an equal statement may be spelled differently.
@@ -353,6 +359,7 @@ pub trait SpelledTerms {
         self.terms().map(EncodedTerm::spelling) == other.terms().map(EncodedTerm::spelling)
     }
 
+    #[cfg(any(feature = "rdf-12", feature = "rocksdb"))]
     fn written_spelling(&self) -> Vec<u8> {
         let mut written = Vec::new();
         if self.terms().into_iter().any(EncodedTerm::has_capitals) {
@@ -363,6 +370,7 @@ pub trait SpelledTerms {
         written
     }
 
+    #[cfg(any(feature = "rdf-12", feature = "rocksdb"))]
     /// Gives these terms, whose tags are in lower case, a written spelling.
     fn read_spelling(&mut self, mut written: &[u8]) -> Result<(), StorageError> {
         if written.is_empty() {
@@ -384,6 +392,7 @@ impl SpelledTerms for EncodedQuad {
         [&self.subject, &self.predicate, &self.object]
     }
 
+    #[cfg(any(feature = "rdf-12", feature = "rocksdb"))]
     fn terms_mut(&mut self) -> [&mut EncodedTerm; 3] {
         [&mut self.subject, &mut self.predicate, &mut self.object]
     }
