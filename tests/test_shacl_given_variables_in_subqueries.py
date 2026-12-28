@@ -182,6 +182,27 @@ def test_an_ask_function_uses_its_arguments(ask):
         ("$given :p ?x MINUS { ?s :p ?y }", []),
         ("$given :p ?x MINUS { ?s :p ?y { SELECT ?z WHERE { ?t :p ?z } } }", []),
         ("$given :p ?x OPTIONAL { SELECT ?y WHERE { ?s :q ?y } }", ["a", "b"]),
+        # A group without a pattern has the given values too.
+        ("$given :p ?x MINUS { FILTER ($given = :a) }", ["b"]),
+        ("$given :p ?x MINUS { BIND (1 AS ?y) }", []),
+        ("$given :p ?x MINUS { BIND ($given AS ?y) FILTER (?y = :a) }", ["b"]),
+        ("$given :p ?x MINUS { BIND (3 AS ?x) }", ["a", "b"]),
+        (
+            "$given :p ?x MINUS { { FILTER ($given = :a) } UNION { SELECT ?y WHERE { ?s :q ?y } } }",
+            ["b"],
+        ),
+        ("$given :p ?x MINUS { OPTIONAL { SELECT ?y WHERE { ?s :p ?y } } }", []),
+        ("$given :p ?x MINUS { MINUS { FILTER ($given = :a) } }", ["a"]),
+        ("$given :p ?x MINUS { { FILTER ($given = :a) } { SELECT ?y WHERE { ?s :p ?y } } }", ["b"]),
+        (
+            "$given :p ?x MINUS { FILTER ($given = :a) { SELECT ?y WHERE { ?s :p ?y } } }",
+            ["a", "b"],
+        ),
+        ("$given :p ?x MINUS { SELECT ?y WHERE { BIND (1 AS ?y) } }", ["a", "b"]),
+        ("BIND (1 AS ?x) MINUS { $given :p 3 }", ["b"]),
+        ("FILTER ($given = :a) MINUS { $given :p 4 }", ["a"]),
+        ("OPTIONAL { $given :p 3 } MINUS { FILTER ($given = :a) }", ["b"]),
+        ("MINUS { FILTER ($given = :a) }", ["b"]),
     ],
 )
 def test_minus_shares_what_a_subquery_returns(where, expected):
@@ -203,6 +224,10 @@ def test_minus_shares_what_a_subquery_returns(where, expected):
         ("?this :p ?x MINUS { SELECT ?this WHERE { ?this :p ?y FILTER (?y > $max) } }", ["b"]),
         ("?this :p ?x MINUS { SELECT $max WHERE { ?s :p $max } }", []),
         ("?this :p ?x MINUS { ?s :p $max }", []),
+        ("?this :p ?x MINUS { FILTER ($max > 2) }", ["a", "b"]),
+        ("?this :p ?x MINUS { FILTER ($max = 2) }", []),
+        ("?this :p ?x MINUS { BIND (1 AS ?y) }", []),
+        ("?this :p ?x MINUS { BIND (1 AS ?x) }", ["a"]),
     ],
 )
 def test_minus_in_a_target_type(where, expected):
@@ -219,3 +244,20 @@ def test_minus_in_a_function_does_not_invent_a_violation():
             sh:ask "ASK { $given :p ?x MINUS { SELECT ?y WHERE { ?s :p ?y } } }" .
         :S a sh:NodeShape ; sh:targetClass :T ; sh:expression [ :holds ( sh:this ) ] ."""
     assert validate(shapes) == []
+
+
+@pytest.mark.parametrize(
+    ("where", "expected"),
+    [
+        ("?x a :T", []),
+        ("{ ?this :p 3 } UNION { ?x a :T }", ["a"]),
+        ("BIND (1 AS ?x) OPTIONAL { ?this :p ?x FILTER (?x > $max) }", []),
+    ],
+)
+def test_a_target_type_skips_rows_without_a_focus_node(where, expected):
+    shapes = f""":Some a sh:SPARQLTargetType ; rdfs:subClassOf sh:Target ;
+            sh:prefixes <http://e/> ; sh:parameter [ sh:path :max ] ;
+            sh:select "SELECT ?this WHERE {{ {where} }}" .
+        :S a sh:NodeShape ; sh:target [ a :Some ; :max 2 ] ; sh:nodeKind sh:Literal .
+        :O a sh:NodeShape ; sh:targetNode :b ; sh:nodeKind sh:Literal ."""
+    assert validate(shapes) == [*expected, "b"]

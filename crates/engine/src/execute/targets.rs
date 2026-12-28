@@ -140,10 +140,10 @@ impl CompiledShapes {
         }
         for solution in solutions {
             let solution = solution?;
-            let node = solution
-                .get("this")
-                .ok_or_else(|| Error::Invalid("SPARQL target returned an unbound ?this".into()))?;
-            visit(node);
+            // A row without a value for ?this names no focus node, as in pySHACL.
+            if let Some(node) = solution.get("this") {
+                visit(node);
+            }
         }
         Ok(())
     }

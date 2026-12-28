@@ -122,7 +122,7 @@ impl Given<'_> {
                 unshared.extend(
                     self.0
                         .iter()
-                        .filter(|variable| !(shares(left, variable) && shares(right, variable)))
+                        .filter(|variable| !(has(left, variable) && has(right, variable)))
                         .cloned(),
                 );
                 self.pattern(left);
@@ -220,17 +220,13 @@ fn assigns(pattern: &GraphPattern, wanted: &Variable) -> bool {
 
 /// Whether a side of `MINUS` has the given variable, so that both sides can share it.
 ///
-/// SHACL joins the values to each basic graph pattern. So a side with a pattern of its own has
-/// all of them, and one that is only a subquery has those that the subquery returns.
-fn shares(side: &GraphPattern, wanted: &Variable) -> bool {
-    matches!(side, GraphPattern::Bgp { patterns } if patterns.is_empty()) || has(side, wanted)
-}
-
+/// SHACL joins the values to each basic graph pattern, also to an empty one, such as in a group
+/// with only a `FILTER` or `BIND`. So a side with a pattern of its own has all of them, and one
+/// that is only a subquery has those that the subquery returns.
 fn has(pattern: &GraphPattern, wanted: &Variable) -> bool {
     use GraphPattern as G;
     match pattern {
-        G::Bgp { patterns } => !patterns.is_empty(),
-        G::Path { .. } | G::Values { .. } | G::Service { .. } => true,
+        G::Bgp { .. } | G::Path { .. } | G::Values { .. } | G::Service { .. } => true,
         G::Join { left, right }
         | G::Union { left, right }
         | G::Lateral { left, right }

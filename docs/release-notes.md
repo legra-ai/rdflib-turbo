@@ -82,7 +82,9 @@ Two more features had the same fault, and violations could be missed there too:
 
 **`MINUS` with a subquery removed too much in rules, target types and functions. Rules added too few statements, target types found too few focus nodes, and functions gave a wrong value, so that `sh:expression` could report violations that do not exist.** All results were lost as soon as the subquery found something, also if the two sides have no variable in common. Every earlier version has this fault. An example is `$this ex:p ?x MINUS { SELECT ?y WHERE { $this ex:q ?y } }`. Now such a `MINUS` removes nothing, as SPARQL says. Constraints refuse `MINUS`, as before.
 
-Now the variable has its value in every subquery. For example, this rule gave every node the number of values of all nodes together:
+**A target query that returned rows without a value for `?this` stopped the whole validation with a `ValueError`.** Now such a row is left out, and the other rows still give focus nodes.
+
+Now `$this`, a parameter of a target type and an argument of a function have their value in every subquery. Every other variable that a subquery does not return is still its own. For example, this rule gave every node the number of values of all nodes together:
 
 ```sparql
 CONSTRUCT { $this ex:count ?n }

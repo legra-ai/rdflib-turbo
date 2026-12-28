@@ -175,6 +175,24 @@ fn minus_shares_what_both_sides_have() {
             format!("?s ?p ?n MINUS {{ {sub} OPTIONAL {{ ?s <urn:p>+ ?n }} }}"),
         ),
         ("", format!("?s ?p ?n MINUS {{ {sub} VALUES ?n {{ 1 }} }}")),
+        // An empty group has all values too, whatever is around it.
+        ("", "?s ?p ?n MINUS { FILTER (1 = 1) }".to_owned()),
+        ("", "?s ?p ?n MINUS { BIND (1 AS ?y) }".to_owned()),
+        ("", "BIND (1 AS ?y) MINUS { ?s ?p ?n }".to_owned()),
+        ("", "?s ?p ?n MINUS { GRAPH <urn:g> { } }".to_owned()),
+        ("", "?s ?p ?n MINUS { MINUS { ?s ?p ?n } }".to_owned()),
+        ("", format!("?s ?p ?n MINUS {{ OPTIONAL {sub} }}")),
+        ("", format!("?s ?p ?n MINUS {{ {{ }} UNION {sub} }}")),
+        (
+            "",
+            format!("?s ?p ?n MINUS {{ {{ BIND (1 AS ?y) }} {sub} }}"),
+        ),
+        // An empty group beside a subquery is not there.
+        ("?g ?h", format!("?s ?p ?n MINUS {{ {{ }} {sub} }}")),
+        (
+            "?g ?h",
+            format!("?s ?p ?n MINUS {{ FILTER (1 = 1) {sub} }}"),
+        ),
         ("?h", format!("?s ?p ?n MINUS {{ {sub} BIND (1 AS ?g) }}")),
         (
             "?h",
