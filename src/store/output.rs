@@ -17,7 +17,7 @@ pub(super) fn prepare_query(
     bindings: InitialBindings,
 ) -> Result<(PreparedSparqlQuery, &'static str)> {
     let parser = spargebra::SparqlParser::new();
-    let parser = if bindings.are_given() {
+    let parser = if bindings.use_rdflib_order() {
         parser.with_rdflib_query_context()
     } else {
         parser
@@ -32,7 +32,7 @@ pub(super) fn prepare_query(
     if union && query.dataset().is_default_dataset() {
         query.dataset_mut().set_default_graph_as_union();
     }
-    if bindings.are_given() {
+    if bindings.use_rdflib_order() {
         query = bindings.apply(query)?;
     }
     Ok((query, kind))

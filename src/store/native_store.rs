@@ -41,7 +41,7 @@ impl NativeStore {
         bindings: Option<&str>,
     ) -> crate::Result<(String, String)> {
         let store = self.snapshot()?;
-        let bindings = bindings::InitialBindings::parse(bindings)?;
+        let bindings = bindings::InitialBindings::parse(bindings, source)?;
         let (mut query, kind) = prepared::prepare(source, union, bindings.names())?;
         if let Some(graph) = graph
             && query.dataset().is_default_dataset()
@@ -61,7 +61,7 @@ impl NativeStore {
         bindings: Option<&str>,
     ) -> crate::Result<(String, String)> {
         let store = self.snapshot()?;
-        let bindings = bindings::InitialBindings::parse(bindings)?;
+        let bindings = bindings::InitialBindings::parse(bindings, source)?;
         let (query, kind) = output::prepare_query(source, default_union, bindings)?;
         output::query_output(query.on_store(&store).execute()?, kind)
     }
@@ -73,7 +73,7 @@ impl NativeStore {
         bindings: Option<&str>,
     ) -> crate::Result<(String, String)> {
         let store = self.snapshot()?;
-        let bindings = bindings::InitialBindings::parse(bindings)?;
+        let bindings = bindings::InitialBindings::parse(bindings, source)?;
         let (mut query, kind) = output::prepare_query(source, false, bindings)?;
         if query.dataset().is_default_dataset() {
             query

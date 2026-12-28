@@ -2,7 +2,7 @@
 
 use crate::variable_scope_tests::{given, rows};
 use crate::{QueryEvaluator, QueryResults};
-use oxrdf::{Dataset, NamedNode, Quad};
+use oxrdf::{Dataset, NamedNode, Quad, Variable};
 
 fn count(query: &str) -> usize {
     rows(&QueryEvaluator::new(), query).len()
@@ -114,8 +114,35 @@ fn exists_puts_the_outer_row_into_a_path() {
             assert_eq!(rows(&evaluator, &query).len(), expected, "{query}");
         }
     }
-    // The subquery has a variable ?x of its own, which starts at the nodes of the graph.
+    // The path sees ?x also in a subquery that does not return it.
     let hidden = "SELECT ?x { VALUES ?x { <urn:absent> } \
         FILTER EXISTS { { SELECT ?o { ?x <urn:p>* ?o FILTER(?o = <urn:absent>) } } } }";
-    assert_eq!(count(hidden), 0);
+    assert_eq!(count(hidden), 1);
+}
+
+#[test]
+fn a_substituted_variable_reaches_itself_like_a_term() {
+    let (absent, data) = (NamedNode::new_unchecked("urn:absent"), Dataset::new());
+    for (pattern, expected) in [
+        ("?x <urn:p>* ?o", 1),
+        ("?o <urn:p>? ?x", 1),
+        ("{ ?x (<urn:p>|<urn:q>)* ?x }", 1),
+        ("FILTER EXISTS { ?x <urn:p>* ?o }", 1),
+        ("FILTER NOT EXISTS { ?x <urn:p>* ?x }", 0),
+        ("?x <urn:p>+ ?o", 0),
+    ] {
+        let query = spargebra::SparqlParser::new()
+            .parse_query(&format!("SELECT ?x ?o {{ {pattern} }}"))
+            .unwrap();
+        let evaluator = QueryEvaluator::new();
+        let results = evaluator
+            .prepare(&query)
+            .substitute_variable(Variable::new_unchecked("x"), absent.clone())
+            .execute(&data)
+            .unwrap();
+        let QueryResults::Solutions(rows) = results else {
+            panic!("expected SELECT solutions")
+        };
+        assert_eq!(rows.count(), expected, "{pattern}");
+    }
 }

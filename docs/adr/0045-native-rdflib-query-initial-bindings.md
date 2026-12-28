@@ -9,7 +9,7 @@ a context binding. Strict SEP-0007 substitutions have different scope and
 conflict rules and keep their existing API.
 
 Queries and updates select this context mode only when at least one value is
-given. An empty mapping gets ordinary SPARQL evaluation and its optimizer. An
+given or their text has EXISTS (see below). An empty mapping gets ordinary SPARQL evaluation and its optimizer. An
 earlier version of this decision used the mode for an empty mapping too, which
 copied errors of RDFLib into every query. Prepared RDFLib query objects always
 use the mode, because they carry RDFLib's algebra.
@@ -46,6 +46,18 @@ internal joins differ from original nested Join, DISTINCT and Slice barriers.
 EXISTS retains its original unsimplified group wrappers through an explicit
 parser mode. Its joins evaluate independently, matching RDFLib's separate
 translation path; its OPTIONAL expressions retain original source scope.
+A prepared query gives the same rows whatever its private `lazy` and `_vars`
+attributes hold: in RDFLib they decide where values leak and which rows OPTIONAL
+loses.
+
+RDFLib's order applies to a query with a given value, to a prepared query, and to
+every query or update whose text has the word EXISTS. The other ones use SPARQL's
+own order and the optimizer. EXISTS is included because section 18.6 leaves open
+what a subquery, BIND, VALUES or MINUS in it sees of the outer row, so there the
+answers are RDFLib's. In a subquery inside EXISTS, triple patterns and paths see the
+whole outer row. Conditions and BIND see only the variables that the subquery returns
+and the given ones. Two answers differ from RDFLib, which finds nothing: a filter in
+a plain nested group, and a filter on a variable that the subquery returns.
 Ordinary SPARQL parsing and preparation remain unchanged.
 
 RDFLib-mode lazy joins stream the correlated right side, restore global initial

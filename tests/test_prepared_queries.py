@@ -56,15 +56,15 @@ def test_prepared_namespace_snapshot_ignores_mutated_original_args():
     assert list(graph.query(prepared, initNs={"ex": URIRef("urn:new:")})) == [(Literal("old"),)]
 
 
-def test_prepared_without_original_args_and_supplied_lazy_metadata():
+def test_prepared_join_of_two_values_is_empty_whatever_its_lazy_metadata():
+    # SPARQL 1.1, section 18.5 (Join): two values of ?s aren't compatible. RDFLib gives
+    # <urn:a> if `lazy` is true, although that is only meant to save work.
     source = "SELECT ?s WHERE {VALUES ?s {<urn:a>} {SELECT ?s WHERE {BIND(<urn:b> AS ?s)}}}"
     prepared = translateQuery(parseQuery(source))
     assert not hasattr(prepared, "_original_args")
-    assert list(Graph().query(prepared, initBindings={"unused": URIRef("urn:x")})) == [
-        (URIRef("urn:a"),)
-    ]
-    prepared.algebra.p.p.lazy = False
-    assert list(Graph().query(prepared, initBindings={"unused": URIRef("urn:x")})) == []
+    for lazy in (True, False):
+        prepared.algebra.p.p.lazy = lazy
+        assert list(Graph().query(prepared, initBindings={"unused": URIRef("urn:x")})) == []
 
 
 def test_prepared_exists_keeps_caller_expression_and_scope():
@@ -216,18 +216,19 @@ def test_prepared_raw_exists_merges_adjacent_blank_node_bgp_blocks_across_filter
 
 
 @pytest.mark.parametrize("scope", [None, set()])
-def test_prepared_optional_preserves_missing_versus_empty_source_scope(scope):
+def test_prepared_optional_keeps_its_row_whatever_the_source_scope(scope):
+    # SPARQL 1.1, section 18.5 (LeftJoin): a row without a match stays. RDFLib loses it if
+    # `_vars` is empty.
     source = 'SELECT ?x WHERE {{BIND(<urn:a> AS ?s) BIND(1 AS ?x)} OPTIONAL {?s <urn:p> "B"}}'
     prepared = prepareQuery(source)
     prepared.algebra.p.p.p1._vars = scope
-    expected = ReferenceGraph().parse(data=DATA, format="turtle").query(prepared)
-    equal(Graph().parse(data=DATA, format="turtle").query(prepared), expected)
+    actual = Graph().parse(data=DATA, format="turtle").query(prepared)
+    assert list(actual) == [(Literal(1),)]
 
 
 @pytest.mark.parametrize(
     "source,bindings",
     [
-        ("SELECT ?s WHERE {BIND(<urn:a> AS ?s) FILTER EXISTS {{FILTER(?s=<urn:a>)}}}", {}),
         ("SELECT ?s WHERE {BIND(<urn:a> AS ?s) FILTER EXISTS {FILTER(?s=<urn:a>)}}", {}),
         (
             "SELECT ?s WHERE {BIND(<urn:a> AS ?s) FILTER EXISTS {{BIND(<urn:a> AS ?v) FILTER(?v=<urn:a>)}}}",
@@ -270,7 +271,6 @@ BLANK_DATA = '<urn:a> <urn:p> "A" . <urn:b> <urn:q> "yes" .'
         'ASK {_:b <urn:p> "A" {_:c <urn:q> "yes"}}',
         'ASK {_:b <urn:p> "A" FILTER EXISTS {_:b <urn:q> "yes"}}',
         'ASK {_:b <urn:p> "A" FILTER NOT EXISTS {_:b <urn:q> "yes"}}',
-        'SELECT ?x WHERE {_:b <urn:p> "A" {SELECT ?x WHERE {_:b <urn:q> "yes" BIND(1 AS ?x)}}}',
         'SELECT ?x WHERE {_:b <urn:p> "A" {SELECT DISTINCT ?x WHERE {_:b <urn:q> "yes" BIND(1 AS ?x)}}}',
         'SELECT ?x WHERE {_:b <urn:p> "A" {SELECT ?x WHERE {_:b <urn:q> "yes" BIND(1 AS ?x)} LIMIT 1}}',
         'SELECT ?x WHERE {{SELECT ?x WHERE {_:b <urn:p> "A" BIND(1 AS ?x)}} _:b <urn:q> "yes"}',
@@ -282,6 +282,14 @@ BLANK_DATA = '<urn:a> <urn:p> "A" . <urn:b> <urn:q> "yes" .'
 def test_prepared_blank_identity_follows_actual_query_contexts(source):
     expected = ReferenceGraph().parse(data=BLANK_DATA, format="turtle").query(prepareQuery(source))
     equal(Graph().parse(data=BLANK_DATA, format="turtle").query(prepareQuery(source)), expected)
+
+
+def test_prepared_subquery_hides_the_variables_that_it_does_not_return():
+    # SPARQL 1.1, section 12: only selected variables leave a subquery. RDFLib finds nothing,
+    # because ?b leaks; with DISTINCT it gives the row.
+    source = 'SELECT ?x WHERE {?b <urn:p> "A" {SELECT ?x WHERE {?b <urn:q> "yes" BIND(1 AS ?x)}}}'
+    actual = Graph().parse(data=BLANK_DATA, format="turtle").query(prepareQuery(source))
+    assert list(actual) == [(Literal(1),)]
 
 
 def test_prepared_blank_fresh_names_avoid_unused_initial_parameter_names():
@@ -303,20 +311,23 @@ def test_prepared_blank_fresh_names_avoid_unused_initial_parameter_names():
 
 @pytest.mark.parametrize("key", [Variable("b"), BNode("b"), "b"])
 @pytest.mark.parametrize("query_blank", [False, True])
-def test_prepared_optional_source_scope_preserves_binding_key_types(key, query_blank):
+def test_prepared_optional_keeps_its_row_with_any_source_scope_key(key, query_blank):
+    # SPARQL 1.1, section 18.5 (LeftJoin): a row without a match stays. RDFLib loses it if
+    # `_vars` lacks the variable.
     left = '_:b <urn:p> "A"' if query_blank else "BIND(<urn:a> AS ?b)"
     right = '_:b <urn:q> "yes"' if query_blank else '?b <urn:q> "yes"'
     prepared = prepareQuery(f"SELECT ?x WHERE {{{left} BIND(1 AS ?x) OPTIONAL {{{right}}}}}")
     prepared.algebra.p.p.p1._vars = {Variable("x"), key}
-    expected = ReferenceGraph().parse(data=BLANK_DATA, format="turtle").query(prepared)
-    equal(Graph().parse(data=BLANK_DATA, format="turtle").query(prepared), expected)
+    actual = Graph().parse(data=BLANK_DATA, format="turtle").query(prepared)
+    assert list(actual) == [(Literal(1),)]
 
 
-@pytest.mark.parametrize("key", [Variable("s"), BNode("s"), "s"])
-def test_prepared_filter_source_scope_preserves_binding_key_types(key):
+@pytest.mark.parametrize("scope", [set(), {Variable("s")}, {BNode("s")}, {"s"}])
+def test_prepared_group_in_exists_sees_the_outer_row_with_any_source_scope(scope):
+    # SPARQL puts the values of the row into the pattern of EXISTS (section 18.6).
+    # RDFLib finds nothing if `_vars` lacks ?s, which is so for this query as written.
     prepared = prepareQuery(
         "SELECT ?s WHERE {BIND(<urn:a> AS ?s) FILTER EXISTS {{FILTER(?s=<urn:a>)}}}"
     )
-    prepared.algebra.p.p.expr.graph.p2._vars = {key}
-    expected = ReferenceGraph().query(prepared)
-    equal(Graph().query(prepared), expected)
+    prepared.algebra.p.p.expr.graph.p2._vars = scope
+    assert list(Graph().query(prepared)) == [(URIRef("urn:a"),)]

@@ -263,7 +263,12 @@ BIND drops a row when the outer group has another value for its variable. A subq
 the variables that it does not return. The right side of a join does not get the values of
 variables that it mentions but may leave without a value; they are compared afterwards.
 MINUS compares the variables of its own group. Nothing of this applies inside EXISTS, where
-every group sees the outer row, filters too.
+every group sees the outer row, filters too. Only a subquery in EXISTS hides the outer
+row from its conditions and from BIND, but for the variables that it returns.
+
+In the ordinary mode a subquery in EXISTS hides those variables too, but its triple patterns
+and paths see the whole outer row (`seeing_outer_row`), as in RDFLib and pySHACL: upstream
+gives `FILTER EXISTS { { SELECT ?v { ?s :q ?v } } }` the same answer for every `?s`.
 RdfLibIndependent joins keep duplicates. The keys and aggregates of a group see a given value,
 also after a subquery that does not return it, as in RDFLib.
 
@@ -272,8 +277,8 @@ also after a subquery that does not return it, as in RDFLib.
 A fixed or given end of `p*` or `p?` reaches itself, also when it is not in the graph
 (SPARQL 1.1, 18.4), and in every named graph for `GRAPH ?g`. The end of a path that gets
 its value from a join must be in the graph. In EXISTS the values of the outer row are fixed
-ends too (18.6): `src/outer_row.rs` hands them to the paths, except in a subquery that does
-not return the variable.
+ends too (18.6): `src/outer_row.rs` hands them to the paths. So is the value of a
+substituted variable, such as `$this` in SHACL.
 
 # Blank node labels and the cast to xsd:string
 

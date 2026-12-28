@@ -4,7 +4,9 @@ Every query runs without given variables, with one that it does not use, and wit
 """
 
 import pytest
+from pyshacl_turbo import validate
 from rdflib import BNode, Graph, Literal, URIRef
+from rdflib.plugins.sparql import prepareQuery
 from rdflib_turbo import Graph as TurboGraph
 from rdflib_turbo import StoreDataset
 
@@ -60,6 +62,32 @@ def test_a_group_sees_its_own_variables_and_the_given_ones(factory, query, expec
     assert rows(graph, query, {"v": Literal(2)}) == given
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT * { :x :q ?v . { BIND(?v AS ?z) } }",
+        "SELECT * { :x :q ?v . { :x :p ?w FILTER(?w = ?v) } }",
+        "SELECT * { :x :q ?v OPTIONAL { :x :p ?w FILTER(?w = ?v) } }",
+        "SELECT * { :x :q ?v . { :x :q ?w OPTIONAL { :x :p ?u FILTER(?u = ?v) } } }",
+        "SELECT * { VALUES ?v { 1 9 } OPTIONAL { :x :p ?v . :x :q ?w } }",
+        "SELECT * { :x :q ?v . { SELECT ?w { :x :p ?w FILTER(?w > ?v) } } }",
+        "SELECT * { :x :q ?v . { SELECT DISTINCT ?v { :x :p ?v } ORDER BY ?v LIMIT 2 } }",
+        "SELECT ?v { :x :q ?v FILTER EXISTS { { FILTER(?v > 1) } } }",
+        "SELECT ?v { :x :q ?v FILTER EXISTS { { SELECT ?w { :x :p ?w FILTER(?v > 1) } } } }",
+        "SELECT ?v { :x :q ?v FILTER NOT EXISTS { { SELECT ?v { :x :p ?v } OFFSET 2 } } }",
+        "SELECT * { :x :p ?v MINUS { :x :q ?v } }",
+        "SELECT * { { :x :q ?v } UNION { BIND(7 AS ?w) } FILTER(BOUND(?v)) }",
+    ],
+)
+@pytest.mark.parametrize("bindings", [{}, {"other": Literal(1)}, {"v": Literal(2)}])
+def test_a_prepared_query_gives_the_rows_of_its_text(query, bindings):
+    graph = TurboGraph().parse(data=DATA, format="turtle")
+    prepared = prepareQuery("PREFIX : <urn:> " + query)
+    actual = sorted(map(str, graph.query(prepared, initBindings=bindings).bindings))
+    text = graph.query("PREFIX : <urn:> " + query, initBindings=bindings)
+    assert actual == sorted(map(str, text.bindings))
+
+
 def test_an_update_uses_the_same_scope():
     graph = TurboGraph().parse(data=DATA, format="turtle")
     update = "PREFIX : <urn:> INSERT { :x :r ?z } WHERE { :x :q ?v . { BIND(?v + 1 AS ?z) } }"
@@ -100,8 +128,108 @@ def test_a_label_gives_a_new_blank_node_in_each_row():
     assert len({node for row in result for node in row}) == 6
 
 
+def test_order_by_an_aggregate_uses_a_given_value():
+    graph = TurboGraph().parse(data="@prefix : <urn:> . :a :p 1, 2, 3 . :b :p 1 . :c :p 1, 2 .")
+    query = "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY (COUNT(?v) * ?factor)"
+    for factor, expected in ((1, "bca"), (-1, "acb")):
+        result = graph.query(query, initBindings={"factor": Literal(factor)})
+        assert "".join(str(row.s)[-1] for row in result) == expected
+
+
 def test_a_row_of_values_stays_without_a_match_in_optional():
-    graph = Graph().parse(data="<urn:a> <urn:p> 1 .", format="turtle")
+    graph = TurboGraph().parse(data="<urn:a> <urn:p> 1 .", format="turtle")
     query = "SELECT ?s ?o { VALUES ?s { <urn:a> <urn:absent> } OPTIONAL { ?s <urn:p> ?o } }"
     rows = {(str(row.s), row.o and row.o.toPython()) for row in graph.query(query)}
     assert rows == {("urn:a", 1), ("urn:absent", None)}
+
+
+# What `FILTER EXISTS { ... }` keeps of :x with ?v = 1, 2 and 3: without a given value, and
+# with 3 given for ?v. The answers are RDFLib's, except where a comment says otherwise.
+EXISTS = [
+    # Triple patterns in a subquery see the outer row.
+    ("{ SELECT ?z { :x :p ?z . ?s :q ?v } }", "123", "3"),
+    ("{ SELECT ?z { ?z :p ?v } }", "123", "3"),
+    ("{ SELECT ?z { ?z :p+ ?v } }", "123", "3"),
+    ("{ SELECT ?z { :y :p ?z . ?z :q ?v } }", "", ""),
+    ("{ SELECT (COUNT(*) AS ?n) { ?s :p ?v } HAVING(COUNT(*) = 1) }", "123", "3"),
+    # Conditions in a subquery see only a given value.
+    ("{ SELECT ?z { FILTER(?v > 1) } }", "", "3"),
+    ("{ SELECT ?z { BIND(?v AS ?z) FILTER(BOUND(?z)) } }", "", "3"),
+    ("{ SELECT ?z { { SELECT ?z { FILTER(?v > 1) } } } }", "", "3"),
+    # Both.
+    ("{ SELECT ?z { :x :p ?z FILTER(?z = ?v) } }", "", "3"),
+    ("{ SELECT ?z { :x :p ?z OPTIONAL { :x :q ?u FILTER(?v = 1) } FILTER(BOUND(?u)) } }", "", ""),
+    # SPARQL leaves these open.
+    ("BIND(2 AS ?v) :x :q ?v", "2", ""),
+    ("VALUES ?v { 2 } :x :q ?v", "2", ""),
+    ("{ SELECT ?z { VALUES ?v { 2 } :x :p ?z } }", "2", ""),
+    ("?s :q ?w MINUS { :x :p ?v }", "", ""),
+    # RDFLib gives none without a given value: SPARQL 1.1, section 18.6, replaces the variable.
+    ("{ FILTER(?v > 1) }", "23", "3"),
+    ("{ SELECT ?v { FILTER(?v > 1) } }", "23", "3"),
+]
+
+
+@pytest.mark.parametrize("group,expected,given", EXISTS)
+@pytest.mark.parametrize("not_", ["", "NOT "])
+def test_what_exists_sees_of_the_outer_row(group, expected, given, not_):
+    graph = TurboGraph().parse(data=DATA, format="turtle")
+    query = f"SELECT ?v {{ :x :q ?v FILTER {not_}EXISTS {{ {group} }} }}"
+
+    def found(values):
+        return "".join(rows(graph, query, values)).replace("v=", "")
+
+    if not_:
+        expected = "".join(value for value in "123" if value not in expected)
+        given = "" if given else "3"
+    assert found(None) == found({}) == found({"other": Literal(1)}) == expected
+    assert found({"v": Literal(3)}) == given
+
+
+def focus_values(data, targets, select):
+    shapes = (
+        "@prefix sh: <http://www.w3.org/ns/shacl#> . <urn:shape> a sh:NodeShape ; "
+        f"sh:targetNode {targets} ; sh:sparql [ sh:select '''{select}''' ] ."
+    )
+    _, report, _ = validate(
+        Graph().parse(data=data, format="turtle"),
+        shacl_graph=Graph().parse(data=shapes, format="turtle"),
+    )
+    value = URIRef("http://www.w3.org/ns/shacl#value")
+    return sorted(str(term) for term in report.objects(None, value))
+
+
+@pytest.mark.parametrize(
+    "subquery",
+    [
+        "SELECT $this ?n { ?c <urn:name> ?n }",
+        "SELECT DISTINCT $this ?n { ?c <urn:name> ?n } LIMIT 1",
+        "SELECT $this ?n { ?c <urn:name>+ ?n }",
+        "SELECT $this (COUNT(?n) AS ?count) { ?c <urn:name> ?n } GROUP BY $this HAVING(COUNT(?n) > 0)",
+    ],
+)
+@pytest.mark.parametrize("not_,expected", [("", "urn:a"), ("NOT ", "urn:b")])
+def test_a_subquery_in_exists_of_a_shape_sees_the_outer_row(subquery, not_, expected):
+    # The answers of pySHACL with RDFLib.
+    data = '<urn:t> <urn:child> <urn:a>, <urn:b> . <urn:a> <urn:name> "A" .'
+    select = (
+        "SELECT $this ?value { $this <urn:child> ?c "
+        f"FILTER {not_}EXISTS {{ {{ {subquery} }} }} BIND(?c AS ?value) }}"
+    )
+    assert focus_values(data, "<urn:t>", select) == [expected]
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "$this <urn:p>* ?value",
+        "$this <urn:p>? ?value",
+        "?value (<urn:p>|<urn:q>)* $this",
+        "BIND($this AS ?value) FILTER EXISTS { $this <urn:p>* $this }",
+    ],
+)
+def test_a_target_outside_the_data_reaches_itself_in_a_shape(pattern):
+    # SPARQL 1.1, section 18.4: $this stands for the term. pySHACL gives the same.
+    select = f"SELECT $this ?value {{ {pattern} }}"
+    found = focus_values("<urn:a> <urn:p> <urn:b> .", "<urn:absent>, 9", select)
+    assert found == ["9", "urn:absent"]

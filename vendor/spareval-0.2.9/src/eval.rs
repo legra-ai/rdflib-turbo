@@ -529,6 +529,10 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     in_exists: bool,
     /// The row for which the EXISTS around this pattern is evaluated.
     outer_row: Option<OuterRow<D::InternalTerm>>,
+    /// The variables that the subqueries around this pattern in EXISTS return.
+    returned: Option<Rc<[Variable]>>,
+    /// The values that take the place of variables, as if the query named them.
+    substitutions: Rc<[(Variable, D::InternalTerm)]>,
     /// The blank nodes of the labels in the current row, if this is part of a chain of BIND.
     row_labels: Option<RowLabels>,
     explain: bool,
@@ -557,6 +561,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             initial_bindings: None,
             in_exists: false,
             outer_row: None,
+            returned: None,
+            substitutions: Rc::default(),
             row_labels: None,
             explain,
         })
@@ -568,6 +574,55 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
     ) -> Self {
         self.initial_bindings = bindings;
         self
+    }
+
+    pub(crate) fn with_substitutions(
+        mut self,
+        substitutions: &HashMap<Variable, Term>,
+    ) -> Result<Self, QueryEvaluationError> {
+        self.substitutions = substitutions
+            .iter()
+            .map(|(variable, value)| Ok((variable.clone(), self.encode_term(value.clone())?)))
+            .collect::<Result<_, QueryEvaluationError>>()?;
+        Ok(self)
+    }
+
+    /// Gives a triple pattern or path in a subquery inside EXISTS the values of the outer row
+    /// for variables that the subquery doesn't return. RDFLib does so, and SPARQL 1.1 (18.6)
+    /// replaces every occurrence of a variable.
+    fn seeing_outer_row(
+        &self,
+        pattern: &GraphPattern,
+        evaluator: InternalTupleEvaluator<'a, D::InternalTerm>,
+        encoded_variables: &mut Vec<Variable>,
+    ) -> InternalTupleEvaluator<'a, D::InternalTerm> {
+        let (Some(returned), Some(outer_row), None) =
+            (&self.returned, &self.outer_row, &self.initial_bindings)
+        else {
+            return evaluator;
+        };
+        let hidden = variables_in_scope(pattern)
+            .into_iter()
+            .filter(|variable| !returned.contains(variable))
+            .collect::<Vec<_>>();
+        if hidden.is_empty() {
+            return evaluator;
+        }
+        let positions = hidden
+            .iter()
+            .map(|variable| encode_variable(encoded_variables, variable))
+            .collect::<Vec<_>>();
+        let outer = outer_row.values_of(hidden.iter());
+        Rc::new(move |mut from| {
+            for (place, position) in positions.iter().enumerate() {
+                if !from.contains(*position)
+                    && let Some(value) = outer.value(place)
+                {
+                    from.set(*position, value);
+                }
+            }
+            evaluator(from)
+        })
     }
 
     /// What the expressions of this group see, if joins hand rows to the next group.
@@ -586,6 +641,39 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             .collect();
         let given = self.encode_bindings(encoded_variables, [])?;
         Ok(Some(GroupScope::new(own, given)))
+    }
+
+    /// What an expression sees. In a subquery inside EXISTS that is as in RDFLib: triple
+    /// patterns see the whole outer row, but expressions only the variables that the
+    /// subquery returns.
+    fn expression_scope(
+        &self,
+        patterns: &[&GraphPattern],
+        encoded_variables: &mut Vec<Variable>,
+    ) -> Result<Option<GroupScope<D::InternalTerm>>, QueryEvaluationError> {
+        let (Some(returned), Some(outer_row), Some(_)) =
+            (&self.returned, &self.outer_row, &self.initial_bindings)
+        else {
+            return self.group_scope(patterns, encoded_variables);
+        };
+        let (mut own, mut hidden) = (Vec::new(), Vec::new());
+        for variable in patterns.iter().flat_map(|pattern| variables_in_scope(pattern)) {
+            if !returned.contains(&variable) && !hidden.contains(&variable) {
+                hidden.push(variable.clone());
+            }
+            own.push(encode_variable(encoded_variables, &variable));
+        }
+        for variable in &**returned {
+            own.push(encode_variable(encoded_variables, variable));
+        }
+        let given = self.encode_bindings(encoded_variables, [])?;
+        let positions = hidden
+            .iter()
+            .map(|variable| encode_variable(encoded_variables, variable))
+            .collect();
+        Ok(Some(
+            GroupScope::new(own, given).hiding(positions, outer_row.values_of(hidden.iter())),
+        ))
     }
 
     /// Evaluates a group that gets the row of an outer one. Variables that the group does not
@@ -925,6 +1013,12 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             Ok(e) => e,
             Err(e) => return (Err(e), stats),
         };
+        if matches!(
+            pattern,
+            GraphPattern::QuadPattern { .. } | GraphPattern::Path { .. }
+        ) {
+            evaluator = self.seeing_outer_row(pattern, evaluator, encoded_variables);
+        }
         if self.run_stats {
             let stats = Rc::clone(&stats);
             evaluator = Rc::new(move |tuple| {
@@ -1163,6 +1257,14 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         #[cfg(feature = "sparql-12")]
                         TupleSelector::TriplePattern(_) => None,
                     })
+                    .chain(self.substitutions.iter().filter_map(|(variable, value)| {
+                        [subject, object]
+                            .into_iter()
+                            .any(|end| {
+                                matches!(end, GroundTermPattern::Variable(name) if name == variable)
+                            })
+                            .then(|| value.clone())
+                    }))
                     .collect::<Rc<[_]>>();
                 let outer_ends = self.outer_row.as_ref().map(|outer| {
                     outer.values_of([subject, object].into_iter().filter_map(|end| match end {
@@ -1804,7 +1906,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 algorithm,
             } => {
                 let right_pattern = &**right;
-                let scope = self.group_scope(&[left, right], encoded_variables)?;
+                let scope = self.expression_scope(&[left, right], encoded_variables)?;
                 let left_scope = self.group_scope(&[left], encoded_variables)?;
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
@@ -1888,7 +1990,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     encoded_variables,
                     stat_children,
                 )?;
-                if let Some(scope) = self.group_scope(&[inner], encoded_variables)? {
+                if let Some(scope) = self.expression_scope(&[inner], encoded_variables)? {
                     return Ok(Rc::new(move |from| {
                         let expression = Rc::clone(&expression);
                         let scope = scope.clone();
@@ -1970,7 +2072,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 };
 
                 let position = encode_variable(encoded_variables, variable);
-                if let Some(scope) = self.group_scope(&[inner], encoded_variables)? {
+                if let Some(scope) = self.expression_scope(&[inner], encoded_variables)? {
+                    let in_exists = self.in_exists;
                     let dataset = self.dataset.clone();
                     let value: Rc<dyn Fn(&InternalTuple<D::InternalTerm>) -> Option<Result<_, _>>> =
                         if let Some(expression) = evaluator.internal_expression_evaluator(
@@ -2004,7 +2107,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                 Some(Err(error)) => return Some(Err(error)),
                                 // The two sides of the join disagree.
                                 Some(Ok(value))
-                                    if scope.has_outer(&from, position)
+                                    if !in_exists
+                                        && scope.has_outer(&from, position)
                                         && row.get(position).is_some_and(|outer| *outer != value) =>
                                 {
                                     return None;
@@ -2158,9 +2262,16 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     encode_variable(&mut inner_encoded_variables, variable);
                 }
                 let mut group = self.clone();
-                if self.initial_bindings.is_none() {
-                    // A subquery hides the variables that it does not return.
-                    group.outer_row = self.outer_row.as_ref().map(|row| row.within(variables));
+                if self.in_exists {
+                    group.returned = Some(
+                        variables
+                            .iter()
+                            .filter(|variable| {
+                                self.returned.as_ref().is_none_or(|names| names.contains(variable))
+                            })
+                            .cloned()
+                            .collect(),
+                    );
                 }
                 let (child, child_stats) =
                     group.graph_pattern_evaluator(inner, &mut inner_encoded_variables);
@@ -2882,6 +2993,8 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             initial_bindings: self.initial_bindings.clone(),
             in_exists: self.in_exists,
             outer_row: self.outer_row.clone(),
+            returned: self.returned.clone(),
+            substitutions: Rc::clone(&self.substitutions),
             row_labels: self.row_labels.clone(),
             explain: self.explain,
         }
@@ -2929,6 +3042,7 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
         let evaluator = SimpleEvaluator {
             in_exists: true,
             outer_row: Some(outer_row.clone()),
+            returned: None,
             row_labels: None,
             ..self.evaluator.clone()
         };
@@ -3654,7 +3768,6 @@ impl Accumulator for AvgAccumulator {
     }
 }
 
-#[expect(clippy::option_option)]
 struct CustomAccumulator(Box<dyn AggregateFunctionAccumulator + Send + Sync>);
 
 impl Accumulator for CustomAccumulator {

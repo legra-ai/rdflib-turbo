@@ -192,15 +192,16 @@ def test_initial_bindings_do_not_invoke_python_query_evaluator(monkeypatch):
     ],
 )
 @pytest.mark.parametrize("bindings", [{}, {"unused": EX.a}, {"hidden": EX.a}])
-def test_optional_retry_retains_raw_exists_projection_scope(body, bindings):
+def test_optional_in_a_subquery_keeps_its_row_whatever_exists_selects(body, bindings):
+    # SPARQL 1.1, sections 12 and 18.5 (LeftJoin): the outer ?hidden is another variable, and
+    # OPTIONAL never removes a row. RDFLib loses it for `SELECT ?y` and `SELECT *`.
     query = (
         "SELECT ?hidden ?x WHERE { VALUES ?hidden { <urn:bindings:a> } "
         "{ SELECT ?x WHERE { { BIND(1 AS ?x) FILTER EXISTS { BODY } } "
         'OPTIONAL { ?hidden <urn:bindings:label> "B" } } } }'
     ).replace("BODY", body)
-    expected = fixture(ReferenceGraph()).query(query, initBindings=bindings)
     actual = fixture(Graph()).query(query, initBindings=bindings)
-    assert result_value(actual) == result_value(expected)
+    assert list(actual) == [(EX.a, Literal(1))]
 
 
 def test_optional_inside_exists_keeps_unmatched_left_without_analysis_retry():
