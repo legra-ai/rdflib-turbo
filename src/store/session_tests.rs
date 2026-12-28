@@ -340,7 +340,6 @@ fn every_mutation_attempt_invalidates_prepared_validation() {
             format: turbo_rdf_io::RdfSyntax::Turtle,
             base: None,
             graph: String::new(),
-            single_graph: false,
         },
         Operation::Remove("[null,null,null,null]".into()),
         Operation::Graph("{\"type\":\"uri\",\"value\":\"urn:empty\"}".into(), false),

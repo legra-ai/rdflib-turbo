@@ -244,6 +244,11 @@ impl NativeStore {
         py.detach(|| lock(&self.control)?.close()).map_err(error)
     }
 
+    /// Close under the open transaction of the caller (ADR 0094).
+    fn _retire(&self, py: Python<'_>) -> PyResult<()> {
+        py.detach(|| lock(&self.control)?.retire()).map_err(error)
+    }
+
     pub(super) fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
         py.detach(|| self.snapshot()?.len().map_err(runtime))
             .map_err(error)

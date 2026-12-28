@@ -13,6 +13,7 @@ use super::blank_nodes::BlankNodes;
 use super::ready::ready;
 use super::statements::literal_ref;
 use super::{LENGTH_LIMIT, TRIPLE_TERM_LIMIT};
+use crate::n3::{FormulaStatement, N3Term};
 use crate::parser::Prefixes;
 use crate::{DocumentParser, ParseError};
 
@@ -45,7 +46,6 @@ impl<'a> N3Document<'a> {
             reader,
             terms: Terms {
                 default_graph: parser.default_graph.as_ref(),
-                formulas: parser.formulas && parser.named_graphs,
                 blank_nodes: BlankNodes::new(!parser.rename_blank_nodes),
             },
             skip_formulas: parser.skip_formulas,
@@ -57,8 +57,21 @@ impl<'a> N3Document<'a> {
         sink: impl FnMut(GeneralizedQuadRef<'_>) -> Result<(), E>,
     ) -> Result<Prefixes, E> {
         ready(self.statements(sink))?;
-        Ok(self
-            .reader
+        Ok(self.prefixes())
+    }
+
+    /// Read the document with its formulas and variables. Return the number of
+    /// formulas too, which are numbered from one.
+    pub(crate) fn read_formulas<E: From<ParseError>>(
+        mut self,
+        sink: impl FnMut(FormulaStatement<'_>) -> Result<(), E>,
+    ) -> Result<(Prefixes, u64), E> {
+        let formulas = ready(self.formula_statements(sink))?;
+        Ok((self.prefixes(), formulas))
+    }
+
+    fn prefixes(&self) -> Prefixes {
+        self.reader
             .prefixes()
             .iter()
             .map(|binding| {
@@ -67,7 +80,7 @@ impl<'a> N3Document<'a> {
                     binding.namespace().as_str().to_owned(),
                 )
             })
-            .collect())
+            .collect()
     }
 
     async fn statements<E: From<ParseError>>(
@@ -78,14 +91,42 @@ impl<'a> N3Document<'a> {
         let failure = loop {
             match self.reader.lend_item().await {
                 Ok(Some(Item::Statement(statement))) => {
-                    if !self.skip_formulas || statement.formula.is_document() {
-                        sink(self.terms.quad(&statement, &mut places)?)?;
+                    if statement.formula.is_document() {
+                        sink(
+                            self.terms
+                                .quad(&statement, &mut places, self.skip_formulas)?,
+                        )?;
                     }
+                }
+                Ok(Some(Item::FormulaStart { .. })) if !self.skip_formulas => {
+                    return Err(ParseError::Formula.into());
                 }
                 Ok(Some(
                     Item::FormulaStart { .. } | Item::FormulaEnd { .. } | Item::Quantifier(_),
                 )) => {}
                 Ok(None) => return Ok(()),
+                Err(error) => break error,
+            }
+        };
+        Err(ParseError::at(failure, self.reader.error_position()).into())
+    }
+
+    async fn formula_statements<E: From<ParseError>>(
+        &mut self,
+        mut sink: impl FnMut(FormulaStatement<'_>) -> Result<(), E>,
+    ) -> Result<u64, E> {
+        let mut places = Places::default();
+        let mut formulas = 0;
+        let failure = loop {
+            match self.reader.lend_item().await {
+                Ok(Some(Item::Statement(statement))) => {
+                    sink(self.terms.formula_statement(&statement, &mut places)?)?;
+                }
+                Ok(Some(Item::FormulaStart { formula, .. })) => {
+                    formulas = formulas.max(formula.get());
+                }
+                Ok(Some(Item::FormulaEnd { .. } | Item::Quantifier(_))) => {}
+                Ok(None) => return Ok(formulas),
                 Err(error) => break error,
             }
         };
@@ -99,7 +140,6 @@ struct Places {
     subject: Place,
     predicate: Place,
     object: Place,
-    graph: Option<BlankNode>,
 }
 
 #[derive(Default)]
@@ -112,17 +152,58 @@ struct Place {
 /// N3 terms as the store's terms.
 struct Terms<'p> {
     default_graph: GraphNameRef<'p>,
-    /// Whether the caller has a place for the statements of a formula.
-    formulas: bool,
     blank_nodes: BlankNodes,
 }
 
 impl Terms<'_> {
+    /// A statement of the document itself.
     fn quad<'a>(
         &'a self,
         statement: &Statement<'a>,
         places: &'a mut Places,
+        formula_names: bool,
     ) -> Result<GeneralizedQuadRef<'a>, ParseError> {
+        Self::check_positions(statement)?;
+        let term = |term, place| match term {
+            Term::Formula(formula) if formula_names => Ok(self.formula_name(formula, place)),
+            term => self.term(term, statement.formula, place),
+        };
+        Ok(GeneralizedQuadRef {
+            subject: term(statement.subject, &mut places.subject)?,
+            predicate: term(statement.predicate, &mut places.predicate)?,
+            object: term(statement.object, &mut places.object)?,
+            graph_name: self.default_graph,
+        })
+    }
+
+    fn formula_statement<'a>(
+        &'a self,
+        statement: &Statement<'a>,
+        places: &'a mut Places,
+    ) -> Result<FormulaStatement<'a>, ParseError> {
+        Self::check_positions(statement)?;
+        let term = |term, place| {
+            Ok::<_, ParseError>(match term {
+                Term::Formula(formula) => N3Term::Formula(formula.get()),
+                Term::Variable(variable) if variable.kind() == VariableKind::Quick => {
+                    N3Term::Variable(variable.name())
+                }
+                Term::Variable(variable) if variable.kind() == VariableKind::Universal => {
+                    let name = variable.name();
+                    N3Term::Variable(name.rsplit_once('#').map_or(name, |(_, local)| local))
+                }
+                term => N3Term::Rdf(self.term(term, statement.formula, place)?),
+            })
+        };
+        Ok(FormulaStatement {
+            formula: statement.formula.get(),
+            subject: term(statement.subject, &mut places.subject)?,
+            predicate: term(statement.predicate, &mut places.predicate)?,
+            object: term(statement.object, &mut places.object)?,
+        })
+    }
+
+    fn check_positions(statement: &Statement<'_>) -> Result<(), ParseError> {
         for (term, position) in [
             (statement.subject, "subjects"),
             (statement.predicate, "predicates"),
@@ -131,28 +212,10 @@ impl Terms<'_> {
                 return Err(ParseError::misplaced("triple terms", position));
             }
         }
-        Ok(GeneralizedQuadRef {
-            subject: self.term(statement.subject, statement.formula, &mut places.subject)?,
-            predicate: self.term(
-                statement.predicate,
-                statement.formula,
-                &mut places.predicate,
-            )?,
-            object: self.term(statement.object, statement.formula, &mut places.object)?,
-            graph_name: if statement.formula.is_document() {
-                self.default_graph
-            } else if self.formulas {
-                places
-                    .graph
-                    .insert(self.formula(statement.formula))
-                    .as_ref()
-                    .into()
-            } else {
-                return Err(ParseError::formula());
-            },
-        })
+        Ok(())
     }
 
+    /// The term as RDF has it, in a statement of `formula`.
     fn term<'a>(
         &self,
         term: Term<'a>,
@@ -165,44 +228,44 @@ impl Terms<'_> {
             }
             Term::Literal(literal) => return Ok(Self::literal(literal, &mut place.language).into()),
             Term::BlankNode(blank) => self.blank(blank).into(),
-            Term::Formula(formula) => self.formula(formula).into(),
-            Term::Variable(variable) => match self.existential(variable, formula)? {
-                Some(blank) => blank.into(),
-                None => {
-                    return Ok(oxrdf::NamedNodeRef::new_unchecked(variable.name()).into());
+            Term::Variable(variable) if variable.kind() == VariableKind::Existential => {
+                match self.existential(variable, formula) {
+                    Some(blank) => blank.into(),
+                    None => {
+                        return Ok(oxrdf::NamedNodeRef::new_unchecked(variable.name()).into());
+                    }
                 }
-            },
+            }
+            Term::Formula(_) | Term::Variable(_) => return Err(ParseError::Formula),
             Term::Triple(triple) => self.triple(triple, formula, 1)?.into(),
         };
         Ok(place.term.insert(owned).as_ref())
     }
 
+    /// A label counts in one formula. No label has a brace, so the names made
+    /// here meet no label of the document.
     fn blank(&self, blank: BlankNodeView<'_>) -> BlankNode {
+        if !blank.formula().is_document() {
+            let name = format!("{}{}", blank.formula(), blank.label());
+            return self.blank_nodes.identity(&name, || None);
+        }
         self.blank_nodes.identity(blank.label(), || {
             (blank.origin() == BlankNodeOrigin::Labelled).then(|| Cow::Borrowed(blank.label()))
         })
     }
 
-    /// The name of the graph for a formula. No label has a brace.
-    fn formula(&self, formula: FormulaId) -> BlankNode {
-        self.blank_nodes.identity(&formula.to_string(), || None)
+    fn formula_name<'a>(&self, formula: FormulaId, place: &'a mut Place) -> TermRef<'a> {
+        let name = self.blank_nodes.identity(&formula.to_string(), || None);
+        place.term.insert(name.into()).as_ref()
     }
 
     /// The blank node for a name of `@forSome`. RDFLib keeps such a name as an
     /// IRI in the formulas within the one that declares it: `None`.
-    fn existential(
-        &self,
-        variable: VariableView<'_>,
-        formula: FormulaId,
-    ) -> Result<Option<BlankNode>, ParseError> {
-        if variable.kind() != VariableKind::Existential {
-            return Err(ParseError::variable());
-        }
-        Ok((variable.scope() == formula).then(|| {
-            // No label has a brace.
-            let name = format!("{formula}{}", variable.name());
+    fn existential(&self, variable: VariableView<'_>, formula: FormulaId) -> Option<BlankNode> {
+        (variable.scope() == formula).then(|| {
+            let name = format!("{formula}<{}", variable.name());
             self.blank_nodes.identity(&name, || None)
-        }))
+        })
     }
 
     fn literal<'a>(literal: LiteralView<'a>, language: &'a mut String) -> oxrdf::LiteralRef<'a> {
@@ -233,10 +296,13 @@ impl Terms<'_> {
             Ok(match term {
                 Term::Iri(iri) => NamedNode::new_unchecked(iri.as_str()).into(),
                 Term::BlankNode(blank) => self.blank(blank).into(),
-                Term::Variable(variable) => match self.existential(variable, formula)? {
-                    Some(blank) => blank.into(),
-                    None => NamedNode::new_unchecked(variable.name()).into(),
-                },
+                Term::Variable(variable) if variable.kind() == VariableKind::Existential => {
+                    match self.existential(variable, formula) {
+                        Some(blank) => blank.into(),
+                        None => NamedNode::new_unchecked(variable.name()).into(),
+                    }
+                }
+                Term::Variable(_) => return Err(ParseError::misplaced("variables", position)),
                 Term::Formula(_) => return Err(ParseError::misplaced("formulas", position)),
                 Term::Literal(_) => return Err(ParseError::misplaced("literals", position)),
                 Term::Triple(_) => return Err(ParseError::misplaced("triple terms", position)),

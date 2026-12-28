@@ -8,6 +8,30 @@
 [![Rust region coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Flegra-ai.github.io%2Frdflib-turbo%2Frust-regions.json&style=flat)](https://legra-ai.github.io/rdflib-turbo/)
 [![Rust function coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Flegra-ai.github.io%2Frdflib-turbo%2Frust-functions.json&style=flat)](https://legra-ai.github.io/rdflib-turbo/)
 
+## N3 formulas in a Dataset, changed in 0.2.55
+
+A `Dataset` that reads an N3 formula (`{ ... }`) now gives what RDFLib gives. The
+statements inside a formula are no facts any more:
+
+```python
+from rdflib_turbo import Dataset
+
+dataset = Dataset()
+dataset.parse(data="@prefix : <urn:e:> . :alice :says { :moon :madeOf :cheese } .", format="n3")
+
+len(list(dataset.quads()))
+# before: 2, with :moon :madeOf :cheese in a named graph
+# now:    1, as in RDFLib: only :alice :says { ... }
+
+statement = next(dataset.quads())
+statement[2]
+# before: a blank node, the name of that named graph
+# now:    a QuotedGraph; iterate over it to get :moon :madeOf :cheese
+```
+
+`Graph` reads formulas too, and both read variables (`?x`). See
+[N3 formulas and variables](#n3-formulas-and-variables).
+
 ## Performance
 
 ### Parsing, serialization and SPARQL
@@ -274,18 +298,12 @@ Up to the limit, such a document can take about one second, and two more for eac
 The logger `rdflib_turbo` gets a warning with the position of up to five such terms, and
 the number of others.
 
-N3 input has two gaps compared with RDFLib. A formula (`{ ... }`) is not kept as a
-`QuotedGraph`: a Dataset puts its statements in a named graph, and a Graph raises
-`ValueError` instead of losing them. Variables (`?x`, and names of `@forAll`) raise
-`ValueError` everywhere.
-N3 input also accepts the RDF 1.2 syntax of Turtle, such as `<<( ... )>>`, `{| ... |}`
-and `"text"@ar--rtl`, which RDFLib's N3 parser refuses.
+N3 input also accepts what RDFLib's N3 parser refuses: the RDF 1.2 syntax of Turtle, such
+as `<<( ... )>>`, `{| ... |}` and `"text"@ar--rtl`; `PREFIX` and `BASE`; strings in single
+quotes; `<-` before a predicate; and `[ id :name ... ]`. `Store.parse` raises `ValueError`
+for formulas and variables: `Graph` and `Dataset` read them.
 An undeclared `:x` is `<#x>` for the `@base` before it, as in RDFLib. If that base has a
 fragment, `http://e/x#f`, it gives `http://e/x#x`; RDFLib gives `http://e/x#f#x`, which is no IRI.
-pyshacl-turbo reads an N3 text with formulas as pySHACL does: the statements inside a
-formula are no facts, and the formula itself is a node without statements. A result that
-points at a formula shows a blank node, where pySHACL makes an invalid IRI from the text
-of the Python object.
 Store accepts text, bytes or a local path; bytes and files are UTF-8, or for
 RDF/XML in the encoding that they are in; its source URL and file-object
 inputs are not implemented. Graph and Dataset use RDFLib input-source handling.
@@ -491,6 +509,56 @@ graphs and arbitrary RDFLib store plugins are unsupported. See the
 [scoped UPDATE contract](docs/adr/0051-scoped-native-graph-update.md) and
 [bounded read contract](docs/adr/0011-bounded-typed-scoped-reads.md).
 
+### N3 formulas and variables
+
+A graph that gets its first N3 formula (a `QuotedGraph`) or `Variable`, from a document
+or from `add`, moves to RDFLib's own `Memory` store, together with all graphs that share
+its store. `graph.store`, identifiers, namespaces and statements stay. From then on:
+
+- Results are RDFLib's: queries, set operations, all writers, copies and pickling.
+- SPARQL updates change what they change in every other graph, and not what RDFLib changes.
+  RDFLib loses statements when an update inserts what it also deletes, for example to swap
+  two values. In a `Dataset` it also empties named graphs for `CLEAR DEFAULT`, ignores
+  `WITH`, and accepts literals as subjects. One difference remains: with
+  `default_union=True` the `WHERE` of an update finds the statements of all graphs, as in
+  RDFLib; in other `Dataset`s it finds those of the default graph.
+- **SPARQL `LOAD` works, as in RDFLib. So an update can reach other servers and local files:
+  do not run updates from people you do not trust.** `SERVICE` raises `RuntimeError`, also
+  with `SILENT`.
+- Different from RDFLib: `FROM` and `USING` never open an address. They choose graphs of the
+  `Dataset`, as in every other `Dataset`, and a graph that it does not have is empty.
+- **The graph is slower from then on, also after the formula is removed.** It has the speed
+  of RDFLib. Other graphs keep theirs. To get the speed back, copy what you need into a new
+  graph. When no formula or variable is left, that is `graph.copy()` for a `Graph` and
+  `Dataset().addN(dataset.quads())` for a `Dataset`.
+- What RDFLib does not have raises `NotImplementedError` with a clear message: transactions,
+  `infer`, `canonicalize`, SHACL rules with pyshacl-turbo and closures with owlrl-turbo. So
+  do the methods of a `Store` that has moved, and formulas in a persistent `Store`.
+- pyshacl-turbo validates the facts, of a graph or of an N3 text. Each formula and variable
+  is a blank node there, and the statements inside formulas are no facts. In a `Dataset` with
+  pre-inference pySHACL does count them, and reports violations that are not there.
+- While a graph moves, a write from another thread raises `RuntimeError`, as it does during
+  a transaction.
+
+Use N3 to write such a graph. As in RDFLib, Turtle, TriG and N-Triples output then holds
+names in braces that no parser reads, JSON-LD has `null`, HexTuples leaves the statements
+out, and RDF/XML raises.
+
+Other differences from RDFLib:
+
+- Numbers keep their spelling: `1e3`, where RDFLib makes `1000.0`.
+- Names that N3 forbids are written as full IRIs, inside formulas too.
+- `[ = :x ]` gives an `owl:sameAs` statement. RDFLib uses `:x` in place of the node.
+- `INSERT DATA`, `CLEAR`, `DROP`, `ADD`, `COPY` and `MOVE` with the default graph of a moved
+  `Dataset` change that graph. RDFLib raises, or empties the other graphs too.
+- These raise `ValueError`, where RDFLib reads them: a bare `_:`, `@forAll ?x`, an unknown
+  escape such as `\v` in a string, four quotes at the end of a string in three quotes,
+  a name after the colon in `@prefix a:b`, IRIs with spaces or line breaks, formulas in
+  triple terms, and `rdf:langString` or `rdf:dirLangString` as a datatype without a
+  language tag.
+
+N3 rules are read and written, not run.
+
 ### Canonical forms and isomorphism
 
 `Graph.canonicalize()` and `Dataset.canonicalize()` return W3C RDFC-1.0
@@ -531,7 +599,7 @@ Intentional differences from RDFLib:
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
 | A relative path against a base without a path, as in `@base <urn:x> . <y> ...` | Refused in Turtle; RDF/XML keeps `y` | Raises `ValueError` in both |
 | An RDF/XML language tag that repeats a variant, as in `sl-rozaj-rozaj` | Read | Raises `ValueError`: the tag is not valid |
-| U+EFFFF in a Turtle or TriG name | Read | Raises `ValueError`, because RFC 3987 does not allow it in an IRI |
+| U+E01EF or U+EFFFF in a Turtle, TriG or N3 name | Read | Raises `ValueError`, because RFC 3987 does not allow it in an IRI |
 
 JSON-LD differs from releases up to 0.2.37 where an object repeats a member. The
 last one counts, as in RDFLib. Those releases raised an error for a repeated

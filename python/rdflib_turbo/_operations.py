@@ -66,6 +66,11 @@ class GraphOperations:
         """The native owner's immutable resolved conformance policy."""
         return self._native.conformance
 
+    def _require_conformance(self, conformance):
+        """Refuse another profile than the owner's. Omitted, there is nothing to check."""
+        if conformance is not _UNSET:
+            self._native.require_conformance(conformance)
+
     def __len__(self) -> int:
         return len(self._native)
 

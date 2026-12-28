@@ -1,80 +1,4 @@
 {
-  "formula": {
-    "text": ":a :says { :x :y :z } .",
-    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
-    "dataset": [
-      "<:a> <:says> _:0 <urn:x-rdflib:default>",
-      "<:x> <:y> <:z> _:0"
-    ]
-  },
-  "formula as subject": {
-    "text": "{ :x :y :z } :source :a .",
-    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
-    "dataset": [
-      "<:x> <:y> <:z> _:0",
-      "_:0 <:source> <:a> <urn:x-rdflib:default>"
-    ]
-  },
-  "empty formula": {
-    "text": ":a :b {} .",
-    "graph": [
-      "<:a> <:b> _:0"
-    ],
-    "dataset": [
-      "<:a> <:b> _:0 <urn:x-rdflib:default>"
-    ]
-  },
-  "nested formula": {
-    "text": ":a :says { :b :says { :x :y :z } } .",
-    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
-    "dataset": [
-      "<:a> <:says> _:0 <urn:x-rdflib:default>",
-      "<:b> <:says> _:1 _:0",
-      "<:x> <:y> <:z> _:1"
-    ]
-  },
-  "blank node shared with a formula": {
-    "text": "_:n :says { _:n :y :z } .",
-    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
-    "dataset": [
-      "_:0 <:says> _:1 <urn:x-rdflib:default>",
-      "_:0 <:y> <:z> _:1"
-    ]
-  },
-  "variable subject": {
-    "text": "?x :p :b .",
-    "graph": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet",
-    "dataset": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet"
-  },
-  "variable predicate": {
-    "text": ":a ?p :b .",
-    "graph": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet",
-    "dataset": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet"
-  },
-  "variable object": {
-    "text": ":a :p ?y .",
-    "graph": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet",
-    "dataset": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet"
-  },
-  "variables in a formula": {
-    "text": ":a :says { ?x :p ?y } .",
-    "graph": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet",
-    "dataset": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet"
-  },
-  "implication": {
-    "text": "{ :a :b :c } => { :d :e :f } .",
-    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
-    "dataset": [
-      "<:a> <:b> <:c> _:0",
-      "<:d> <:e> <:f> _:1",
-      "_:0 <http://www.w3.org/2000/10/swap/log#implies> _:1 <urn:x-rdflib:default>"
-    ]
-  },
-  "implication with variables": {
-    "text": "{ ?x :p ?y } => { ?y :q ?x } .",
-    "graph": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet",
-    "dataset": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet"
-  },
   "implication between names": {
     "text": ":a => :b .",
     "graph": [
@@ -82,15 +6,6 @@
     ],
     "dataset": [
       "<:a> <http://www.w3.org/2000/10/swap/log#implies> <:b> <urn:x-rdflib:default>"
-    ]
-  },
-  "reverse implication": {
-    "text": "{ :a :b :c } <= { :d :e :f } .",
-    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
-    "dataset": [
-      "<:a> <:b> <:c> _:0",
-      "<:d> <:e> <:f> _:1",
-      "_:1 <http://www.w3.org/2000/10/swap/log#implies> _:0 <urn:x-rdflib:default>"
     ]
   },
   "equality": {
@@ -201,16 +116,6 @@
       "_:2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> <urn:x-rdflib:default>"
     ]
   },
-  "list of a formula": {
-    "text": ":a :b ({ :x :y :z }) .",
-    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
-    "dataset": [
-      "<:a> <:b> _:0 <urn:x-rdflib:default>",
-      "<:x> <:y> <:z> _:1",
-      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:1 <urn:x-rdflib:default>",
-      "_:0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> <urn:x-rdflib:default>"
-    ]
-  },
   "has": {
     "text": ":a has :p :b .",
     "graph": [
@@ -276,11 +181,6 @@
       "<:a> _:0 <:b> <urn:x-rdflib:default>"
     ]
   },
-  "universal": {
-    "text": "@forAll :x . :x a :T .",
-    "graph": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet",
-    "dataset": "ValueError: N3 variables (?x and the names of @forAll) are not supported yet"
-  },
   "existential": {
     "text": "@forSome :x . :x a :T .",
     "graph": [
@@ -299,14 +199,6 @@
     "dataset": [
       "<:a> <:b> \"x\" <urn:x-rdflib:default>",
       "<:a> <:b> \"x\"^^<http://www.w3.org/2001/XMLSchema#string> <urn:x-rdflib:default>"
-    ]
-  },
-  "existential in a formula": {
-    "text": "@forSome :x . :a :says { :x a :T } .",
-    "graph": "ValueError: N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside the formula would be lost. A Dataset keeps them in a named graph",
-    "dataset": [
-      "<:a> <:says> _:0 <urn:x-rdflib:default>",
-      "<:x> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <:T> _:0"
     ]
   },
   "keywords": {

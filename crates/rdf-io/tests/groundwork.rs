@@ -67,7 +67,7 @@ fn n3_statements_are_those_of_oxigraph() {
 
 #[test]
 fn n3_blank_nodes_are_renamed_together_and_apart_from_other_documents() {
-    let text = "_:x <urn:p> _:x , _:y . { _:x <urn:q> _:z } <urn:p> _:y .";
+    let text = "_:x <urn:p> _:x , _:y .";
     let mut runs = Vec::new();
     for _ in 0..2 {
         let mut quads = Vec::new();
@@ -132,27 +132,5 @@ fn graph_syntaxes_refuse_statements_of_a_named_graph() {
         let mut writer = DocumentWriter::new(syntax);
         writer.write(&quad).unwrap();
         assert!(writer.finish().unwrap().contains("urn:g"));
-    }
-}
-
-#[test]
-fn a_formula_with_statements_needs_a_place_for_them() {
-    let read = |parser: DocumentParser<'_>, text: &str| {
-        let mut graphs = Vec::new();
-        parser
-            .parse(text, |quad| {
-                graphs.push(quad.graph_name.into_owned());
-                Ok::<_, ParseError>(())
-            })
-            .map(|_| graphs)
-    };
-    let formula = "<urn:s> <urn:p> { <urn:a> <urn:b> <urn:c> } .";
-    let empty = "<urn:s> <urn:p> {} .";
-    let parser = || DocumentParser::new(RdfSyntax::N3);
-    assert_eq!(read(parser(), formula).unwrap().len(), 2);
-    for single in [parser().without_formulas(), parser().without_named_graphs()] {
-        let error = read(single.clone(), formula).unwrap_err();
-        assert!(matches!(&error, ParseError::Syntax(text) if text.contains("formulas")));
-        assert_eq!(read(single, empty).unwrap(), [GraphName::DefaultGraph]);
     }
 }

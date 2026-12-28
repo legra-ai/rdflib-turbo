@@ -12,8 +12,12 @@
     "reason": "Module declarations, re-exports and constants only, with no executable item, so instrumented builds emit no coverage mapping for these bytes. The codec modules that it declares remain measured."
   },
   "crates/rdf-io/src/lib.rs": {
-    "sha256": "61f8bbb2a35245b6c2bd8fcd7b4d8ad7b6d5ed611fb88fa783695f3573f98b7b",
+    "sha256": "2d237d77a4955d0702b424b922b8c4c1e735e57937120c15f46e1d2065209ca9",
     "reason": "Crate root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named module whose coverage remains measured."
+  },
+  "crates/rdf-io/src/n3.rs": {
+    "sha256": "4e86cfad406e1c254d4d3c96c156106b4192a4804a6118b271cf24ef76b6b37b",
+    "reason": "Two plain data types with derived traits only, with no executable item, so instrumented builds emit no coverage mapping for these bytes. The reader that fills them and the bindings that use them are measured in their own files."
   },
   "crates/turbo-store/src/adapter/mod.rs": {
     "sha256": "97169c6a7e02ca65bf768c0c08d467a9816489eee5046dc91a9ae28dff883373",
@@ -84,7 +88,7 @@
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/lib.rs": {
-    "sha256": "b585aa029373ce830231d713b4877152f385b85debc475274be89f3026762ea7",
+    "sha256": "2356fcd8ce27d98eb073760824841e38f379a98d3dae685ca7a25d61ab3d3d45",
     "reason": "Module declarations and imports only, with no executable items; adding the conformance and rdf12 modules does not add an executable mapping to this root. Its registration runs in src/python_module.rs and its implementations in src/conformance.rs, which remain measured. Executable and missing-source mapping checks remain enforced."
   },
   "src/rdf12/mod.rs": {

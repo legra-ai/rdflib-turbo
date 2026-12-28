@@ -125,9 +125,13 @@ class Store(InferenceOperations):
     the base dataset. Optional transaction shapes gate the atomic commit.
     """
 
+    _persistent = False
+
     def __init__(self, path=None, *, conformance="current"):
         self._native = NativeStore(None if path is None else fspath(path), conformance=conformance)
         self._last_inference = None
+        if path is not None:
+            self._persistent = True
 
     @contextmanager
     def _validate_shared_shapes(self, program, settings, inplace, ontology=None):

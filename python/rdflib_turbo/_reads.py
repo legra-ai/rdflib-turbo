@@ -2,7 +2,8 @@
 
 from collections.abc import Iterator
 
-from rdflib import BNode, Literal, URIRef
+from rdflib import BNode, Literal, URIRef, Variable
+from rdflib.graph import Graph as RDFLibGraph
 from rdflib.paths import Path
 
 from ._literal import restore
@@ -12,6 +13,15 @@ from .store import Store
 
 _TERM_FACTORIES = NativeTermFactories(URIRef, BNode, restore, str.__new__, True, TripleTerm)
 _INPUT_TERMS = NativeInputTerms(URIRef, BNode, Literal, TripleTerm, DirectionalLiteral)
+
+
+class FormulaTerm(TypeError):
+    """A variable or a formula, which no native store holds (ADR 0094)."""
+
+
+def has_formula_term(pattern):
+    # The type itself: a caller's `__class__` property must not run again here.
+    return any(issubclass(type(term), (Variable, RDFLibGraph)) for term in pattern)
 
 
 def encode(value):
@@ -27,7 +37,8 @@ def encode(value):
         return ("literal", value, value.datatype, value.language)
     if isinstance(value, TripleTerm):
         return ("triple", value._turbo_json, None, None)
-    raise TypeError(f"Unsupported RDF term: {type(value).__name__}")
+    message = f"Unsupported RDF term: {type(value).__name__}"
+    raise FormulaTerm(message) if has_formula_term((value,)) else TypeError(message)
 
 
 def encode_graph(store, context):
@@ -41,9 +52,11 @@ def physical_rows(store, pattern, context):
     else:
         graph = encode_graph(store, context)
         scope = ("default", None) if graph is None else ("graph", graph)
-    batch, cursor = store.backend._native.read_quads(
-        tuple(map(encode, pattern)), scope, _TERM_FACTORIES
-    )
+    try:
+        encoded = tuple(map(encode, pattern))
+    except FormulaTerm:
+        return
+    batch, cursor = store.backend._native.read_quads(encoded, scope, _TERM_FACTORIES)
     try:
         while True:
             for subject, predicate, obj, graph in batch:
@@ -64,9 +77,11 @@ def union_rows(store, pattern, context=None):
     else:
         graph = encode_graph(store, context)
         scope = ("default", None) if graph is None else ("graph", graph)
-    batch, cursor = store.backend._native.read_union(
-        tuple(map(encode, pattern)), _TERM_FACTORIES, scope=scope
-    )
+    try:
+        encoded = tuple(map(encode, pattern))
+    except FormulaTerm:
+        return
+    batch, cursor = store.backend._native.read_union(encoded, _TERM_FACTORIES, scope=scope)
     try:
         while True:
             yield from batch
@@ -101,8 +116,12 @@ def scoped_rows(store, pattern, context, positions=(0, 1, 2)):
     output_mask = mask & (
         (pattern[0] is None) | ((pattern[1] is None) << 1) | ((pattern[2] is None) << 2)
     )
+    try:
+        encoded = (encode(pattern[0]), encode(pattern[1]), encode(pattern[2]))
+    except FormulaTerm:
+        return
     batch, cursor = store.backend._native.read_pattern(
-        (encode(pattern[0]), encode(pattern[1]), encode(pattern[2])),
+        encoded,
         graph,
         output_mask,
         _TERM_FACTORIES,
@@ -155,11 +174,16 @@ class ProjectedReads:
             return super().__contains__(pattern)
         if isinstance(pattern[1], Path):
             return super().__contains__(pattern)
-        if pattern[0] is None or pattern[1] is None or pattern[2] is None:
-            if type(pattern) is tuple or type(pattern) is list:
-                return self.store.backend._native.matches_pattern(pattern, self, _INPUT_TERMS)
-            return super().__contains__(pattern)
-        return self.store.backend._native.contains_pattern(pattern, self, _INPUT_TERMS)
+        try:
+            if pattern[0] is None or pattern[1] is None or pattern[2] is None:
+                if type(pattern) is tuple or type(pattern) is list:
+                    return self.store.backend._native.matches_pattern(pattern, self, _INPUT_TERMS)
+                return super().__contains__(pattern)
+            return self.store.backend._native.contains_pattern(pattern, self, _INPUT_TERMS)
+        except TypeError:
+            if type(pattern) is tuple and has_formula_term(pattern):
+                return False
+            raise
 
     def triples(self, pattern):
         pattern_type = type(pattern)

@@ -21,6 +21,9 @@ class NamespaceBindings:
                 namespace: prefix for prefix, namespace in reversed(self._namespaces.items())
             }
 
+    def __reduce__(self):
+        return type(self), (tuple(self._namespaces.items()),)
+
     def namespace(self, prefix):
         return self._namespaces.get(prefix)
 

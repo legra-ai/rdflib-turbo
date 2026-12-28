@@ -1,0 +1,205 @@
+"""SPARQL on a graph that RDFLib's Memory holds, as RDFLib evaluates it (ADR 0094).
+
+LOAD opens addresses and files, as in RDFLib. FROM and USING do not: they choose
+graphs of the dataset, as on a native graph. SERVICE is refused, because RDFLib's
+evaluation can join answers to the wrong rows, and never asks a SILENT service.
+"""
+
+from collections import defaultdict
+
+from rdflib import BNode, IdentifiedNode, Literal, URIRef, Variable
+from rdflib import Graph as RDFLibGraph
+from rdflib.graph import Dataset, QuotedGraph
+from rdflib.plugins.sparql.algebra import BGP, Join, translateQuery, translateUpdate
+from rdflib.plugins.sparql.algebra import Graph as GraphPattern
+from rdflib.plugins.sparql.evaluate import evalPart
+from rdflib.plugins.sparql.parser import parseQuery, parseUpdate
+from rdflib.plugins.sparql.parserutils import CompValue
+from rdflib.plugins.sparql.processor import SPARQLProcessor, SPARQLUpdateProcessor
+from rdflib.plugins.sparql.sparql import QueryContext, Update
+from rdflib.plugins.sparql.update import (
+    evalAdd,
+    evalClear,
+    evalCopy,
+    evalDeleteData,
+    evalDrop,
+    evalInsertData,
+    evalMove,
+    evalUpdate,
+)
+
+# The updates without a pattern. RDFLib takes the whole dataset for its default
+# graph in them, and so changes the other graphs too.
+_ON_GRAPHS = {
+    "Add": evalAdd,
+    "Clear": evalClear,
+    "Copy": evalCopy,
+    "DeleteData": evalDeleteData,
+    "Drop": evalDrop,
+    "InsertData": evalInsertData,
+    "Move": evalMove,
+}
+
+
+def _asks_a_service(part):
+    """Whether a pattern has a SERVICE, at any depth."""
+    if isinstance(part, CompValue) and part.name == "ServiceGraphPattern":
+        return True
+    if isinstance(part, dict):
+        part = part.values()
+    elif not isinstance(part, (list, tuple, set)):
+        return False
+    return any(map(_asks_a_service, part))
+
+
+def _refuse_services(part):
+    if _asks_a_service(part):
+        raise RuntimeError(
+            "SPARQL SERVICE is not supported on a graph with N3 formulas or variables"
+        )
+
+
+def _plain(graph):
+    """A graph with the exact class by which RDFLib tells a graph from a dataset."""
+    return RDFLibGraph(graph.store, graph.identifier, bind_namespaces="none")
+
+
+class LocalContext(QueryContext):
+    """A context in which a graph that the dataset does not have is empty."""
+
+    def load(self, source, default=False, into=None, **options):
+        """Read nothing: RDFLib would open `source`."""
+
+    def pushGraph(self, graph):
+        return super().pushGraph(_plain(graph))
+
+
+def _context(graph, prologue, bindings, dataset=None):
+    context = LocalContext(
+        graph,
+        initBindings={Variable(name): term for name, term in (bindings or {}).items()},
+        datasetClause=dataset,
+    )
+    context.prologue = prologue
+    return context
+
+
+class LocalQueryProcessor(SPARQLProcessor):
+    """RDFLib's evaluation of a query, which reads the graph only."""
+
+    def query(self, strOrQuery, initBindings=None, initNs=None, base=None, DEBUG=False):
+        query = strOrQuery
+        if isinstance(query, str):
+            query = translateQuery(parseQuery(query), base, initNs)
+        _refuse_services(query.algebra)
+        context = _context(self.graph, query.prologue, initBindings, query.algebra.datasetClause)
+        return evalPart(context, query.algebra)
+
+
+class LocalUpdateProcessor(SPARQLUpdateProcessor):
+    """RDFLib's evaluation of an update, in which only LOAD reads other sources."""
+
+    def __init__(self, graph):
+        super().__init__(graph if isinstance(graph, Dataset) else _plain(graph))
+        # Its own reader adds a document in one step, or not at all.
+        self._reader = graph
+
+    def update(self, strOrQuery, initBindings=None, initNs=None):
+        update = strOrQuery
+        if isinstance(update, str):
+            update = translateUpdate(parseUpdate(update), initNs=initNs)
+        for operation in update.algebra:
+            _refuse_services(operation)
+        for operation in update.algebra:
+            if operation.name in ("Modify", "DeleteWhere"):
+                self._modify(operation, initBindings)
+            elif operation.name != "Load" and isinstance(self.graph, Dataset):
+                self._change_graphs(operation)
+            else:
+                graph = self._reader if operation.name == "Load" else self.graph
+                evalUpdate(graph, Update(update.prologue, [operation]), initBindings)
+
+    def _modify(self, operation, bindings):
+        """Delete for all solutions, then insert. RDFLib does both for each solution,
+        and so deletes statements that it has just inserted.
+        """
+        if operation.name == "DeleteWhere":
+            operation = _delete_what_it_finds(operation)
+        # Its dataset raises for a single graph, as in RDFLib.
+        own = source = _context(self.graph, operation.prologue, bindings)
+        target = self.graph
+        if operation.withClause:
+            target = own.dataset.get_context(operation.withClause)
+            source = own.pushGraph(target)
+        elif isinstance(target, Dataset):
+            target = target.default_graph
+        if operation.using:
+            own.dataset
+            source = _context(self.graph, operation.prologue, bindings, operation.using)
+        # bounded: RDFLib, too, collects all solutions before it changes a graph.
+        solutions = list(evalPart(source, operation.where))
+        for template, change in ((operation.delete, "remove"), (operation.insert, "add")):
+            for solution in solutions if template else ():
+                nodes = defaultdict(BNode)
+                for triple in _filled(template.triples, solution, nodes):
+                    getattr(target, change)(triple)
+                for name, triples in template.quads.items():
+                    name = solution.get(name)
+                    if isinstance(name, IdentifiedNode):
+                        graph = own.dataset.get_context(name)
+                        for triple in _filled(triples, solution, nodes):
+                            getattr(graph, change)(triple)
+
+    def _change_graphs(self, operation):
+        context = _context(self.graph, operation.prologue, None)
+        context.graph = _plain(self.graph.default_graph)
+        # bounded: one entry for each named graph, which Memory keeps anyway.
+        graphs = {graph.identifier: graph for graph in self.graph.graphs()}
+        if not operation.silent:
+            _check_graphs(operation, graphs)
+        if operation.name == "Create":
+            self.graph.graph(operation.graphiri)
+            return
+        change = _ON_GRAPHS[operation.name]
+        if operation.graphiri != "NAMED":
+            change(context, operation)
+            return
+        for name, graph in graphs.items():
+            # Statements that stay may name a formula.
+            if name != context.graph.identifier and not isinstance(graph, QuotedGraph):
+                change(context, CompValue(operation.name, graphiri=name))
+
+
+def _filled(template, solution, nodes):
+    """The statements of a template, without those that RDF does not allow or that have
+    an unbound variable, as SPARQL prescribes. RDFLib adds the former.
+    """
+    for triple in template:
+        terms = tuple(
+            nodes[term] if isinstance(term, BNode) else solution.get(term) for term in triple
+        )
+        subject, predicate, _ = terms
+        if None in terms or isinstance(subject, Literal):
+            continue
+        if not isinstance(predicate, (BNode, Literal)):
+            yield terms
+
+
+def _check_graphs(operation, graphs):
+    """Raise for a graph that has to be there and is not, or the other way round."""
+    if operation.name == "Create" and operation.graphiri in graphs:
+        raise RuntimeError(f"The graph {operation.graphiri.n3()} already exists")
+    needed = operation.graphiri if operation.name in ("Clear", "Drop") else None
+    if operation.name == "Move" and operation.graph[0] != operation.graph[1]:
+        needed = operation.graph[0]
+    if isinstance(needed, URIRef) and needed not in graphs:
+        raise RuntimeError(f"The graph {needed.n3()} does not exist")
+
+
+def _delete_what_it_finds(operation):
+    """DELETE WHERE as DELETE with a WHERE: RDFLib's own ignores a variable after GRAPH."""
+    where = BGP(operation.triples)
+    for name, triples in operation.quads.items():
+        where = Join(where, GraphPattern(name, BGP(triples)))
+    delete = CompValue("DeleteClause", triples=operation.triples, quads=operation.quads)
+    return CompValue("Modify", delete=delete, where=where)

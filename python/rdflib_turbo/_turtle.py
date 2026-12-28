@@ -18,10 +18,11 @@ statements than the graph. Everything else is unchanged.
 import re
 
 from rdflib import plugin
+from rdflib.graph import Graph
 from rdflib.plugins.serializers.longturtle import LongTurtleSerializer
 from rdflib.plugins.serializers.n3 import N3Serializer
 from rdflib.plugins.serializers.trig import TrigSerializer
-from rdflib.plugins.serializers.turtle import TurtleSerializer
+from rdflib.plugins.serializers.turtle import OBJECT, TurtleSerializer
 from rdflib.serializer import Serializer
 from rdflib.term import Literal
 
@@ -103,7 +104,26 @@ class PermittedTrigSerializer(_Permitted, TrigSerializer):
 
 
 class PermittedN3Serializer(_PermittedLists, N3Serializer):
-    pass
+    """Writes the names inside a formula by the same rules as those outside it."""
+
+    def get_pname(self, uri, gen_prefix=True):
+        # The document declares the prefixes, also those of its formulas.
+        if self.parent is not None:
+            return self.parent.get_pname(uri, gen_prefix)
+        return super().get_pname(uri, gen_prefix)
+
+    def p_clause(self, node, position):
+        if not isinstance(node, Graph):
+            return False
+        self.subjectDone(node)
+        if position is OBJECT:
+            self.write(" ")
+        self.write("{")
+        self.depth += 1
+        type(self)(node, parent=self).serialize(self.stream)
+        self.depth -= 1
+        self.write(self.indent() + "}")
+        return True
 
 
 PERMITTED = {
