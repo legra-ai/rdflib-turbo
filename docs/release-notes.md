@@ -26,6 +26,8 @@ Functional alpha of rdflib-turbo.
 - **`EXISTS` or `NOT EXISTS` with a subquery.** In `$this :child ?c . FILTER NOT EXISTS { { SELECT $this ?n { ?c :name ?n } } }` the subquery did not see `?c`, so one child with a name hid all children without one.
 - **A path with `*` or `?`.** `$this :p* ?value` found nothing for a target node that is not in the data.
 
+**`HAVING` finds the groups for a variable that is not in `GROUP BY`.** `GROUP BY ?s HAVING(?age > 5)` never gave a row. It now uses one of the values of `?age` in the group, as SPARQL 1.1 (18.2.4.1) and RDFLib do. With `initBindings`, a `SELECT` with groups can use the given value: `SELECT ?s ((COUNT(?x) - ?max) AS ?rest)` was refused.
+
 **A group in a query no longer sees the variables of the group around it.** In `?s :age ?v . { BIND(?v + 1 AS ?z) }` the inner group has no `?v`, so `?z` has no value. This applies to `BIND`, to the condition of an `OPTIONAL` in a nested group, and to a subquery, which hides the variables that it does not return. A filter in a nested group of `EXISTS` does see the row outside `EXISTS`; a subquery in `EXISTS` still works as in RDFLib. It is what SPARQL 1.1 says (18.2.1) and other engines do; RDFLib 7.6.0 lets some variables through, so results can differ from RDFLib. Move the `BIND` out of the braces to use the outer variable. Values in `initBindings` are visible everywhere, as before.
 
 **A row of `VALUES` stays when a following `OPTIONAL` finds nothing for it.** `VALUES ?s { :a :absent } OPTIONAL { ?s :p ?o }` could lose the row of `:absent`, as RDFLib still does.

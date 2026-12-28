@@ -795,5 +795,29 @@
     "VALUES ?left { 1 } OPTIONAL { VALUES ?left { 2 } }": "\"1\"^^xsd:integer"
    }
   }
+ },
+ {
+  "reason": "GROUP BY without any match gives no row (SPARQL 1.1, 18.5.1, and the W3C test agg-empty-group-max-1). RDFLib gives one empty row, as it must do only without GROUP BY.",
+  "answers": {
+   "COUNT(?group)": {
+    "{ SELECT (1 AS ?group) { ?x ?y ?z } GROUP BY ?x }": "\"0\"^^xsd:integer"
+   }
+  }
+ },
+ {
+  "reason": "The second part of a sequence of paths starts at a node of the graph (SPARQL 1.1, 18.4 and 18.2.2.4), so a term outside the graph gives nothing. Without the sequence it reaches itself in both.",
+  "answers": {
+   "COUNT(?end)": {
+    "<urn:absent> <urn:p>?/<urn:q>? ?end": "\"0\"^^xsd:integer"
+   }
+  }
+ },
+ {
+  "reason": "sameTerm of an expression with an error is an error (SPARQL 1.1, 17.2). RDFLib compares the error and gives false.",
+  "answers": {
+   "sameTerm(1 + \"a\", 1)": {
+    "": ""
+   }
+  }
  }
 ]

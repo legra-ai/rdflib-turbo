@@ -19,6 +19,18 @@ pub(crate) fn variables_in_scope(pattern: &GraphPattern) -> Vec<Variable> {
     variables
 }
 
+/// The keys of the group that a condition, SELECT expression or ORDER BY works on.
+pub(crate) fn group_keys(pattern: &GraphPattern) -> &[Variable] {
+    match pattern {
+        GraphPattern::Group { variables, .. } => variables,
+        GraphPattern::Filter { inner, .. }
+        | GraphPattern::RdfLibFilter { inner, .. }
+        | GraphPattern::Extend { inner, .. }
+        | GraphPattern::OrderBy { inner, .. } => group_keys(inner),
+        _ => &[],
+    }
+}
+
 /// The variables that some part of a pattern mentions without always giving them a value.
 pub(crate) fn variables_without_certain_value(pattern: &GraphPattern) -> Vec<Variable> {
     // bounded: the variables that the text of one query mentions.

@@ -44,3 +44,28 @@ fn a_select_expression_sees_the_earlier_ones() {
         assert!(!accepts(query), "{query}");
     }
 }
+
+#[test]
+fn having_takes_a_sample_of_a_variable_that_is_no_key() {
+    // SPARQL 1.1, 18.2.4.1.
+    let parse = |query: &str| SparqlParser::new().parse_query(query).unwrap().to_string();
+    let written = parse("SELECT ?s { ?s ?p ?v } GROUP BY ?s HAVING(?v > 1 && BOUND(?v) && ?s = 1)");
+    assert_eq!(written.matches("SAMPLE(?v)").count(), 1, "{written}");
+    assert!(!written.contains("SAMPLE(?s)"), "{written}");
+    let without_group = parse("SELECT ?s { ?s ?p ?v } HAVING(?v > 1)");
+    assert!(!without_group.contains("SAMPLE"), "{without_group}");
+}
+
+#[test]
+fn a_select_with_groups_can_use_a_given_variable() {
+    let given = oxrdf::Variable::new_unchecked("max");
+    let query = "SELECT ?s ((COUNT(?v) - ?max) AS ?d) { ?s ?p ?v } GROUP BY ?s";
+    assert!(!accepts(query));
+    let parser = SparqlParser::new().with_external_variable(given.clone());
+    assert!(parser.parse_query(query).is_ok());
+    // RDFLib lets a SELECT give the name a new value.
+    let query = "SELECT (COUNT(?v) AS ?max) { ?s ?p ?v }";
+    let parser = SparqlParser::new().with_external_variable(given);
+    assert!(parser.clone().parse_query(query).is_err());
+    assert!(parser.with_rdflib_query_context().parse_query(query).is_ok());
+}

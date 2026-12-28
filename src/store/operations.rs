@@ -503,7 +503,10 @@ fn execute_update(
 ) -> Result<()> {
     let bindings = super::bindings::InitialBindings::parse(bindings.as_deref(), &source)?;
     let evaluator = if bindings.use_rdflib_order() {
-        SparqlEvaluator::new().with_rdflib_query_context()
+        bindings.variables().fold(
+            SparqlEvaluator::new().with_rdflib_query_context(),
+            SparqlEvaluator::with_external_variable,
+        )
     } else {
         SparqlEvaluator::new()
     };

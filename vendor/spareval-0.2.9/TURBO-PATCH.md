@@ -266,6 +266,9 @@ MINUS compares the variables of its own group. Nothing of this applies inside EX
 every group sees the outer row, filters too. Only a subquery in EXISTS hides the outer
 row from its conditions and from BIND, but for the variables that it returns.
 
+A key of a group in such a subquery can have its value from the outer row, and so can the
+aggregates. HAVING gets the outer value through SAMPLE, as in RDFLib.
+
 In the ordinary mode a subquery in EXISTS hides those variables too, but its triple patterns
 and paths see the whole outer row (`seeing_outer_row`), as in RDFLib and pySHACL: upstream
 gives `FILTER EXISTS { { SELECT ?v { ?s :q ?v } } }` the same answer for every `?s`.

@@ -18,7 +18,10 @@ pub(super) fn prepare_query(
 ) -> Result<(PreparedSparqlQuery, &'static str)> {
     let parser = spargebra::SparqlParser::new();
     let parser = if bindings.use_rdflib_order() {
-        parser.with_rdflib_query_context()
+        bindings.variables().fold(
+            parser.with_rdflib_query_context(),
+            spargebra::SparqlParser::with_external_variable,
+        )
     } else {
         parser
     };

@@ -128,6 +128,77 @@ def test_a_label_gives_a_new_blank_node_in_each_row():
     assert len({node for row in result for node in row}) == 6
 
 
+GROUPS = """@prefix : <urn:> .
+:a :p 1, 2, 3, 4 ; :k 4 ; :q 7 . :b :p 1 ; :k 1 ; :q 7 . :c :p 9 ; :k 2 ; :q 2 ."""
+
+
+def letters(graph, query, bindings=None):
+    result = graph.query("PREFIX : <urn:> " + query, initBindings=bindings)
+    return "".join(sorted(str(row.s)[-1] for row in result))
+
+
+@pytest.mark.parametrize(
+    "condition,expected",
+    [
+        ("?y > 5", "ab"),
+        ("?y > 5 && COUNT(?x) > 1", "a"),
+        ("COALESCE(?y, 0) = 2", "c"),
+        ("BOUND(?y)", "abc"),
+        ("BOUND(?z)", ""),
+        ("?s = :a", "a"),
+        ("?n > 1", ""),  # HAVING comes before the names of SELECT
+    ],
+)
+def test_having_takes_a_sample_of_a_variable_that_is_no_key(condition, expected):
+    # SPARQL 1.1, section 18.2.4.1, and RDFLib.
+    graph = TurboGraph().parse(data=GROUPS, format="turtle")
+    query = "SELECT ?s (COUNT(?x) AS ?n) { ?s :p ?x ; :q ?y } GROUP BY ?s "
+    for bindings in (None, {"unused": Literal(1)}):
+        assert letters(graph, f"{query} HAVING({condition})", bindings) == expected
+
+
+def test_a_select_with_groups_uses_a_given_value():
+    graph = TurboGraph().parse(data=GROUPS, format="turtle")
+    query = "SELECT ?s ((COUNT(?x) - ?max) AS ?d) { ?s <urn:p> ?x } GROUP BY ?s"
+    result = graph.query(query, initBindings={"max": Literal(1)})
+    assert sorted(int(row.d) for row in result) == [0, 0, 3]
+    nested = f"SELECT ?s {{ {{ {query} }} FILTER(?d > 0) }}"
+    assert letters(graph, nested, {"max": Literal(1)}) == "a"
+
+
+# What `?s :k ?n FILTER EXISTS { ... }` keeps when the subquery counts. RDFLib's answers.
+AGGREGATES = [
+    ("SELECT ?t (COUNT(?x) AS ?n) { ?t :p ?x } GROUP BY ?t HAVING(?n > 3)", "a"),
+    ("SELECT ?t (COUNT(?x) AS ?n) { ?t :p ?x } GROUP BY ?t HAVING(?n > 1)", "a"),
+    ("SELECT ?t (COUNT(?x) AS ?m) { ?t :p ?x } GROUP BY ?t HAVING(?n > 1)", "ac"),
+    ("SELECT ?t (COUNT(?x) AS ?n) { ?t :p ?x } GROUP BY ?t HAVING(COUNT(?x) > 3)", "a"),
+    ("SELECT ?t (COUNT(?x) AS ?m) { ?t :p ?x } GROUP BY ?t HAVING(SUM(?n) > 12)", "a"),
+    ("SELECT (COUNT(?x) AS ?c) { ?t :p ?x } GROUP BY ?n HAVING(?n > 1)", "ac"),
+    ("SELECT ?t (MAX(?x) AS ?n) { ?t :p ?x } GROUP BY ?t", "ab"),
+    # The alias gets no value: ABS of an IRI is an error.
+    ("SELECT ?t (ABS(MAX(?t)) AS ?n) { ?t :p ?x } GROUP BY ?t", "abc"),
+    ("SELECT ?t (ABS(MAX(?t)) AS ?n) { ?t :p ?x } GROUP BY ?t HAVING(?n > 1)", "ac"),
+]
+
+
+@pytest.mark.parametrize("subquery,expected", AGGREGATES)
+def test_an_aggregate_in_exists_with_the_name_of_an_outer_variable(subquery, expected):
+    graph = TurboGraph().parse(data=GROUPS, format="turtle")
+    others = "".join(letter for letter in "abc" if letter not in expected)
+    for bindings in (None, {"unused": Literal(1)}):
+        for word, answer in (("EXISTS", expected), ("NOT EXISTS", others)):
+            query = f"SELECT ?s {{ ?s :k ?n FILTER {word} {{ {{ {subquery} }} }} }}"
+            assert letters(graph, query, bindings) == answer
+
+
+def test_an_update_with_exists_changes_what_the_query_finds():
+    graph = TurboGraph().parse(data=GROUPS, format="turtle")
+    condition = "FILTER EXISTS { { SELECT ?x { :a :p ?x FILTER(?x = ?n) } } }"
+    assert letters(graph, f"SELECT ?s {{ ?s :k ?n {condition} }}") == ""
+    graph.update(f"PREFIX : <urn:> DELETE {{ ?s :k ?n }} WHERE {{ ?s :k ?n {condition} }}")
+    assert letters(graph, "SELECT ?s { ?s :k ?n }") == "abc"
+
+
 def test_order_by_an_aggregate_uses_a_given_value():
     graph = TurboGraph().parse(data="@prefix : <urn:> . :a :p 1, 2, 3 . :b :p 1 . :c :p 1, 2 .")
     query = "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY (COUNT(?v) * ?factor)"
