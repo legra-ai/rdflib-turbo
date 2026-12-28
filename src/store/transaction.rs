@@ -334,6 +334,31 @@ impl NativeTransaction {
         .map_err(error)
     }
 
+    /// Run the operations from `start` up to `stop` of an update request.
+    #[pyo3(signature = (source, bindings, graph, union, start, stop))]
+    #[allow(clippy::too_many_arguments)]
+    fn update_part(
+        &self,
+        py: Python<'_>,
+        source: String,
+        bindings: Option<String>,
+        graph: Option<String>,
+        union: bool,
+        start: usize,
+        stop: usize,
+    ) -> PyResult<()> {
+        let part = super::update::Part {
+            source,
+            graph,
+            union,
+            bindings,
+            range: start..stop,
+        };
+        py.detach(|| self.session.execute(Operation::UpdatePart(part)))
+            .map(|_| ())
+            .map_err(error)
+    }
+
     #[pyo3(signature = (source, graph=None, union=false, bindings=None))]
     fn query_prepared(
         &self,

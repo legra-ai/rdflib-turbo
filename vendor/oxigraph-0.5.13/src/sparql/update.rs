@@ -24,6 +24,7 @@ use spargebra::term::{
 use spargebra::term::{GroundTriple, Triple};
 #[cfg(feature = "http-client")]
 use std::io::Read;
+use std::ops::Range;
 #[cfg(feature = "http-client")]
 use std::time::Duration;
 
@@ -72,6 +73,25 @@ impl PreparedSparqlUpdate {
     #[must_use]
     pub fn with_default_graph_as_union(mut self) -> Self {
         self.default_graph_as_union = true;
+        self
+    }
+
+    /// The operations of this request, in the order in which they run.
+    #[must_use]
+    pub fn operations(&self) -> &[GraphUpdateOperation] {
+        &self.update.operations
+    }
+
+    /// Keep only the operations in `range`, each with its own dataset.
+    ///
+    /// The caller runs what lies between them, such as `LOAD`, by itself.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `range` is not within [`Self::operations`].
+    pub fn select_operations(mut self, range: Range<usize>) -> Self {
+        self.update.operations = self.update.operations.drain(range.clone()).collect();
+        self.using_datasets = self.using_datasets.drain(range).collect();
         self
     }
 

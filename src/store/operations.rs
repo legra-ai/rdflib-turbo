@@ -1,5 +1,4 @@
 use oxigraph::model::Dataset;
-use oxigraph::sparql::SparqlEvaluator;
 use oxigraph::store::Transaction;
 use pyshacl_turbo_engine::{CompiledShapes, Options};
 use std::sync::Arc;
@@ -12,6 +11,7 @@ use crate::{Error, Result};
 use super::output::{dump, prepare_query, query_output};
 use super::pattern::{self, Pattern};
 use super::typed::{self, QuadInput, TermTuple};
+use super::update::{UpdateScope, execute_update};
 
 pub(super) enum Operation {
     BeginChanges,
@@ -65,6 +65,7 @@ pub(super) enum Operation {
     Update(String, Option<String>),
     UpdateGraph(String, String, Option<String>),
     UpdateUnion(String, Option<String>),
+    UpdatePart(super::update::Part),
     Infer(String, Option<String>, crate::inference::InferenceRequest),
     InferGraph {
         mode: String,
@@ -129,6 +130,7 @@ impl Operation {
             | Self::Update(..)
             | Self::UpdateGraph(..)
             | Self::UpdateUnion(..)
+            | Self::UpdatePart(_)
             | Self::Infer(..)
             | Self::InferGraph { .. } => true,
             Self::ExpandRules { .. }
@@ -417,6 +419,7 @@ impl Operation {
                 execute_update(transaction, source, bindings, graph)?;
                 Ok(Reply::Done)
             }
+            Self::UpdatePart(part) => part.execute(transaction).map(|()| Reply::Done),
             Self::Query(source, union, bindings) => {
                 let (query, kind) = prepare_query(&source, union, bindings.is_some())?;
                 let query = super::bindings::apply(query, bindings.as_deref())?;
@@ -482,38 +485,4 @@ pub(super) fn invalid(error: impl std::fmt::Display) -> Error {
 
 pub(super) fn runtime(error: impl std::fmt::Display) -> Error {
     Error::Runtime(error.to_string())
-}
-
-/// Where an update reads and writes without GRAPH, WITH or USING.
-enum UpdateScope {
-    Default,
-    Graph(oxigraph::model::GraphName),
-    /// It writes to the default graph, but a WHERE searches all graphs.
-    Union,
-}
-
-fn execute_update(
-    transaction: &mut Transaction<'_>,
-    source: String,
-    bindings: Option<String>,
-    scope: UpdateScope,
-) -> Result<()> {
-    let evaluator = if bindings.is_some() {
-        SparqlEvaluator::new().with_rdflib_query_context()
-    } else {
-        SparqlEvaluator::new()
-    };
-    let mut update = evaluator.parse_update(&source).map_err(invalid)?;
-    if let Some(bindings) = bindings {
-        update = update.with_initial_bindings(super::bindings::decode(&bindings)?);
-    }
-    update = match scope {
-        UpdateScope::Default => update,
-        UpdateScope::Graph(graph) => update.with_default_graph(graph),
-        UpdateScope::Union => update.with_default_graph_as_union(),
-    };
-    update
-        .on_transaction(transaction)
-        .execute()
-        .map_err(runtime)
 }

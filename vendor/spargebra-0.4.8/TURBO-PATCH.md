@@ -33,3 +33,8 @@ syntax; lowering consumes the annotation into an ordinary execution projection.
 The parser rewrites these three to a DELETE/INSERT whose pattern without GRAPH means the
 default graph itself. `copies_graph` tells such a pattern from the WHERE of a user, which
 may search all graphs (`with_default_graph_as_union` in oxigraph).
+
+## Relative addresses of LOAD
+
+`LOAD` accepts a relative address when the request has no base, and keeps it as it is.
+rdflib-turbo then resolves it against the working directory, as RDFLib does.

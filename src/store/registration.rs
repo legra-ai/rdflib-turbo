@@ -15,5 +15,6 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<super::prepared_changes::NativePreparedInferenceChanges>()?;
     module.add_class::<input_terms::NativeInputTerms>()?;
     module.add_class::<NativeTransaction>()?;
+    module.add_function(wrap_pyfunction!(super::update::update_loads, module)?)?;
     Ok(())
 }

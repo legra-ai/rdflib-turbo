@@ -5,7 +5,7 @@ use crate::query::*;
 use crate::term::*;
 use crate::update::*;
 use oxilangtag::LanguageTag;
-use oxiri::{Iri, IriParseError};
+use oxiri::{Iri, IriParseError, IriRef};
 use oxrdf::vocab::{rdf, xsd};
 use peg::parser;
 use peg::str::LineCol;
@@ -1309,8 +1309,17 @@ parser! {
         rule Update1() -> Vec<GraphUpdateOperation> = Load() / Clear() / Drop() / Add() / Move() / Copy() / Create() / InsertData() / DeleteData() / DeleteWhere() / Modify()
         rule Update1_silent() -> bool = i("SILENT") { true } / { false }
 
-        rule Load() -> Vec<GraphUpdateOperation> = i("LOAD") _ silent:Update1_silent() _ source:iri() _ destination:Load_to()? {
+        rule Load() -> Vec<GraphUpdateOperation> = i("LOAD") _ silent:Update1_silent() _ source:Load_source() _ destination:Load_to()? {
             vec![GraphUpdateOperation::Load { silent, source, destination: destination.map_or(GraphName::DefaultGraph, GraphName::NamedNode) }]
+        }
+        // Without a base, the caller that reads the document resolves a relative address.
+        rule Load_source() -> NamedNode = iri() / "<" i:$((!['>'] [_])*) ">" {?
+            let address = unescape_iriref(i)?;
+            if state.base_iri.is_none() && !address.is_empty() && IriRef::parse(address.as_str()).is_ok() {
+                Ok(NamedNode::new_unchecked(address))
+            } else {
+                Err("IRI parsing failed")
+            }
         }
         rule Load_to() -> NamedNode = i("INTO") _ g: GraphRef() { g }
 

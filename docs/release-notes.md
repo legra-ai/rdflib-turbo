@@ -23,9 +23,13 @@ statement[2]
 
 `Graph` reads N3 formulas too, and both read variables (`?x`), as RDFLib does. Such a graph uses RDFLib's own `Memory` store from then on, and has RDFLib's speed. All other graphs stay as fast as they were.
 
-**On such a graph SPARQL `LOAD` works, as in RDFLib. So an update can reach other servers and local files there: do not run updates from people you do not trust.** `SERVICE` raises an error on it, also with `SILENT`.
+`SERVICE` raises an error on such a graph, also with `SILENT`.
 
 For SHACL validation of a `Dataset` with formulas you need the next version of pyshacl-turbo. owlrl-turbo refuses graphs with formulas or variables with a clear error. The README lists the details and the remaining differences.
+
+## LOAD in SPARQL updates
+
+**`LOAD <address>` in SPARQL updates now works**, with `INTO GRAPH` and `SILENT`, for the formats that RDFLib tries: Turtle, RDF/XML, N3 and N-Triples. It raised `RuntimeError` before, except on graphs with N3 formulas. A document that cannot be read no longer leaves part of an update behind there. **An update can therefore now read web addresses and local files, as in RDFLib.** If you run updates that others wrote, see "Queries and updates from others" in the README for how to restrict it.
 
 ## More formats to read
 

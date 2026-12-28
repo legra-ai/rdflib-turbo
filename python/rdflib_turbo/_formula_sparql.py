@@ -6,6 +6,7 @@ evaluation can join answers to the wrong rows, and never asks a SILENT service.
 """
 
 from collections import defaultdict
+from contextlib import nullcontext
 
 from rdflib import BNode, IdentifiedNode, Literal, URIRef, Variable
 from rdflib import Graph as RDFLibGraph
@@ -27,6 +28,9 @@ from rdflib.plugins.sparql.update import (
     evalMove,
     evalUpdate,
 )
+
+from ._load import Load
+from .graph import Graph
 
 # The updates without a pattern. RDFLib takes the whole dataset for its default
 # graph in them, and so changes the other graphs too.
@@ -104,20 +108,42 @@ class LocalUpdateProcessor(SPARQLUpdateProcessor):
         # Its own reader adds a document in one step, or not at all.
         self._reader = graph
 
-    def update(self, strOrQuery, initBindings=None, initNs=None):
+    def update(self, strOrQuery, initBindings=None, initNs=None, *, loads=None):
+        """Run all operations, or none if one fails.
+
+        All documents are read before the first change (ADR 0095). ``loads`` has them if
+        that is done already.
+        """
         update = strOrQuery
         if isinstance(update, str):
             update = translateUpdate(parseUpdate(update), initNs=initNs)
         for operation in update.algebra:
             _refuse_services(operation)
+        if loads is None:
+            loads = [
+                Load.prepare(
+                    (index, operation.iri, bool(operation.silent), operation.graphiri),
+                    self._reader,
+                    Graph,
+                )
+                for index, operation in enumerate(update.algebra)
+                if operation.name == "Load"
+            ]
+        # A single operation changes nothing before it can no longer fail.
+        several = len(update.algebra) > 1
+        with self._reader._atomic() if several else nullcontext(self._reader) as graph:
+            LocalUpdateProcessor(graph)._run(update, initBindings, iter(loads))
+
+    def _run(self, update, bindings, loads):
         for operation in update.algebra:
             if operation.name in ("Modify", "DeleteWhere"):
-                self._modify(operation, initBindings)
-            elif operation.name != "Load" and isinstance(self.graph, Dataset):
+                self._modify(operation, bindings)
+            elif operation.name == "Load":
+                next(loads).add_to(self._reader, Graph)
+            elif isinstance(self.graph, Dataset):
                 self._change_graphs(operation)
             else:
-                graph = self._reader if operation.name == "Load" else self.graph
-                evalUpdate(graph, Update(update.prologue, [operation]), initBindings)
+                evalUpdate(self.graph, Update(update.prologue, [operation]), bindings)
 
     def _modify(self, operation, bindings):
         """Delete for all solutions, then insert. RDFLib does both for each solution,
@@ -159,6 +185,11 @@ class LocalUpdateProcessor(SPARQLUpdateProcessor):
             _check_graphs(operation, graphs)
         if operation.name == "Create":
             self.graph.graph(operation.graphiri)
+            return
+        if operation.name == "Clear" and operation.graphiri == "ALL":
+            # RDFLib asks graphs that Memory keeps, which do not know the journal of this store.
+            for graph in list(self.graph.store.contexts()):
+                self.graph.store.remove((None, None, None), graph)
             return
         change = _ON_GRAPHS[operation.name]
         if operation.graphiri != "NAMED":

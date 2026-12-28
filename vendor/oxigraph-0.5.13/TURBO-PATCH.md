@@ -196,3 +196,7 @@ reads and writes RDF documents: `oxigraph::io`, the `load_from_*`, `dump_*` and
 `parallel_load_*` methods, and `LOAD` through `http-client`. rdflib-turbo leaves
 it off at run time, because its own codecs do that work (ADR 0093), and turns it
 on for tests, as an independent check of those codecs.
+
+`PreparedSparqlUpdate::operations` and `select_operations` let a caller run one part
+of an update request at a time. rdflib-turbo reads the document of a `LOAD` with its
+own parser between two parts, in one transaction. No HTTP client is compiled in.

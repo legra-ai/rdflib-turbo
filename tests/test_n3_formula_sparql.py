@@ -316,3 +316,16 @@ def test_removing_named_graphs_keeps_the_statements_of_formulas():
         graph = made(Dataset, True)
         graph.update(update)
         assert not any(map(len, graph.graphs()))
+
+
+def test_data_updates_of_a_single_graph():
+    seen = []
+    for graph in (RDFLibGraph(), Graph()):
+        graph.parse(data="@prefix : <urn:> . :a :says { :x :y :z } . :b :p 1 .", format="n3")
+        graph.update(
+            "INSERT DATA { <urn:c> <urn:p> 2 . <urn:d> <urn:p> 3 } ;"
+            "DELETE DATA { <urn:b> <urn:p> 1 . <urn:d> <urn:p> 3 }"
+        )
+        seen.append({row for row in graph if row[0] != URIRef("urn:a")})
+        assert len(graph) == 2
+    assert seen[0] == seen[1] == {(URIRef("urn:c"), URIRef("urn:p"), Literal(2))}

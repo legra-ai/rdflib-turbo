@@ -100,6 +100,14 @@ def test_home_links_each_companion_project_to_its_documentation(tmp_path):
         assert re.search(rf"\[{name}\]\(https://[^)]+\)", home), name
 
 
+def test_a_link_to_another_section_of_the_readme_leads_to_its_page(tmp_path):
+    output = tmp_path / "docs"
+    module("docs_source").build(output)
+    assert "(untrusted-sparql.md)" in (output / "graphs.md").read_text(encoding="utf-8")
+    title = "# Queries and updates from others"
+    assert title in (output / "untrusted-sparql.md").read_text(encoding="utf-8")
+
+
 def test_architecture_image_is_pinned_to_the_documentation_checkout(tmp_path):
     output = tmp_path / "source"
     module("docs_source").build(output)

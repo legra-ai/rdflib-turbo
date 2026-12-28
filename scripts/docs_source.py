@@ -17,8 +17,15 @@ SECTIONS = (
     ("RDFLib Graph and dataset facades", "graphs", "Graphs and datasets"),
     ("Transactional storage", "storage", "Transactional storage"),
     ("Inference and SHACL", "companions", "Inference and validation"),
+    ("Queries and updates from others", "untrusted-sparql", None),
     ("Development", "development", "Development"),
 )
+# Links within the README that lead to another page of the site.
+ANCHORS = {
+    "#" + heading.lower().replace(" ", "-"): f"{slug}.md"
+    for heading, slug, _ in SECTIONS
+    if heading.replace(" ", "").isalpha()
+}
 CHARTS = {
     "Load, infer and validate": (
         ("pipeline-time", "Time to load RDF, infer facts and validate SHACL; lower is better"),
@@ -67,6 +74,8 @@ def rewrite_links(text, original):
             "https://raw.githubusercontent.com/legra-ai/rdflib-turbo/main/" + ARCHITECTURE_IMAGE
         ):
             return f"{match[1]}(assets/architecture.svg)"
+        if original == ROOT / "README.md" and destination in ANCHORS:
+            return f"{match[1]}({ANCHORS[destination]})"
         if urlsplit(destination).scheme or destination.startswith(("#", "//")):
             return match[0]
         path, separator, fragment = destination.partition("#")
@@ -127,6 +136,7 @@ finite measurements, not a promise that every workload is faster.
 - [Graphs and datasets](graphs.md): graph views, queries and exact RDF terms.
 - [Transactional storage](storage.md): native persistence and transactions.
 - [Inference and validation](companions.md): use the three companion projects together.
+- [Queries and updates from others](untrusted-sparql.md): restrict what SPARQL can reach.
 
 ## Inspect the evidence
 
@@ -155,7 +165,7 @@ Historical audits name their original versions; they do not certify the current 
 - [Published releases](https://github.com/legra-ai/rdflib-turbo/releases)
 - [Architecture decisions](architecture.md)
 """,
-        9,
+        10,
     )
     page(
         output,
@@ -164,7 +174,7 @@ Historical audits name their original versions; they do not certify the current 
         "# Architecture decisions\n\n"
         "Accepted decisions define the implementation contracts. Dates and historical "
         "evidence belong to each original decision.\n",
-        10,
+        11,
     )
     documents = sorted((ROOT / "docs").glob("*.md"))
     documents += sorted((ROOT / "docs/benchmarks").glob("*.md"))

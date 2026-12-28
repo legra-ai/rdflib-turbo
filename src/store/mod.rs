@@ -41,6 +41,7 @@ mod transaction;
 mod typed;
 mod typed_view;
 mod union_read;
+mod update;
 
 pub(crate) use native_store::NativeStore;
 pub(crate) use pattern::graph as parse_graph_scope;

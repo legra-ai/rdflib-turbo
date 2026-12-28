@@ -524,9 +524,9 @@ its store. `graph.store`, identifiers, namespaces and statements stay. From then
   RDFLib loses statements when an update inserts what it also deletes, for example to swap
   two values. In a `Dataset` it also empties named graphs for `CLEAR DEFAULT`, ignores
   `WITH`, and accepts literals as subjects.
-- **SPARQL `LOAD` works, as in RDFLib. So an update can reach other servers and local files:
-  do not run updates from people you do not trust.** `SERVICE` raises `RuntimeError`, also
-  with `SILENT`.
+- `LOAD` in an update works as in every other graph (see
+  [Queries and updates from others](#queries-and-updates-from-others)). `SERVICE` raises
+  `RuntimeError`, also with `SILENT`.
 - Different from RDFLib: `FROM` and `USING` never open an address. They choose graphs of the
   `Dataset`, as in every other `Dataset`, and a graph that it does not have is empty.
 - **The graph is slower from then on, also after the formula is removed.** It has the speed
@@ -603,7 +603,7 @@ Intentional differences from RDFLib:
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
 | `DELETE WHERE { ... }`, `DELETE DATA { ... }` and `CLEAR DEFAULT` on a `Dataset`, without `GRAPH` | Also delete from the named graphs, with and without `default_union` | Delete only from the default graph, as SPARQL says. To delete a statement everywhere, run `DELETE { GRAPH ?g { ... } } WHERE { GRAPH ?g { ... } } ; DELETE WHERE { ... }`, and `CLEAR ALL` to empty all graphs |
 | `ADD`, `COPY` and `MOVE DEFAULT TO <graph>` on a `Dataset` | Raise `ValueError`; `COPY` and `MOVE` empty the target first | Copy or move the statements of the default graph itself, also with `default_union` |
-| `LOAD <address>` in an update | Reads Turtle, RDF/XML, N3 or N-Triples from a web address or a file | Not supported: raises `RuntimeError`, and `LOAD SILENT` loads nothing. Use `parse` |
+| `LOAD <address>` in an update | Keeps the statements before an error, also with `SILENT`. After an RDF/XML document it keeps statements of its attempt to read it as Turtle | Reads the same formats, addresses and files, and adds the whole document or nothing. An error undoes the whole update |
 | `SERVICE <endpoint> { ... }` in a query | Asks the endpoint, once for each row found before it. With `SILENT`, a prefixed name or a variable as the endpoint, it asks nothing and gives no rows | Not supported: raises `RuntimeError`. **`SERVICE SILENT` gives no error:** the endpoint is never asked, and the rows come without its data, as if it had failed |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
 | A relative path against a base without a path, as in `@base <urn:x> . <y> ...` | Refused in Turtle; RDF/XML keeps `y` | Raises `ValueError` in both |
@@ -825,6 +825,24 @@ release files remain available.
 Source builds require Rust 1.99.1, a C++20 compiler and libclang. Both project code and
 extracted inference code are MIT OR Apache-2.0; vendored sources retain licenses.
 Copyright 2026 DataRoad Inc, Delaware, USA, trading as Legra.
+
+## Queries and updates from others
+
+An update can contain `LOAD <address>`. As in RDFLib, it reads web addresses **and
+local files** with the rights of your process. If others may write the updates that
+you run, restrict what `LOAD` can reach. The means from
+[RDFLib's security documentation](https://rdflib.readthedocs.io/en/stable/security_considerations/)
+work here too:
+
+- `rdflib.plugins.sparql.SPARQL_LOAD_GRAPHS = False` turns loading off. `LOAD <address>`
+  then only copies the graph with that name, if the dataset has one, to the default graph.
+- An opener that you install with `urllib.request.install_opener` handles all web
+  requests, and can refuse them. It has no say over local files.
+- An audit hook (`sys.addaudithook`) sees `open` for every file and `urllib.Request`
+  for every web request, and refuses it by raising an error.
+
+`LOAD SILENT` hides such a refusal, but reads nothing either. `parse` of a document can
+also cause requests, for instance for the contexts of JSON-LD.
 
 ## Development
 

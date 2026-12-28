@@ -30,12 +30,13 @@ from ._formulas import (
 )
 from ._ignored import log_ignored
 from ._inference import GraphInference, _change_rows
+from ._load import LoadingUpdate
 from ._namespaces import NamespaceBindings, stage_namespaces
 from ._native import FormulaDocumentError, NativeStore
 from ._operations import _encode, _term
 from ._output import DEFAULT_OUTPUT, InferenceOutput
 from ._ownership import GraphOwnership
-from ._parsers import Reader
+from ._parsers import Journal, Reader
 from ._parsing import (
     TRIX_FORMATS,
     XML_FORMATS,
@@ -294,6 +295,7 @@ class RDFLibStore(ReferenceStore):
         queryGraph,
         *,
         _dataset_context=False,
+        _owner=None,
         conformance=_UNSET,
         **kwargs,
     ):
@@ -306,11 +308,18 @@ class RDFLibStore(ReferenceStore):
             graph = (
                 None if _dataset_context or queryGraph == "__UNION__" else self._graph(queryGraph)
             )
+            scope = graph, queryGraph == "__UNION__"
+            loading = LoadingUpdate.of(source, bindings, scope)
+            if loading is not None:
+                if _owner is None:
+                    raise NotImplementedError("LOAD needs the graph: use Graph.update()")
+                loading.run(_owner, Graph)
+                return
         except BaseException:
             if isinstance(self.backend, Transaction):
                 self.backend._native.rollback()
             raise
-        self.backend._native.update(source, bindings, graph, queryGraph == "__UNION__")
+        self.backend._native.update(source, bindings, *scope)
 
     def commit(self):
         raise RuntimeError("Use Graph.transaction() or StoreDataset.transaction() scoped context")
@@ -433,6 +442,7 @@ class Graph(
                 dict(self.namespaces()) if initNs is None else initNs,
                 {} if initBindings is None else initBindings,
                 self.identifier,
+                _owner=self,
                 **kwargs,
             )
         except BaseException:
@@ -471,8 +481,8 @@ class Graph(
                 try:
                     reader = Reader.of(format, input_source)
                     if reader.native is None:
-                        with self._sink() as (sink, home):
-                            reader.parse(input_source, sink, args, home)
+                        with self._sink() as sink:
+                            reader.parse(input_source, sink, args)
                         return self
                     options = JsonLdOptions(
                         reader.native, args, publicID or input_source.getPublicId() or self.base
@@ -530,63 +540,81 @@ class Graph(
             else:
                 staged.extend(ignored)
         else:
-            # Dataset parsing uses its default Graph's policy, independently
-            # of a manager assigned to the Dataset itself.
-            target = self.default_graph if isinstance(self, StoreDataset) else self
-            stage = self._document if holds_formulas(self) else self.transaction
             ignored = []
             try:
-                with stage() as graph:
+                with self._staged() as graph:
                     # Logged after the commit, when a handler may use this graph.
                     graph._ignored = ignored
                     graph._target = self
-                    # Keep initialization lazy in the stage so line formats do not
-                    # publish extra bindings.
-                    if target.__dict__["_Graph__namespace_manager"] is None:
-                        graph.namespace_manager = None
-                        graph._bind_namespaces = target._bind_namespaces
                     graph.parse(source, publicID, format, location, file, data, **args)
             except FormulaDocument as document:
-                document.add_to(target)
+                document.add_to(self.default_graph if isinstance(self, StoreDataset) else self)
             else:
                 log_ignored(ignored)
         return self
 
     @contextmanager
+    def _staged(self):
+        """A place that takes documents, and gives them to this graph in one step."""
+        # Dataset parsing uses its default Graph's policy, independently
+        # of a manager assigned to the Dataset itself.
+        target = self.default_graph if isinstance(self, StoreDataset) else self
+        with self._document() if holds_formulas(self) else self.transaction() as graph:
+            # Keep initialization lazy in the stage so line formats do not
+            # publish extra bindings.
+            if target.__dict__["_Graph__namespace_manager"] is None:
+                graph.namespace_manager = None
+                graph._bind_namespaces = target._bind_namespaces
+            yield graph
+
+    @contextmanager
     def _sink(self):
-        """The graph for a registered parser, and its lasting store if it holds formulas.
-
-        The parser may also read the graph, and remove from it.
-
-        A graph with formulas has no transaction: there it is the graph itself, with
-        the prefixes of this stage.
-        """
+        """The graph for a registered parser, which may also read it and remove from it."""
         target = getattr(self, "_target", None)
         if target is None:
-            yield self, None
-            return
-        if not holds_formulas(target):
+            yield self
+        elif holds_formulas(target):
+            with target._recorded(self.store._namespaces) as sink:
+                yield sink
+        else:
             self._target = None
             try:
-                yield self, None
+                yield self
             except FormulaGraphError:
                 raise FormulaGraphError("A registered parser, for a graph without them,") from None
             finally:
                 self._target = target
-            return
-        store = RDFLibStore(
-            target.store.backend, default_identifier=target.store.default_identifier
-        )
-        store._namespaces = self.store._namespaces
-        if isinstance(target, StoreDataset):
-            sink = StoreDataset._from_store(
+
+    @contextmanager
+    def _recorded(self, namespaces):
+        """This graph with formulas, with other prefixes, and unchanged after an error.
+
+        RDFLib's Memory has no transactions. A journal undoes what was done.
+        """
+        store = RDFLibStore(self.store.backend, default_identifier=self.store.default_identifier)
+        store._namespaces = namespaces
+        if isinstance(self, StoreDataset):
+            graph = StoreDataset._from_store(
                 store,
-                default_union=target.default_union,
-                default_graph_base=target.default_graph.base,
+                default_union=self.default_union,
+                default_graph_base=self.default_graph.base,
             )
         else:
-            sink = Graph(store, target.identifier, base=target.base, bind_namespaces="none")
-        yield sink, target.store
+            graph = Graph(store, self.identifier, base=self.base, bind_namespaces="none")
+        with Journal(store, self.store):
+            yield graph
+
+    @contextmanager
+    def _atomic(self):
+        """This graph with formulas, for several changes that all happen or none."""
+        owner = self.store._namespaces
+        revision = owner.revision
+        namespaces = owner.copy()
+        with self._recorded(namespaces) as graph:
+            yield graph
+            prepared = owner.prepare_replacement(namespaces)
+            owner.reserve_replacement(prepared, revision)
+        owner.publish_replacement(prepared)
 
     @contextmanager
     def _document(self):
@@ -925,6 +953,7 @@ class StoreDataset(
                 {} if initBindings is None else initBindings,
                 "__UNION__" if self.default_union else DATASET_DEFAULT_GRAPH_ID,
                 _dataset_context=True,
+                _owner=self,
                 **kwargs,
             )
         except BaseException:
@@ -935,6 +964,9 @@ class StoreDataset(
     parse = Graph.parse
     _document = Graph._document
     _sink = Graph._sink
+    _recorded = Graph._recorded
+    _atomic = Graph._atomic
+    _staged = Graph._staged
 
     @contextmanager
     def transaction(self):
