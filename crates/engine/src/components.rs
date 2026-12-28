@@ -218,7 +218,11 @@ impl Component {
         let mut declaration = crate::structural::validator(graph, validator, ask)?;
         if declaration.messages.is_empty() {
             let component = self.node.clone().into();
-            declaration.messages = crate::structural::messages(graph, &component)?;
+            // No syntax rule covers these, so another term than a literal is skipped.
+            declaration.messages = values(graph, &component, "message")?;
+            declaration
+                .messages
+                .retain(|message| matches!(message, Term::Literal(_)));
         }
         let deactivated = boolean(graph, validator, "deactivated")?;
         combinations

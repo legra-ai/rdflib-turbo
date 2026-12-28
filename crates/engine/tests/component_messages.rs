@@ -233,3 +233,14 @@ fn an_ignored_constraint_is_named_once_for_each_shape_and_component() {
     assert!(ignored("a sh:NodeShape ; ex:min 1").is_empty());
     assert!(ignored("sh:path ex:v ; ex:min 1 ; sh:deactivated true").is_empty());
 }
+
+/// SHACL 1.0 has no syntax rule for the messages of a component, so another value than a
+/// literal does not stop the validation.
+#[test]
+fn a_component_message_that_is_no_literal_is_skipped() {
+    let generic = messages("sh:path ex:v", &format!("{ASK} ]"));
+    assert_eq!(generic.len(), 1);
+    let component = |message| messages("sh:path ex:v", &format!("{ASK} ] ; sh:message {message}"));
+    assert_eq!(component("ex:notliteral"), generic);
+    assert_eq!(component("ex:notliteral, 'text'"), ["\"text\""]);
+}
