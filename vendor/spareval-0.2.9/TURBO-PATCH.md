@@ -153,3 +153,17 @@ planning duration only for an explained query; execute, which discards the
 explanation, skips the two wall-clock reads per prepared query. The evaluator
 reads the clock for `NOW()` on its first use and shares that one instant with
 every clone in the evaluation, so a query without `NOW()` reads no clock.
+
+# Comparison and sort order
+
+Two parts are taken from spareval 0.2.10 (Oxigraph 0.5.14) ahead of the upgrade:
+`<`, `<=`, `>` and `>=` for two booleans, and `LiteralSortKey`, the order of ORDER BY,
+MIN and MAX. The former order compared some pairs by value and others by text. That
+is not an order, so the sort panicked on a mix of numbers and numeric strings.
+
+Two differences from 0.2.10 remain local. `sort_group` puts literals of different types
+in RDFLib's order, by datatype IRI, with all numbers in the place of xsd:integer. In 0.2.10
+the groups have another order, and `false` and `true` sort among the numbers as 0 and 1.
+A comparison of two numbers of which one is NaN is false, where 0.2.10 gives an
+expression error, or true for `NaN <= NaN`. Keep both, and `src/order_tests.rs`, when
+upgrading. The other changes of 0.2.10 are not included.

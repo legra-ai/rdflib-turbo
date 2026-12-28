@@ -185,42 +185,22 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
         Expression::Greater(a, b) => {
             let a = build_expression_evaluator(a, context)?;
             let b = build_expression_evaluator(b, context)?;
-            Rc::new(move |tuple| {
-                Some((partial_cmp(&a(tuple)?, &b(tuple)?)? == Ordering::Greater).into())
-            })
+            Rc::new(move |tuple| Some(compare(&a(tuple)?, &b(tuple)?, Ordering::is_gt)?.into()))
         }
         Expression::GreaterOrEqual(a, b) => {
             let a = build_expression_evaluator(a, context)?;
             let b = build_expression_evaluator(b, context)?;
-            Rc::new(move |tuple| {
-                Some(
-                    match partial_cmp(&a(tuple)?, &b(tuple)?)? {
-                        Ordering::Greater | Ordering::Equal => true,
-                        Ordering::Less => false,
-                    }
-                    .into(),
-                )
-            })
+            Rc::new(move |tuple| Some(compare(&a(tuple)?, &b(tuple)?, Ordering::is_ge)?.into()))
         }
         Expression::Less(a, b) => {
             let a = build_expression_evaluator(a, context)?;
             let b = build_expression_evaluator(b, context)?;
-            Rc::new(move |tuple| {
-                Some((partial_cmp(&a(tuple)?, &b(tuple)?)? == Ordering::Less).into())
-            })
+            Rc::new(move |tuple| Some(compare(&a(tuple)?, &b(tuple)?, Ordering::is_lt)?.into()))
         }
         Expression::LessOrEqual(a, b) => {
             let a = build_expression_evaluator(a, context)?;
             let b = build_expression_evaluator(b, context)?;
-            Rc::new(move |tuple| {
-                Some(
-                    match partial_cmp(&a(tuple)?, &b(tuple)?)? {
-                        Ordering::Less | Ordering::Equal => true,
-                        Ordering::Greater => false,
-                    }
-                    .into(),
-                )
-            })
+            Rc::new(move |tuple| Some(compare(&a(tuple)?, &b(tuple)?, Ordering::is_le)?.into()))
         }
         Expression::Add(a, b) => {
             let a = build_expression_evaluator(a, context)?;
@@ -2088,7 +2068,29 @@ fn triple_equals(a: &ExpressionTriple, b: &ExpressionTriple) -> Option<bool> {
     Some(a.subject == b.subject && a.predicate == b.predicate && equals(&a.object, &b.object)?)
 }
 
+/// The <, >, <= and >= operators. None is an expression error.
+///
+/// Two numbers can always be compared: with NaN the result is false, not an error.
+fn compare(a: &ExpressionTerm, b: &ExpressionTerm, accepts: fn(Ordering) -> bool) -> Option<bool> {
+    if is_numeric(a) && is_numeric(b) {
+        return Some(partial_cmp_literals(a, b).is_some_and(accepts));
+    }
+    partial_cmp(a, b).map(accepts)
+}
+
+fn is_numeric(term: &ExpressionTerm) -> bool {
+    matches!(
+        term,
+        ExpressionTerm::IntegerLiteral(_)
+            | ExpressionTerm::DecimalLiteral(_)
+            | ExpressionTerm::FloatLiteral(_)
+            | ExpressionTerm::DoubleLiteral(_)
+    )
+}
+
 /// Comparison for <, >, <= and >= operators
+///
+/// Must be a sub order of the one used for ORDER BY
 fn partial_cmp(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<Ordering> {
     if a == b {
         return Some(Ordering::Equal);
@@ -2104,8 +2106,15 @@ fn partial_cmp(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<Ordering> {
     partial_cmp_literals(a, b)
 }
 
-pub fn partial_cmp_literals(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<Ordering> {
+fn partial_cmp_literals(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<Ordering> {
     match a {
+        ExpressionTerm::BooleanLiteral(a) => {
+            if let ExpressionTerm::BooleanLiteral(b) = b {
+                a.partial_cmp(b)
+            } else {
+                None
+            }
+        }
         ExpressionTerm::StringLiteral(a) => {
             if let ExpressionTerm::StringLiteral(b) = b {
                 a.partial_cmp(b)

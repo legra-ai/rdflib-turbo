@@ -17,6 +17,8 @@ mod inference_construct_stats_tests;
 #[cfg(test)]
 mod inference_construct_tests;
 mod model;
+#[cfg(test)]
+mod order_tests;
 #[cfg(feature = "cached-query-plans")]
 mod plan_cache;
 mod service;
