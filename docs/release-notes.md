@@ -47,6 +47,11 @@ Queries with a number in the place of `$max`, or with `GROUP BY $this $max`, wer
 
 Without `GROUP BY`, a node without values counts as 0. So `HAVING (COUNT(?x) < $min)` now reports it, as SPARQL defines it. pySHACL 0.40.2 does not report that node when the limit is a parameter.
 
+Two more features had the same fault, and violations could be missed there too:
+
+- A SPARQL target type with a parameter in `HAVING` found no focus nodes, so whole shapes were not checked.
+- A SPARQL rule with `$this` in the `HAVING` of a subquery added nothing, so inferred statements were missing.
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.

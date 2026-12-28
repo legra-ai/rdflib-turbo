@@ -6,7 +6,7 @@ SELECT, in ORDER BY and outside a subquery.
 
 import pyshacl_turbo
 import pytest
-from rdflib import Graph, Literal
+from rdflib import Graph, Literal, URIRef
 from rdflib.namespace import SH
 
 DATA = """@prefix : <http://e/> .
@@ -137,3 +137,38 @@ def test_order_after_grouping(target):
         for component in (False, True):
             ordered = report(query.format(f"?value = {target} && {condition}"), component=component)
             assert Literal(target) in set(ordered.objects(None, SH.value))
+
+
+@pytest.mark.parametrize("group", ["GROUP BY ?this", "GROUP BY ?this $min"])
+def test_a_target_type_with_a_parameter(group):
+    shapes = f"""{SHAPES} :Many a sh:SPARQLTargetType ; sh:prefixes <http://e/> ;
+            sh:parameter [ sh:path :min ] ;
+            sh:select "SELECT ?this WHERE {{ ?this :p ?x }} {group} HAVING (COUNT(?x) > $min)" .
+        :Checked a sh:NodeShape ; sh:target [ a :Many ; :min 2 ] ; sh:nodeKind sh:Literal ."""
+    _, graph, _ = pyshacl_turbo.validate(
+        Graph().parse(data=DATA, format="turtle"),
+        shacl_graph=Graph().parse(data=shapes, format="turtle"),
+        advanced=True,
+    )
+    assert focus(graph) == ["a"]
+
+
+@pytest.mark.parametrize(
+    ("subquery", "expected"),
+    [
+        ("SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x } HAVING ($this = :a)", ("a", 3)),
+        ("SELECT $this ?n WHERE { $this :p ?n } GROUP BY ?n HAVING ($this = :b)", ("b", 1)),
+    ],
+    ids=["one group", "grouped"],
+)
+def test_a_rule_that_uses_the_focus_node_after_grouping(subquery, expected):
+    shapes = f"""{SHAPES} :S sh:rule [ a sh:SPARQLRule ; sh:prefixes <http://e/> ; sh:construct
+        '''CONSTRUCT {{ $this :found ?n }} WHERE {{ {{ {subquery} }} }}''' ] ."""
+    inferred = pyshacl_turbo.shacl_rules(
+        Graph().parse(data=DATA, format="turtle"),
+        shacl_graph=Graph().parse(data=shapes, format="turtle"),
+        advanced=True,
+    )
+    node, number = expected
+    found = set(inferred.subject_objects(URIRef("http://e/found")))
+    assert found == {(URIRef(f"http://e/{node}"), Literal(number))}
