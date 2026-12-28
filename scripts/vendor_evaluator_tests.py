@@ -32,6 +32,7 @@ GUARDS = (
     "order_tests::comparisons_with_nan_are_false_and_not_errors",
     "order_tests::ordering_and_extremes_put_booleans_before_numbers_and_strings",
     "order_tests::ordering_of_mixed_types_is_a_total_order",
+    "order_tests::the_direct_comparison_of_two_literals_gives_the_general_order",
     "order_tests::numbers_beyond_the_fixed_size_types_compare_and_calculate_by_value",
     "order_tests::extremes_and_samples_keep_the_term",
     "order_tests::group_concat_joins_the_text_of_every_value",

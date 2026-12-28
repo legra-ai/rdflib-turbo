@@ -166,7 +166,14 @@ in RDFLib's order, by datatype IRI, with all numbers in the place of xsd:integer
 the groups have another order, and `false` and `true` sort among the numbers as 0 and 1.
 A comparison of two numbers of which one is NaN is false, where 0.2.10 gives an
 expression error, or true for `NaN <= NaN`. Keep both, and `src/order_tests.rs`, when
-upgrading. The casts from xsd:string that ignore surrounding whitespace are also from
+upgrading.
+
+`cmp_literals` compares two values of one common type directly, because sorting does that
+for every pair of rows. All other pairs go through the sort key. A test compares both ways
+for all pairs of a list with every type. MIN, MAX and the DISTINCT aggregates read the term
+or the value of a variable only for the rows that need it.
+
+The casts from xsd:string that ignore surrounding whitespace are also from
 0.2.10. The other changes of 0.2.10 are not included.
 
 # Numbers beyond the fixed-size types

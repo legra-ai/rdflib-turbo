@@ -1,5 +1,8 @@
+use crate::dataset::ExpressionTerm;
+use crate::eval::{cmp_literals, cmp_literals_by_key};
 use crate::{QueryEvaluator, QueryResults};
-use oxrdf::{Dataset, Term};
+use oxrdf::{Dataset, Literal, NamedNode, Term};
+use std::cmp::Ordering;
 
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 
@@ -325,4 +328,94 @@ fn constructors_accept_what_rdflib_accepts() {
         rows("BASE <http://b/d/e> SELECT (IRI(\"x\"@en) AS ?v) {}"),
         [Some("<http://b/d/x>".to_owned())]
     );
+}
+
+/// Literals of every type, with equal values, special values and invalid texts.
+fn literals_of_every_type() -> Vec<(Literal, ExpressionTerm)> {
+    let typed = [
+        (
+            "integer",
+            "-7 0 7 007 9223372036854775807 9223372036854775808 -99999999999999999999 x",
+        ),
+        ("long", "-7 7 07 x"),
+        (
+            "unsignedLong",
+            "7 18446744073709551615 18446744073709551616 -1",
+        ),
+        ("nonNegativeInteger", "0 99999999999999999999 -1"),
+        (
+            "decimal",
+            "-7.5 7 7.0 7.5 0.0000000000000000001 99999999999999999999.5 x",
+        ),
+        ("float", "-INF -7.5 -0.0 0.0 0.1 7 7.5 INF NaN x"),
+        ("double", "-INF -7.5 -0.0 0.0 0.1 7 7.5 1e300 INF NaN x"),
+        ("boolean", "false 0 true 1 x"),
+        ("string", "a b"),
+        (
+            "dateTime",
+            "2020-01-01T00:00:00 2020-01-01T00:00:00Z 2020-01-01T02:00:00+02:00 \
+             2019-12-31T23:59:59.5Z -0044-03-15T00:00:00Z x",
+        ),
+        (
+            "date",
+            "2020-01-01 2020-01-01Z 2020-01-01+02:00 2019-12-31Z x",
+        ),
+        ("time", "10:00:00 10:00:00Z 12:00:00+02:00 09:59:59.5 x"),
+        ("gYear", "2020 2020Z 2019 x"),
+        ("gYearMonth", "2020-01 2020-01Z x"),
+        ("gMonth", "--01 --02Z x"),
+        ("gMonthDay", "--01-01 --02-29Z x"),
+        ("gDay", "---01 ---02Z x"),
+        ("duration", "P1M P30D P1Y PT0S -P1D x"),
+        ("yearMonthDuration", "P1M P1Y P12M x"),
+        ("dayTimeDuration", "P1D PT24H PT0S x"),
+        ("anyURI", "a b"),
+    ];
+    let typed = typed.into_iter().flat_map(|(name, values)| {
+        let datatype = NamedNode::new_unchecked(format!("{XSD}{name}"));
+        values
+            .split_ascii_whitespace()
+            .map(move |value| Literal::new_typed_literal(value, datatype.clone()))
+    });
+    let tagged = [
+        ("a", "en"),
+        ("a", "nl"),
+        ("b", "en"),
+        ("", "en"),
+        ("a", "en-gb"),
+    ]
+    .map(|(value, language)| Literal::new_language_tagged_literal_unchecked(value, language));
+    let plain = ["", "a", "a b", "\u{e9}", "\u{1f600}"].map(Literal::from);
+    let mut literals = typed.chain(tagged).chain(plain).collect::<Vec<_>>();
+    #[cfg(feature = "sparql-12")]
+    for direction in [oxrdf::BaseDirection::Ltr, oxrdf::BaseDirection::Rtl] {
+        literals.push(Literal::new_directional_language_tagged_literal_unchecked(
+            "a", "en", direction,
+        ));
+    }
+    literals.push(Literal::new_typed_literal(
+        "a",
+        NamedNode::new_unchecked("urn:type"),
+    ));
+    literals
+        .into_iter()
+        .map(|literal| (literal.clone(), Term::from(literal).into()))
+        .collect()
+}
+
+#[test]
+fn the_direct_comparison_of_two_literals_gives_the_general_order() {
+    let literals = literals_of_every_type();
+    let mut order_of_one_type = 0;
+    for (left, a) in &literals {
+        for (right, b) in &literals {
+            let order = cmp_literals(a, b);
+            assert_eq!(order, cmp_literals_by_key(a, b), "{left} and {right}");
+            assert_eq!(order, cmp_literals(b, a).reverse(), "{left} and {right}");
+            if order != Ordering::Equal && std::mem::discriminant(a) == std::mem::discriminant(b) {
+                order_of_one_type += 1;
+            }
+        }
+    }
+    assert!(order_of_one_type > 100, "only {order_of_one_type} pairs");
 }

@@ -103,11 +103,15 @@ pub fn is_big_number(term: &ExpressionTerm) -> bool {
 }
 
 /// Compare two numbers of which at least one is big; None for all other operands.
+#[inline]
 pub fn compare(
     a: &ExpressionTerm,
     b: &ExpressionTerm,
     accepts: impl Fn(Ordering) -> bool,
 ) -> Option<bool> {
+    if have_fixed_size(a, b) {
+        return None;
+    }
     let (a, b) = operands(a, b)?;
     Some(partial_cmp(&a, &b).is_some_and(accepts))
 }
@@ -129,7 +133,21 @@ pub fn saturating_integer(term: &ExpressionTerm) -> Option<i64> {
 }
 
 /// Calculate with two numbers of which at least one is big; None for all other operands.
+#[inline]
 pub fn calculate(
+    a: &ExpressionTerm,
+    b: &ExpressionTerm,
+    operation: Operation,
+) -> Option<ExpressionTerm> {
+    if have_fixed_size(a, b) {
+        return None;
+    }
+    calculate_big(a, b, operation)
+}
+
+#[cold]
+#[inline(never)]
+fn calculate_big(
     a: &ExpressionTerm,
     b: &ExpressionTerm,
     operation: Operation,
@@ -235,12 +253,16 @@ pub fn cast_to_exact(term: &ExpressionTerm, datatype: NamedNodeRef<'_>) -> Optio
     })
 }
 
-fn operands(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<(BigNumber, BigNumber)> {
-    if !matches!(a, ExpressionTerm::OtherTypedLiteral { .. })
+/// Neither operand can be a big number. This is all that ordinary values cost.
+#[inline]
+fn have_fixed_size(a: &ExpressionTerm, b: &ExpressionTerm) -> bool {
+    !matches!(a, ExpressionTerm::OtherTypedLiteral { .. })
         && !matches!(b, ExpressionTerm::OtherTypedLiteral { .. })
-    {
-        return None;
-    }
+}
+
+#[cold]
+#[inline(never)]
+fn operands(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<(BigNumber, BigNumber)> {
     Some((BigNumber::new(a)?, BigNumber::new(b)?))
 }
 
