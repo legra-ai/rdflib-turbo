@@ -9,24 +9,36 @@ use super::operations::invalid;
 use super::pattern::InputTerm;
 use crate::Result;
 
-/// Without a value, SPARQL's own evaluation order and optimizer apply.
+const EXISTS: &[u8] = b"EXISTS";
+
+/// The given values, and with them the order in which a query is evaluated.
+///
+/// SPARQL's own order and the optimizer apply to a query without a given value and
+/// without EXISTS. SPARQL 1.1 leaves open what a subquery, BIND, VALUES or MINUS in EXISTS
+/// sees of the outer row; there the answers are those of RDFLib, which follow from its order.
 pub(super) struct InitialBindings {
     // bounded: parameters supplied for this one query, never stored RDF rows.
     values: Option<BTreeMap<String, Option<InputTerm>>>,
 }
 
 impl InitialBindings {
-    pub(super) fn parse(source: Option<&str>) -> Result<Self> {
+    pub(super) fn parse(source: Option<&str>, query: &str) -> Result<Self> {
         let values: Option<BTreeMap<String, Option<InputTerm>>> = source
             .map(serde_json::from_str)
             .transpose()
             .map_err(invalid)?;
+        let values = values.filter(|values| values.values().any(Option::is_some));
+        // The word in a comment or a text costs only the optimizer, never a row.
+        let has_exists = query
+            .as_bytes()
+            .windows(EXISTS.len())
+            .any(|word| word.eq_ignore_ascii_case(EXISTS));
         Ok(Self {
-            values: values.filter(|values| values.values().any(Option::is_some)),
+            values: values.or_else(|| has_exists.then(BTreeMap::new)),
         })
     }
 
-    pub(super) fn are_given(&self) -> bool {
+    pub(super) fn use_rdflib_order(&self) -> bool {
         self.values.is_some()
     }
 

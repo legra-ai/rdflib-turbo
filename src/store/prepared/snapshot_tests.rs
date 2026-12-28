@@ -43,7 +43,7 @@ fn prepared_forms_and_supplied_metadata_use_owned_native_algebra() {
                 .unwrap();
         }
         let bindings =
-            super::super::super::bindings::InitialBindings::parse(case.bindings.as_deref())
+            super::super::super::bindings::InitialBindings::parse(case.bindings.as_deref(), "")
                 .unwrap();
         let (query, _) = prepare(&case.snapshot, false, bindings.names()).unwrap();
         let query = bindings.apply(query).unwrap();
@@ -64,9 +64,11 @@ fn prepared_forms_and_supplied_metadata_use_owned_native_algebra() {
                 .with_rdflib_query_context()
                 .parse_query(source)
                 .unwrap();
-            let bindings =
-                super::super::super::bindings::InitialBindings::parse(case.bindings.as_deref())
-                    .unwrap();
+            let bindings = super::super::super::bindings::InitialBindings::parse(
+                case.bindings.as_deref(),
+                source,
+            )
+            .unwrap();
             let query = bindings.apply(query).unwrap();
             let actual = match query.on_store(&store).execute().unwrap() {
                 QueryResults::Boolean(value) => usize::from(value),

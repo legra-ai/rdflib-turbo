@@ -62,7 +62,7 @@
   {
     "name": "supplied_lazy",
     "snapshot": "{\"form\":\"select\",\"base\":null,\"pattern\":{\"kind\":\"project\",\"inner\":{\"kind\":\"join\",\"left\":{\"kind\":\"values\",\"variables\":[\"s\"],\"rows\":[[{\"term\":{\"type\":\"uri\",\"value\":\"urn:a\"}}]]},\"right\":{\"kind\":\"project\",\"inner\":{\"kind\":\"extend\",\"inner\":{\"kind\":\"bgp\",\"triples\":[]},\"variable\":\"s\",\"expression\":{\"kind\":\"atom\",\"value\":{\"term\":{\"type\":\"uri\",\"value\":\"urn:b\"}}}},\"variables\":[\"s\"]},\"lazy\":true},\"variables\":[\"s\"]},\"template\":[],\"describe\":[],\"dataset\":[]}",
-    "count": 1
+    "count": 0
   },
   {
     "name": "supplied_independent",
@@ -84,7 +84,7 @@
     "snapshot": "{\"form\":\"select\",\"base\":null,\"pattern\":{\"kind\":\"project\",\"inner\":{\"kind\":\"filter\",\"inner\":{\"kind\":\"extend\",\"inner\":{\"kind\":\"bgp\",\"triples\":[]},\"variable\":\"s\",\"expression\":{\"kind\":\"atom\",\"value\":{\"term\":{\"type\":\"uri\",\"value\":\"urn:a\"}}}},\"expression\":{\"kind\":\"exists\",\"pattern\":{\"kind\":\"join\",\"left\":{\"kind\":\"bgp\",\"triples\":[]},\"right\":{\"kind\":\"filter\",\"inner\":{\"kind\":\"bgp\",\"triples\":[]},\"expression\":{\"kind\":\"binary\",\"operator\":\"=\",\"left\":{\"kind\":\"atom\",\"value\":{\"variable\":\"s\"}},\"right\":{\"kind\":\"atom\",\"value\":{\"term\":{\"type\":\"uri\",\"value\":\"urn:a\"}}}},\"variables\":{\"state\":\"absent\"},\"no_isolated_scope\":false},\"lazy\":false}},\"variables\":{\"state\":\"present\",\"keys\":[{\"kind\":\"variable\",\"name\":\"s\"}]},\"no_isolated_scope\":false},\"variables\":[\"s\"]},\"template\":[],\"describe\":[],\"dataset\":[]}",
     "source": "SELECT ?s WHERE {BIND(<urn:a> AS ?s) FILTER EXISTS {{FILTER(?s=<urn:a>)}}}",
     "bindings": "{}",
-    "count": 0
+    "count": 1
   },
   {
     "name": "filter_scope_1",
@@ -193,7 +193,7 @@
   {
     "name": "blank_plain_subselect",
     "snapshot": "{\"form\": \"select\", \"base\": null, \"pattern\": {\"kind\": \"project\", \"inner\": {\"kind\": \"join\", \"left\": {\"kind\": \"bgp\", \"triples\": [[{\"term\": {\"type\": \"bnode\", \"value\": \"b\"}}, {\"term\": {\"type\": \"uri\", \"value\": \"urn:p\"}}, {\"term\": {\"type\": \"literal\", \"value\": \"A\"}}]]}, \"right\": {\"kind\": \"project\", \"inner\": {\"kind\": \"extend\", \"inner\": {\"kind\": \"bgp\", \"triples\": [[{\"term\": {\"type\": \"bnode\", \"value\": \"b\"}}, {\"term\": {\"type\": \"uri\", \"value\": \"urn:q\"}}, {\"term\": {\"type\": \"literal\", \"value\": \"yes\"}}]]}, \"variable\": \"x\", \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"literal\", \"value\": \"1\", \"datatype\": \"http://www.w3.org/2001/XMLSchema#integer\"}}}}, \"variables\": [\"x\"]}, \"lazy\": true}, \"variables\": [\"x\"]}, \"template\": [], \"describe\": [], \"dataset\": []}",
-    "count": 0,
+    "count": 1,
     "source": null,
     "bindings": null,
     "data": [
@@ -364,7 +364,7 @@
   {
     "name": "optional_scope_False_BNode",
     "snapshot": "{\"form\": \"select\", \"base\": null, \"pattern\": {\"kind\": \"project\", \"inner\": {\"kind\": \"optional\", \"left\": {\"kind\": \"extend\", \"inner\": {\"kind\": \"extend\", \"inner\": {\"kind\": \"bgp\", \"triples\": []}, \"variable\": \"b\", \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"uri\", \"value\": \"urn:a\"}}}}, \"variable\": \"x\", \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"literal\", \"value\": \"1\", \"datatype\": \"http://www.w3.org/2001/XMLSchema#integer\"}}}}, \"right\": {\"kind\": \"bgp\", \"triples\": [[{\"variable\": \"b\"}, {\"term\": {\"type\": \"uri\", \"value\": \"urn:q\"}}, {\"term\": {\"type\": \"literal\", \"value\": \"yes\"}}]]}, \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"literal\", \"value\": \"true\", \"datatype\": \"http://www.w3.org/2001/XMLSchema#boolean\"}}}, \"variables\": {\"state\": \"present\", \"keys\": [{\"kind\": \"blank\", \"label\": \"b\"}, {\"kind\": \"variable\", \"name\": \"x\"}]}}, \"variables\": [\"x\"]}, \"template\": [], \"describe\": [], \"dataset\": []}",
-    "count": 0,
+    "count": 1,
     "source": null,
     "bindings": null,
     "data": [
@@ -383,7 +383,7 @@
   {
     "name": "optional_scope_False_str",
     "snapshot": "{\"form\": \"select\", \"base\": null, \"pattern\": {\"kind\": \"project\", \"inner\": {\"kind\": \"optional\", \"left\": {\"kind\": \"extend\", \"inner\": {\"kind\": \"extend\", \"inner\": {\"kind\": \"bgp\", \"triples\": []}, \"variable\": \"b\", \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"uri\", \"value\": \"urn:a\"}}}}, \"variable\": \"x\", \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"literal\", \"value\": \"1\", \"datatype\": \"http://www.w3.org/2001/XMLSchema#integer\"}}}}, \"right\": {\"kind\": \"bgp\", \"triples\": [[{\"variable\": \"b\"}, {\"term\": {\"type\": \"uri\", \"value\": \"urn:q\"}}, {\"term\": {\"type\": \"literal\", \"value\": \"yes\"}}]]}, \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"literal\", \"value\": \"true\", \"datatype\": \"http://www.w3.org/2001/XMLSchema#boolean\"}}}, \"variables\": {\"state\": \"present\", \"keys\": [{\"kind\": \"string\", \"value\": \"b\"}, {\"kind\": \"variable\", \"name\": \"x\"}]}}, \"variables\": [\"x\"]}, \"template\": [], \"describe\": [], \"dataset\": []}",
-    "count": 0,
+    "count": 1,
     "source": null,
     "bindings": null,
     "data": [
@@ -402,7 +402,7 @@
   {
     "name": "optional_scope_True_Variable",
     "snapshot": "{\"form\": \"select\", \"base\": null, \"pattern\": {\"kind\": \"project\", \"inner\": {\"kind\": \"optional\", \"left\": {\"kind\": \"extend\", \"inner\": {\"kind\": \"bgp\", \"triples\": [[{\"term\": {\"type\": \"bnode\", \"value\": \"b\"}}, {\"term\": {\"type\": \"uri\", \"value\": \"urn:p\"}}, {\"term\": {\"type\": \"literal\", \"value\": \"A\"}}]]}, \"variable\": \"x\", \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"literal\", \"value\": \"1\", \"datatype\": \"http://www.w3.org/2001/XMLSchema#integer\"}}}}, \"right\": {\"kind\": \"bgp\", \"triples\": [[{\"term\": {\"type\": \"bnode\", \"value\": \"b\"}}, {\"term\": {\"type\": \"uri\", \"value\": \"urn:q\"}}, {\"term\": {\"type\": \"literal\", \"value\": \"yes\"}}]]}, \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"literal\", \"value\": \"true\", \"datatype\": \"http://www.w3.org/2001/XMLSchema#boolean\"}}}, \"variables\": {\"state\": \"present\", \"keys\": [{\"kind\": \"variable\", \"name\": \"b\"}, {\"kind\": \"variable\", \"name\": \"x\"}]}}, \"variables\": [\"x\"]}, \"template\": [], \"describe\": [], \"dataset\": []}",
-    "count": 0,
+    "count": 1,
     "source": null,
     "bindings": null,
     "data": [
@@ -440,7 +440,7 @@
   {
     "name": "optional_scope_True_str",
     "snapshot": "{\"form\": \"select\", \"base\": null, \"pattern\": {\"kind\": \"project\", \"inner\": {\"kind\": \"optional\", \"left\": {\"kind\": \"extend\", \"inner\": {\"kind\": \"bgp\", \"triples\": [[{\"term\": {\"type\": \"bnode\", \"value\": \"b\"}}, {\"term\": {\"type\": \"uri\", \"value\": \"urn:p\"}}, {\"term\": {\"type\": \"literal\", \"value\": \"A\"}}]]}, \"variable\": \"x\", \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"literal\", \"value\": \"1\", \"datatype\": \"http://www.w3.org/2001/XMLSchema#integer\"}}}}, \"right\": {\"kind\": \"bgp\", \"triples\": [[{\"term\": {\"type\": \"bnode\", \"value\": \"b\"}}, {\"term\": {\"type\": \"uri\", \"value\": \"urn:q\"}}, {\"term\": {\"type\": \"literal\", \"value\": \"yes\"}}]]}, \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"literal\", \"value\": \"true\", \"datatype\": \"http://www.w3.org/2001/XMLSchema#boolean\"}}}, \"variables\": {\"state\": \"present\", \"keys\": [{\"kind\": \"string\", \"value\": \"b\"}, {\"kind\": \"variable\", \"name\": \"x\"}]}}, \"variables\": [\"x\"]}, \"template\": [], \"describe\": [], \"dataset\": []}",
-    "count": 0,
+    "count": 1,
     "source": null,
     "bindings": null,
     "data": [
@@ -478,7 +478,7 @@
   {
     "name": "filter_scope_BNode",
     "snapshot": "{\"form\": \"select\", \"base\": null, \"pattern\": {\"kind\": \"project\", \"inner\": {\"kind\": \"filter\", \"inner\": {\"kind\": \"extend\", \"inner\": {\"kind\": \"bgp\", \"triples\": []}, \"variable\": \"s\", \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"uri\", \"value\": \"urn:a\"}}}}, \"expression\": {\"kind\": \"exists\", \"pattern\": {\"kind\": \"join\", \"left\": {\"kind\": \"bgp\", \"triples\": []}, \"right\": {\"kind\": \"filter\", \"inner\": {\"kind\": \"bgp\", \"triples\": []}, \"expression\": {\"kind\": \"binary\", \"operator\": \"=\", \"left\": {\"kind\": \"atom\", \"value\": {\"variable\": \"s\"}}, \"right\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"uri\", \"value\": \"urn:a\"}}}}, \"variables\": {\"state\": \"present\", \"keys\": [{\"kind\": \"blank\", \"label\": \"s\"}]}, \"no_isolated_scope\": false}, \"lazy\": false}}, \"variables\": {\"state\": \"present\", \"keys\": [{\"kind\": \"variable\", \"name\": \"s\"}]}, \"no_isolated_scope\": false}, \"variables\": [\"s\"]}, \"template\": [], \"describe\": [], \"dataset\": []}",
-    "count": 0,
+    "count": 1,
     "source": null,
     "bindings": null,
     "data": [
@@ -497,7 +497,7 @@
   {
     "name": "filter_scope_str",
     "snapshot": "{\"form\": \"select\", \"base\": null, \"pattern\": {\"kind\": \"project\", \"inner\": {\"kind\": \"filter\", \"inner\": {\"kind\": \"extend\", \"inner\": {\"kind\": \"bgp\", \"triples\": []}, \"variable\": \"s\", \"expression\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"uri\", \"value\": \"urn:a\"}}}}, \"expression\": {\"kind\": \"exists\", \"pattern\": {\"kind\": \"join\", \"left\": {\"kind\": \"bgp\", \"triples\": []}, \"right\": {\"kind\": \"filter\", \"inner\": {\"kind\": \"bgp\", \"triples\": []}, \"expression\": {\"kind\": \"binary\", \"operator\": \"=\", \"left\": {\"kind\": \"atom\", \"value\": {\"variable\": \"s\"}}, \"right\": {\"kind\": \"atom\", \"value\": {\"term\": {\"type\": \"uri\", \"value\": \"urn:a\"}}}}, \"variables\": {\"state\": \"present\", \"keys\": [{\"kind\": \"string\", \"value\": \"s\"}]}, \"no_isolated_scope\": false}, \"lazy\": false}}, \"variables\": {\"state\": \"present\", \"keys\": [{\"kind\": \"variable\", \"name\": \"s\"}]}, \"no_isolated_scope\": false}, \"variables\": [\"s\"]}, \"template\": [], \"describe\": [], \"dataset\": []}",
-    "count": 0,
+    "count": 1,
     "source": null,
     "bindings": null,
     "data": [

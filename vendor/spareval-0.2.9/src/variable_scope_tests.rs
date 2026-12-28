@@ -307,6 +307,51 @@ fn a_join_keeps_duplicates() {
     );
 }
 
+/// As in RDFLib: triple patterns in the subquery see the outer row. Its conditions don't see
+/// an outer variable that it does not return, but they do see a given one.
+#[test]
+fn a_subquery_inside_exists_hides_the_outer_row_from_its_conditions() {
+    // `?v` is 1, 2 or 3 in the outer row; the given value is 3.
+    for (group, expected, given_expected) in [
+        (
+            "SELECT ?z { <urn:x> <urn:p> ?z . ?s <urn:q> ?v }",
+            "123",
+            "3",
+        ),
+        ("SELECT ?z { ?z <urn:p>|<urn:none> ?v }", "123", "3"),
+        ("SELECT ?z { <urn:x> <urn:none> ?v }", "", ""),
+        ("SELECT ?z { FILTER(?v > 1) }", "", "3"),
+        ("SELECT ?z { <urn:x> <urn:p> ?z FILTER(?z = ?v) }", "", "3"),
+        (
+            "SELECT ?z { <urn:x> <urn:p> ?z FILTER(?z = 4) }",
+            "123",
+            "3",
+        ),
+        (
+            "SELECT (COUNT(*) AS ?n) { ?s <urn:p> ?v } HAVING(COUNT(*) = 1)",
+            "123",
+            "3",
+        ),
+        ("SELECT ?v { FILTER(?v > 1) }", "23", "3"),
+        ("SELECT ?z { { SELECT ?z { FILTER(?v > 1) } } }", "", "3"),
+    ] {
+        let query = |not| {
+            format!("SELECT ?v {{ <urn:x> <urn:q> ?v FILTER {not} EXISTS {{ {{ {group} }} }} }}")
+        };
+        let found = |evaluator: &QueryEvaluator, not| {
+            rows(evaluator, &query(not)).concat().replace("v=", "")
+        };
+        for evaluator in [QueryEvaluator::new(), nothing_given(), given("other", 1)] {
+            let others = "123".replace(|value| expected.contains(value), "");
+            assert_eq!(found(&evaluator, ""), expected, "{group}");
+            assert_eq!(found(&evaluator, "NOT"), others, "{group}");
+        }
+        let others = if given_expected.is_empty() { "3" } else { "" };
+        assert_eq!(found(&given("v", 3), ""), given_expected, "{group}");
+        assert_eq!(found(&given("v", 3), "NOT"), others, "{group}");
+    }
+}
+
 #[test]
 fn groups_inside_exists_see_the_outer_row() {
     check(

@@ -1,36 +1,21 @@
-//! The row for which an EXISTS is evaluated, as far as its paths need it.
+//! The row for which an EXISTS is evaluated, as far as its patterns need it.
 //!
 //! EXISTS puts the values of that row into its pattern (SPARQL 1.1, 18.6). A path of length
 //! zero finds such a value like a term that the query names, also when no graph has it. It
-//! must not find a value like that which only a join inside the EXISTS gives.
+//! must not find a value like that which only a join inside the EXISTS gives. A subquery
+//! hides the row from its conditions, but not from its triple patterns and paths.
 
 use oxrdf::Variable;
 use std::cell::{Ref, RefCell};
 use std::rc::Rc;
 
 pub(crate) struct OuterRow<T> {
-    /// The variables at the ends of paths, in the order of `values`.
+    /// The variables that patterns ask for, in the order of `values`.
     variables: Rc<RefCell<Vec<Variable>>>,
     values: Rc<RefCell<Vec<Option<T>>>>,
-    /// The variables that the subqueries around this pattern return.
-    visible: Option<Rc<[Variable]>>,
 }
 
 impl<T: Clone> OuterRow<T> {
-    /// The same row as a subquery sees it that returns these variables.
-    pub(crate) fn within(&self, returned: &[Variable]) -> Self {
-        Self {
-            visible: Some(
-                returned
-                    .iter()
-                    .filter(|variable| self.sees(variable))
-                    .cloned()
-                    .collect(),
-            ),
-            ..self.clone()
-        }
-    }
-
     /// Access to the values of these variables in every row to come.
     pub(crate) fn values_of<'a>(
         &self,
@@ -39,7 +24,6 @@ impl<T: Clone> OuterRow<T> {
         let mut known = self.variables.borrow_mut();
         OuterValues {
             positions: variables
-                .filter(|variable| self.sees(variable))
                 .map(|variable| {
                     known
                         .iter()
@@ -64,12 +48,6 @@ impl<T: Clone> OuterRow<T> {
         values.clear();
         values.extend(row);
     }
-
-    fn sees(&self, variable: &Variable) -> bool {
-        self.visible
-            .as_ref()
-            .is_none_or(|visible| visible.contains(variable))
-    }
 }
 
 impl<T> Clone for OuterRow<T> {
@@ -77,7 +55,6 @@ impl<T> Clone for OuterRow<T> {
         Self {
             variables: Rc::clone(&self.variables),
             values: Rc::clone(&self.values),
-            visible: self.visible.clone(),
         }
     }
 }
@@ -87,15 +64,43 @@ impl<T> Default for OuterRow<T> {
         Self {
             variables: Rc::default(),
             values: Rc::default(),
-            visible: None,
         }
     }
 }
 
-/// The values that an outer row gives to the ends of one path.
+/// The values that an outer row gives to some variables.
 pub(crate) struct OuterValues<T> {
-    positions: Vec<usize>,
+    positions: Rc<[usize]>,
     values: Rc<RefCell<Vec<Option<T>>>>,
+}
+
+impl<T> Clone for OuterValues<T> {
+    fn clone(&self) -> Self {
+        Self {
+            positions: Rc::clone(&self.positions),
+            values: Rc::clone(&self.values),
+        }
+    }
+}
+
+impl<T> OuterValues<T> {
+    /// Does the current row have a value for the variable at this place in the list?
+    pub(crate) fn has(&self, place: usize) -> bool {
+        self.positions
+            .get(place)
+            .and_then(|position| self.values.borrow().get(*position).map(Option::is_some))
+            .unwrap_or(false)
+    }
+}
+
+impl<T: Clone> OuterValues<T> {
+    /// The value of the current row for the variable at this place in the list.
+    pub(crate) fn value(&self, place: usize) -> Option<T> {
+        self.values
+            .borrow()
+            .get(*self.positions.get(place)?)?
+            .clone()
+    }
 }
 
 impl<T: Clone> OuterValues<T> {

@@ -336,7 +336,8 @@ impl Operation {
                 pattern::output(rows.into_iter()).map(Reply::Text)
             }
             Self::QueryPrepared(source, graph, union, bindings) => {
-                let bindings = super::bindings::InitialBindings::parse(bindings.as_deref())?;
+                let bindings =
+                    super::bindings::InitialBindings::parse(bindings.as_deref(), &source)?;
                 let (mut query, kind) = super::prepared::prepare(&source, union, bindings.names())?;
                 if let Some(graph) = graph
                     && query.dataset().is_default_dataset()
@@ -351,7 +352,8 @@ impl Operation {
                 Ok(Reply::Query(kind, output))
             }
             Self::QueryGraph(source, graph, bindings) => {
-                let bindings = super::bindings::InitialBindings::parse(bindings.as_deref())?;
+                let bindings =
+                    super::bindings::InitialBindings::parse(bindings.as_deref(), &source)?;
                 let (mut query, kind) = prepare_query(&source, false, bindings)?;
                 if query.dataset().is_default_dataset() {
                     query
@@ -418,7 +420,8 @@ impl Operation {
                 Ok(Reply::Done)
             }
             Self::Query(source, union, bindings) => {
-                let bindings = super::bindings::InitialBindings::parse(bindings.as_deref())?;
+                let bindings =
+                    super::bindings::InitialBindings::parse(bindings.as_deref(), &source)?;
                 let (query, kind) = prepare_query(&source, union, bindings)?;
                 let results = query.on_transaction(transaction).execute()?;
                 let (kind, output) = query_output(results, kind)?;
@@ -498,14 +501,14 @@ fn execute_update(
     bindings: Option<String>,
     scope: UpdateScope,
 ) -> Result<()> {
-    let bindings = super::bindings::InitialBindings::parse(bindings.as_deref())?;
-    let evaluator = if bindings.are_given() {
+    let bindings = super::bindings::InitialBindings::parse(bindings.as_deref(), &source)?;
+    let evaluator = if bindings.use_rdflib_order() {
         SparqlEvaluator::new().with_rdflib_query_context()
     } else {
         SparqlEvaluator::new()
     };
     let mut update = evaluator.parse_update(&source).map_err(invalid)?;
-    if bindings.are_given() {
+    if bindings.use_rdflib_order() {
         update = update.with_initial_bindings(bindings.decode()?);
     }
     update = match scope {

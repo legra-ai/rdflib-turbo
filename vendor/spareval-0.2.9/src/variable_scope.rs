@@ -4,6 +4,7 @@
 //! in the right side must still not see a variable that only the left side has.
 
 use crate::eval::InternalTuple;
+use crate::outer_row::OuterValues;
 use oxrdf::Variable;
 use sparopt::algebra::{GraphPattern, GroundTermPattern, NamedNodePattern};
 use std::rc::Rc;
@@ -220,6 +221,8 @@ pub(crate) struct GroupScope<T> {
     /// The sorted positions of the variables that the group can give a value.
     own: Rc<[usize]>,
     given: InternalTuple<T>,
+    /// The variables without a view on the outer row of EXISTS, and that row.
+    hidden: Option<(Rc<[usize]>, OuterValues<T>)>,
 }
 
 impl<T: Clone> GroupScope<T> {
@@ -228,7 +231,25 @@ impl<T: Clone> GroupScope<T> {
         Self {
             own: own.into(),
             given,
+            hidden: None,
         }
+    }
+
+    /// Hides these variables while the outer row of EXISTS has a value for them.
+    pub(crate) fn hiding(self, positions: Rc<[usize]>, outer: OuterValues<T>) -> Self {
+        Self {
+            hidden: Some((positions, outer)),
+            ..self
+        }
+    }
+
+    fn hides(&self, index: usize) -> bool {
+        self.hidden.as_ref().is_some_and(|(positions, outer)| {
+            positions
+                .iter()
+                .position(|position| *position == index)
+                .is_some_and(|place| outer.has(place))
+        })
     }
 
     /// The row with which a group starts that has nothing from the outer one.
@@ -250,6 +271,7 @@ impl<T: Clone> GroupScope<T> {
         for (index, value) in row.iter().enumerate() {
             if let Some(value) = value
                 && (self.sees(index) || !entry.contains(index))
+                && !self.hides(index)
             {
                 visible.set(index, value);
             }
@@ -284,6 +306,7 @@ where
         Self {
             own: Rc::clone(&self.own),
             given: self.given.clone(),
+            hidden: self.hidden.clone(),
         }
     }
 }
