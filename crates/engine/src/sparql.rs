@@ -85,18 +85,16 @@ pub(crate) fn lower_validator(
     for variable in &prebound {
         parser = parser.with_external_variable(variable.clone());
     }
-    let mut parsed = parser
-        .parse_query(&format!(
-            "{}\n{}",
-            prefixes(graph, query.prefixes, namespaces)?,
-            text.value()
-        ))
-        .map_err(|e| Error::ValidationFailure(format!("SPARQL parse error: {e}")))?;
-    let mut visitor = ConstraintQuery {
-        path,
-        shapes_graph: false,
-        prebound: &prebound,
-    };
+    let source = format!(
+        "{}\n{}",
+        prefixes(graph, query.prefixes, namespaces)?,
+        text.value()
+    );
+    let mut parsed = parser.parse_query(&source).map_err(|e| {
+        reassignment(&source, path, &prebound)
+            .unwrap_or_else(|| Error::ValidationFailure(format!("SPARQL parse error: {e}")))
+    })?;
+    let mut visitor = ConstraintQuery::new(path, &prebound);
     if ask {
         let Query::Ask {
             mut pattern,
@@ -175,6 +173,19 @@ pub(crate) fn lower_validator(
         per_value: ask,
         bindings: bindings.to_vec(),
     })
+}
+
+/// The failure of a query that the parser refuses because it assigns a
+/// pre-bound variable, such as `SELECT (?x AS ?this)`. The parser reports the
+/// position only, so read the query again without the pre-bound variables.
+fn reassignment(source: &str, path: Option<&Path>, prebound: &[Variable]) -> Option<Error> {
+    let (Query::Select { mut pattern, .. } | Query::Ask { mut pattern, .. }) =
+        SparqlParser::new().parse_query(source).ok()?
+    else {
+        return None;
+    };
+    let mut visitor = ConstraintQuery::new(path, prebound);
+    visitor.pattern(&mut pattern).err()
 }
 
 pub(crate) fn prefixes(
@@ -258,9 +269,19 @@ struct ConstraintQuery<'a> {
     path: Option<&'a Path>,
     shapes_graph: bool,
     prebound: &'a [Variable],
+    /// Whether the next projection is the one of the query itself.
+    outermost: bool,
 }
 
-impl ConstraintQuery<'_> {
+impl<'a> ConstraintQuery<'a> {
+    fn new(path: Option<&'a Path>, prebound: &'a [Variable]) -> Self {
+        Self {
+            path,
+            shapes_graph: false,
+            prebound,
+            outermost: true,
+        }
+    }
     fn variable(&mut self, v: &Variable) -> Result<()> {
         match v.as_str() {
             "shapesGraph" => self.shapes_graph = true,
@@ -320,10 +341,40 @@ impl ConstraintQuery<'_> {
         }
         Ok(())
     }
+    /// Check that a query returns the focus node, and that a subquery returns
+    /// every pre-bound variable (SHACL 1.0, appendix A).
+    fn projection(&mut self, variables: &[Variable]) -> Result<()> {
+        let outermost = std::mem::replace(&mut self.outermost, false);
+        let missing: Vec<_> = self
+            .prebound
+            .iter()
+            .filter(|v| match v.as_str() {
+                "this" => true,
+                "currentShape" | "shapesGraph" => false,
+                _ => !outermost,
+            })
+            .filter(|v| !variables.contains(v))
+            .map(|v| format!("${}", v.as_str()))
+            .collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        Err(Error::ValidationFailure(if outermost {
+            "Every SELECT in a SPARQL constraint must project ?this".into()
+        } else {
+            format!(
+                "A nested SELECT in a SPARQL constraint must project every pre-bound variable, \
+                 and this one lacks {}. Without it, the variable inside the nested SELECT is not \
+                 the one that SHACL gives a value (SHACL 1.0, appendix A)",
+                missing.join(", ")
+            )
+        }))
+    }
     fn assignment(&mut self, v: &Variable) -> Result<()> {
         if self.prebound.contains(v) {
             return Err(Error::ValidationFailure(format!(
-                "SPARQL cannot rebind prebound variable {v}"
+                "SPARQL cannot rebind prebound variable {v}: SHACL gives it its value, so the \
+                 query cannot use AS to assign it (SHACL 1.0, appendix A)"
             )));
         }
         self.variable(v)
@@ -428,11 +479,7 @@ impl ConstraintQuery<'_> {
             | G::ProjectWithSourceScope {
                 inner, variables, ..
             } => {
-                if !variables.iter().any(|v| v.as_str() == "this") {
-                    return Err(Error::ValidationFailure(
-                        "Every SELECT in a SPARQL constraint must project ?this".into(),
-                    ));
-                }
+                self.projection(variables)?;
                 for v in variables.iter() {
                     self.variable(v)?;
                 }

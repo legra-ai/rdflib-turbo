@@ -1,0 +1,298 @@
+[
+  {
+    "name": "allowed",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?v WHERE { $this :p ?v . FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "allowed, subquery returns $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?c WHERE { { SELECT $this (COUNT(?v) AS ?c) WHERE { $this :p ?v } GROUP BY $this } FILTER(?c > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "MINUS",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T MINUS { $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "MINUS on a new line",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE {\n $this a :T\n MINUS { $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "MINUS, brace directly",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . MINUS{ $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "MINUS after }",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { {$this a :T}MINUS { $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "MINUS, # in an IRI on the line",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> :T . MINUS { $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "MINUS, brace after comment",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . MINUS# c\n { $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "minus in lower case",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . minus { $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "VALUES",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?v WHERE { $this :p ?v VALUES ?v { 2 } }",
+    "allowed": false,
+    "rule": "no VALUES"
+  },
+  {
+    "name": "VALUES, # in an IRI on the line",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?v WHERE { $this <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> :T . $this :p ?v VALUES ?v { 2 } }",
+    "allowed": false,
+    "rule": "no VALUES"
+  },
+  {
+    "name": "VALUES at the end",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?v WHERE { $this :p ?v } VALUES ?v { 2 }",
+    "allowed": false,
+    "rule": "no VALUES"
+  },
+  {
+    "name": "SERVICE",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . SERVICE SILENT <http://localhost:9/x> { $this :p ?v } }",
+    "allowed": false,
+    "rule": "no SERVICE"
+  },
+  {
+    "name": "BIND AS $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { ?x :p 2 . BIND(?x AS $this) }",
+    "allowed": false,
+    "rule": "no AS ?var for a potentially pre-bound variable"
+  },
+  {
+    "name": "BIND AS ?this, no space",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { ?x :p 2 . BIND((?x)AS?this) }",
+    "allowed": false,
+    "rule": "no AS ?var for a potentially pre-bound variable"
+  },
+  {
+    "name": "SELECT (.. AS ?this)",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT (?x AS ?this) WHERE { ?x :p 2 }",
+    "allowed": false,
+    "rule": "no AS ?var for a potentially pre-bound variable"
+  },
+  {
+    "name": "subquery without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . { SELECT ?v WHERE { $this :p ?v } } FILTER(?v > 1) }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "subquery without $this, COUNT($this)",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?c WHERE { $this a :T . { SELECT (COUNT($this) AS ?c) WHERE { { SELECT ?v WHERE { $this :p ?v } } } } FILTER(?c > 0) }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "subquery SELECT *",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . { SELECT * WHERE { $this :p ?v } } FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "subquery SELECT DISTINCT ?v",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . { SELECT DISTINCT ?v WHERE { $this :p ?v } } FILTER(?v > 1) }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "subquery, no WHERE",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . { SELECT ?v { $this :p ?v } } FILTER(?v > 1) }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "subquery over two lines",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this\nWHERE { $this a :T . {\nSELECT ?v\nWHERE { $this :p ?v } } FILTER(?v > 1) }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "subquery in FILTER EXISTS",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . FILTER EXISTS { SELECT ?v WHERE { $this :p ?v } } }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "2nd subquery without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this ?w WHERE { $this :p ?w } } { SELECT ?v WHERE { $this :p ?v } } FILTER(?v > 1) }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "component: AS $lim",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { $this a :T . BIND(2 AS $lim) $this :p $lim }",
+    "allowed": false,
+    "rule": "no AS ?var for a potentially pre-bound variable"
+  },
+  {
+    "name": "component: subquery without $lim",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT $this ?v WHERE { $this :p ?v } } FILTER(?v > $lim) }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "ASK: MINUS",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { $value a :T MINUS { $value :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "ASK: VALUES",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { $value a :T . $value :p ?v VALUES ?v { 2 } }",
+    "allowed": false,
+    "rule": "no VALUES"
+  },
+  {
+    "name": "ASK: BIND AS $value",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { ?x :p 2 . BIND(?x AS $value) }",
+    "allowed": false,
+    "rule": "no AS ?var for a potentially pre-bound variable"
+  },
+  {
+    "name": "ASK: subquery without $value",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { $value a :T . { SELECT $this $lim ?v WHERE { $value :p ?v } } FILTER(?v > 1) }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "comp no $lim, $lim used inside",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT $this ?v WHERE { $this :p ?v FILTER(?v > $lim) } } }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "same, with $lim returned",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT $this $lim ?v WHERE { $this :p ?v FILTER(?v > $lim) } } }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "comp COUNT($lim) outside",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT($lim) AS ?n) WHERE { { SELECT $this ?v WHERE { $this :p ?v } } } GROUP BY $this } FILTER(?n > 0) }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "SELECT * without $this inside",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . { SELECT * WHERE { ?x :p ?v } } FILTER(?v > 1) }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "SELECT * + COUNT",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?v) AS ?n) WHERE { { SELECT * WHERE { $this :p ?v } } } GROUP BY $this } FILTER(?n > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "ASK subquery without $value",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { { SELECT $this $lim ?v WHERE { $value :p ?v } } FILTER(?v > 1) }",
+    "allowed": false,
+    "rule": "subqueries must return all potentially pre-bound variables"
+  },
+  {
+    "name": "ASK same, $value returned",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { { SELECT $this $lim $value ?v WHERE { $value :p ?v } } FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "b"
+  }
+]

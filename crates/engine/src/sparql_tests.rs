@@ -65,11 +65,7 @@ fn expression_visitor_finds_hidden_shapes_graph_references_in_every_operator() {
         let Query::Select { pattern, .. } = &mut query else {
             panic!("SELECT expected")
         };
-        let mut visitor = ConstraintQuery {
-            path: None,
-            shapes_graph: false,
-            prebound: &[],
-        };
+        let mut visitor = ConstraintQuery::new(None, &[]);
         visitor.pattern(pattern).unwrap();
         assert!(visitor.shapes_graph, "{expression}");
     }
@@ -78,11 +74,7 @@ fn expression_visitor_finds_hidden_shapes_graph_references_in_every_operator() {
 #[test]
 fn visitor_rejects_path_outside_predicates_and_disallowed_graph_operations() {
     let prebound = [Variable::new_unchecked("this")];
-    let mut visitor = ConstraintQuery {
-        path: None,
-        shapes_graph: false,
-        prebound: &prebound,
-    };
+    let mut visitor = ConstraintQuery::new(None, &prebound);
     assert!(visitor.assignment(&prebound[0]).is_err());
     assert!(visitor.variable(&Variable::new_unchecked("PATH")).is_err());
     let empty = || Box::new(GraphPattern::Bgp { patterns: vec![] });
@@ -126,11 +118,7 @@ fn property_path_algebra_preserves_all_supported_operators() {
         let Query::Select { pattern, .. } = &mut parsed else {
             panic!("SELECT expected")
         };
-        let mut visitor = ConstraintQuery {
-            path: Some(&path),
-            shapes_graph: false,
-            prebound: &[],
-        };
+        let mut visitor = ConstraintQuery::new(Some(&path), &[]);
         visitor.pattern(pattern).unwrap();
         assert!(!parsed.to_string().contains("?PATH"));
     }
@@ -157,11 +145,7 @@ fn visitor_preserves_valid_nested_graph_operators_and_aggregates() {
         let Query::Select { pattern, .. } = &mut query else {
             panic!("SELECT expected")
         };
-        let mut visitor = ConstraintQuery {
-            path: None,
-            shapes_graph: false,
-            prebound: &[],
-        };
+        let mut visitor = ConstraintQuery::new(None, &[]);
         visitor.pattern(pattern).unwrap();
         assert_eq!(visitor.shapes_graph, uses_shapes, "{text}");
         assert!(SparqlParser::new().parse_query(&query.to_string()).is_ok());
@@ -184,11 +168,7 @@ fn source_scope_projection_visits_custom_aggregate_and_preserves_metadata() {
         panic!("SELECT")
     };
     let prebound = [Variable::new_unchecked("currentShape")];
-    let mut visitor = ConstraintQuery {
-        path: None,
-        shapes_graph: false,
-        prebound: &prebound,
-    };
+    let mut visitor = ConstraintQuery::new(None, &prebound);
     visitor.pattern(pattern).unwrap();
     assert!(
         visitor.shapes_graph,
