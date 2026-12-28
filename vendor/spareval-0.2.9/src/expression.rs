@@ -667,12 +667,14 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::Abs => {
                 let e = build_expression_evaluator(&parameters[0], context)?;
                 Rc::new(move |tuple| match e(tuple)? {
-                    ExpressionTerm::IntegerLiteral(value) => {
-                        Some(ExpressionTerm::IntegerLiteral(value.checked_abs()?))
-                    }
-                    ExpressionTerm::DecimalLiteral(value) => {
-                        Some(ExpressionTerm::DecimalLiteral(value.checked_abs()?))
-                    }
+                    ExpressionTerm::IntegerLiteral(value) => value
+                        .checked_abs()
+                        .map(ExpressionTerm::IntegerLiteral)
+                        .or_else(|| absolute(&ExpressionTerm::IntegerLiteral(value))),
+                    ExpressionTerm::DecimalLiteral(value) => value
+                        .checked_abs()
+                        .map(ExpressionTerm::DecimalLiteral)
+                        .or_else(|| absolute(&ExpressionTerm::DecimalLiteral(value))),
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(value.abs()))
                     }
@@ -688,9 +690,15 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     ExpressionTerm::IntegerLiteral(value) => {
                         Some(ExpressionTerm::IntegerLiteral(value))
                     }
-                    ExpressionTerm::DecimalLiteral(value) => {
-                        Some(ExpressionTerm::DecimalLiteral(value.checked_ceil()?))
-                    }
+                    ExpressionTerm::DecimalLiteral(value) => value
+                        .checked_ceil()
+                        .map(ExpressionTerm::DecimalLiteral)
+                        .or_else(|| {
+                            round(
+                                &ExpressionTerm::DecimalLiteral(value),
+                                RoundingMode::Ceiling,
+                            )
+                        }),
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(value.ceil()))
                     }
@@ -706,9 +714,12 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     ExpressionTerm::IntegerLiteral(value) => {
                         Some(ExpressionTerm::IntegerLiteral(value))
                     }
-                    ExpressionTerm::DecimalLiteral(value) => {
-                        Some(ExpressionTerm::DecimalLiteral(value.checked_floor()?))
-                    }
+                    ExpressionTerm::DecimalLiteral(value) => value
+                        .checked_floor()
+                        .map(ExpressionTerm::DecimalLiteral)
+                        .or_else(|| {
+                            round(&ExpressionTerm::DecimalLiteral(value), RoundingMode::Floor)
+                        }),
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(value.floor()))
                     }
@@ -724,9 +735,12 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     ExpressionTerm::IntegerLiteral(value) => {
                         Some(ExpressionTerm::IntegerLiteral(value))
                     }
-                    ExpressionTerm::DecimalLiteral(value) => {
-                        Some(ExpressionTerm::DecimalLiteral(value.checked_round()?))
-                    }
+                    ExpressionTerm::DecimalLiteral(value) => value
+                        .checked_round()
+                        .map(ExpressionTerm::DecimalLiteral)
+                        .or_else(|| {
+                            round(&ExpressionTerm::DecimalLiteral(value), RoundingMode::HalfUp)
+                        }),
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(value.round()))
                     }
@@ -2067,6 +2081,10 @@ fn equals(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<bool> {
     if let Some(result) = big_number::compare(a, b, Ordering::is_eq) {
         return Some(result);
     }
+    // At most one of the two is a number here, so its value makes no difference.
+    let number = ExpressionTerm::IntegerLiteral(0.into());
+    let a = if is_big_number(a) { &number } else { a };
+    let b = if is_big_number(b) { &number } else { b };
     match a {
         ExpressionTerm::NamedNode(_)
         | ExpressionTerm::BlankNode(_)

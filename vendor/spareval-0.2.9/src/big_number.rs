@@ -97,6 +97,7 @@ fn partial_cmp(a: &BigNumber, b: &BigNumber) -> Option<Ordering> {
 }
 
 /// Is this a valid number that `ExpressionTerm` has no variant for?
+#[inline]
 pub fn is_big_number(term: &ExpressionTerm) -> bool {
     matches!(term, ExpressionTerm::OtherTypedLiteral { value, datatype }
         if parse(value, datatype.as_ref()).is_some())
