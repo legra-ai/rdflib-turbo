@@ -215,7 +215,11 @@ impl Component {
         };
         // Resolve only the active validator role. Unused validator resources
         // may be incomplete metadata and must not activate query parsing.
-        let declaration = crate::structural::validator(graph, validator, ask)?;
+        let mut declaration = crate::structural::validator(graph, validator, ask)?;
+        if declaration.messages.is_empty() {
+            let component = self.node.clone().into();
+            declaration.messages = crate::structural::messages(graph, &component)?;
+        }
         let deactivated = boolean(graph, validator, "deactivated")?;
         combinations
             .iter()

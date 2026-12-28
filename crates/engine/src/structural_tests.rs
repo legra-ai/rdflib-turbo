@@ -422,7 +422,7 @@ fn unused_validator_queries_are_resolved_only_when_their_role_is_active() {
         ex:S sh:targetNode ex:s; <urn:parameter/expected> true."#,
     );
     assert!(
-        matches!(CompiledShapes::compile(source, false), Err(crate::Error::Invalid(message)) if message.contains("SPARQL parse error"))
+        matches!(CompiledShapes::compile(source, false), Err(crate::Error::ValidationFailure(message)) if message.contains("SPARQL parse error"))
     );
 }
 

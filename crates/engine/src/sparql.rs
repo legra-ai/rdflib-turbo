@@ -91,7 +91,7 @@ pub(crate) fn lower_validator(
             prefixes(graph, query.prefixes, namespaces)?,
             text.value()
         ))
-        .map_err(|e| Error::Invalid(format!("SPARQL parse error: {e}")))?;
+        .map_err(|e| Error::ValidationFailure(format!("SPARQL parse error: {e}")))?;
     let mut visitor = ConstraintQuery {
         path,
         shapes_graph: false,
@@ -551,11 +551,17 @@ impl SparqlConstraint {
                     result_messages.insert(interpolate(message, &bindings, None).into());
                 }
             }
-            for message in &self.messages {
-                // pySHACL keeps a component message's language tag and emits
-                // other interpolated messages as untagged string literals.
-                let language = self.component.is_some().then(|| message_language(message));
-                result_messages.insert(interpolate(message, &bindings, language.flatten()).into());
+            if let Some(message) = self.query_message(solution.get("message")) {
+                let language = message_language(message);
+                result_messages.insert(interpolate(message, &bindings, language).into());
+            } else {
+                for message in &self.messages {
+                    // pySHACL keeps a component message's language tag and emits
+                    // other interpolated messages as untagged string literals.
+                    let language = self.component.is_some().then(|| message_language(message));
+                    result_messages
+                        .insert(interpolate(message, &bindings, language.flatten()).into());
+                }
             }
             rows.push(SparqlRow {
                 focus: solution
@@ -568,6 +574,18 @@ impl SparqlConstraint {
             });
         }
         Ok(rows)
+    }
+
+    /// The message that the query itself gives for a result. It replaces the declared ones
+    /// (SHACL 1.0, section 5.3.2). A parameter named `message` is input, not such a message.
+    fn query_message<'a>(&self, bound: Option<&'a Term>) -> Option<&'a Term> {
+        let is_parameter = || self.bindings.iter().any(|(v, _)| v.as_str() == "message");
+        bound.filter(|term| {
+            matches!(term, Term::Literal(literal)
+                if literal.language().is_some()
+                    || literal.datatype() == iri(XSD, "string").as_ref())
+                && !is_parameter()
+        })
     }
 
     /// pySHACL also fills in `{$path}` on property shapes, and `{$value}` with
