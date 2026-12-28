@@ -64,6 +64,7 @@ pub(super) enum Operation {
     },
     Update(String, Option<String>),
     UpdateGraph(String, String, Option<String>),
+    UpdateUnion(String, Option<String>),
     Infer(String, Option<String>, crate::inference::InferenceRequest),
     InferGraph {
         mode: String,
@@ -127,6 +128,7 @@ impl Operation {
             | Self::Load { .. }
             | Self::Update(..)
             | Self::UpdateGraph(..)
+            | Self::UpdateUnion(..)
             | Self::Infer(..)
             | Self::InferGraph { .. } => true,
             Self::ExpandRules { .. }
@@ -403,11 +405,16 @@ impl Operation {
                     .map(Reply::Inference)
             }
             Self::Update(source, bindings) => {
-                execute_update(transaction, source, bindings, None)?;
+                execute_update(transaction, source, bindings, UpdateScope::Default)?;
+                Ok(Reply::Done)
+            }
+            Self::UpdateUnion(source, bindings) => {
+                execute_update(transaction, source, bindings, UpdateScope::Union)?;
                 Ok(Reply::Done)
             }
             Self::UpdateGraph(source, graph, bindings) => {
-                execute_update(transaction, source, bindings, Some(pattern::graph(&graph)?))?;
+                let graph = UpdateScope::Graph(pattern::graph(&graph)?);
+                execute_update(transaction, source, bindings, graph)?;
                 Ok(Reply::Done)
             }
             Self::Query(source, union, bindings) => {
@@ -477,11 +484,19 @@ pub(super) fn runtime(error: impl std::fmt::Display) -> Error {
     Error::Runtime(error.to_string())
 }
 
+/// Where an update reads and writes without GRAPH, WITH or USING.
+enum UpdateScope {
+    Default,
+    Graph(oxigraph::model::GraphName),
+    /// It writes to the default graph, but a WHERE searches all graphs.
+    Union,
+}
+
 fn execute_update(
     transaction: &mut Transaction<'_>,
     source: String,
     bindings: Option<String>,
-    graph: Option<oxigraph::model::GraphName>,
+    scope: UpdateScope,
 ) -> Result<()> {
     let evaluator = if bindings.is_some() {
         SparqlEvaluator::new().with_rdflib_query_context()
@@ -492,9 +507,11 @@ fn execute_update(
     if let Some(bindings) = bindings {
         update = update.with_initial_bindings(super::bindings::decode(&bindings)?);
     }
-    if let Some(graph) = graph {
-        update = update.with_default_graph(graph);
-    }
+    update = match scope {
+        UpdateScope::Default => update,
+        UpdateScope::Graph(graph) => update.with_default_graph(graph),
+        UpdateScope::Union => update.with_default_graph_as_union(),
+    };
     update
         .on_transaction(transaction)
         .execute()

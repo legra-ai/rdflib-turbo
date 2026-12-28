@@ -115,6 +115,9 @@ pub enum GraphUpdateOperation {
         insert: Vec<QuadPattern>,
         using: Option<QueryDataset>,
         pattern: Box<GraphPattern>,
+        /// Whether this is the copy of an ADD, COPY or MOVE. Its pattern without GRAPH then
+        /// means the default graph itself, whatever a WHERE searches.
+        copies_graph: bool,
     },
     /// [load](https://www.w3.org/TR/sparql11-update/#defn_loadOperation).
     Load {
@@ -159,6 +162,7 @@ impl GraphUpdateOperation {
                 insert,
                 using,
                 pattern,
+                ..
             } => {
                 f.write_str("(modify ")?;
                 if let Some(using) = using {
@@ -250,6 +254,7 @@ impl fmt::Display for GraphUpdateOperation {
                 insert,
                 using,
                 pattern,
+                ..
             } => {
                 if !delete.is_empty() {
                     writeln!(f, "DELETE {{")?;

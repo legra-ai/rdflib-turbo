@@ -47,6 +47,7 @@ pub struct PreparedSparqlUpdate {
     update: spargebra::Update,
     using_datasets: Vec<Option<QueryDatasetSpecification>>,
     default_graph: Option<OxGraphName>,
+    default_graph_as_union: bool,
     #[cfg(feature = "http-client")]
     http_timeout: Option<Duration>,
     #[cfg(feature = "http-client")]
@@ -61,6 +62,16 @@ impl PreparedSparqlUpdate {
     #[must_use]
     pub fn with_default_graph(mut self, graph: OxGraphName) -> Self {
         self.default_graph = Some(graph);
+        self
+    }
+
+    /// Search all graphs where a WHERE has neither GRAPH, WITH nor USING, as an RDFLib
+    /// Dataset does with `default_union=True`.
+    ///
+    /// Deletions and insertions without GRAPH keep to the default graph.
+    #[must_use]
+    pub fn with_default_graph_as_union(mut self) -> Self {
+        self.default_graph_as_union = true;
         self
     }
 
@@ -86,6 +97,7 @@ impl PreparedSparqlUpdate {
             update: update.inner,
             using_datasets: update.using_datasets,
             default_graph: None,
+            default_graph_as_union: false,
             #[cfg(feature = "http-client")]
             http_timeout,
             #[cfg(feature = "http-client")]
@@ -119,7 +131,10 @@ impl PreparedSparqlUpdate {
     /// # Ok::<_, Box<dyn std::error::Error>>(())
     /// ```
     pub fn on_store(self, store: &Store) -> BoundPreparedSparqlUpdate<'_, '_> {
-        let transaction = if self.default_graph.is_some() || update_requires_read(&self.update) {
+        let transaction = if self.default_graph.is_some()
+            || self.default_graph_as_union
+            || update_requires_read(&self.update)
+        {
             store
                 .storage()
                 .start_readable_transaction()
@@ -135,6 +150,7 @@ impl PreparedSparqlUpdate {
             update: self.update,
             using_datasets: self.using_datasets,
             default_graph: self.default_graph,
+            default_graph_as_union: self.default_graph_as_union,
             #[cfg(feature = "http-client")]
             http_timeout: self.http_timeout,
             #[cfg(feature = "http-client")]
@@ -167,6 +183,7 @@ impl PreparedSparqlUpdate {
             update: self.update,
             using_datasets: self.using_datasets,
             default_graph: self.default_graph,
+            default_graph_as_union: self.default_graph_as_union,
             #[cfg(feature = "http-client")]
             http_timeout: self.http_timeout,
             #[cfg(feature = "http-client")]
@@ -199,6 +216,7 @@ pub struct BoundPreparedSparqlUpdate<'a, 'b> {
     update: spargebra::Update,
     using_datasets: Vec<Option<QueryDatasetSpecification>>,
     default_graph: Option<OxGraphName>,
+    default_graph_as_union: bool,
     #[cfg(feature = "http-client")]
     http_timeout: Option<Duration>,
     #[cfg(feature = "http-client")]
@@ -216,6 +234,7 @@ impl BoundPreparedSparqlUpdate<'_, '_> {
                     base_iri: self.update.base_iri.clone(),
                     query_evaluator: self.evaluator,
                     default_graph: self.default_graph,
+                    default_graph_as_union: self.default_graph_as_union,
                     #[cfg(feature = "http-client")]
                     client: Client::new(self.http_timeout, self.http_redirection_limit),
                 }
@@ -228,6 +247,7 @@ impl BoundPreparedSparqlUpdate<'_, '_> {
                 base_iri: self.update.base_iri.clone(),
                 query_evaluator: self.evaluator,
                 default_graph: self.default_graph,
+                default_graph_as_union: self.default_graph_as_union,
                 #[cfg(feature = "http-client")]
                 client: Client::new(self.http_timeout, self.http_redirection_limit),
             }
@@ -260,6 +280,7 @@ struct ReadableUpdateEvaluator<'a, 'b> {
     base_iri: Option<Iri<String>>,
     query_evaluator: QueryEvaluator,
     default_graph: Option<OxGraphName>,
+    default_graph_as_union: bool,
     #[cfg(feature = "http-client")]
     client: Client,
 }
@@ -303,6 +324,7 @@ impl<'a, 'b: 'a> ReadableUpdateEvaluator<'a, 'b> {
                 delete,
                 insert,
                 pattern,
+                copies_graph,
                 ..
             } => self.eval_delete_insert(
                 delete,
@@ -311,6 +333,7 @@ impl<'a, 'b: 'a> ReadableUpdateEvaluator<'a, 'b> {
                     .as_ref()
                     .unwrap_or(&QueryDatasetSpecification::new()),
                 pattern,
+                self.default_graph_as_union && !copies_graph,
             ),
             GraphUpdateOperation::Load {
                 silent,
@@ -350,6 +373,7 @@ impl<'a, 'b: 'a> ReadableUpdateEvaluator<'a, 'b> {
         insert: &[QuadPattern],
         using: &QueryDatasetSpecification,
         algebra: &GraphPattern,
+        default_graph_as_union: bool,
     ) -> Result<(), UpdateEvaluationError> {
         let mut prepared = self.query_evaluator.prepare_delete_insert(
             delete.to_vec(),
@@ -360,7 +384,9 @@ impl<'a, 'b: 'a> ReadableUpdateEvaluator<'a, 'b> {
         );
         *prepared.dataset_mut() = using.clone();
         if using.is_default_dataset() {
-            if let Some(graph) = &self.default_graph {
+            if default_graph_as_union {
+                prepared.dataset_mut().set_default_graph_as_union();
+            } else if let Some(graph) = &self.default_graph {
                 // bounded: the caller selects exactly one implicit graph scope.
                 prepared
                     .dataset_mut()

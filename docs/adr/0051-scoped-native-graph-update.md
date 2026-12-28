@@ -30,3 +30,15 @@ Verify IRI/blank/default graph scopes against RDFLib, exact initial terms,
 statement isolation, pending reads, rollback, caught errors and explicit native
 WITH/USING dataset selection. Original Graph dataset-requiring operations,
 network LOAD and custom processors are not certified by these bounded tests.
+
+## A Dataset with default_union=True
+
+There the WHERE of an update searches all graphs unless GRAPH, WITH or USING selects
+others, as a query does and as RDFLib 7.6.0 does. Deletions and insertions without GRAPH
+still change only the default graph. `ADD`, `COPY` and `MOVE` have no WHERE: with DEFAULT
+as their source they take the default graph itself.
+
+`DELETE WHERE { P }` is short for `DELETE { P } WHERE { P }` in SPARQL, and always gives the
+same here. RDFLib deletes from all graphs with it, and also with `DELETE DATA` and
+`CLEAR DEFAULT`, whatever `default_union` is. That deletes statements that nobody asked it
+to delete, so we do not copy it.

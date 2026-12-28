@@ -101,6 +101,10 @@ operate on the supplied graph. Replacing the builder scope updates reads and
 writes together; original explicit dataset specifications remain immutable. This source patch must be byte-identical in the
 canonical companion engine dependency under ADR0048.
 
+`PreparedSparqlUpdate.with_default_graph_as_union()` lets a WHERE without GRAPH, WITH or
+USING search all graphs, as RDFLib does with `default_union=True`. Deletions and
+insertions without GRAPH keep to the default graph, and so do ADD, COPY and MOVE.
+
 Committed memory pattern selection stops probing later SPOG indexes once a
 supplied component has no index entry. The absent component keeps its zero
 cardinality and therefore remains the selected empty chain. Existing historical
