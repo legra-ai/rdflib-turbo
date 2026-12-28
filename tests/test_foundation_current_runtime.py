@@ -6,7 +6,7 @@ import sys
 from email.message import Message
 from email.parser import Parser
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import pytest
 
@@ -31,7 +31,12 @@ def runtime_pair(tmp_path, *, case=CASE, ranges=RANGES):
         for name, specifier in ranges[arm].items():
             fields["Requires-Dist"] = f"{name}{specifier} ; extra == 'test'"
         with ZipFile(wheel, "w") as bundle:
-            bundle.writestr(f"rdflib_turbo-{version}.dist-info/METADATA", str(fields))
+            # Two arms of one version write the same file twice, so its bytes, and
+            # with them the checksum, may not depend on the time.
+            member = ZipInfo(
+                f"rdflib_turbo-{version}.dist-info/METADATA", date_time=(1980, 1, 1, 0, 0, 0)
+            )
+            bundle.writestr(member, str(fields))
         digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
         receipts[arm] = {"sdk": str(wheel), "sdk_sha256": digest}
         locks[arm] = {
@@ -59,6 +64,14 @@ def runtime_pair(tmp_path, *, case=CASE, ranges=RANGES):
             ]
         }
     return locks, receipts
+
+
+def test_equal_versions_give_equal_wheels_whenever_they_are_written(tmp_path, monkeypatch):
+    receipts = []
+    for moment in (1_700_000_000, 1_700_000_010):
+        monkeypatch.setattr("time.time", lambda moment=moment: moment)
+        receipts.append(runtime_pair(tmp_path)[1])
+    assert receipts[0] == receipts[1]
 
 
 def test_current_original_test_ranges_accept_only_the_same_compatible_peer_runtime(tmp_path):
