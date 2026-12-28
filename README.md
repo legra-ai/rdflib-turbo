@@ -308,6 +308,8 @@ Store accepts text, bytes or a local path; bytes and files are UTF-8, or for
 RDF/XML in the encoding that they are in; its source URL and file-object
 inputs are not implemented. Graph and Dataset use RDFLib input-source handling.
 Dataset queries use the default graph unless `default_union=True` is selected.
+With it, the `WHERE` of an update searches all graphs too, as in RDFLib. What an update inserts or
+deletes without `GRAPH` is still only in the default graph.
 Low-level Store serializers reject graph-only formats with named-graph data;
 Graph and Dataset retain their RDFLib format semantics.
 
@@ -521,9 +523,7 @@ its store. `graph.store`, identifiers, namespaces and statements stay. From then
 - SPARQL updates change what they change in every other graph, and not what RDFLib changes.
   RDFLib loses statements when an update inserts what it also deletes, for example to swap
   two values. In a `Dataset` it also empties named graphs for `CLEAR DEFAULT`, ignores
-  `WITH`, and accepts literals as subjects. One difference remains: with
-  `default_union=True` the `WHERE` of an update finds the statements of all graphs, as in
-  RDFLib; in other `Dataset`s it finds those of the default graph.
+  `WITH`, and accepts literals as subjects.
 - **SPARQL `LOAD` works, as in RDFLib. So an update can reach other servers and local files:
   do not run updates from people you do not trust.** `SERVICE` raises `RuntimeError`, also
   with `SILENT`.
@@ -601,6 +601,8 @@ Intentional differences from RDFLib:
 | JSON-LD with a context: text that is no number or boolean, such as `"x"^^xsd:double` | A plain string | Text with its datatype |
 | RDF/XML predicates and types that XML does not allow as a name, such as `e:µm` or `e:a%20b` | Written, and refused by every XML parser | Split later, as in `p1:m`, or `ValueError` with nothing written if that is impossible |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
+| `DELETE WHERE { ... }`, `DELETE DATA { ... }` and `CLEAR DEFAULT` on a `Dataset`, without `GRAPH` | Also delete from the named graphs, with and without `default_union` | Delete only from the default graph, as SPARQL says. To delete a statement everywhere, run `DELETE { GRAPH ?g { ... } } WHERE { GRAPH ?g { ... } } ; DELETE WHERE { ... }`, and `CLEAR ALL` to empty all graphs |
+| `ADD`, `COPY` and `MOVE DEFAULT TO <graph>` on a `Dataset` | Raise `ValueError`; `COPY` and `MOVE` empty the target first | Copy or move the statements of the default graph itself, also with `default_union` |
 | `LOAD <address>` in an update | Reads Turtle, RDF/XML, N3 or N-Triples from a web address or a file | Not supported: raises `RuntimeError`, and `LOAD SILENT` loads nothing. Use `parse` |
 | `SERVICE <endpoint> { ... }` in a query | Asks the endpoint, once for each row found before it. With `SILENT`, a prefixed name or a variable as the endpoint, it asks nothing and gives no rows | Not supported: raises `RuntimeError`. **`SERVICE SILENT` gives no error:** the endpoint is never asked, and the rows come without its data, as if it had failed |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |

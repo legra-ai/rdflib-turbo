@@ -53,8 +53,7 @@ graphs and did not change.
    service. An unknown graph in `FROM` or `USING` is empty, as on a native graph.
    And updates change what they change on a native graph. RDFLib empties all
    graphs for `CLEAR DEFAULT`, and deletes and inserts for each solution in
-   turn, so that swapping two values loses a statement. Only the `WHERE` of an
-   update with `default_union=True` stays RDFLib's: it finds the union.
+   turn, so that swapping two values loses a statement.
 7. **What RDFLib does not have raises `FormulaGraphError`**, a
    `NotImplementedError`: explicit transactions, inference, SHACL rules,
    canonicalization, and the methods of a `Store` that has moved. The native

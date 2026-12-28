@@ -310,7 +310,7 @@ class RDFLibStore(ReferenceStore):
             if isinstance(self.backend, Transaction):
                 self.backend._native.rollback()
             raise
-        self.backend._native.update(source, bindings, graph)
+        self.backend._native.update(source, bindings, graph, queryGraph == "__UNION__")
 
     def commit(self):
         raise RuntimeError("Use Graph.transaction() or StoreDataset.transaction() scoped context")
@@ -923,7 +923,7 @@ class StoreDataset(
                 update_object,
                 dict(self.namespaces()) if initNs is None else initNs,
                 {} if initBindings is None else initBindings,
-                DATASET_DEFAULT_GRAPH_ID,
+                "__UNION__" if self.default_union else DATASET_DEFAULT_GRAPH_ID,
                 _dataset_context=True,
                 **kwargs,
             )

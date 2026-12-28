@@ -31,6 +31,8 @@ For SHACL validation of a `Dataset` with formulas you need the next version of p
 
 **`Graph().parse("https://…")` now reads what a web server sends as `text/turtle`, `application/n-triples`, `application/n-quads`, `application/trig` or `text/n3`.** Every earlier version raised `NotImplementedError` for these, and also for `format="text/turtle"` and the other media types, although RDFLib reads them all. If the server sends another type, such as `text/plain`, the extension of the address decides, as in RDFLib.
 
+**On a `Dataset(default_union=True)`, the `WHERE` of an update now searches all graphs, as in RDFLib and as queries already did.** Until now it searched only the default graph, so that an update could change nothing without an error. What it inserts or deletes without `GRAPH` is still only in the default graph. Without `default_union` nothing changes.
+
 RDF in TriX, HexTuples and RDF Patch can now be read too, with RDFLib's own parsers, and so can formats for which you register a parser yourself. An unknown format raises RDFLib's `PluginException` instead of `NotImplementedError`, and `publicID` no longer decides the format.
 
 ## Corrections in writing graphs

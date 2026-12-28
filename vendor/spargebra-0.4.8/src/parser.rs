@@ -904,6 +904,7 @@ fn copy_graph(from: impl Into<GraphName>, to: impl Into<GraphNamePattern>) -> Gr
             },
             GraphName::DefaultGraph => bgp,
         }),
+        copies_graph: true,
     }
 }
 
@@ -1377,7 +1378,8 @@ parser! {
                 delete,
                 insert: Vec::new(),
                 using: None,
-                pattern: Box::new(pattern)
+                pattern: Box::new(pattern),
+                copies_graph: false
             }])
         }
 
@@ -1435,7 +1437,8 @@ parser! {
                 delete,
                 insert,
                 using,
-                pattern: Box::new(pattern)
+                pattern: Box::new(pattern),
+                copies_graph: false
             }]
         }
         rule Modify_with() -> NamedNode = i("WITH") _ i:iri() _ { i }

@@ -27,3 +27,9 @@ raw EXISTS `_addVars` treats explicit and wildcard projection differently even
 when the resulting execution projections are identical. The default parser
 continues to emit ordinary Project. Scoped pretty-printing retains wildcard
 syntax; lowering consumes the annotation into an ordinary execution projection.
+
+## The copies of ADD, COPY and MOVE
+
+The parser rewrites these three to a DELETE/INSERT whose pattern without GRAPH means the
+default graph itself. `copies_graph` tells such a pattern from the WHERE of a user, which
+may search all graphs (`with_default_graph_as_union` in oxigraph).

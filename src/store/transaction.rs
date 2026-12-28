@@ -313,18 +313,20 @@ impl NativeTransaction {
         publisher.complete(py, result)
     }
 
-    #[pyo3(signature = (source, bindings=None, graph=None))]
+    #[pyo3(signature = (source, bindings=None, graph=None, union=false))]
     fn update(
         &self,
         py: Python<'_>,
         source: String,
         bindings: Option<String>,
         graph: Option<String>,
+        union: bool,
     ) -> PyResult<()> {
         py.detach(|| {
             self.session
                 .execute(match graph {
                     Some(graph) => Operation::UpdateGraph(source, graph, bindings),
+                    None if union => Operation::UpdateUnion(source, bindings),
                     None => Operation::Update(source, bindings),
                 })
                 .map(|_| ())
