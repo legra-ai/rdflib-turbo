@@ -69,6 +69,23 @@ CONSTRUCT { $this ex:count ?n }
 WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $this ex:p ?x } } }
 ```
 
+## More SPARQL constraints are accepted
+
+SHACL constraints and constraint components in SPARQL now follow the draft of SHACL 1.2 in two points. Until now such queries gave an error:
+
+| In the query | Now |
+| --- | --- |
+| A subquery that does not return `$this` | Accepted. `$this`, `$value` and the parameters have their values in it. Only the outermost `SELECT` must return `$this`. |
+| `VALUES` | Accepted, except for a variable that SHACL gives a value, such as `$this`. |
+
+So this limit works as it is written:
+
+```sparql
+SELECT $this WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $this ex:p ?x } } FILTER (?n > 2) }
+```
+
+SHACL 1.0 forbids both, and pySHACL 0.40.2 refuses such queries. Keep to the old form if your shapes must also work there. A query that gives a new value to one of these variables is still an error, and the text now names the variable.
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.

@@ -1,0 +1,530 @@
+[
+  {
+    "name": "allowed",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?v WHERE { $this :p ?v . FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "allowed, subquery returns $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?c WHERE { { SELECT $this (COUNT(?v) AS ?c) WHERE { $this :p ?v } GROUP BY $this } FILTER(?c > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "MINUS",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T MINUS { $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "MINUS on a new line",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE {\n $this a :T\n MINUS { $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "MINUS, brace directly",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . MINUS{ $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "MINUS after }",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { {$this a :T}MINUS { $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "MINUS, # in an IRI on the line",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> :T . MINUS { $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "MINUS, brace after comment",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . MINUS# c\n { $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "minus in lower case",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . minus { $this :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "VALUES",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?v WHERE { $this :p ?v VALUES ?v { 2 } }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "VALUES, # in an IRI on the line",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?v WHERE { $this <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> :T . $this :p ?v VALUES ?v { 2 } }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "VALUES at the end",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?v WHERE { $this :p ?v } VALUES ?v { 2 }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "SERVICE",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . SERVICE SILENT <http://localhost:9/x> { $this :p ?v } }",
+    "allowed": false,
+    "rule": "no SERVICE"
+  },
+  {
+    "name": "BIND AS $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { ?x :p 2 . BIND(?x AS $this) }",
+    "allowed": false,
+    "rule": "no AS for a variable that SHACL gives a value"
+  },
+  {
+    "name": "BIND AS ?this, no space",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { ?x :p 2 . BIND((?x)AS?this) }",
+    "allowed": false,
+    "rule": "no AS for a variable that SHACL gives a value"
+  },
+  {
+    "name": "SELECT (.. AS ?this)",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT (?x AS ?this) WHERE { ?x :p 2 }",
+    "allowed": false,
+    "rule": "no AS for a variable that SHACL gives a value"
+  },
+  {
+    "name": "subquery without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . { SELECT ?v WHERE { $this :p ?v } } FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "subquery without $this, COUNT($this)",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?c WHERE { $this a :T . { SELECT (COUNT($this) AS ?c) WHERE { { SELECT ?v WHERE { $this :p ?v } } } } FILTER(?c > 0) }",
+    "allowed": true,
+    "violations": "a,b"
+  },
+  {
+    "name": "subquery SELECT *",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . { SELECT * WHERE { $this :p ?v } } FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "subquery SELECT DISTINCT ?v",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . { SELECT DISTINCT ?v WHERE { $this :p ?v } } FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "subquery, no WHERE",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . { SELECT ?v { $this :p ?v } } FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "subquery over two lines",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this\nWHERE { $this a :T . {\nSELECT ?v\nWHERE { $this :p ?v } } FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "subquery in FILTER EXISTS",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . FILTER EXISTS { SELECT ?v WHERE { $this :p ?v } } }",
+    "allowed": true,
+    "violations": "a,b"
+  },
+  {
+    "name": "2nd subquery without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this ?w WHERE { $this :p ?w } } { SELECT ?v WHERE { $this :p ?v } } FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "component: AS $lim",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { $this a :T . BIND(2 AS $lim) $this :p $lim }",
+    "allowed": false,
+    "rule": "no AS for a variable that SHACL gives a value"
+  },
+  {
+    "name": "component: subquery without $lim, which it does not use",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT $this ?v WHERE { $this :p ?v } } FILTER(?v > $lim) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "ASK: MINUS",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { $value a :T MINUS { $value :p 2 } }",
+    "allowed": false,
+    "rule": "no MINUS"
+  },
+  {
+    "name": "ASK: VALUES",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { $value a :T . $value :p ?v VALUES ?v { 2 } }",
+    "allowed": true,
+    "violations": "b"
+  },
+  {
+    "name": "ASK: BIND AS $value",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { ?x :p 2 . BIND(?x AS $value) }",
+    "allowed": false,
+    "rule": "no AS for a variable that SHACL gives a value"
+  },
+  {
+    "name": "ASK: subquery without $value",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { $value a :T . { SELECT $this $lim ?v WHERE { $value :p ?v } } FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "b"
+  },
+  {
+    "name": "comp no $lim, $lim used inside",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT $this ?v WHERE { $this :p ?v FILTER(?v > $lim) } } }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "same, with $lim returned",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT $this $lim ?v WHERE { $this :p ?v FILTER(?v > $lim) } } }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "comp COUNT($lim) outside",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT($lim) AS ?n) WHERE { { SELECT $this ?v WHERE { $this :p ?v } } } GROUP BY $this } FILTER(?n > 0) }",
+    "allowed": true,
+    "violations": "a,b"
+  },
+  {
+    "name": "SELECT * without $this inside",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { $this a :T . { SELECT * WHERE { ?x :p ?v } } FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "a,b"
+  },
+  {
+    "name": "SELECT * + COUNT",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?v) AS ?n) WHERE { { SELECT * WHERE { $this :p ?v } } } GROUP BY $this } FILTER(?n > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "ASK subquery without $value",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { { SELECT $this $lim ?v WHERE { $value :p ?v } } FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "b"
+  },
+  {
+    "name": "ASK same, $value returned",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { { SELECT $this $lim $value ?v WHERE { $value :p ?v } } FILTER(?v > 1) }",
+    "allowed": true,
+    "violations": "b"
+  },
+  {
+    "name": "list without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT ?n WHERE { $this :p ?n } } FILTER(?n > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "count without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $this :p ?x } } FILTER(?n > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "$this and count",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x } GROUP BY $this } FILTER(?n > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "DISTINCT without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT DISTINCT ?n WHERE { $this :p ?n } } FILTER(?n > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "component: $this and count, $lim outside",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x } GROUP BY $this } FILTER(?n > $lim) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "component: count first, $lim outside",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT (COUNT(?x) AS ?n) $this WHERE { $this :p ?x } GROUP BY $this } FILTER(?n > $lim) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "component: $lim inside, not returned",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x FILTER(?x >= $lim) } GROUP BY $this } FILTER(?n >= 2) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "component: count only, $lim inside",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $this :p ?x FILTER(?x >= $lim) } } FILTER(?n >= 2) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "component: DISTINCT, $lim outside",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT DISTINCT $this ?n WHERE { $this :p ?n } } FILTER(?n > $lim) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "ASK: count, $lim outside",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { { SELECT $this $value (COUNT(?x) AS ?n) WHERE { $value :p ?x . $this a :T } GROUP BY $this $value } FILTER(?n <= $lim) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "ASK: count, $value and $lim outside",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x } GROUP BY $this } FILTER(?n <= $lim && isIRI($value)) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "count, $currentShape outside",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x } GROUP BY $this } FILTER(?n > 1 && $currentShape = :S) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "count, $currentShape inside",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x FILTER($currentShape = :S) } GROUP BY $this } FILTER(?n > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "count, $currentShape inside and outside",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x FILTER($currentShape = :S) } GROUP BY $this } FILTER(?n > 1 && $currentShape = :S) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "count, $shapesGraph inside and outside",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x GRAPH $shapesGraph { :S a ?t } } GROUP BY $this HAVING(COUNT(?x) > 1) } GRAPH $shapesGraph { :S a ?u } }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "VALUES $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { VALUES $this { :a } }",
+    "allowed": false,
+    "rule": "no VALUES for a variable that SHACL gives a value"
+  },
+  {
+    "name": "VALUES with $this among others",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { VALUES (?v $this) { (1 :a) } $this :p ?v }",
+    "allowed": false,
+    "rule": "no VALUES for a variable that SHACL gives a value"
+  },
+  {
+    "name": "VALUES $currentShape",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { VALUES $currentShape { :S } $this :p ?v }",
+    "allowed": false,
+    "rule": "no VALUES for a variable that SHACL gives a value"
+  },
+  {
+    "name": "component: VALUES $lim",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { VALUES $lim { 1 } $this :p $lim }",
+    "allowed": false,
+    "rule": "no VALUES for a variable that SHACL gives a value"
+  },
+  {
+    "name": "ASK: VALUES $value",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { VALUES $value { :a } }",
+    "allowed": false,
+    "rule": "no VALUES for a variable that SHACL gives a value"
+  },
+  {
+    "name": "VALUES ?value in a SELECT",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this ?value WHERE { VALUES ?value { 2 } $this :p ?value }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "VALUES in a subquery",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT ?v WHERE { VALUES ?v { 2 3 } $this :p ?v } } }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "VALUES of several with UNDEF",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { VALUES (?v ?w) { (2 UNDEF) (UNDEF 7) } $this :p ?v, ?w }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "VALUES alone",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { VALUES ?v { 1 } FILTER (?v = 1) }",
+    "allowed": true,
+    "violations": "a,b"
+  },
+  {
+    "name": "subquery with only a filter on $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT * WHERE { FILTER ($this = :a) } } }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "two levels without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT ?m WHERE { { SELECT (MAX(?x) AS ?m) WHERE { $this :p ?x } } } } FILTER (?m > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "ORDER BY and LIMIT without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT ?x WHERE { $this :p ?x } ORDER BY DESC(?x) LIMIT 1 } FILTER (?x > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "count without values",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $this :q ?x } } FILTER (?n = 0) }",
+    "allowed": true,
+    "violations": "a,b"
+  },
+  {
+    "name": "outermost SELECT without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT ?v WHERE { $this :p ?v }",
+    "allowed": false,
+    "rule": "the SELECT of the constraint returns $this"
+  }
+]

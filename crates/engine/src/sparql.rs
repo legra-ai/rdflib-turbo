@@ -85,18 +85,16 @@ pub(crate) fn lower_validator(
     for variable in &prebound {
         parser = parser.with_external_variable(variable.clone());
     }
-    let mut parsed = parser
-        .parse_query(&format!(
-            "{}\n{}",
-            prefixes(graph, query.prefixes, namespaces)?,
-            text.value()
-        ))
-        .map_err(|e| Error::Invalid(format!("SPARQL parse error: {e}")))?;
-    let mut visitor = ConstraintQuery {
-        path,
-        shapes_graph: false,
-        prebound: &prebound,
-    };
+    let source = format!(
+        "{}\n{}",
+        prefixes(graph, query.prefixes, namespaces)?,
+        text.value()
+    );
+    let mut parsed = parser.parse_query(&source).map_err(|e| {
+        reassignment(&source, path, &prebound)
+            .unwrap_or_else(|| Error::Invalid(format!("SPARQL parse error: {e}")))
+    })?;
+    let mut visitor = ConstraintQuery::new(path, &prebound);
     if ask {
         let Query::Ask {
             mut pattern,
@@ -138,7 +136,14 @@ pub(crate) fn lower_validator(
         let Query::Select { pattern, .. } = &mut parsed else {
             return Err(Error::Invalid("sh:select requires SELECT".into()));
         };
+        let mut returns_focus = false;
+        pattern.on_in_scope_variable(|v| returns_focus |= v.as_str() == "this");
         visitor.pattern(pattern)?;
+        if !returns_focus {
+            return Err(Error::ValidationFailure(
+                "The SELECT of a SPARQL constraint must return $this".into(),
+            ));
+        }
     }
     let Query::Select {
         pattern, dataset, ..
@@ -175,6 +180,20 @@ pub(crate) fn lower_validator(
         per_value: ask,
         bindings: bindings.to_vec(),
     })
+}
+
+/// The failure of a query that the parser refuses because it assigns a
+/// pre-bound variable, such as `SELECT (?x AS ?this)`. The parser reports the
+/// position only, so read the query again without the pre-bound variables.
+fn reassignment(source: &str, path: Option<&Path>, prebound: &[Variable]) -> Option<Error> {
+    let (Query::Select { mut pattern, .. } | Query::Ask { mut pattern, .. }) =
+        SparqlParser::new().parse_query(source).ok()?
+    else {
+        return None;
+    };
+    ConstraintQuery::new(path, prebound)
+        .pattern(&mut pattern)
+        .err()
 }
 
 pub(crate) fn prefixes(
@@ -260,7 +279,14 @@ struct ConstraintQuery<'a> {
     prebound: &'a [Variable],
 }
 
-impl ConstraintQuery<'_> {
+impl<'a> ConstraintQuery<'a> {
+    fn new(path: Option<&'a Path>, prebound: &'a [Variable]) -> Self {
+        Self {
+            path,
+            shapes_graph: false,
+            prebound,
+        }
+    }
     fn variable(&mut self, v: &Variable) -> Result<()> {
         match v.as_str() {
             "shapesGraph" => self.shapes_graph = true,
@@ -274,10 +300,17 @@ impl ConstraintQuery<'_> {
         Ok(())
     }
     fn term(&mut self, term: &TermPattern) -> Result<()> {
-        if let TermPattern::Variable(v) = term {
-            self.variable(v)?;
+        match term {
+            TermPattern::Variable(v) => self.variable(v),
+            TermPattern::Triple(triple) => {
+                self.term(&triple.subject)?;
+                if let NamedNodePattern::Variable(v) = &triple.predicate {
+                    self.variable(v)?;
+                }
+                self.term(&triple.object)
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
     fn expression(&mut self, expr: &mut Expression) -> Result<()> {
         use Expression as E;
@@ -323,7 +356,8 @@ impl ConstraintQuery<'_> {
     fn assignment(&mut self, v: &Variable) -> Result<()> {
         if self.prebound.contains(v) {
             return Err(Error::ValidationFailure(format!(
-                "SPARQL cannot rebind prebound variable {v}"
+                "SPARQL cannot rebind prebound variable {v}: SHACL gives it its value, so the \
+                 query cannot use AS to assign it"
             )));
         }
         self.variable(v)
@@ -342,10 +376,16 @@ impl ConstraintQuery<'_> {
                     "SPARQL constraints cannot use SERVICE".into(),
                 ));
             }
-            G::Values { .. } => {
-                return Err(Error::ValidationFailure(
-                    "SPARQL constraints cannot use VALUES".into(),
-                ));
+            G::Values { variables, .. } => {
+                for v in variables.iter() {
+                    if self.prebound.contains(v) {
+                        return Err(Error::ValidationFailure(format!(
+                            "SPARQL constraints cannot use VALUES for prebound variable {v}: \
+                             SHACL gives it its value"
+                        )));
+                    }
+                    self.variable(v)?;
+                }
             }
             G::Bgp { patterns } => {
                 let mut paths = Vec::new();
@@ -428,16 +468,11 @@ impl ConstraintQuery<'_> {
             | G::ProjectWithSourceScope {
                 inner, variables, ..
             } => {
-                if !variables.iter().any(|v| v.as_str() == "this") {
-                    return Err(Error::ValidationFailure(
-                        "Every SELECT in a SPARQL constraint must project ?this".into(),
-                    ));
-                }
                 for v in variables.iter() {
                     self.variable(v)?;
                 }
-                // These SHACL bindings are inputs of each scope, including
-                // projections that do not expose them as query results.
+                // SHACL joins these values to each basic graph pattern, so they hold in a
+                // subquery whether or not it returns them (SHACL 1.2 SPARQL, Values Insertion).
                 for variable in self.prebound.iter().cloned() {
                     if !variables.contains(&variable) {
                         variables.push(variable);

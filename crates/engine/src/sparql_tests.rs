@@ -99,7 +99,6 @@ fn visitor_rejects_path_outside_predicates_and_disallowed_graph_operations() {
         "SELECT ?this WHERE { SERVICE <urn:service> { ?this ?p ?o } }",
         "SELECT ?this WHERE { VALUES ?this { <urn:s> } }",
         "SELECT ?this WHERE { ?this $PATH ?value }",
-        "SELECT ?missing WHERE {}",
     ] {
         let Query::Select { mut pattern, .. } = SparqlParser::new().parse_query(query).unwrap()
         else {
