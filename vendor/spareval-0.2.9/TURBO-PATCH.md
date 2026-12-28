@@ -264,7 +264,8 @@ the variables that it does not return. The right side of a join does not get the
 variables that it mentions but may leave without a value; they are compared afterwards.
 MINUS compares the variables of its own group. Nothing of this applies inside EXISTS, where
 every group sees the outer row, filters too. Only a subquery in EXISTS hides the outer
-row from its conditions and from BIND, but for the variables that it returns.
+row from its conditions and from BIND, but for the variables that it returns. In the initial-context mode the conditions on
+the right side of MINUS in EXISTS don't see the outer row either, as in RDFLib.
 
 A key of a group in such a subquery can have its value from the outer row, and so can the
 aggregates. HAVING gets the outer value through SAMPLE, as in RDFLib.

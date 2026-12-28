@@ -56,7 +56,7 @@ own order and the optimizer. EXISTS is included because section 18.6 leaves open
 what a subquery, BIND, VALUES or MINUS in it sees of the outer row, so there the
 answers are RDFLib's. In a subquery inside EXISTS, triple patterns and paths see the
 whole outer row. Conditions and BIND see only the variables that the subquery returns
-and the given ones. Two answers differ from RDFLib, which finds nothing: a filter in
+and the given ones. On the right side of MINUS in EXISTS they see only the given ones. Two answers differ from RDFLib, which finds nothing: a filter in
 a plain nested group, and a filter on a variable that the subquery returns.
 Ordinary SPARQL parsing and preparation remain unchanged.
 
