@@ -25,6 +25,24 @@ class DependabotPolicyTests(unittest.TestCase):
         self.assertIn("workflow_run:", workflow)
         self.assertNotIn("pull_request_target:", workflow)
 
+    def test_own_crates_do_not_wait_and_stay_together(self):
+        """Both lists of our own crates are the same, and no update-types limit them.
+
+        Dependabot counts every 0.0.x version of a crate as a major update.
+        """
+        root = Path(__file__).resolve().parents[1]
+        cargo = (root / ".github/dependabot.yml").read_text().split("- package-ecosystem:")[1]
+        cooldown, groups = cargo.split("cooldown:")[1].split("groups:")
+        own = groups.split("own-crates:")[1].split("compatible:")[0]
+        self.assertNotIn("update-types", own)
+
+        def names(lines):
+            return [line.strip() for line in lines.splitlines() if line.strip().startswith("- ")]
+
+        excluded = names(cooldown)
+        self.assertIn("- rdf-xml-codec", excluded)
+        self.assertEqual(excluded, names(own))
+
 
 if __name__ == "__main__":
     unittest.main()
