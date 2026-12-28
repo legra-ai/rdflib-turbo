@@ -4,6 +4,9 @@ use crate::model::*;
 pub use super::encoded_graph_name::EncodedGraphName;
 use crate::storage::error::{CorruptionError, StorageError};
 use crate::storage::small_string::SmallString;
+use crate::storage::spelling::{LongLanguage, SmallLanguage, SpelledTerms, lower_case};
+#[cfg(feature = "rdf-12")]
+use crate::storage::spelling::TripleId;
 use oxsdatatypes::*;
 use siphasher::sip128::Hasher128;
 #[cfg(feature = "exact-term-storage")]
@@ -67,59 +70,59 @@ pub enum EncodedTerm {
     },
     SmallSmallLangStringLiteral {
         value: SmallString,
-        language: SmallString,
+        language: SmallLanguage,
     },
     SmallBigLangStringLiteral {
         value: SmallString,
-        language_id: StrHash,
+        language_id: LongLanguage,
     },
     BigSmallLangStringLiteral {
         value_id: StrHash,
-        language: SmallString,
+        language: SmallLanguage,
     },
     BigBigLangStringLiteral {
         value_id: StrHash,
-        language_id: StrHash,
+        language_id: LongLanguage,
     },
     #[cfg(feature = "rdf-12")]
     LtrSmallSmallDirLangStringLiteral {
         value: SmallString,
-        language: SmallString,
+        language: SmallLanguage,
     },
     #[cfg(feature = "rdf-12")]
     LtrSmallBigDirLangStringLiteral {
         value: SmallString,
-        language_id: StrHash,
+        language_id: LongLanguage,
     },
     #[cfg(feature = "rdf-12")]
     LtrBigSmallDirLangStringLiteral {
         value_id: StrHash,
-        language: SmallString,
+        language: SmallLanguage,
     },
     #[cfg(feature = "rdf-12")]
     LtrBigBigDirLangStringLiteral {
         value_id: StrHash,
-        language_id: StrHash,
+        language_id: LongLanguage,
     },
     #[cfg(feature = "rdf-12")]
     RtlSmallSmallDirLangStringLiteral {
         value: SmallString,
-        language: SmallString,
+        language: SmallLanguage,
     },
     #[cfg(feature = "rdf-12")]
     RtlSmallBigDirLangStringLiteral {
         value: SmallString,
-        language_id: StrHash,
+        language_id: LongLanguage,
     },
     #[cfg(feature = "rdf-12")]
     RtlBigSmallDirLangStringLiteral {
         value_id: StrHash,
-        language: SmallString,
+        language: SmallLanguage,
     },
     #[cfg(feature = "rdf-12")]
     RtlBigBigDirLangStringLiteral {
         value_id: StrHash,
-        language_id: StrHash,
+        language_id: LongLanguage,
     },
     SmallTypedLiteral {
         value: SmallString,
@@ -147,7 +150,7 @@ pub enum EncodedTerm {
     DayTimeDurationLiteral(DayTimeDuration),
     #[cfg(feature = "rdf-12")]
     /// TURBO-PATCH: an interned triple term, keyed like a string (see `EncodedTriple::key`).
-    Triple(StrHash),
+    Triple(TripleId),
 }
 
 impl PartialEq for EncodedTerm {
@@ -519,17 +522,17 @@ impl From<LiteralRef<'_>> for EncodedTerm {
         }
         let native_encoding = match datatype {
             "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString" => {
-                literal.language().map(|language| {
+                literal.language_tag().map(|language| {
                     if let Ok(value) = SmallString::try_from(value) {
-                        if let Ok(language) = SmallString::try_from(language) {
+                        if let Ok(language) = SmallLanguage::try_from(language) {
                             Self::SmallSmallLangStringLiteral { value, language }
                         } else {
                             Self::SmallBigLangStringLiteral {
                                 value,
-                                language_id: StrHash::new(language),
+                                language_id: language.into(),
                             }
                         }
-                    } else if let Ok(language) = SmallString::try_from(language) {
+                    } else if let Ok(language) = SmallLanguage::try_from(language) {
                         Self::BigSmallLangStringLiteral {
                             value_id: StrHash::new(value),
                             language,
@@ -537,18 +540,18 @@ impl From<LiteralRef<'_>> for EncodedTerm {
                     } else {
                         Self::BigBigLangStringLiteral {
                             value_id: StrHash::new(value),
-                            language_id: StrHash::new(language),
+                            language_id: language.into(),
                         }
                     }
                 })
             }
             #[cfg(feature = "rdf-12")]
             "http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString" => literal
-                .language()
+                .language_tag()
                 .and_then(|l| Some((l, literal.direction()?)))
                 .map(|(language, direction)| {
                     if let Ok(value) = SmallString::try_from(value) {
-                        if let Ok(language) = SmallString::try_from(language) {
+                        if let Ok(language) = SmallLanguage::try_from(language) {
                             match direction {
                                 BaseDirection::Ltr => {
                                     Self::LtrSmallSmallDirLangStringLiteral { value, language }
@@ -561,15 +564,15 @@ impl From<LiteralRef<'_>> for EncodedTerm {
                             match direction {
                                 BaseDirection::Ltr => Self::LtrSmallBigDirLangStringLiteral {
                                     value,
-                                    language_id: StrHash::new(language),
+                                    language_id: language.into(),
                                 },
                                 BaseDirection::Rtl => Self::RtlSmallBigDirLangStringLiteral {
                                     value,
-                                    language_id: StrHash::new(language),
+                                    language_id: language.into(),
                                 },
                             }
                         }
-                    } else if let Ok(language) = SmallString::try_from(language) {
+                    } else if let Ok(language) = SmallLanguage::try_from(language) {
                         match direction {
                             BaseDirection::Ltr => Self::LtrBigSmallDirLangStringLiteral {
                                 value_id: StrHash::new(value),
@@ -584,11 +587,11 @@ impl From<LiteralRef<'_>> for EncodedTerm {
                         match direction {
                             BaseDirection::Ltr => Self::LtrBigBigDirLangStringLiteral {
                                 value_id: StrHash::new(value),
-                                language_id: StrHash::new(language),
+                                language_id: language.into(),
                             },
                             BaseDirection::Rtl => Self::RtlBigBigDirLangStringLiteral {
                                 value_id: StrHash::new(value),
-                                language_id: StrHash::new(language),
+                                language_id: language.into(),
                             },
                         }
                     }
@@ -717,7 +720,8 @@ impl EncodedTriple {
 
     /// TURBO-PATCH: the dictionary entry of this triple: its three encoded
     /// components in the binary term encoding, hex-encoded. Encodings are
-    /// canonical, so equal triples share one key and therefore one id.
+    /// canonical, so equal triples share one key and therefore one id. Language tags
+    /// are in lower case.
     pub fn key(&self) -> String {
         let mut bytes = Vec::new();
         crate::storage::binary_encoder::write_term(&mut bytes, &self.subject);
@@ -725,19 +729,36 @@ impl EncodedTriple {
         crate::storage::binary_encoder::write_term(&mut bytes, &self.object);
         let mut key = String::with_capacity(Self::KEY_PREFIX.len() + 2 * bytes.len());
         key.push_str(Self::KEY_PREFIX);
+        Self::push_hex(&mut key, &bytes);
+        key
+    }
+
+    fn push_hex(key: &mut String, bytes: &[u8]) {
         for byte in bytes {
             key.push(char::from(b"0123456789abcdef"[usize::from(byte >> 4)]));
             key.push(char::from(b"0123456789abcdef"[usize::from(byte & 15)]));
         }
+    }
+
+    /// The dictionary entry with the spelling of the language tags after the terms.
+    pub fn spelled_key(&self) -> String {
+        let mut key = self.key();
+        Self::push_hex(&mut key, &self.written_spelling());
         key
     }
 
     /// The interned id of this triple term.
-    pub fn id(&self) -> StrHash {
-        StrHash::new(&self.key())
+    pub fn id(&self) -> TripleId {
+        let key = self.key();
+        let id = StrHash::new(&key);
+        let spelling = self.written_spelling();
+        if spelling.is_empty() {
+            return TripleId::from_lower_case(id);
+        }
+        TripleId::new(id, StrHash::new(&self.spelled_key()))
     }
 
-    /// Parses a dictionary entry written by [`Self::key`].
+    /// Parses a dictionary entry written by [`Self::key`] or [`Self::spelled_key`].
     pub fn from_key(key: &str) -> Result<Self, StorageError> {
         use crate::storage::binary_encoder::TermReader;
         let corrupt = || CorruptionError::msg("Invalid interned triple term entry");
@@ -756,16 +777,14 @@ impl EncodedTriple {
             .map(|pair| Ok((digit(pair[0])? << 4) | digit(pair[1])?))
             .collect::<Result<Vec<u8>, CorruptionError>>()?;
         let mut input = bytes.as_slice();
-        let triple = Self::new(input.read_term()?, input.read_term()?, input.read_term()?);
-        if !input.is_empty() {
-            return Err(corrupt().into());
-        }
+        let mut triple = Self::new(input.read_term()?, input.read_term()?, input.read_term()?);
+        triple.read_spelling(input)?;
         Ok(triple)
     }
 
     /// Resolves an interned triple id through a dictionary lookup.
-    pub fn resolve(lookup: &(impl StrLookup + ?Sized), id: &StrHash) -> Result<Self, StorageError> {
-        let key = lookup.get_str(id)?.ok_or_else(|| {
+    pub fn resolve(lookup: &(impl StrLookup + ?Sized), id: &TripleId) -> Result<Self, StorageError> {
+        let key = lookup.get_str(id.entry())?.ok_or_else(|| {
             CorruptionError::msg("Interned triple term is missing from the dictionary")
         })?;
         Self::from_key(&key)
@@ -853,20 +872,20 @@ pub fn insert_term<F: FnMut(&StrHash, &str)>(
                 insert_str(value_id, literal.value());
             }
             EncodedTerm::SmallBigLangStringLiteral { language_id, .. } => {
-                let Some(language) = literal.language() else {
+                let Some(language) = literal.language_tag() else {
                     unreachable!("Invalid literal encoding: {encoded:?} for {term}");
                 };
-                insert_str(language_id, language);
+                insert_str(language_id.id(), &lower_case(language));
             }
             EncodedTerm::BigBigLangStringLiteral {
                 value_id,
                 language_id,
             } => {
                 insert_str(value_id, literal.value());
-                let Some(language) = literal.language() else {
+                let Some(language) = literal.language_tag() else {
                     unreachable!("Invalid literal encoding: {encoded:?} for {term}");
                 };
-                insert_str(language_id, language);
+                insert_str(language_id.id(), &lower_case(language));
             }
             #[cfg(feature = "rdf-12")]
             EncodedTerm::RtlBigSmallDirLangStringLiteral { value_id, .. }
@@ -876,10 +895,10 @@ pub fn insert_term<F: FnMut(&StrHash, &str)>(
             #[cfg(feature = "rdf-12")]
             EncodedTerm::RtlSmallBigDirLangStringLiteral { language_id, .. }
             | EncodedTerm::LtrSmallBigDirLangStringLiteral { language_id, .. } => {
-                let Some(language) = literal.language() else {
+                let Some(language) = literal.language_tag() else {
                     unreachable!("Invalid literal encoding: {encoded:?} for {term}");
                 };
-                insert_str(language_id, language);
+                insert_str(language_id.id(), &lower_case(language));
             }
             #[cfg(feature = "rdf-12")]
             EncodedTerm::RtlBigBigDirLangStringLiteral {
@@ -891,10 +910,10 @@ pub fn insert_term<F: FnMut(&StrHash, &str)>(
                 language_id,
             } => {
                 insert_str(value_id, literal.value());
-                let Some(language) = literal.language() else {
+                let Some(language) = literal.language_tag() else {
                     unreachable!("Invalid literal encoding: {encoded:?} for {term}");
                 };
-                insert_str(language_id, language);
+                insert_str(language_id.id(), &lower_case(language));
             }
             EncodedTerm::SmallTypedLiteral { datatype_id, .. } => {
                 insert_str(datatype_id, literal.datatype().as_str());
@@ -942,7 +961,10 @@ pub fn insert_term<F: FnMut(&StrHash, &str)>(
                 insert_str,
             );
             insert_term(triple.object.as_ref(), &nested.object, insert_str);
-            insert_str(id, &nested.key());
+            insert_str(id.id(), &nested.key());
+            if encoded.has_capitals() {
+                insert_str(id.entry(), &nested.spelled_key());
+            }
         }
     }
 }
@@ -1144,19 +1166,19 @@ impl<S: StrLookup> Decoder for S {
                 Ok(Literal::new_simple_literal(get_required_str(self, value_id)?).into())
             }
             EncodedTerm::SmallSmallLangStringLiteral { value, language } => {
-                Ok(Literal::new_language_tagged_literal_unchecked(*value, *language).into())
+                Ok(Literal::new_language_tagged_literal_unchecked(*value, language.text()).into())
             }
             EncodedTerm::SmallBigLangStringLiteral { value, language_id } => {
                 Ok(Literal::new_language_tagged_literal_unchecked(
                     *value,
-                    get_required_str(self, language_id)?,
+                    get_required_language(self, *language_id)?,
                 )
                 .into())
             }
             EncodedTerm::BigSmallLangStringLiteral { value_id, language } => {
                 Ok(Literal::new_language_tagged_literal_unchecked(
                     get_required_str(self, value_id)?,
-                    *language,
+                    language.text(),
                 )
                 .into())
             }
@@ -1165,14 +1187,14 @@ impl<S: StrLookup> Decoder for S {
                 language_id,
             } => Ok(Literal::new_language_tagged_literal_unchecked(
                 get_required_str(self, value_id)?,
-                get_required_str(self, language_id)?,
+                get_required_language(self, *language_id)?,
             )
             .into()),
             #[cfg(feature = "rdf-12")]
             EncodedTerm::LtrSmallSmallDirLangStringLiteral { value, language } => {
                 Ok(Literal::new_directional_language_tagged_literal_unchecked(
                     *value,
-                    *language,
+                    language.text(),
                     BaseDirection::Ltr,
                 )
                 .into())
@@ -1181,7 +1203,7 @@ impl<S: StrLookup> Decoder for S {
             EncodedTerm::LtrSmallBigDirLangStringLiteral { value, language_id } => {
                 Ok(Literal::new_directional_language_tagged_literal_unchecked(
                     *value,
-                    get_required_str(self, language_id)?,
+                    get_required_language(self, *language_id)?,
                     BaseDirection::Ltr,
                 )
                 .into())
@@ -1190,7 +1212,7 @@ impl<S: StrLookup> Decoder for S {
             EncodedTerm::LtrBigSmallDirLangStringLiteral { value_id, language } => {
                 Ok(Literal::new_directional_language_tagged_literal_unchecked(
                     get_required_str(self, value_id)?,
-                    *language,
+                    language.text(),
                     BaseDirection::Ltr,
                 )
                 .into())
@@ -1201,7 +1223,7 @@ impl<S: StrLookup> Decoder for S {
                 language_id,
             } => Ok(Literal::new_directional_language_tagged_literal_unchecked(
                 get_required_str(self, value_id)?,
-                get_required_str(self, language_id)?,
+                get_required_language(self, *language_id)?,
                 BaseDirection::Ltr,
             )
             .into()),
@@ -1209,7 +1231,7 @@ impl<S: StrLookup> Decoder for S {
             EncodedTerm::RtlSmallSmallDirLangStringLiteral { value, language } => {
                 Ok(Literal::new_directional_language_tagged_literal_unchecked(
                     *value,
-                    *language,
+                    language.text(),
                     BaseDirection::Rtl,
                 )
                 .into())
@@ -1218,7 +1240,7 @@ impl<S: StrLookup> Decoder for S {
             EncodedTerm::RtlSmallBigDirLangStringLiteral { value, language_id } => {
                 Ok(Literal::new_directional_language_tagged_literal_unchecked(
                     *value,
-                    get_required_str(self, language_id)?,
+                    get_required_language(self, *language_id)?,
                     BaseDirection::Rtl,
                 )
                 .into())
@@ -1227,7 +1249,7 @@ impl<S: StrLookup> Decoder for S {
             EncodedTerm::RtlBigSmallDirLangStringLiteral { value_id, language } => {
                 Ok(Literal::new_directional_language_tagged_literal_unchecked(
                     get_required_str(self, value_id)?,
-                    *language,
+                    language.text(),
                     BaseDirection::Rtl,
                 )
                 .into())
@@ -1238,7 +1260,7 @@ impl<S: StrLookup> Decoder for S {
                 language_id,
             } => Ok(Literal::new_directional_language_tagged_literal_unchecked(
                 get_required_str(self, value_id)?,
-                get_required_str(self, language_id)?,
+                get_required_language(self, *language_id)?,
                 BaseDirection::Rtl,
             )
             .into()),
@@ -1279,6 +1301,14 @@ impl<S: StrLookup> Decoder for S {
             }
         }
     }
+}
+
+fn get_required_language<L: StrLookup>(
+    lookup: &L,
+    language: LongLanguage,
+) -> Result<String, StorageError> {
+    let text = get_required_str(lookup, language.id())?;
+    Ok(language.respell(&text).unwrap_or(text))
 }
 
 fn get_required_str<L: StrLookup>(lookup: &L, id: &StrHash) -> Result<String, StorageError> {

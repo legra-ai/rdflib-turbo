@@ -1,6 +1,7 @@
 //! Only actual SH.value occurrences promote acquired objects into retained owners.
 use pyo3::prelude::*;
 use pyshacl_turbo_engine::SelectedLiteralOwner;
+use pyshacl_turbo_engine::oxigraph::model::Language;
 use std::{any::Any, sync::Arc};
 
 pub(super) struct Acquired {
@@ -101,9 +102,9 @@ impl<'a> Reported<'a> {
             }
             Self::Focus(o) => {
                 text == o.word.value()
-                    && language == o.word.language()
+                    && language.map(Language::new) == o.word.language_tag()
                     && datatype
-                        == (o.word.language().is_none() && o.word.has_explicit_datatype())
+                        == (o.word.language_tag().is_none() && o.word.has_explicit_datatype())
                             .then_some(o.word.datatype().as_str())
             }
         }

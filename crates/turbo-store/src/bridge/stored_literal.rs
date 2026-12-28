@@ -41,7 +41,7 @@ impl<'a> StoredLiteral<'a> {
             literal
                 .has_explicit_datatype()
                 .then(|| literal.datatype().as_str()),
-            literal.language(),
+            literal.language_tag().map(|tag| tag.text()),
             Self::direction_of(literal),
         )
     }

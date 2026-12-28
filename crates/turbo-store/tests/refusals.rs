@@ -107,11 +107,11 @@ fn a_stored_tag_the_storage_parser_accepts_but_bcp_47_refuses_is_refused() {
 }
 
 #[test]
-fn model_language_spelling_is_lowercased_by_storage_until_slice_4() {
+fn storage_keeps_the_spelling_of_a_model_language_tag() {
     let tag = LanguageTag::try_new("en-US".to_owned()).expect("tag");
     let literal = OwnedTerm::Literal(ModelLiteral::language_tagged("x", tag));
     let stored = bridge().storage_term(&literal).expect("storage form");
-    assert_eq!(stored.to_string(), "\"x\"@en-us");
+    assert_eq!(stored.to_string(), "\"x\"@en-US");
     // Model language equality ignores case, so the term identity survives.
     let bridge = bridge();
     let read = bridge.borrow_term(stored.as_ref()).expect("model");

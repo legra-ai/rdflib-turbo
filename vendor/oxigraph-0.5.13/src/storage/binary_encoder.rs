@@ -1,6 +1,9 @@
 use crate::storage::error::{CorruptionError, StorageError};
 use crate::storage::numeric_encoder::{EncodedGraphName, EncodedQuad, EncodedTerm, StrHash};
 use crate::storage::small_string::SmallString;
+use crate::storage::spelling::{LongLanguage, SmallLanguage};
+#[cfg(feature = "rdf-12")]
+use crate::storage::spelling::TripleId;
 use oxsdatatypes::*;
 use std::io::Read;
 use std::mem::size_of;
@@ -257,8 +260,10 @@ impl<R: Read> TermReader for R {
                 Ok(EncodedTerm::SmallSmallLangStringLiteral {
                     value: SmallString::from_be_bytes(value_buffer)
                         .map_err(CorruptionError::new)?,
-                    language: SmallString::from_be_bytes(language_buffer)
-                        .map_err(CorruptionError::new)?,
+                    language: SmallLanguage::from_lower_case(
+                        SmallString::from_be_bytes(language_buffer)
+                            .map_err(CorruptionError::new)?,
+                    ),
                 })
             }
             TYPE_SMALL_BIG_LANG_STRING_LITERAL => {
@@ -269,7 +274,9 @@ impl<R: Read> TermReader for R {
                 Ok(EncodedTerm::SmallBigLangStringLiteral {
                     value: SmallString::from_be_bytes(value_buffer)
                         .map_err(CorruptionError::new)?,
-                    language_id: StrHash::from_be_bytes(language_buffer),
+                    language_id: LongLanguage::from_lower_case(StrHash::from_be_bytes(
+                        language_buffer,
+                    )),
                 })
             }
             TYPE_BIG_SMALL_LANG_STRING_LITERAL => {
@@ -279,8 +286,10 @@ impl<R: Read> TermReader for R {
                 self.read_exact(&mut value_buffer)?;
                 Ok(EncodedTerm::BigSmallLangStringLiteral {
                     value_id: StrHash::from_be_bytes(value_buffer),
-                    language: SmallString::from_be_bytes(language_buffer)
-                        .map_err(CorruptionError::new)?,
+                    language: SmallLanguage::from_lower_case(
+                        SmallString::from_be_bytes(language_buffer)
+                            .map_err(CorruptionError::new)?,
+                    ),
                 })
             }
             TYPE_BIG_BIG_LANG_STRING_LITERAL => {
@@ -290,7 +299,9 @@ impl<R: Read> TermReader for R {
                 self.read_exact(&mut value_buffer)?;
                 Ok(EncodedTerm::BigBigLangStringLiteral {
                     value_id: StrHash::from_be_bytes(value_buffer),
-                    language_id: StrHash::from_be_bytes(language_buffer),
+                    language_id: LongLanguage::from_lower_case(StrHash::from_be_bytes(
+                        language_buffer,
+                    )),
                 })
             }
             #[cfg(feature = "rdf-12")]
@@ -302,8 +313,10 @@ impl<R: Read> TermReader for R {
                 Ok(EncodedTerm::RtlSmallSmallDirLangStringLiteral {
                     value: SmallString::from_be_bytes(value_buffer)
                         .map_err(CorruptionError::new)?,
-                    language: SmallString::from_be_bytes(language_buffer)
-                        .map_err(CorruptionError::new)?,
+                    language: SmallLanguage::from_lower_case(
+                        SmallString::from_be_bytes(language_buffer)
+                            .map_err(CorruptionError::new)?,
+                    ),
                 })
             }
             #[cfg(feature = "rdf-12")]
@@ -315,7 +328,9 @@ impl<R: Read> TermReader for R {
                 Ok(EncodedTerm::RtlSmallBigDirLangStringLiteral {
                     value: SmallString::from_be_bytes(value_buffer)
                         .map_err(CorruptionError::new)?,
-                    language_id: StrHash::from_be_bytes(language_buffer),
+                    language_id: LongLanguage::from_lower_case(StrHash::from_be_bytes(
+                        language_buffer,
+                    )),
                 })
             }
             #[cfg(feature = "rdf-12")]
@@ -326,8 +341,10 @@ impl<R: Read> TermReader for R {
                 self.read_exact(&mut value_buffer)?;
                 Ok(EncodedTerm::RtlBigSmallDirLangStringLiteral {
                     value_id: StrHash::from_be_bytes(value_buffer),
-                    language: SmallString::from_be_bytes(language_buffer)
-                        .map_err(CorruptionError::new)?,
+                    language: SmallLanguage::from_lower_case(
+                        SmallString::from_be_bytes(language_buffer)
+                            .map_err(CorruptionError::new)?,
+                    ),
                 })
             }
             #[cfg(feature = "rdf-12")]
@@ -338,7 +355,9 @@ impl<R: Read> TermReader for R {
                 self.read_exact(&mut value_buffer)?;
                 Ok(EncodedTerm::RtlBigBigDirLangStringLiteral {
                     value_id: StrHash::from_be_bytes(value_buffer),
-                    language_id: StrHash::from_be_bytes(language_buffer),
+                    language_id: LongLanguage::from_lower_case(StrHash::from_be_bytes(
+                        language_buffer,
+                    )),
                 })
             }
             #[cfg(feature = "rdf-12")]
@@ -350,8 +369,10 @@ impl<R: Read> TermReader for R {
                 Ok(EncodedTerm::LtrSmallSmallDirLangStringLiteral {
                     value: SmallString::from_be_bytes(value_buffer)
                         .map_err(CorruptionError::new)?,
-                    language: SmallString::from_be_bytes(language_buffer)
-                        .map_err(CorruptionError::new)?,
+                    language: SmallLanguage::from_lower_case(
+                        SmallString::from_be_bytes(language_buffer)
+                            .map_err(CorruptionError::new)?,
+                    ),
                 })
             }
             #[cfg(feature = "rdf-12")]
@@ -363,7 +384,9 @@ impl<R: Read> TermReader for R {
                 Ok(EncodedTerm::LtrSmallBigDirLangStringLiteral {
                     value: SmallString::from_be_bytes(value_buffer)
                         .map_err(CorruptionError::new)?,
-                    language_id: StrHash::from_be_bytes(language_buffer),
+                    language_id: LongLanguage::from_lower_case(StrHash::from_be_bytes(
+                        language_buffer,
+                    )),
                 })
             }
             #[cfg(feature = "rdf-12")]
@@ -374,8 +397,10 @@ impl<R: Read> TermReader for R {
                 self.read_exact(&mut value_buffer)?;
                 Ok(EncodedTerm::LtrBigSmallDirLangStringLiteral {
                     value_id: StrHash::from_be_bytes(value_buffer),
-                    language: SmallString::from_be_bytes(language_buffer)
-                        .map_err(CorruptionError::new)?,
+                    language: SmallLanguage::from_lower_case(
+                        SmallString::from_be_bytes(language_buffer)
+                            .map_err(CorruptionError::new)?,
+                    ),
                 })
             }
             #[cfg(feature = "rdf-12")]
@@ -386,7 +411,9 @@ impl<R: Read> TermReader for R {
                 self.read_exact(&mut value_buffer)?;
                 Ok(EncodedTerm::LtrBigBigDirLangStringLiteral {
                     value_id: StrHash::from_be_bytes(value_buffer),
-                    language_id: StrHash::from_be_bytes(language_buffer),
+                    language_id: LongLanguage::from_lower_case(StrHash::from_be_bytes(
+                        language_buffer,
+                    )),
                 })
             }
             TYPE_SMALL_TYPED_LITERAL => {
@@ -517,7 +544,9 @@ impl<R: Read> TermReader for R {
             TYPE_TRIPLE => {
                 let mut buffer = [0; 16];
                 self.read_exact(&mut buffer)?;
-                Ok(EncodedTerm::Triple(StrHash::from_be_bytes(buffer)))
+                Ok(EncodedTerm::Triple(TripleId::from_lower_case(
+                    StrHash::from_be_bytes(buffer),
+                )))
             }
             #[cfg(feature = "rdf-12")]
             TYPE_STAR_TRIPLE => Err(CorruptionError::msg(
@@ -653,17 +682,17 @@ pub fn write_term(sink: &mut Vec<u8>, term: &EncodedTerm) {
         }
         EncodedTerm::SmallSmallLangStringLiteral { value, language } => {
             sink.push(TYPE_SMALL_SMALL_LANG_STRING_LITERAL);
-            sink.extend_from_slice(&language.to_be_bytes());
+            sink.extend_from_slice(&language.lower_case().to_be_bytes());
             sink.extend_from_slice(&value.to_be_bytes());
         }
         EncodedTerm::SmallBigLangStringLiteral { value, language_id } => {
             sink.push(TYPE_SMALL_BIG_LANG_STRING_LITERAL);
-            sink.extend_from_slice(&language_id.to_be_bytes());
+            sink.extend_from_slice(&language_id.id().to_be_bytes());
             sink.extend_from_slice(&value.to_be_bytes());
         }
         EncodedTerm::BigSmallLangStringLiteral { value_id, language } => {
             sink.push(TYPE_BIG_SMALL_LANG_STRING_LITERAL);
-            sink.extend_from_slice(&language.to_be_bytes());
+            sink.extend_from_slice(&language.lower_case().to_be_bytes());
             sink.extend_from_slice(&value_id.to_be_bytes());
         }
         EncodedTerm::BigBigLangStringLiteral {
@@ -671,25 +700,25 @@ pub fn write_term(sink: &mut Vec<u8>, term: &EncodedTerm) {
             language_id,
         } => {
             sink.push(TYPE_BIG_BIG_LANG_STRING_LITERAL);
-            sink.extend_from_slice(&language_id.to_be_bytes());
+            sink.extend_from_slice(&language_id.id().to_be_bytes());
             sink.extend_from_slice(&value_id.to_be_bytes());
         }
         #[cfg(feature = "rdf-12")]
         EncodedTerm::LtrSmallSmallDirLangStringLiteral { value, language } => {
             sink.push(TYPE_LTR_SMALL_SMALL_DIR_LANG_STRING_LITERAL);
-            sink.extend_from_slice(&language.to_be_bytes());
+            sink.extend_from_slice(&language.lower_case().to_be_bytes());
             sink.extend_from_slice(&value.to_be_bytes());
         }
         #[cfg(feature = "rdf-12")]
         EncodedTerm::LtrSmallBigDirLangStringLiteral { value, language_id } => {
             sink.push(TYPE_LTR_SMALL_BIG_DIR_LANG_STRING_LITERAL);
-            sink.extend_from_slice(&language_id.to_be_bytes());
+            sink.extend_from_slice(&language_id.id().to_be_bytes());
             sink.extend_from_slice(&value.to_be_bytes());
         }
         #[cfg(feature = "rdf-12")]
         EncodedTerm::LtrBigSmallDirLangStringLiteral { value_id, language } => {
             sink.push(TYPE_LTR_BIG_SMALL_DIR_LANG_STRING_LITERAL);
-            sink.extend_from_slice(&language.to_be_bytes());
+            sink.extend_from_slice(&language.lower_case().to_be_bytes());
             sink.extend_from_slice(&value_id.to_be_bytes());
         }
         #[cfg(feature = "rdf-12")]
@@ -698,25 +727,25 @@ pub fn write_term(sink: &mut Vec<u8>, term: &EncodedTerm) {
             language_id,
         } => {
             sink.push(TYPE_LTR_BIG_BIG_DIR_LANG_STRING_LITERAL);
-            sink.extend_from_slice(&language_id.to_be_bytes());
+            sink.extend_from_slice(&language_id.id().to_be_bytes());
             sink.extend_from_slice(&value_id.to_be_bytes());
         }
         #[cfg(feature = "rdf-12")]
         EncodedTerm::RtlSmallSmallDirLangStringLiteral { value, language } => {
             sink.push(TYPE_RTL_SMALL_SMALL_DIR_LANG_STRING_LITERAL);
-            sink.extend_from_slice(&language.to_be_bytes());
+            sink.extend_from_slice(&language.lower_case().to_be_bytes());
             sink.extend_from_slice(&value.to_be_bytes());
         }
         #[cfg(feature = "rdf-12")]
         EncodedTerm::RtlSmallBigDirLangStringLiteral { value, language_id } => {
             sink.push(TYPE_RTL_SMALL_BIG_DIR_LANG_STRING_LITERAL);
-            sink.extend_from_slice(&language_id.to_be_bytes());
+            sink.extend_from_slice(&language_id.id().to_be_bytes());
             sink.extend_from_slice(&value.to_be_bytes());
         }
         #[cfg(feature = "rdf-12")]
         EncodedTerm::RtlBigSmallDirLangStringLiteral { value_id, language } => {
             sink.push(TYPE_RTL_BIG_SMALL_DIR_LANG_STRING_LITERAL);
-            sink.extend_from_slice(&language.to_be_bytes());
+            sink.extend_from_slice(&language.lower_case().to_be_bytes());
             sink.extend_from_slice(&value_id.to_be_bytes());
         }
         #[cfg(feature = "rdf-12")]
@@ -725,7 +754,7 @@ pub fn write_term(sink: &mut Vec<u8>, term: &EncodedTerm) {
             language_id,
         } => {
             sink.push(TYPE_RTL_BIG_BIG_DIR_LANG_STRING_LITERAL);
-            sink.extend_from_slice(&language_id.to_be_bytes());
+            sink.extend_from_slice(&language_id.id().to_be_bytes());
             sink.extend_from_slice(&value_id.to_be_bytes());
         }
         EncodedTerm::SmallTypedLiteral { value, datatype_id } => {
@@ -809,7 +838,7 @@ pub fn write_term(sink: &mut Vec<u8>, term: &EncodedTerm) {
         #[cfg(feature = "rdf-12")]
         EncodedTerm::Triple(id) => {
             sink.push(TYPE_TRIPLE);
-            sink.extend_from_slice(&id.to_be_bytes());
+            sink.extend_from_slice(&id.id().to_be_bytes());
         }
     }
 }

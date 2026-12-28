@@ -270,3 +270,9 @@ Oxigraph 0.5.14 has none of this. Keep
 `xsd:string(...)` has its own path, which keeps the constructor's RDF term. A function
 registered for that IRI now goes first there too, as for the other casts, also in
 GROUP_CONCAT. Regression: tests/test_registered_functions.py::test_a_cast_can_be_replaced.
+
+## The spelling of language tags (rdflib-turbo ADR 0097)
+
+Expressions keep a language tag as written and compare it without case. `STRLANG` and
+`STRLANGDIR` make a tag in lower case, as RDFLib does. The plan cache serves a plan only
+to a pattern whose tags are spelled the same, because a plan returns its constants.

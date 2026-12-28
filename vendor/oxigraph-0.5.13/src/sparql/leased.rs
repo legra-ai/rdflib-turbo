@@ -116,7 +116,9 @@ impl Projection {
     ) -> Result<Arc<HeadTerm>, QueryEvaluationError> {
         Ok(match term {
             InferenceTerm::Internal(id) => {
-                if let Some(owner) = self.native.get(id) {
+                // TURBO-PATCH: terms that differ in the case of a language tag share a key.
+                let keeps_owner = !id.has_capitals();
+                if keeps_owner && let Some(owner) = self.native.get(id) {
                     return Ok(Arc::clone(owner));
                 }
                 let owner = Arc::new(
@@ -124,14 +126,18 @@ impl Projection {
                         .lease_term(id)
                         .map_err(|error| QueryEvaluationError::Dataset(Box::new(error)))?,
                 );
-                if self.native.len() >= 3 * 1024 * 1024 {
-                    self.native.clear();
+                if keeps_owner {
+                    if self.native.len() >= 3 * 1024 * 1024 {
+                        self.native.clear();
+                    }
+                    self.native.insert(id.clone(), Arc::clone(&owner));
                 }
-                self.native.insert(id.clone(), Arc::clone(&owner));
                 owner
             }
             InferenceTerm::Constant(term) => {
-                if let Some(owner) = self.constants.get(*term) {
+                if let Some(owner) = self.constants.get(*term)
+                    && owner.as_ref().as_ref().same_spelling(term.as_ref())
+                {
                     return Ok(Arc::clone(owner));
                 }
                 let owner = Arc::new(HeadTerm::Owned((*term).clone()));

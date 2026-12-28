@@ -74,7 +74,7 @@ fn a_written_string_datatype_is_kept_also_in_triple_terms() {
             Literal::new_typed_literal("1.0", xsd::DECIMAL).into(),
             Literal::new_typed_literal("1e0", xsd::DOUBLE).into(),
             Literal::new_typed_literal("true", xsd::BOOLEAN).into(),
-            Literal::new_language_tagged_literal_unchecked("b", "en-gb").into(),
+            Literal::new_language_tagged_literal_unchecked("b", "EN-gb").into(),
         ]
     );
 }

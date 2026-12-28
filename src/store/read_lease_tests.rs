@@ -50,13 +50,13 @@ fn lexical_rows_share_dictionary_payloads_and_outlive_the_store() {
         assert_eq!(first.as_str(), expected.value());
         assert_eq!(
             first_language.as_ref().map(|text| text.as_str()),
-            expected.language()
+            expected.language_tag().map(|tag| tag.text())
         );
         assert_eq!(
             second_language.as_ref().map(|text| text.as_str()),
-            expected.language()
+            expected.language_tag().map(|tag| tag.text())
         );
-        let datatype = (expected.language().is_none() && expected.has_explicit_datatype())
+        let datatype = (expected.language_tag().is_none() && expected.has_explicit_datatype())
             .then(|| expected.datatype());
         assert_eq!(
             first_datatype.as_ref().map(|text| text.as_str()),

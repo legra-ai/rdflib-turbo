@@ -2,14 +2,17 @@
 
 use crate::vocab::xsd;
 use crate::*;
+use std::cmp::Ordering;
 use std::collections::hash_map::{Entry, HashMap, RandomState};
-use std::hash::{BuildHasher, Hasher};
+use std::hash::{BuildHasher, Hash, Hasher};
+use std::sync::Arc;
 
 #[derive(Debug, Default)]
 pub struct Interner {
     hasher: RandomState,
     string_for_hash: HashMap<u64, String, IdentityHasherBuilder>,
     string_for_blank_node_id: HashMap<u128, String>,
+    languages: InternedLanguages,
     #[cfg(feature = "rdf-12")]
     triples: HashMap<InternedTriple, Triple>,
     insertions: Option<InsertionJournal>,
@@ -23,6 +26,7 @@ struct InsertionJournal {
     triples: Vec<InternedTriple>,
     string_capacity: usize,
     blank_node_capacity: usize,
+    language_count: usize,
     #[cfg(feature = "rdf-12")]
     triple_capacity: usize,
 }
@@ -33,6 +37,7 @@ impl Clone for Interner {
             hasher: self.hasher.clone(),
             string_for_hash: self.string_for_hash.clone(),
             string_for_blank_node_id: self.string_for_blank_node_id.clone(),
+            languages: self.languages.clone(),
             #[cfg(feature = "rdf-12")]
             triples: self.triples.clone(),
             // A clone is an independent snapshot, never part of the source's transaction.
@@ -47,6 +52,7 @@ impl Interner {
         self.insertions = Some(InsertionJournal {
             string_capacity: self.string_for_hash.capacity(),
             blank_node_capacity: self.string_for_blank_node_id.capacity(),
+            language_count: self.languages.texts.len(),
             #[cfg(feature = "rdf-12")]
             triple_capacity: self.triples.capacity(),
             ..InsertionJournal::default()
@@ -71,6 +77,7 @@ impl Interner {
         for key in journal.blank_nodes {
             self.string_for_blank_node_id.remove(&key);
         }
+        self.languages.truncate(journal.language_count);
         self.string_for_hash.shrink_to(journal.string_capacity);
         self.string_for_blank_node_id
             .shrink_to(journal.blank_node_capacity);
@@ -122,6 +129,98 @@ impl Interner {
 
     fn resolve(&self, key: Key) -> &str {
         &self.string_for_hash[&key.0]
+    }
+}
+
+/// TURBO-PATCH: the spellings of language tags. Apart from the other strings, because a
+/// tag and a literal may have the same text, and tags are equal without regard to case.
+#[derive(Debug, Default, Clone)]
+struct InternedLanguages {
+    // bounded: one entry for each spelling of a tag, not for each literal.
+    texts: Vec<Arc<str>>,
+    ids: HashMap<Arc<str>, LanguageId>,
+    // The first spelling of each tag, which stands for the tag in comparisons.
+    tags: HashMap<Language<Arc<str>>, u32>,
+}
+
+impl InternedLanguages {
+    fn get(&self, language: Language<&str>) -> Option<LanguageId> {
+        if let Some(id) = self.ids.get(language.as_str()) {
+            return Some(*id);
+        }
+        // A search for another spelling: any text of the tag finds the same statements.
+        let tag = *self.tags.get(&Language::new(language.as_str().into()))?;
+        Some(LanguageId { tag, spelling: tag })
+    }
+
+    fn get_or_intern(&mut self, language: Language<&str>) -> LanguageId {
+        if let Some(id) = self.ids.get(language.as_str()) {
+            return *id;
+        }
+        let text = Arc::<str>::from(language.as_str());
+        let spelling = u32::try_from(self.texts.len()).expect("fewer than 2^32 language tags");
+        let tag = *self
+            .tags
+            .entry(Language::new(Arc::clone(&text)))
+            .or_insert(spelling);
+        let id = LanguageId { tag, spelling };
+        self.texts.push(Arc::clone(&text));
+        self.ids.insert(text, id);
+        id
+    }
+
+    fn resolve(&self, id: LanguageId) -> &str {
+        &self.texts[id.spelling as usize]
+    }
+
+    /// Forgets the spellings after the first `count`.
+    fn truncate(&mut self, count: usize) {
+        for (index, text) in self.texts.drain(count..).enumerate() {
+            self.ids.remove(&text);
+            if self.tags.get(&Language::new(Arc::clone(&text))) == Some(&((count + index) as u32)) {
+                self.tags.remove(&Language::new(text));
+            }
+        }
+    }
+}
+
+/// A language tag in the table: equal, ordered and hashed by the tag, not its spelling.
+#[derive(Debug, Clone, Copy)]
+pub struct LanguageId {
+    tag: u32,
+    spelling: u32,
+}
+
+impl LanguageId {
+    fn next(self) -> Self {
+        let tag = self.tag.saturating_add(1);
+        Self { tag, spelling: tag }
+    }
+}
+
+impl PartialEq for LanguageId {
+    fn eq(&self, other: &Self) -> bool {
+        self.tag == other.tag
+    }
+}
+
+impl Eq for LanguageId {}
+
+impl PartialOrd for LanguageId {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for LanguageId {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.tag.cmp(&other.tag)
+    }
+}
+
+impl Hash for LanguageId {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.tag.hash(state);
     }
 }
 
@@ -242,12 +341,12 @@ pub enum InternedLiteral {
     },
     LanguageTaggedString {
         value_id: Key,
-        language_id: Key,
+        language_id: LanguageId,
     },
     #[cfg(feature = "rdf-12")]
     DirectionalLanguageTaggedString {
         value_id: Key,
-        language_id: Key,
+        language_id: LanguageId,
         is_ltr: bool,
     },
     TypedLiteral {
@@ -259,8 +358,8 @@ pub enum InternedLiteral {
 impl InternedLiteral {
     pub fn encoded_into(literal: LiteralRef<'_>, interner: &mut Interner) -> Self {
         let value_id = interner.get_or_intern(literal.value());
-        if let Some(language) = literal.language() {
-            let language_id = interner.get_or_intern(language);
+        if let Some(language) = literal.language_tag() {
+            let language_id = interner.languages.get_or_intern(language);
             #[cfg(feature = "rdf-12")]
             if let Some(direction) = literal.direction() {
                 return Self::DirectionalLanguageTaggedString {
@@ -285,8 +384,8 @@ impl InternedLiteral {
 
     pub fn encoded_from(literal: LiteralRef<'_>, interner: &Interner) -> Option<Self> {
         let value_id = interner.get(literal.value())?;
-        Some(if let Some(language) = literal.language() {
-            let language_id = interner.get(language)?;
+        Some(if let Some(language) = literal.language_tag() {
+            let language_id = interner.languages.get(language)?;
             #[cfg(feature = "rdf-12")]
             if let Some(direction) = literal.direction() {
                 Self::DirectionalLanguageTaggedString {
@@ -325,7 +424,7 @@ impl InternedLiteral {
                 language_id,
             } => LiteralRef::new_language_tagged_literal_unchecked(
                 interner.resolve(*value_id),
-                interner.resolve(*language_id),
+                interner.languages.resolve(*language_id),
             ),
             #[cfg(feature = "rdf-12")]
             Self::DirectionalLanguageTaggedString {
@@ -334,7 +433,7 @@ impl InternedLiteral {
                 is_ltr,
             } => LiteralRef::new_directional_language_tagged_literal_unchecked(
                 interner.resolve(*value_id),
-                interner.resolve(*language_id),
+                interner.languages.resolve(*language_id),
                 if *is_ltr {
                     BaseDirection::Ltr
                 } else {

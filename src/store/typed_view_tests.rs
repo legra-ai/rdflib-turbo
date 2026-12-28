@@ -4,7 +4,7 @@ use super::{Position, PreparedTerm, TermView};
 use crate::store::typed;
 
 #[test]
-fn prepared_literal_borrows_lexical_and_normalizes_only_language() {
+fn prepared_literal_borrows_lexical_and_language() {
     // bounded: one large lexical proving borrowed preparation does not duplicate its payload.
     let value = "日本語".repeat(4096);
     for language in [None, Some("fr"), Some("fR")] {
@@ -17,7 +17,7 @@ fn prepared_literal_borrows_lexical_and_normalizes_only_language() {
             panic!("expected literal")
         };
         assert_eq!(literal.value().as_ptr(), value.as_ptr());
-        assert_eq!(literal.language(), language.map(|_| "fr"));
+        assert_eq!(literal.language_tag().map(|tag| tag.into_inner()), language);
     }
 }
 

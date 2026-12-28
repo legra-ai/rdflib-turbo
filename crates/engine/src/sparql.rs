@@ -622,7 +622,9 @@ fn message_literal(message: &Term) -> &Literal {
 }
 
 fn message_language(message: &Term) -> Option<&str> {
-    message_literal(message).language()
+    message_literal(message)
+        .language_tag()
+        .map(|tag| tag.text())
 }
 
 /// Replace `{?name}` and `{$name}` with the bound values.

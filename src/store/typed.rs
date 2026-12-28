@@ -24,8 +24,7 @@ fn term_in_position(
         Kind::Blank => BlankNode::new_unchecked(value).into(),
         Kind::Triple => InputTriple::parse(&value)?,
         Kind::DirectionalLiteral(direction) => {
-            let mut language = language.expect("validated directional language");
-            language.make_ascii_lowercase();
+            let language = language.expect("validated directional language");
             Literal::new_directional_language_tagged_literal_unchecked(
                 value,
                 language,
@@ -33,8 +32,7 @@ fn term_in_position(
             )
             .into()
         }
-        Kind::Literal => if let Some(mut language) = language {
-            language.make_ascii_lowercase();
+        Kind::Literal => if let Some(language) = language {
             Literal::new_language_tagged_literal_unchecked(value, language)
         } else if let Some(datatype) = datatype {
             Literal::new_typed_literal(value, NamedNode::new_unchecked(datatype))

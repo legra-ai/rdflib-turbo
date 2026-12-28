@@ -129,8 +129,8 @@ impl RegexFunctions {
                 | (usize::from(flags.contains('s')) * 16);
             let compiled = self.compiled(pattern.value(), "")?;
             let value = compiled.replace(text.value(), replacement.value(), count)?;
-            let result = if let Some(language) = text.language() {
-                Literal::new_language_tagged_literal_unchecked(value, language)
+            let result = if let Some(language) = text.language_tag() {
+                Literal::new_language_tagged_literal_unchecked(value, language.text())
             } else if text.has_explicit_datatype() {
                 Literal::new_typed_literal(value, text.datatype().into_owned())
             } else {
@@ -262,7 +262,7 @@ fn string(term: &Term) -> Option<&Literal> {
     let Term::Literal(value) = term else {
         return None;
     };
-    (value.language().is_some()
+    (value.language_tag().is_some()
         || value.datatype().as_str() == "http://www.w3.org/2001/XMLSchema#string")
         .then_some(value)
 }

@@ -27,7 +27,8 @@ use oxrdf::vocab::xsd;
 #[cfg(feature = "sparql-12")]
 use oxrdf::{BaseDirection, NamedOrBlankNode};
 use oxrdf::{
-    BlankNode, GraphName, Literal, NamedNode, NamedNodeRef, Term, TermRef, Triple, Variable,
+    BlankNode, GraphName, Language, Literal, NamedNode, NamedNodeRef, Term, TermRef, Triple,
+    Variable,
 };
 use oxsdatatypes::{DateTime, DayTimeDuration, Decimal, Double, Float, Integer};
 #[cfg(feature = "sep-0002")]
@@ -3689,7 +3690,7 @@ enum LiteralSortKey<'a> {
     // strings, and the language goes before the text, as in RDFLib.
     Lexical(
         NamedNodeRef<'a>,
-        Option<&'a str>,
+        Option<Language<&'a str>>,
         &'a str,
         Option<&'static str>,
     ),
@@ -3741,7 +3742,7 @@ impl<'a> LiteralSortKey<'a> {
             ExpressionTerm::DayTimeDurationLiteral(value) => Self::duration((*value).into()),
             ExpressionTerm::StringLiteral(value) => Self::Lexical(xsd::STRING, None, value, None),
             ExpressionTerm::LangStringLiteral { value, language } => {
-                Self::Lexical(xsd::STRING, Some(language), value, None)
+                Self::Lexical(xsd::STRING, Some(language.as_ref()), value, None)
             }
             #[cfg(feature = "sparql-12")]
             ExpressionTerm::DirLangStringLiteral {
@@ -3750,7 +3751,7 @@ impl<'a> LiteralSortKey<'a> {
                 direction,
             } => Self::Lexical(
                 xsd::STRING,
-                Some(language),
+                Some(language.as_ref()),
                 value,
                 Some(match direction {
                     BaseDirection::Ltr => "ltr",

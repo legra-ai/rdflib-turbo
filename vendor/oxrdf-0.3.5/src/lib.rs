@@ -9,6 +9,7 @@ pub mod dataset;
 mod generalized;
 pub mod graph;
 mod interning;
+mod language;
 mod literal;
 mod named_node;
 mod parser;
@@ -25,6 +26,7 @@ pub use crate::generalized::{
 pub use crate::graph::Graph;
 #[cfg(feature = "rdf-12")]
 pub use crate::literal::BaseDirection;
+pub use crate::language::{AnyTerm, Language, SpelledTerm};
 pub use crate::literal::{Literal, LiteralRef};
 pub use crate::named_node::{NamedNode, NamedNodeRef};
 pub use crate::parser::TermParseError;

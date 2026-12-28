@@ -167,3 +167,39 @@ fn transaction_keeps_plain_and_explicit_string_identity_distinct() {
     transaction.commit();
     assert_eq!(data, Dataset::from_iter([plain, typed]));
 }
+
+#[test]
+fn dropping_a_transaction_forgets_its_spellings_of_language_tags() {
+    let tagged = |value: &str, tag: &str| {
+        quad(
+            Literal::new_language_tagged_literal_unchecked(value, tag).into(),
+            GraphName::DefaultGraph,
+        )
+    };
+    let spelled = |data: &Dataset| {
+        let mut objects: Vec<_> = data.iter().map(|quad| quad.object.to_string()).collect();
+        objects.sort();
+        objects
+    };
+    let mut data = Dataset::from_iter([tagged("a", "en-GB")]);
+    for _ in 0..2 {
+        let mut transaction = data.insert_transaction();
+        assert!(!transaction.insert(&tagged("a", "en-gb")));
+        assert!(transaction.insert(&tagged("b", "en-gb")));
+        assert!(transaction.insert(&tagged("c", "de-AT")));
+        assert!(!transaction.insert(&tagged("c", "DE-at")));
+        drop(transaction);
+        assert_eq!(spelled(&data), ["\"a\"@en-GB"]);
+    }
+    assert!(data.contains(&tagged("a", "EN-gb")));
+    assert!(!data.contains(&tagged("c", "de-at")));
+    data.insert(&tagged("c", "de-at"));
+    data.insert(&tagged("b", "EN-gb"));
+    assert_eq!(
+        spelled(&data),
+        ["\"a\"@en-GB", "\"b\"@EN-gb", "\"c\"@de-at"]
+    );
+    // A tag and a literal may have the same text.
+    data.insert(&tagged("en-GB", "en-gb"));
+    assert!(data.contains(&tagged("en-GB", "en-GB")));
+}

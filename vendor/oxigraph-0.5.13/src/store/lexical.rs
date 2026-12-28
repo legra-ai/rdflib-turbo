@@ -4,6 +4,7 @@ use super::{QuadIter, StorageError};
 use crate::model::BaseDirection;
 use crate::model::{BlankNode, Term};
 use crate::storage::numeric_encoder::{Decoder, EncodedQuad, EncodedTerm};
+use crate::storage::spelling::LongLanguage;
 use crate::storage::term_text::TermText;
 use crate::storage::{CorruptionError, StorageReader};
 
@@ -79,6 +80,12 @@ impl LexicalTerm {
         lookup: &impl Fn(&crate::storage::numeric_encoder::StrHash) -> Result<TermText, StorageError>,
     ) -> Result<Self, StorageError> {
         use EncodedTerm::*;
+        let long_language = |language: &LongLanguage| -> Result<TermText, StorageError> {
+            let text = lookup(language.id())?;
+            Ok(language
+                .respell(text.as_str())
+                .map_or(text, TermText::owned))
+        };
         Ok(match encoded {
             DefaultGraph => {
                 return Err(
@@ -96,18 +103,18 @@ impl LexicalTerm {
             SmallSmallLangStringLiteral { value, language } => Self::literal(
                 TermText::inline(*value),
                 None,
-                Some(TermText::inline(*language)),
+                Some(TermText::inline(language.text())),
             ),
             SmallBigLangStringLiteral { value, language_id } => {
-                Self::literal(TermText::inline(*value), None, Some(lookup(language_id)?))
+                Self::literal(TermText::inline(*value), None, Some(long_language(language_id)?))
             }
             BigSmallLangStringLiteral { value_id, language } => {
-                Self::literal(lookup(value_id)?, None, Some(TermText::inline(*language)))
+                Self::literal(lookup(value_id)?, None, Some(TermText::inline(language.text())))
             }
             BigBigLangStringLiteral {
                 value_id,
                 language_id,
-            } => Self::literal(lookup(value_id)?, None, Some(lookup(language_id)?)),
+            } => Self::literal(lookup(value_id)?, None, Some(long_language(language_id)?)),
             SmallTypedLiteral { value, datatype_id } => {
                 Self::literal(TermText::inline(*value), Some(lookup(datatype_id)?), None)
             }
@@ -151,53 +158,53 @@ impl LexicalTerm {
             #[cfg(feature = "rdf-12")]
             LtrSmallSmallDirLangStringLiteral { value, language } => Self::directional(
                 TermText::inline(*value),
-                TermText::inline(*language),
+                TermText::inline(language.text()),
                 BaseDirection::Ltr,
             ),
             #[cfg(feature = "rdf-12")]
             LtrSmallBigDirLangStringLiteral { value, language_id } => Self::directional(
                 TermText::inline(*value),
-                lookup(language_id)?,
+                long_language(language_id)?,
                 BaseDirection::Ltr,
             ),
             #[cfg(feature = "rdf-12")]
             LtrBigSmallDirLangStringLiteral { value_id, language } => Self::directional(
                 lookup(value_id)?,
-                TermText::inline(*language),
+                TermText::inline(language.text()),
                 BaseDirection::Ltr,
             ),
             #[cfg(feature = "rdf-12")]
             LtrBigBigDirLangStringLiteral {
                 value_id,
                 language_id,
-            } => Self::directional(lookup(value_id)?, lookup(language_id)?, BaseDirection::Ltr),
+            } => Self::directional(lookup(value_id)?, long_language(language_id)?, BaseDirection::Ltr),
             #[cfg(feature = "rdf-12")]
             RtlSmallSmallDirLangStringLiteral { value, language } => Self::directional(
                 TermText::inline(*value),
-                TermText::inline(*language),
+                TermText::inline(language.text()),
                 BaseDirection::Rtl,
             ),
             #[cfg(feature = "rdf-12")]
             RtlSmallBigDirLangStringLiteral { value, language_id } => Self::directional(
                 TermText::inline(*value),
-                lookup(language_id)?,
+                long_language(language_id)?,
                 BaseDirection::Rtl,
             ),
             #[cfg(feature = "rdf-12")]
             RtlBigSmallDirLangStringLiteral { value_id, language } => Self::directional(
                 lookup(value_id)?,
-                TermText::inline(*language),
+                TermText::inline(language.text()),
                 BaseDirection::Rtl,
             ),
             #[cfg(feature = "rdf-12")]
             RtlBigBigDirLangStringLiteral {
                 value_id,
                 language_id,
-            } => Self::directional(lookup(value_id)?, lookup(language_id)?, BaseDirection::Rtl),
+            } => Self::directional(lookup(value_id)?, long_language(language_id)?, BaseDirection::Rtl),
             #[cfg(feature = "rdf-12")]
             Triple(id) => {
                 let triple = crate::storage::numeric_encoder::EncodedTriple::from_key(
-                    lookup(id)?.as_str(),
+                    lookup(id.entry())?.as_str(),
                 )?;
                 Self::Triple(Box::new([
                     Self::decode_position(reader, &triple.subject, 0)?,

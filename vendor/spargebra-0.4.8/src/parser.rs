@@ -2533,7 +2533,7 @@ parser! {
 
         rule LANGDIR() -> (LanguageTag<String>, Option<bool>) = "@" l:$(['a' ..= 'z' | 'A' ..= 'Z']+ ("-" ['a' ..= 'z' | 'A' ..= 'Z' | '0' ..= '9']+)*) d:$("--" ['a' ..= 'z' | 'A' ..= 'Z']+)? {?
             Ok((
-                LanguageTag::parse(l.to_ascii_lowercase()).map_err(|_| "language tag parsing failed")?,
+                LanguageTag::parse(l.to_owned()).map_err(|_| "language tag parsing failed")?,
                 d.map(|d| match d {
                     "--ltr" => Ok(true),
                     "--rtl" => Ok(false),

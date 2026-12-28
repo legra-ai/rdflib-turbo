@@ -75,10 +75,11 @@ pub fn typed_literal(value: Term, datatype: Term) -> Option<Literal> {
 }
 
 /// An empty language is an error: W3C test lang-basedir/strlang.
+/// RDFLib's STRLANG makes the tag lower case.
 pub fn language_literal(value: String, language: Term) -> Option<Literal> {
     let language = match language {
         term @ Term::Literal(_) => text(term),
         _ => return None,
     };
-    Literal::new_language_tagged_literal(value, language).ok()
+    Literal::new_language_tagged_literal(value, language.to_ascii_lowercase()).ok()
 }

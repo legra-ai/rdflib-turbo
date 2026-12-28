@@ -220,10 +220,12 @@ impl<'a> QueryableDataset<'a> for DatasetView<'a> {
                     self.internalize_expression_term(t.predicate.into())?,
                     self.internalize_expression_term(t.object)?,
                 );
-                let key = triple.key();
-                let id = StrHash::new(&key);
+                let id = triple.id();
                 // A computed triple is interned in this query's overlay, like strings.
-                self.extra.borrow_mut().entry(id).or_insert(key);
+                self.extra
+                    .borrow_mut()
+                    .entry(*id.entry())
+                    .or_insert_with(|| triple.spelled_key());
                 EncodedTerm::Triple(id)
             }
             _ => self.internalize_term(term.into())?, // No fast path

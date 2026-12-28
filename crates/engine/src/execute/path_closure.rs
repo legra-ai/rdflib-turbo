@@ -178,7 +178,7 @@ fn term_bytes(term: &Term) -> usize {
         Term::Literal(literal) => {
             literal.value().len()
                 + literal.datatype().as_str().len()
-                + literal.language().map_or(0, str::len)
+                + literal.language_tag().map_or(0, |tag| tag.text().len())
         }
         Term::Triple(triple) => triple.to_string().len(),
     }

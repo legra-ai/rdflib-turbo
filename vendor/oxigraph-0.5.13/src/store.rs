@@ -30,6 +30,8 @@
 //! # Result::<_, Box<dyn std::error::Error>>::Ok(())
 //! ```
 mod generalized;
+#[cfg(test)]
+mod language_tests;
 pub use generalized::{
     CommittedChanges, GeneralizedLexicalGraphRows, GeneralizedLexicalQuadIter,
     GeneralizedLexicalQuadRows, GeneralizedLexicalUnionRows, GeneralizedQuadIter, LexicalGraphName,

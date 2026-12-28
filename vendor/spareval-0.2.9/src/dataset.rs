@@ -2,7 +2,7 @@ use crate::big_number::exact_value;
 use bigdecimal::num_bigint::Sign;
 #[cfg(feature = "sparql-12")]
 use oxrdf::BaseDirection;
-use oxrdf::{BlankNode, Dataset, GraphNameRef, Literal, NamedNode, QuadRef, Term, TermRef};
+use oxrdf::{BlankNode, Dataset, GraphNameRef, Language, Literal, NamedNode, QuadRef, Term, TermRef};
 #[cfg(feature = "sparql-12")]
 use oxrdf::{NamedOrBlankNode, Triple};
 use oxsdatatypes::{Boolean, DateTime, Decimal, Double, Float, Integer};
@@ -243,12 +243,12 @@ pub enum ExpressionTerm {
     StringLiteral(String),
     LangStringLiteral {
         value: String,
-        language: String,
+        language: Language,
     },
     #[cfg(feature = "sparql-12")]
     DirLangStringLiteral {
         value: String,
-        language: String,
+        language: Language,
         direction: BaseDirection,
     },
     BooleanLiteral(Boolean),
@@ -423,11 +423,14 @@ impl From<Term> for ExpressionTerm {
                         if let Some(direction) = direction {
                             Self::DirLangStringLiteral {
                                 value,
-                                language,
+                                language: Language::new(language),
                                 direction,
                             }
                         } else {
-                            Self::LangStringLiteral { value, language }
+                            Self::LangStringLiteral {
+                                value,
+                                language: Language::new(language),
+                            }
                         }
                     } else if let Some(datatype) = datatype {
                         parse_typed_literal(&value, datatype.as_str())
@@ -440,7 +443,10 @@ impl From<Term> for ExpressionTerm {
                 {
                     let (value, datatype, language) = t.destruct();
                     if let Some(language) = language {
-                        Self::LangStringLiteral { value, language }
+                        Self::LangStringLiteral {
+                                value,
+                                language: Language::new(language),
+                            }
                     } else if let Some(datatype) = datatype {
                         parse_typed_literal(&value, datatype.as_str())
                             .unwrap_or(Self::OtherTypedLiteral { value, datatype })
@@ -463,7 +469,7 @@ impl From<ExpressionTerm> for Term {
             ExpressionTerm::BlankNode(t) => t.into(),
             ExpressionTerm::StringLiteral(value) => Literal::from(value).into(),
             ExpressionTerm::LangStringLiteral { value, language } => {
-                Literal::new_language_tagged_literal_unchecked(value, language).into()
+                Literal::new_language_tagged_literal_unchecked(value, language.into_inner()).into()
             }
             #[cfg(feature = "sparql-12")]
             ExpressionTerm::DirLangStringLiteral {
@@ -471,7 +477,9 @@ impl From<ExpressionTerm> for Term {
                 language,
                 direction,
             } => Literal::new_directional_language_tagged_literal_unchecked(
-                value, language, direction,
+                value,
+                language.into_inner(),
+                direction,
             )
             .into(),
             ExpressionTerm::BooleanLiteral(value) => Literal::from(value).into(),

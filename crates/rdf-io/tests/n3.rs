@@ -297,7 +297,7 @@ fn literals_keep_the_identity_of_rdflib() {
         objects[3],
         "\"01\"^^<http://www.w3.org/2001/XMLSchema#integer>"
     );
-    assert_eq!(objects[5..], ["\"b\"@en-gb", "\"c\"@ar--rtl"]);
+    assert_eq!(objects[5..], ["\"b\"@EN-gb", "\"c\"@AR--rtl"]);
 }
 
 #[test]

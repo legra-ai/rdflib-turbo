@@ -142,12 +142,7 @@ struct Places {
     object: Place,
 }
 
-#[derive(Default)]
-struct Place {
-    term: Option<oxrdf::Term>,
-    /// A language tag in lower case.
-    language: String,
-}
+type Place = Option<oxrdf::Term>;
 
 /// N3 terms as the store's terms.
 struct Terms<'p> {
@@ -226,7 +221,7 @@ impl Terms<'_> {
             Term::Iri(iri) => {
                 return Ok(oxrdf::NamedNodeRef::new_unchecked(iri.as_str()).into());
             }
-            Term::Literal(literal) => return Ok(Self::literal(literal, &mut place.language).into()),
+            Term::Literal(literal) => return Ok(Self::literal(literal).into()),
             Term::BlankNode(blank) => self.blank(blank).into(),
             Term::Variable(variable) if variable.kind() == VariableKind::Existential => {
                 match self.existential(variable, formula) {
@@ -239,7 +234,7 @@ impl Terms<'_> {
             Term::Formula(_) | Term::Variable(_) => return Err(ParseError::Formula),
             Term::Triple(triple) => self.triple(triple, formula, 1)?.into(),
         };
-        Ok(place.term.insert(owned).as_ref())
+        Ok(place.insert(owned).as_ref())
     }
 
     /// A label counts in one formula. No label has a brace, so the names made
@@ -256,7 +251,7 @@ impl Terms<'_> {
 
     fn formula_name<'a>(&self, formula: FormulaId, place: &'a mut Place) -> TermRef<'a> {
         let name = self.blank_nodes.identity(&formula.to_string(), || None);
-        place.term.insert(name.into()).as_ref()
+        place.insert(name.into()).as_ref()
     }
 
     /// The blank node for a name of `@forSome`. RDFLib keeps such a name as an
@@ -268,7 +263,7 @@ impl Terms<'_> {
         })
     }
 
-    fn literal<'a>(literal: LiteralView<'a>, language: &'a mut String) -> oxrdf::LiteralRef<'a> {
+    fn literal(literal: LiteralView<'_>) -> oxrdf::LiteralRef<'_> {
         literal_ref(
             literal.lexical(),
             literal.datatype().as_str(),
@@ -276,7 +271,6 @@ impl Terms<'_> {
             literal
                 .language()
                 .map(|tag| (tag.as_str(), literal.direction())),
-            language,
         )
     }
 
@@ -313,9 +307,7 @@ impl Terms<'_> {
             return Err(ParseError::misplaced("blank nodes", "predicates"));
         };
         let object: oxrdf::Term = match triple.object() {
-            Term::Literal(literal) => Self::literal(literal, &mut String::new())
-                .into_owned()
-                .into(),
+            Term::Literal(literal) => Self::literal(literal).into_owned().into(),
             Term::Triple(nested) => self.triple(nested, formula, depth + 1)?.into(),
             object => node(object, "objects")?.into(),
         };

@@ -12,6 +12,15 @@ pub struct SmallString {
 }
 
 impl SmallString {
+    /// TURBO-PATCH: the same text with its ASCII letters in lower case.
+    #[inline]
+    pub(super) fn to_ascii_lowercase(self) -> Self {
+        let mut inner = self.inner;
+        // The last byte is the length, at most 15, and so no capital letter.
+        inner.make_ascii_lowercase();
+        Self { inner }
+    }
+
     #[inline]
     pub const fn new() -> Self {
         Self { inner: [0; 16] }

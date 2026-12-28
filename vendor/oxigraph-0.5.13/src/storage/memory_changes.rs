@@ -46,7 +46,11 @@ impl Capture {
         }
     }
 
-    fn finish(self, transaction_id: usize) -> (Vec<Arc<QuadListNode>>, Vec<Arc<QuadListNode>>) {
+    /// `live` finds the node of a statement that the transaction sees, in any spelling.
+    fn finish(
+        self,
+        live: impl Fn(&EncodedQuad) -> Option<Arc<QuadListNode>>,
+    ) -> (Vec<Arc<QuadListNode>>, Vec<Arc<QuadListNode>>) {
         match self {
             Self::Prepared => panic!("Prepared capture was already finalized"),
             // No actual removals occurred, so every captured addition remains live.
@@ -54,11 +58,11 @@ impl Capture {
             Self::Mutating { absent, present } => (
                 absent
                     .into_iter()
-                    .filter(|row| row.range.lock().contains(transaction_id))
+                    .filter_map(|row| live(&row.quad))
                     .collect(),
                 present
                     .into_iter()
-                    .filter(|row| !row.range.lock().contains(transaction_id))
+                    .filter(|row| live(&row.quad).is_none())
                     .collect(),
             ),
         }
@@ -143,7 +147,7 @@ impl MemoryStorageTransaction<'_> {
             .into());
         }
         let capture = self.capture.take().expect("checked active capture");
-        let (added, removed) = capture.finish(self.transaction_id);
+        let (added, removed) = capture.finish(|quad| self.live_node(quad));
         self.capture = Some(Box::new(Capture::Prepared));
         Ok(MemoryPreparedChanges {
             owner: self.storage.clone(),
@@ -234,7 +238,7 @@ impl MemoryStorageTransaction<'_> {
                 "Transaction has no active change capture",
             )
         })?;
-        let (added, removed) = capture.finish(self.transaction_id);
+        let (added, removed) = capture.finish(|quad| self.live_node(quad));
         self.publish();
         // self still owns _transaction_guard: construct the owning published
         // reader before another writer can mutate the relation or its dictionary.

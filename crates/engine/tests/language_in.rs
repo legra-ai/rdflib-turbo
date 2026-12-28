@@ -59,7 +59,7 @@ fn language_in_accepts_basic_ranges_that_are_not_language_tags() {
         Literal::new_language_tagged_literal("label", "fr").unwrap(),
         Literal::new_simple_literal("label"),
     ] {
-        let expected = value.language().is_some();
+        let expected = value.language_tag().is_some();
         let mut data = Dataset::new();
         data.insert(&Quad::new(
             NamedNode::new("urn:focus").unwrap(),

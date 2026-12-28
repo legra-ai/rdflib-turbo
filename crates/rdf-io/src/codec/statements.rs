@@ -21,23 +21,13 @@ impl<T: Bos<str> + AsRef<str>> Text for T {}
 
 const RDF_XML_LITERAL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral";
 
-/// Buffers for literal text that differs from the codec's.
-#[derive(Default)]
-struct LiteralText {
-    /// A language tag in lower case.
-    language: String,
-    xml: XmlLiteralText,
-}
-
 /// The literal of a codec whose terms are not the shared model's, with
-/// RDFLib's identity. `written` tells `"a"^^xsd:string` from `"a"`. `buffer`
-/// holds a language tag that is not in lower case.
+/// RDFLib's identity. `written` tells `"a"^^xsd:string` from `"a"`.
 pub(super) fn literal_ref<'a>(
     lexical: &'a str,
     datatype: &'a str,
     written: bool,
     language: Option<(&'a str, Option<model::BaseDirection>)>,
-    buffer: &'a mut String,
 ) -> LiteralRef<'a> {
     let Some((tag, direction)) = language else {
         return if datatype == model::XSD_STRING && !written {
@@ -46,7 +36,6 @@ pub(super) fn literal_ref<'a>(
             LiteralRef::new_typed_literal(lexical, NamedNodeRef::new_unchecked(datatype))
         };
     };
-    let tag = lower_case(tag, buffer);
     match direction {
         None => LiteralRef::new_language_tagged_literal_unchecked(lexical, tag),
         Some(direction) => LiteralRef::new_directional_language_tagged_literal_unchecked(
@@ -60,17 +49,6 @@ pub(super) fn literal_ref<'a>(
     }
 }
 
-/// `tag` in lower case, in `buffer` unless it is already.
-fn lower_case<'a>(tag: &'a str, buffer: &'a mut String) -> &'a str {
-    if !tag.bytes().any(|byte| byte.is_ascii_uppercase()) {
-        return tag;
-    }
-    buffer.clear();
-    buffer.push_str(tag);
-    buffer.make_ascii_lowercase();
-    buffer
-}
-
 /// Takes the statements of a codec and hands them to the caller's sink.
 ///
 /// The codec has validated every IRI, label and language tag, so nothing is
@@ -80,7 +58,7 @@ pub(crate) struct Statements<'p, S> {
     named_graphs: bool,
     blank_nodes: BlankNodes,
     /// Text of the statement in hand that the document spells differently.
-    text: LiteralText,
+    xml_text: XmlLiteralText,
     sink: S,
 }
 
@@ -90,7 +68,7 @@ impl<'p, S> Statements<'p, S> {
             default_graph: parser.default_graph.as_ref(),
             named_graphs: parser.named_graphs,
             blank_nodes: BlankNodes::new(!parser.rename_blank_nodes),
-            text: LiteralText::default(),
+            xml_text: XmlLiteralText::default(),
             sink,
         }
     }
@@ -126,9 +104,11 @@ impl<'p, S> Statements<'p, S> {
                 object_node = identity(blank);
                 object_node.as_ref().into()
             }
-            model::Term::Literal(literal) => Self::literal(literal, origin, &mut self.text).into(),
+            model::Term::Literal(literal) => {
+                Self::literal(literal, origin, &mut self.xml_text).into()
+            }
             model::Term::Triple(triple) => {
-                nested = Self::triple(triple, origin, &identity, &mut self.text, 1)?;
+                nested = Self::triple(triple, origin, &identity, &mut self.xml_text, 1)?;
                 TermRef::Triple(&nested)
             }
             model::Term::Extension(never) => match *never {},
@@ -147,12 +127,11 @@ impl<'p, S> Statements<'p, S> {
         (self.sink)(QuadRef::new(subject, predicate, object, graph))
     }
 
-    /// The literal with RDFLib's identity. Language tags are lower case in
-    /// the store.
+    /// The literal with RDFLib's identity.
     fn literal<'a, T: Text>(
         literal: &'a model::Literal<T>,
         origin: Option<DatatypeOrigin>,
-        text: &'a mut LiteralText,
+        text: &'a mut XmlLiteralText,
     ) -> LiteralRef<'a> {
         let lexical = literal.lexical();
         match literal.metadata().facets() {
@@ -164,34 +143,27 @@ impl<'p, S> Statements<'p, S> {
                     // Only RDF/XML implies this datatype, by its parse type.
                     let lexical =
                         if datatype == RDF_XML_LITERAL && origin == Some(DatatypeOrigin::Implied) {
-                            text.xml.rdflib(lexical)
+                            text.rdflib(lexical)
                         } else {
                             lexical
                         };
                     LiteralRef::new_typed_literal(lexical, NamedNodeRef::new_unchecked(datatype))
                 }
             }
-            LiteralFacets::Language(tag) => {
-                Self::tagged(literal, (tag.as_str(), None), &mut text.language)
-            }
+            LiteralFacets::Language(tag) => Self::tagged(literal, (tag.as_str(), None)),
             LiteralFacets::Directional {
                 language: tag,
                 direction,
-            } => Self::tagged(
-                literal,
-                (tag.as_str(), Some(*direction)),
-                &mut text.language,
-            ),
+            } => Self::tagged(literal, (tag.as_str(), Some(*direction))),
         }
     }
 
     fn tagged<'a, T: Text>(
         literal: &'a model::Literal<T>,
         language: (&'a str, Option<model::BaseDirection>),
-        buffer: &'a mut String,
     ) -> LiteralRef<'a> {
         let datatype = literal.metadata().datatype().as_str();
-        literal_ref(literal.lexical(), datatype, false, Some(language), buffer)
+        literal_ref(literal.lexical(), datatype, false, Some(language))
     }
 
     /// A triple term, which the store's borrowed terms hold by reference.
@@ -201,7 +173,7 @@ impl<'p, S> Statements<'p, S> {
         triple: &model::Triple<T>,
         origin: Option<DatatypeOrigin>,
         identity: &impl Fn(&BlankNodeId<T>) -> BlankNode,
-        text: &mut LiteralText,
+        text: &mut XmlLiteralText,
         depth: usize,
     ) -> Result<oxrdf::Triple, ParseError> {
         if depth > TRIPLE_TERM_LIMIT {

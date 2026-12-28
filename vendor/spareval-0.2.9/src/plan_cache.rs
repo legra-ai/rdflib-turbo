@@ -10,7 +10,26 @@ const CAPACITY: usize = 128;
 
 struct PlanCache {
     capacity: usize,
-    entries: VecDeque<(ParsedPattern, Vec<Variable>, Arc<GraphPattern>)>,
+    entries: VecDeque<(ParsedPattern, Vec<Variable>, Arc<GraphPattern>, SpelledTags)>,
+}
+
+/// The text of a pattern with language tags. Patterns that differ only in the case of a
+/// tag are equal, but a plan returns its constants, so it serves one spelling only.
+struct SpelledTags(Option<String>);
+
+impl SpelledTags {
+    fn new(pattern: &ParsedPattern) -> Self {
+        let text = pattern.to_string();
+        // Every language tag follows an "@". Another "@" costs only a comparison.
+        Self(text.contains('@').then_some(text))
+    }
+
+    /// Whether an equal pattern spells its language tags in the same way.
+    fn same_in(&self, pattern: &ParsedPattern) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|text| *text == pattern.to_string())
+    }
 }
 
 pub(super) fn prepare(pattern: &ParsedPattern, variables: Vec<Variable>) -> Arc<GraphPattern> {
@@ -44,7 +63,9 @@ impl PlanCache {
         if let Some(index) = self
             .entries
             .iter()
-            .position(|(parsed, bound, _)| parsed == pattern && bound == &variables)
+            .position(|(parsed, bound, _, tags)| {
+                parsed == pattern && bound == &variables && tags.same_in(pattern)
+            })
         {
             let entry = self.entries.remove(index).expect("cached plan exists");
             let result = entry.2.clone();
@@ -58,8 +79,12 @@ impl PlanCache {
         if self.entries.len() == self.capacity {
             self.entries.pop_front();
         }
-        self.entries
-            .push_back((pattern.clone(), variables, plan.clone()));
+        self.entries.push_back((
+            pattern.clone(),
+            variables,
+            plan.clone(),
+            SpelledTags::new(pattern),
+        ));
         plan
     }
 }
@@ -136,6 +161,19 @@ mod tests {
                 &cache.prepare(&other, vec![this.clone()])
             ));
         }
+    }
+
+    #[test]
+    fn plans_keep_the_spelling_of_language_tags() {
+        let mut cache = PlanCache::new(2);
+        let lower = pattern("SELECT ?x WHERE { BIND(\"a\"@en AS ?x) }");
+        let upper = pattern("SELECT ?x WHERE { BIND(\"a\"@EN AS ?x) }");
+        assert_eq!(lower, upper);
+        let first = cache.prepare(&lower, vec![]);
+        let second = cache.prepare(&upper, vec![]);
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert!(second.to_string().contains("@EN"));
+        assert!(Arc::ptr_eq(&second, &cache.prepare(&upper, vec![])));
     }
 
     #[test]

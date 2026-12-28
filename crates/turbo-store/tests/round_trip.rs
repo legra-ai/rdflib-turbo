@@ -143,7 +143,7 @@ fn corpus_covers_every_term_kind_and_position() {
                 Term::NamedNode(_) => "iri",
                 Term::BlankNode(_) => "blank",
                 Term::Literal(literal) if literal.direction_name().is_some() => "directional",
-                Term::Literal(literal) if literal.language().is_some() => "language",
+                Term::Literal(literal) if literal.language_tag().is_some() => "language",
                 Term::Literal(literal) if !literal.has_explicit_datatype() => "simple",
                 Term::Literal(literal)
                     if literal.datatype() == oxigraph::model::vocab::xsd::STRING =>

@@ -186,8 +186,8 @@ impl<'a> EncodedTerm<'a> {
             TermRef::NamedNode(value) => (0, value.as_str(), None),
             TermRef::BlankNode(value) => (1, value.as_str(), None),
             TermRef::Literal(value) => {
-                if let Some(language) = value.language() {
-                    (4, value.value(), Some(language))
+                if let Some(language) = value.language_tag() {
+                    (4, value.value(), Some(language.text()))
                 } else if value.has_explicit_datatype() {
                     (3, value.value(), Some(value.datatype().as_str()))
                 } else {
