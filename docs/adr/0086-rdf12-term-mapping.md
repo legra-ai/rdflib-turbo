@@ -63,8 +63,8 @@ language tag `ar--rtl`. There is no RDFLib type to map these terms to.
    the SHACL bindings' RDF 1.1 result records. A triple term is none of the
    six SHACL node kinds.
 7. **Exact terms (ADRs 0006, 0014).** Lexical forms inside triple terms are
-   stored and returned exactly; language tags are lower-cased exactly as for
-   RDF 1.1 literals. RDFC-1.0 canonical N-Quads (ADR 0080) write triple terms
+   stored and returned exactly, and so are language tags, exactly as for
+   RDF 1.1 literals (ADR 0097). RDFC-1.0 canonical N-Quads (ADR 0080) write triple terms
    and directional literals in their N-Quads 1.2 form, with blank nodes inside
    triple terms labelled by the same canonical issuer.
 

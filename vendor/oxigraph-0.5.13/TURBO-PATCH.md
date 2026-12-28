@@ -196,3 +196,13 @@ reads and writes RDF documents: `oxigraph::io`, the `load_from_*`, `dump_*` and
 `parallel_load_*` methods, and `LOAD` through `http-client`. rdflib-turbo leaves
 it off at run time, because its own codecs do that work (ADR 0093), and turns it
 on for tests, as an independent check of those codecs.
+
+## The spelling of language tags (rdflib-turbo ADR 0097)
+
+Ids and storage keys have language tags in lower case, as upstream does. The capitals
+travel in spare bytes of `EncodedTerm` (`storage/spelling.rs`), and in RocksDB as the
+value of the index entries, which upstream leaves empty (`storage/rocksdb/spellings.rs`).
+The key `turbo-language-capitals` in the `default` column family says that there may be
+such values. The storage version doesn't change: upstream and older releases read these
+databases in lower case. In memory, `storage/memory_spelling.rs` keeps a statement that
+comes back in another spelling apart from the one that older snapshots still see.

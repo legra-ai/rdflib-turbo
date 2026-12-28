@@ -4,7 +4,9 @@ use crate::model::*;
 pub use super::encoded_graph_name::EncodedGraphName;
 use crate::storage::error::{CorruptionError, StorageError};
 use crate::storage::small_string::SmallString;
-use crate::storage::spelling::{LongLanguage, SmallLanguage, SpelledTerms, lower_case};
+#[cfg(feature = "rdf-12")]
+use crate::storage::spelling::SpelledTerms;
+use crate::storage::spelling::{LongLanguage, SmallLanguage, lower_case};
 #[cfg(feature = "rdf-12")]
 use crate::storage::spelling::TripleId;
 use oxsdatatypes::*;

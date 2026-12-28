@@ -12,6 +12,7 @@ import rdflib
 import rdflib_turbo
 from rdflib import BNode, Literal, URIRef
 from rdflib_turbo.compare import isomorphic, to_canonical_graph
+from rdflib_turbo.store import Store
 
 TAGS = ("en-GB", "en-gb", "EN-GB", "de", "sr-Latn-RS-x-Private", "sr-latn-rs-x-private")
 TEXTS = ("x", "a text of more than fifteen bytes")
@@ -266,3 +267,66 @@ def test_canonical_forms_ignore_the_case():
     assert graphs[0].isomorphic(graphs[1])
     first, second = map(to_canonical_graph, graphs)
     assert set(first) == set(second)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_memory_and_disk_behave_the_same(seed, tmp_path):
+    choices = random.Random(seed)
+    path = tmp_path / "database"
+    store = Store(path)
+    memory, disk = rdflib_turbo.Graph(), rdflib_turbo.Graph(store=store)
+    for _ in range(25):
+        statement = triple(choices)
+        action = choices.randrange(5)
+        added = triples(choices)
+        for graph in (memory, disk):
+            if action < 2:
+                graph.add(statement)
+            elif action == 2:
+                graph.remove(statement)
+            elif action == 3:
+                graph += added
+            else:
+                lines = "".join(" ".join(term.n3() for term in row) + " .\n" for row in added)
+                graph.parse(data=lines, format="nt")
+        assert (statement in disk) == (statement in memory)
+        assert spelled(disk) == spelled(memory)
+    expected = spelled(memory)
+    name = disk.identifier
+    store.close()
+
+    # The database keeps the case, and a copy in either direction too.
+    store = Store(path)
+    disk = rdflib_turbo.Graph(store=store, identifier=name)
+    assert spelled(disk) == expected
+    copy = rdflib_turbo.Graph()
+    copy += disk
+    assert spelled(copy) == expected
+    other = Store(tmp_path / "copy")
+    copied = rdflib_turbo.Graph(store=other)
+    copied += memory
+    assert spelled(copied) == expected
+    for graph in (memory, disk, copy, copied):
+        for subject, predicate, value in memory:
+            swapped = Literal(str(value), lang=value.language.swapcase())
+            assert (subject, predicate, swapped) in graph
+            assert subject in set(graph.subjects(predicate, swapped))
+    other.close()
+    store.close()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"@context":{"@language":"en-GB"},"@id":"urn:x:s","urn:x:p":"a"}',
+        '{"@context":{"p":{"@id":"urn:x:p","@language":"en-GB"}},"@id":"urn:x:s","p":"a"}',
+        '{"@id":"urn:x:s","urn:x:p":{"@value":"a","@language":"en-GB"}}',
+        '{"@context":{"p":{"@id":"urn:x:p","@container":"@language"}},'
+        '"@id":"urn:x:s","p":{"en-GB":"a"}}',
+    ],
+    ids=["context", "term", "value", "map"],
+)
+def test_json_ld_keeps_the_case_in_each_place(text):
+    for package in (rdflib, rdflib_turbo):
+        graph = package.Graph().parse(data=text, format="json-ld")
+        assert spelled(graph) == [("urn:x:s", "urn:x:p", "a", "en-GB")]

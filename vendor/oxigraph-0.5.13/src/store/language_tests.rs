@@ -169,3 +169,33 @@ fn memory_keeps_the_first_spelling_of_each_statement() {
         }
     }
 }
+
+#[test]
+#[cfg(all(not(target_family = "wasm"), feature = "rocksdb"))]
+fn disk_keeps_the_first_spelling_of_each_statement() {
+    let mut choices = Choices(2);
+    for _ in 0..6 {
+        let directory = tempfile::TempDir::new().unwrap();
+        let mut store = Store::open(directory.path()).unwrap();
+        let mut expected = Expected::new();
+        for step in 0..20 {
+            let (before, snapshot) = (expected.clone(), store.iter());
+            change(&store, &mut expected, &mut choices);
+            check(&store, &expected);
+            let seen: Expected = snapshot
+                .map(Result::unwrap)
+                .map(|quad| (quad.clone(), quad.to_string()))
+                .collect();
+            assert_eq!(seen, before);
+            if step % 7 == 6 {
+                store.optimize().unwrap();
+                check(&store, &expected);
+                store.flush().unwrap();
+                drop(store);
+                check(&Store::open_read_only(directory.path()).unwrap(), &expected);
+                store = Store::open(directory.path()).unwrap();
+                check(&store, &expected);
+            }
+        }
+    }
+}

@@ -542,7 +542,6 @@ impl Db {
         Ok(found != 0)
     }
 
-    #[cfg(any(not(feature = "exact-term-storage"), test))]
     pub fn insert(
         &self,
         column_family: &ColumnFamily,
@@ -1179,6 +1178,24 @@ impl Iter<'_> {
             }
         } else {
             None
+        }
+    }
+
+    /// TURBO-PATCH: the value of the current entry.
+    pub fn value(&self) -> Option<&[u8]> {
+        if !self.is_valid() {
+            return None;
+        }
+        let mut length = 0;
+        // SAFETY: the iterator is valid, and its value lives until the iterator moves,
+        // which the borrow of `self` excludes.
+        unsafe {
+            let value = rocksdb_iter_value(self.inner, &raw mut length);
+            Some(if value.is_null() || length == 0 {
+                &[]
+            } else {
+                slice::from_raw_parts(value.cast(), length)
+            })
         }
     }
 }
