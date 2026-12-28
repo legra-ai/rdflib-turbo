@@ -12,7 +12,6 @@ from random import Random
 import pytest
 from rdflib import Literal
 from rdflib.plugins.sparql import prepareQuery
-from rdflib.util import from_n3
 from rdflib_turbo import Graph
 
 
@@ -33,6 +32,13 @@ QueryGenerator = generator_module.QueryGenerator
 SEEDS = range(600)
 
 
+def as_written(term):
+    # RDFLib's own reader turns "Z" into "+00:00", or leaves it out.
+    (value,) = Graph().query(f"SELECT ?x {{ BIND({term} AS ?x) }}").bindings
+    (value,) = value.values()
+    return value
+
+
 def rows(graph, query, bindings=None):
     return Counter(
         tuple(sorted((str(name), term.n3()) for name, term in row.items() if name != "given"))
@@ -44,17 +50,20 @@ def rows(graph, query, bindings=None):
 def test_a_value_that_the_query_does_not_use_changes_nothing(seed):
     generator = QueryGenerator(seed)
     graph, query = Graph().parse(data=generator.data(), format="turtle"), generator.query()
-    assert rows(graph, query, {"unused": Literal(1)}) == rows(graph, query), query
+    if "MINUS" not in query:  # There a given value counts as a shared variable, as in RDFLib.
+        assert rows(graph, query, {"unused": Literal(1)}) == rows(graph, query), query
 
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_a_prepared_query_gives_the_rows_of_its_text(seed):
-    # A calculation in a prepared query is refused with a clear error, so there is none here.
+    # A calculation or a function in a prepared query is refused with a clear error, so there
+    # is none here.
     generator = QueryGenerator(seed, calculate=False)
     graph, query = Graph().parse(data=generator.data(), format="turtle"), generator.query()
     expected = rows(graph, query)
     assert rows(graph, prepareQuery(query)) == expected, query
-    assert rows(graph, prepareQuery(query), {"unused": Literal(1)}) == expected, query
+    if "MINUS" not in query:
+        assert rows(graph, prepareQuery(query), {"unused": Literal(1)}) == expected, query
 
 
 @pytest.mark.parametrize("calculate", [True, False])
@@ -63,7 +72,7 @@ def test_a_given_value_gives_the_rows_of_the_query_with_that_term(seed, calculat
     generator = QueryGenerator(seed, calculate=calculate, given=True)
     graph, query = Graph().parse(data=generator.data(), format="turtle"), generator.query()
     term = Random(seed).choice([term for term in TERMS if term not in OTHERS] + SUBJECTS)
-    expected, given = rows(graph, query.replace("?given", term)), {"given": from_n3(term)}
+    expected, given = rows(graph, query.replace("?given", term)), {"given": as_written(term)}
     assert rows(graph, query, given) == expected, (query, term)
     if not calculate:
         assert rows(graph, prepareQuery(query), given) == expected, (query, term)

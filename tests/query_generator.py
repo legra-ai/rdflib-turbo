@@ -11,6 +11,7 @@ def _typed(text: str, datatype: str) -> str:
     return f'"{text}"^^<{XSD}{datatype}>'
 
 
+# RDFLib writes each of these terms back as it is here, except those with "Z".
 MOMENTS = [
     _typed("2020-01-31T10:00:00", "dateTime"),
     _typed("2020-01-31T10:00:00Z", "dateTime"),
@@ -29,7 +30,18 @@ DURATIONS = [
     _typed("P1D", "dayTimeDuration"),
     _typed("P1M1D", "duration"),
 ]
-OTHERS = ["1", "2", "2.0", "2e0", "true", "false", '"a"', '"a"@en', "<urn:a>", "<urn:b>"]
+OTHERS = [
+    "1",
+    "2",
+    "2.0",
+    _typed("2.5", "double"),
+    "true",
+    "false",
+    '"a"',
+    '"a"@en',
+    "<urn:a>",
+    "<urn:b>",
+]
 TERMS = MOMENTS + DURATIONS + OTHERS
 SUBJECTS = ["<urn:a>", "<urn:b>", "<urn:c>"]
 PREDICATES = ["<urn:p>", "<urn:q>", "<urn:r>"]
@@ -80,9 +92,9 @@ class QueryGenerator:
             return f"({self._condition(depth - 1)} {word} {self._condition(depth - 1)})"
         if depth and kind < 0.45:
             return f"(! {self._condition(depth - 1)})"
-        if kind < 0.55:
+        if self.calculate and kind < 0.55:
             return f"BOUND({self.random.choice(VARIABLES)})"
-        if kind < 0.65:
+        if self.calculate and kind < 0.65:
             return f"sameTerm({self._value()}, {self._value()})"
         operator = self.random.choice(["=", "=", "!=", "<", ">", "<=", ">="])
         return f"({self._value()} {operator} {self._value()})"
