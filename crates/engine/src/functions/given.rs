@@ -279,9 +279,13 @@ fn has(pattern: &GraphPattern, wanted: &Variable) -> bool {
         G::Graph { name, inner } => {
             matches!(name, NamedNodePattern::Variable(_)) || has(inner, wanted)
         }
-        G::Project { variables, .. }
-        | G::ProjectWithSourceScope { variables, .. }
-        | G::Group { variables, .. } => variables.contains(wanted),
+        // A subquery can list a variable that its own pattern does not have.
+        G::Project { inner, variables }
+        | G::ProjectWithSourceScope {
+            inner, variables, ..
+        } => variables.contains(wanted) && has(inner, wanted),
+        // In pySHACL a group has the value of a given variable that it groups by.
+        G::Group { variables, .. } => variables.contains(wanted),
         G::Minus { left: inner, .. }
         | G::Filter { inner, .. }
         | G::OrderBy { inner, .. }

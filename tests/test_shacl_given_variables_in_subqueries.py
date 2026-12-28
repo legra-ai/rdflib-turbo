@@ -180,6 +180,15 @@ def test_an_ask_function_uses_its_arguments(ask):
         ("$given :p ?x MINUS { SELECT ?x WHERE { $given :p ?x FILTER (?x < 2) } }", ["a"]),
         ("$given :p ?x MINUS { SELECT (COUNT(?y) AS ?x) WHERE { $given :p ?y } }", ["a"]),
         ("$given :p ?x MINUS { SELECT $given WHERE { $given :p 3 } }", ["b"]),
+        (
+            "$given :p ?x MINUS { SELECT $given WHERE { { SELECT ?y WHERE { ?s :p ?y } } } }",
+            ["a", "b"],
+        ),
+        (
+            "$given :p ?x MINUS { SELECT $given WHERE { { SELECT ?y WHERE { ?s :p ?y } } }"
+            " GROUP BY $given }",
+            [],
+        ),
         ("$given :p ?x MINUS { $given :p 3 }", ["b"]),
         ("$given :p ?x MINUS { ?s :p ?y }", []),
         ("$given :p ?x MINUS { ?s :p ?y { SELECT ?z WHERE { ?t :p ?z } } }", []),
@@ -331,9 +340,19 @@ def test_there_is_no_warning_if_the_data_decide(caplog, select, expected, kind):
     assert not caplog.records
 
 
-def test_a_deactivated_shape_gives_no_warning(caplog):
+@pytest.mark.parametrize("kind", ["target", "target type"])
+@pytest.mark.parametrize(
+    "property_shape",
+    [
+        "",
+        ":S sh:path :p .",
+        ":S sh:path :p . :Other a sh:NodeShape ; sh:targetNode :a ; sh:property :S .",
+    ],
+)
+def test_a_deactivated_shape_gives_neither_an_error_nor_a_warning(caplog, property_shape, kind):
+    shapes = target("SELECT ?this WHERE { ?x a :T }", kind) + " :S sh:deactivated true . "
+    if property_shape:
+        shapes = shapes.replace("a sh:NodeShape", "a sh:PropertyShape")
     with caplog.at_level(logging.WARNING, logger="rdflib_turbo.shacl"):
-        assert (
-            validate(target("SELECT ?this WHERE { }", "target") + " :S sh:deactivated true .") == []
-        )
+        assert validate(shapes + property_shape) == []
     assert not caplog.records

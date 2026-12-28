@@ -162,6 +162,18 @@ fn minus_shares_what_both_sides_have() {
         ("?g ?h", format!("?s ?p ?n MINUS {{ {sub} {sub} }}")),
         (
             "?g ?h",
+            format!("?s ?p ?n MINUS {{ SELECT ?g WHERE {{ {sub} }} }}"),
+        ),
+        (
+            "?h",
+            "?s ?p ?n MINUS { SELECT ?g WHERE { ?s ?p ?n } }".to_owned(),
+        ),
+        (
+            "?h",
+            format!("?s ?p ?n MINUS {{ SELECT ?g WHERE {{ {sub} }} GROUP BY ?g }}"),
+        ),
+        (
+            "?g ?h",
             format!("?s ?p ?n MINUS {{ {sub} MINUS {{ ?s ?p ?n }} }}"),
         ),
         ("?g ?h", format!("?s ?p ?n MINUS {{ GRAPH <urn:g> {sub} }}")),
