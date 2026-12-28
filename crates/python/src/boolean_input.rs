@@ -13,6 +13,7 @@ mod frame;
 pub(super) mod kept;
 pub(super) mod live;
 mod memory;
+mod order;
 pub(super) mod selection;
 mod sequence;
 mod source;
@@ -161,14 +162,15 @@ impl BooleanInput {
             .map(memory::ExactContext::rows)
             .transpose()?;
         let mut exact = memory.is_some();
-        let rows = if let Some(rows) = &memory {
-            rows.clone().into_any()
-        } else if context_aware {
-            source.call_method0("quads")?
-        } else {
-            source.clone()
-        };
-        let mut rows = rows.try_iter()?;
+        let mut rows: Box<dyn Iterator<Item = PyResult<Bound<'_, PyAny>>>> =
+            if let (Some(rows), Some(context)) = (&memory, &context) {
+                let rows = order::SubjectOrder::arrange(rows, &context.subjects, &_terms)?;
+                Box::new(rows.into_iter().map(Ok))
+            } else if context_aware {
+                Box::new(source.call_method0("quads")?.try_iter()?)
+            } else {
+                Box::new(source.try_iter()?)
+            };
         let factories = source::Factories::new(py, &_terms)?;
         let builder = copy::InputCopyBuilder::new().map_err(super::error)?;
         let mut transaction = builder.transaction().map_err(super::error)?;

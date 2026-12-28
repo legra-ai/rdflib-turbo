@@ -1,6 +1,6 @@
 # ADR 0091: Reuse an exact Memory graph's native copy while its rows are unchanged
 
-Status: Accepted
+Status: Accepted; amended on 27 December 2026 with the row order of the copy.
 
 Amends ADR 0088, whose copy no longer always ends with its call.
 
@@ -36,6 +36,15 @@ events cannot keep a retained copy correct.
   released first. `rdflib_turbo.release_input_copy(graph)` releases one
   explicitly. There is no switch to turn reuse off.
 - Each kept copy has its own lock; verifying threads share the immutable copy.
+- The copy takes its rows subject by subject, in the order `Memory`'s subject
+  index first saw the subjects, instead of the hash order of the row set. The
+  native store gives each quad its own allocation, so this keeps the rows that
+  are read together close together. If the store holds more subjects than the
+  graph has rows, it is shared with other graphs: the index is not read, and
+  the subjects follow the order the row set names them in.
+- The row order is a hint: it never adds, drops or changes a row. It does not
+  follow object addresses, although that measured slightly faster, because a
+  query with `LIMIT` and no `ORDER BY` shows the row order.
 - Graph subclasses, other stores, datasets and conjunctive graphs never keep a
   copy. In-place inference and other writes change the rows and are observed.
 
