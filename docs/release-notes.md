@@ -156,6 +156,8 @@ A component can also have a validator in SPARQL for one kind of shape and only o
 
 **A shape can refer to a property shape that is not in the shapes graph.** One `sh:property` with such a name, as newer versions of DASH have for a term of the TOSH vocabulary, used to make all shapes unusable with "without sh:path". Now the other shapes work. The log `rdflib_turbo.shacl` gets a warning that names the shape and the missing name, and validation still raises `ValueError` if a node has to be checked with that shape. A property shape that the graph does describe, but without `sh:path`, is refused as before.
 
+**An error in a shapes graph says which kind of declaration is wrong.** The next version of pyshacl-turbo uses this to raise the classes that pySHACL raises: `ShapeLoadError`, `ConstraintLoadError` or `RuleLoadError`. They are also a `ValueError`, or a `NotImplementedError` for an unknown type of rule, so an `except` that works now keeps working.
+
 Native exact-term RDF Dataset with parsing, serialization, SELECT/ASK/CONSTRUCT/DESCRIBE, atomic inference and explicit RDFLib conversion. Twenty-five platform wheels cover CPython 3.11 through 3.15, with a separate native wheel for each interpreter and platform.
 
 The dataset runtime is shared with [owlrl-turbo](https://github.com/legra-ai/owlrl-turbo) and supports borrowed native SHACL validation through [pyshacl-turbo](https://github.com/legra-ai/pyshacl-turbo). Default-graph inference journals additions instead of cloning all six indexes, and retains only distinct new statements per round. Failure atomicity, graph destinations and exact term identity are preserved. An opt-in phase heap profiler and a required native allocation budget accompany the installed-wheel pipeline benchmarks.

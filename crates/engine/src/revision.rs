@@ -25,6 +25,7 @@ pub const SOURCES: &[(&str, &[u8])] = &[
         include_bytes!("constraint_list_truthiness.rs"),
     ),
     ("constraints.rs", include_bytes!("constraints.rs")),
+    ("declaration.rs", include_bytes!("declaration.rs")),
     ("display.rs", include_bytes!("display.rs")),
     ("execute.rs", include_bytes!("execute.rs")),
     ("execute/backend.rs", include_bytes!("execute/backend.rs")),

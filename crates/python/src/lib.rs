@@ -29,8 +29,8 @@ use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyTypeError, PyVal
 use pyo3::prelude::*;
 use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{
-    CompileOptions, CompiledShapes, Error, Options, RdfSyntax, RegexPolicy, parse_dataset,
-    parse_graph, serialize_graph,
+    CompileOptions, CompiledShapes, DeclarationKind, Error, Options, RdfSyntax, RegexPolicy,
+    parse_dataset, parse_graph, serialize_graph,
 };
 use turbo_rdf_io::{DocumentParser, DocumentWriter, ParseError, UnknownSyntax, WriteError};
 
@@ -45,6 +45,24 @@ pyo3::create_exception!(_native, ValidationFailure, PyValueError);
 pyo3::create_exception!(_native, ShapeLoadFailure, PyValueError);
 pyo3::create_exception!(_native, ConstraintLoadFailure, PyValueError);
 pyo3::create_exception!(_native, ReportableRuntimeFailure, PyRuntimeError);
+// A declaration in the shapes graph that cannot be used. These are the classes
+// that callers already catch, one for each kind of declaration.
+pyo3::create_exception!(_native, MalformedDeclaration, PyValueError);
+pyo3::create_exception!(_native, MalformedShape, MalformedDeclaration);
+pyo3::create_exception!(_native, MalformedConstraint, MalformedDeclaration);
+pyo3::create_exception!(_native, MalformedRule, MalformedDeclaration);
+pyo3::create_exception!(_native, UnknownRuleType, PyNotImplementedError);
+
+/// The Python exception for a declaration of this kind.
+pub fn malformed(kind: DeclarationKind, message: String) -> PyErr {
+    match kind {
+        DeclarationKind::Shape => MalformedShape::new_err(message),
+        DeclarationKind::Constraint => MalformedConstraint::new_err(message),
+        DeclarationKind::Rule => MalformedRule::new_err(message),
+        DeclarationKind::RuleType => UnknownRuleType::new_err(message),
+        _ => MalformedDeclaration::new_err(message),
+    }
+}
 
 fn error(error: Error) -> PyErr {
     match error {
@@ -55,6 +73,7 @@ fn error(error: Error) -> PyErr {
         Error::TypeError(message) => PyTypeError::new_err(message),
         Error::Unsupported(_) => PyNotImplementedError::new_err(error.to_string()),
         Error::Invalid(_) => PyValueError::new_err(error.to_string()),
+        Error::Malformed { kind, message } => malformed(kind, message),
         Error::Runtime(_) => ReportableRuntimeFailure::new_err(error.to_string()),
         _ => PyRuntimeError::new_err(error.to_string()),
     }
@@ -770,6 +789,17 @@ pub fn register(
         "ValidationFailure",
         module.py().get_type::<ValidationFailure>(),
     )?;
+    module.add(
+        "MalformedDeclaration",
+        module.py().get_type::<MalformedDeclaration>(),
+    )?;
+    module.add("MalformedShape", module.py().get_type::<MalformedShape>())?;
+    module.add(
+        "MalformedConstraint",
+        module.py().get_type::<MalformedConstraint>(),
+    )?;
+    module.add("MalformedRule", module.py().get_type::<MalformedRule>())?;
+    module.add("UnknownRuleType", module.py().get_type::<UnknownRuleType>())?;
     module.add(
         "ReportableRuntimeFailure",
         module.py().get_type::<ReportableRuntimeFailure>(),

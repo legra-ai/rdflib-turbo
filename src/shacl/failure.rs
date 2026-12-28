@@ -20,6 +20,7 @@ pub(crate) fn error(error: Error) -> PyErr {
         Error::TypeError(message) => PyTypeError::new_err(message),
         Error::Unsupported(_) => PyNotImplementedError::new_err(error.to_string()),
         Error::Invalid(_) => PyValueError::new_err(error.to_string()),
+        Error::Malformed { kind, message } => shacl_bindings::malformed(kind, message),
         Error::Runtime(_) => shacl_bindings::ReportableRuntimeFailure::new_err(error.to_string()),
         _ => PyRuntimeError::new_err(error.to_string()),
     }

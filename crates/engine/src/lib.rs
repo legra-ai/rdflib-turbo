@@ -9,6 +9,7 @@ mod compile;
 mod components;
 mod conditional_shapes;
 mod constraints;
+mod declaration;
 mod display;
 mod execute;
 mod expression;
@@ -56,6 +57,7 @@ mod vocabulary;
 mod structural_tests;
 
 pub use compile::{CompileOptions, CompiledShapes, IgnoredConstraint, MissingPropertyShape};
+pub use declaration::DeclarationKind;
 pub use execute::{Options, RuleExpansion, ValidationOutcome, ValidationReport};
 pub use functions::evaluate_query;
 pub use graph::{
@@ -102,6 +104,12 @@ pub enum Error {
     Unsupported(String),
     #[error("{0}")]
     Invalid(String),
+    /// A declaration in the shapes graph that cannot be used.
+    #[error("{message}")]
+    Malformed {
+        kind: DeclarationKind,
+        message: String,
+    },
     #[error("{0}")]
     Runtime(String),
     #[error("{0}")]

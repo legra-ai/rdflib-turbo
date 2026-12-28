@@ -7,6 +7,7 @@ use oxigraph::model::*;
 use spargebra::{Query, SparqlParser};
 
 use crate::constraints::{self, Constraint};
+use crate::declaration::{DeclarationKind, DeclaredIn};
 use crate::graph::*;
 use crate::model;
 use crate::path::Path;
@@ -634,6 +635,21 @@ impl CompiledShapes {
             &dyn crate::RegexLexicalResolver,
         )>,
     ) -> Result<Self> {
+        // Declarations with a more specific kind already have it.
+        Self::read_program(source, options, namespaces, non_ascii_decimal, regex)
+            .declared_in(DeclarationKind::Shape)
+    }
+
+    fn read_program(
+        source: IndexedShapesSource,
+        options: CompileOptions,
+        namespaces: &[(String, String)],
+        non_ascii_decimal: fn(char) -> Option<u8>,
+        regex: Option<(
+            std::sync::Arc<crate::RegexPolicy>,
+            &dyn crate::RegexLexicalResolver,
+        )>,
+    ) -> Result<Self> {
         let CompileOptions {
             advanced,
             numeric_booleans,
@@ -642,9 +658,10 @@ impl CompiledShapes {
         } = options;
         let digits = constraints::DecimalDigitPolicy::new(non_ascii_decimal);
         let store = crate::shapes_policy::ShapesPolicy::new(&source, numeric_booleans);
-        let components = crate::components::Component::discover(&store)?;
+        let components = crate::components::Component::discover(&store)
+            .declared_in(DeclarationKind::Constraint)?;
         let functions = if advanced {
-            Functions::compile(&store, namespaces)?
+            Functions::compile(&store, namespaces).declared_in(DeclarationKind::Constraint)?
         } else {
             Functions::default()
         };
@@ -674,7 +691,7 @@ impl CompiledShapes {
             for node in values(&store, shape, "path")? {
                 if let std::collections::hash_map::Entry::Vacant(entry) = paths.entry(node.clone())
                 {
-                    entry.insert(Path::read(&store, &node)?);
+                    entry.insert(Path::read(&store, &node).declared_in(DeclarationKind::General)?);
                 }
             }
         }
@@ -752,12 +769,10 @@ impl CompiledShapes {
             for component in declaration.components {
                 match component {
                     model::Component::Sparql(sparql) => {
-                        constraints.push(Constraint::Sparql(Box::new(crate::sparql::lower(
-                            &store,
-                            *sparql,
-                            path.as_ref(),
-                            namespaces,
-                        )?)))
+                        constraints.push(Constraint::Sparql(Box::new(
+                            crate::sparql::lower(&store, *sparql, path.as_ref(), namespaces)
+                                .declared_in(DeclarationKind::Constraint)?,
+                        )))
                     }
                     model::Component::Expression(expression) => {
                         constraints.push(Constraint::NodeExpression {
@@ -791,7 +806,10 @@ impl CompiledShapes {
                             extension_requirement =
                                 Some(format!("No applicable validator for {}", definition.node));
                         }
-                        match definition.lower(&store, application, path.as_ref(), namespaces)? {
+                        match definition
+                            .lower(&store, application, path.as_ref(), namespaces)
+                            .declared_in(DeclarationKind::Constraint)?
+                        {
                             Some(lowered) => constraints.extend(lowered),
                             None if deactivated => (),
                             None if needs_javascript => {
@@ -812,7 +830,9 @@ impl CompiledShapes {
                             core,
                             digits,
                             regex.as_ref().map(|(policy, lexical)| (policy, *lexical)),
-                        )? {
+                        )
+                        .declared_in(DeclarationKind::Constraint)?
+                        {
                             constraints.push(constraint);
                         }
                     }
@@ -826,7 +846,8 @@ impl CompiledShapes {
                 .rules
                 .into_iter()
                 .map(|rule| lower_rule(&store, rule, indices, namespaces))
-                .collect::<Result<Vec<_>>>()?;
+                .collect::<Result<Vec<_>>>()
+                .declared_in(DeclarationKind::Rule)?;
             rules.sort_by(|a, b| {
                 a.order
                     .cmp(&b.order)
@@ -883,9 +904,10 @@ impl CompiledShapes {
                         }
                     }
                     node => {
-                        return Err(Error::Invalid(format!(
-                            "sh:property points to {node} without sh:path"
-                        )));
+                        return Err(Error::Malformed {
+                            kind: DeclarationKind::General,
+                            message: format!("sh:property points to {node} without sh:path"),
+                        });
                     }
                 }
             }
