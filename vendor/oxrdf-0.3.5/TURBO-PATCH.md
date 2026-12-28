@@ -122,4 +122,6 @@ it; equality, order and hash ignore the case of ASCII letters. `language_tag()` 
 it, and `language()` still returns the text. `TermRef::same_spelling` and `SpelledTerm`
 tell two equal terms apart for caches of text. The interning tables have one entry for
 each spelling, with one id for equal tags. `bulk_insert` sorts stably, so the first
-spelling of a statement stays.
+spelling of a statement stays. `Dataset::canonicalize_blank_nodes` hashes literals with
+their tag in lower case (`Literal::with_lower_case_language`), so equal datasets get the
+same labels.

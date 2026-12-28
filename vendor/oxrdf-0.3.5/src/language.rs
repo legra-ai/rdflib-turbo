@@ -67,9 +67,28 @@ impl<T: AsRef<str>> Language<T> {
                 && matches!(tag.get(range.len()), None | Some(b'-'))
     }
 
+    /// The bytes in lower case, eight at a time and filled up with zeros.
+    #[inline]
+    fn folded_words(&self) -> impl Iterator<Item = u64> + '_ {
+        self.as_str().as_bytes().chunks(8).map(|chunk| {
+            let mut word = [0; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            word.make_ascii_lowercase();
+            u64::from_le_bytes(word)
+        })
+    }
+
     #[inline]
     fn folded(&self) -> impl Iterator<Item = u8> + '_ {
         self.as_str().bytes().map(|byte| byte.to_ascii_lowercase())
+    }
+}
+
+impl Language<String> {
+    /// Writes the tag in lower case from now on.
+    #[inline]
+    pub(crate) fn fold(&mut self) {
+        self.0.make_ascii_lowercase();
     }
 }
 
@@ -93,10 +112,10 @@ impl<T: AsRef<str>> Eq for Language<T> {}
 impl<T: AsRef<str>> Hash for Language<T> {
     #[inline]
     fn hash<H: Hasher>(&self, state: &mut H) {
-        for byte in self.folded() {
-            state.write_u8(byte);
+        for word in self.folded_words() {
+            state.write_u64(word);
         }
-        state.write_u8(0xff);
+        state.write_usize(self.as_str().len());
     }
 }
 

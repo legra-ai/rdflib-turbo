@@ -54,15 +54,25 @@ impl Content {
     }
 
     /// Adds the first node of a statement or of another spelling of it.
+    ///
+    /// Inline, with one insertion for both cases: this runs for each new statement.
+    #[inline]
     pub(super) fn add_node(&self, node: Arc<QuadListNode>) {
-        if node.quad.has_language() && self.quad_set.contains(&node.quad) {
-            self.respelled
-                .entry(node.quad.clone())
-                .or_default()
-                .push(node);
-        } else {
-            self.quad_set.insert(node);
+        let spelled = node.quad.has_language().then(|| Arc::clone(&node));
+        if !self.quad_set.insert(node)
+            && let Some(node) = spelled
+        {
+            self.add_respelled(node);
         }
+    }
+
+    /// The set keeps the node that it has, so another spelling goes beside it.
+    #[cold]
+    fn add_respelled(&self, node: Arc<QuadListNode>) {
+        self.respelled
+            .entry(node.quad.clone())
+            .or_default()
+            .push(node);
     }
 }
 
@@ -78,12 +88,30 @@ impl MemoryStorageTransaction<'_> {
 
     /// The node that adding this statement uses again: the one that is there, whatever
     /// its spelling, or else an earlier one with this spelling.
+    ///
+    /// Inline, with one lookup in the usual case: this runs for each statement.
+    #[inline]
     pub(super) fn node_to_add(&self, quad: &EncodedQuad) -> Option<Arc<QuadListNode>> {
         let first = Arc::clone(&*self.storage.content.quad_set.get(quad)?);
         if !quad.has_language() || self.sees(&first) {
             return Some(first);
         }
-        let nodes = self.storage.content.nodes(quad);
+        self.respelled_node_to_add(first, quad)
+    }
+
+    /// The choice of [`Self::node_to_add`] when `first` is not visible.
+    #[cold]
+    fn respelled_node_to_add(
+        &self,
+        first: Arc<QuadListNode>,
+        quad: &EncodedQuad,
+    ) -> Option<Arc<QuadListNode>> {
+        // bounded: one node for each spelling of one statement.
+        let mut nodes = vec![first];
+        self.storage
+            .content
+            .respelled
+            .view(quad, |_, others| nodes.extend(others.iter().cloned()));
         nodes
             .iter()
             .find(|node| self.sees(node))

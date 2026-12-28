@@ -164,6 +164,19 @@ impl Literal {
         self.as_ref().language_tag()
     }
 
+    /// TURBO-PATCH: this literal with its language tag in lower case, as canonical forms
+    /// have it.
+    #[must_use]
+    pub fn with_lower_case_language(mut self) -> Self {
+        match &mut self.0 {
+            LiteralContent::LanguageTaggedString { language, .. } => language.fold(),
+            #[cfg(feature = "rdf-12")]
+            LiteralContent::DirectionalLanguageTaggedString { language, .. } => language.fold(),
+            LiteralContent::String(_) | LiteralContent::TypedLiteral { .. } => (),
+        }
+        self
+    }
+
     /// The literal [base direction](https://www.w3.org/TR/rdf12-concepts/#dfn-base-direction) if it is a [directional language-tagged string](https://www.w3.org/TR/rdf12-concepts/#dfn-base-direction).
     ///
     /// The two possible base directions are left-to-right (`ltr`) and right-to-left (`rtl`).

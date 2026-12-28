@@ -4,7 +4,7 @@ use std::fmt::Display;
 use oxigraph::model::vocab::xsd;
 use oxigraph::model::{
     BlankNode, Dataset, GeneralizedQuad, GraphName, Literal, NamedOrBlankNode, Quad, QuadRef, Term,
-    TermRef, Triple,
+    Triple,
 };
 use oxigraph::store::Store;
 
@@ -17,9 +17,6 @@ pub(crate) struct CanonicalForm {
     // bounded: RDFC-1.0 labels blank nodes from the whole input and sorts the
     // whole output, so the selected scope is necessarily held once.
     dataset: Dataset,
-    /// The same quads with language tags in lower case, when a tag has a capital.
-    /// Labels and text come from it, so that equal graphs give the same document.
-    folded: Option<Dataset>,
 }
 
 impl CanonicalForm {
@@ -30,7 +27,6 @@ impl CanonicalForm {
         identity: TermIdentity,
     ) -> Result<Self> {
         let mut dataset = Dataset::new();
-        let mut has_capitals = false;
         for quad in quads {
             let quad = quad.map_err(|error| Error::Runtime(error.to_string()))?;
             let mut quad = Quad::try_from(quad).map_err(|_| {
@@ -48,20 +44,9 @@ impl CanonicalForm {
             if identity == TermIdentity::Rdf11 {
                 quad.object = rdf11_term(quad.object);
             }
-            has_capitals |= has_capital_tag(quad.object.as_ref());
             dataset.insert(&quad);
         }
-        let folded = has_capitals.then(|| {
-            dataset
-                .iter()
-                .map(|quad| {
-                    let mut quad = quad.into_owned();
-                    quad.object = lower_case_tags(quad.object);
-                    quad
-                })
-                .collect()
-        });
-        Ok(Self { dataset, folded })
+        Ok(Self { dataset })
     }
 
     /// Labels blank nodes within the request's work budget and renders the
@@ -69,8 +54,12 @@ impl CanonicalForm {
     pub(crate) fn render(&self, request: CanonicalRequest) -> Result<String> {
         // bounded: one line per selected quad; the document itself is the output.
         let mut lines = self
-            .relabeled(self.folded(), request)?
-            .map(|quad| format!("{quad} .\n"))
+            .relabeled(request)?
+            .map(|mut quad| {
+                // Equal graphs give the same document, whatever the case of a tag.
+                quad.object = lower_case_tags(quad.object);
+                format!("{quad} .\n")
+            })
             .collect::<Vec<_>>();
         lines.sort_unstable();
         Ok(lines.concat())
@@ -78,7 +67,7 @@ impl CanonicalForm {
 
     /// A new memory store holding the canonically relabelled quads.
     pub(crate) fn store(&self, request: CanonicalRequest) -> Result<Store> {
-        let quads = self.relabeled(&self.dataset, request)?;
+        let quads = self.relabeled(request)?;
         let store = Store::new().map_err(runtime)?;
         let mut output = store.start_transaction().map_err(runtime)?;
         for quad in quads {
@@ -88,18 +77,9 @@ impl CanonicalForm {
         Ok(store)
     }
 
-    fn folded(&self) -> &Dataset {
-        self.folded.as_ref().unwrap_or(&self.dataset)
-    }
-
-    /// The quads of `dataset`, one of the two forms, with the canonical labels.
-    fn relabeled<'a>(
-        &'a self,
-        dataset: &'a Dataset,
-        request: CanonicalRequest,
-    ) -> Result<impl Iterator<Item = Quad> + use<'a>> {
+    fn relabeled(&self, request: CanonicalRequest) -> Result<impl Iterator<Item = Quad> + '_> {
         let labels = self
-            .folded()
+            .dataset
             .canonicalize_blank_nodes_within(request.algorithm(), request.budget())
             .map_err(Error::CanonicalBudget)?;
         let relabel = move |node: BlankNode| -> BlankNode {
@@ -108,7 +88,10 @@ impl CanonicalForm {
                 .cloned()
                 .unwrap_or_else(|| unreachable!("RDFC-1.0 labels every blank node of its input"))
         };
-        Ok(dataset.iter().map(move |quad| relabel_quad(quad, &relabel)))
+        Ok(self
+            .dataset
+            .iter()
+            .map(move |quad| relabel_quad(quad, &relabel)))
     }
 }
 
@@ -135,31 +118,9 @@ fn rdf11_term(term: Term) -> Term {
     }
 }
 
-fn has_capital_tag(term: TermRef<'_>) -> bool {
-    match term {
-        TermRef::Literal(literal) => literal
-            .language_tag()
-            .is_some_and(|tag| tag.text().bytes().any(|byte| byte.is_ascii_uppercase())),
-        TermRef::Triple(triple) => has_capital_tag(triple.object.as_ref()),
-        _ => false,
-    }
-}
-
 fn lower_case_tags(term: Term) -> Term {
     match term {
-        Term::Literal(literal) => {
-            let Some(tag) = literal.language_tag() else {
-                return literal.into();
-            };
-            let (value, tag) = (literal.value(), tag.text().to_ascii_lowercase());
-            match literal.direction() {
-                Some(direction) => Literal::new_directional_language_tagged_literal_unchecked(
-                    value, tag, direction,
-                ),
-                None => Literal::new_language_tagged_literal_unchecked(value, tag),
-            }
-            .into()
-        }
+        Term::Literal(literal) => literal.with_lower_case_language().into(),
         Term::Triple(triple) => {
             let Triple {
                 subject,

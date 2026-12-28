@@ -288,6 +288,29 @@ impl EncodedTerm {
         }
     }
 
+    /// Whether an equal term may be spelled differently. Every added statement asks this,
+    /// so it looks at the kind of term only.
+    #[inline]
+    fn has_language(&self) -> bool {
+        match self {
+            Self::SmallSmallLangStringLiteral { .. }
+            | Self::SmallBigLangStringLiteral { .. }
+            | Self::BigSmallLangStringLiteral { .. }
+            | Self::BigBigLangStringLiteral { .. } => true,
+            #[cfg(feature = "rdf-12")]
+            Self::LtrSmallSmallDirLangStringLiteral { .. }
+            | Self::LtrSmallBigDirLangStringLiteral { .. }
+            | Self::LtrBigSmallDirLangStringLiteral { .. }
+            | Self::LtrBigBigDirLangStringLiteral { .. }
+            | Self::RtlSmallSmallDirLangStringLiteral { .. }
+            | Self::RtlSmallBigDirLangStringLiteral { .. }
+            | Self::RtlBigSmallDirLangStringLiteral { .. }
+            | Self::RtlBigBigDirLangStringLiteral { .. }
+            | Self::Triple(_) => true,
+            _ => false,
+        }
+    }
+
     /// Whether a language tag in this term has a capital.
     pub fn has_capitals(&self) -> bool {
         self.spelling().is_some_and(Spelling::has_capitals)
@@ -349,9 +372,7 @@ pub trait SpelledTerms {
     fn has_language(&self) -> bool {
         // The object first: a tag is hardly ever elsewhere.
         let [subject, predicate, object] = self.terms();
-        object.spelling().is_some()
-            || subject.spelling().is_some()
-            || predicate.spelling().is_some()
+        object.has_language() || subject.has_language() || predicate.has_language()
     }
 
     /// Whether an equal statement has the same capitals.
