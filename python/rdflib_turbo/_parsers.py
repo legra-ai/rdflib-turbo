@@ -143,8 +143,7 @@ class Journal:
     def remove(self, triple, context=None):
         for found, contexts in list(self._store.triples(triple, context)):
             for place in contexts if context is None else (context,):
-                if place is not None:
-                    self._changes.append(("remove", found, place))
+                self._changes.append(("remove", found, place))
         self._remove(triple, context)
 
     def remove_graph(self, graph):
