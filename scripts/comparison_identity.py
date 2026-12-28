@@ -120,6 +120,46 @@ def derive(source, metadata):
     }
 
 
+def compiled_metadata(source, target, features):
+    """The `cargo metadata` of one wheel build, holding only the features it compiles.
+
+    `cargo metadata` has no edge filter: its resolve graph also enables what only
+    dev-dependencies ask for. `cargo tree --edges normal,build` reports what the
+    wheel compiles, and each dependency hashes exactly those into its identity.
+    """
+    selection = ["--locked", "--features", ",".join(features)]
+
+    def cargo(*arguments):
+        return subprocess.run(
+            ["cargo", *arguments, *selection],
+            cwd=source,
+            check=True,
+            text=True,
+            encoding="utf-8",
+            stdout=subprocess.PIPE,
+        ).stdout
+
+    metadata = json.loads(cargo("metadata", "--format-version", "1", "--filter-platform", target))
+    tree = cargo(
+        *("tree", "--target", target, "--edges", "normal,build"),
+        *("--prefix", "none", "--format", "{p}|{f}"),
+    )
+    compiled = {}
+    for line in tree.splitlines():
+        package, separator, names = line.removesuffix(" (*)").partition("|")
+        if separator:
+            name, version = package.split()[:2]
+            compiled.setdefault((name, version.removeprefix("v")), set()).update(names.split(","))
+    packages = {package["id"]: package for package in metadata["packages"]}
+    for node in metadata["resolve"]["nodes"]:
+        package = packages[node["id"]]
+        # A package outside the tree is not in the wheel: its features stay as resolved.
+        names = compiled.get((package["name"], package["version"]))
+        if names is not None:
+            node["features"] = [name for name in node["features"] if name in names]
+    return metadata
+
+
 def tool(name):
     path = Path(__file__).with_name(name + ".py")
     spec = importlib.util.spec_from_file_location("verified_" + name, path)

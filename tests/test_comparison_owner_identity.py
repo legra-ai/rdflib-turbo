@@ -2,7 +2,9 @@
 
 import copy
 import importlib.util
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -110,3 +112,40 @@ def test_unknown_identity_format_fails_before_measurement(owner):
     revision.write_text("pub const FINGERPRINT_FORMAT: u8 = 3;\n" + revision.read_text())
     with pytest.raises(ValueError, match="fingerprint format"):
         load("comparison_identity").derive(owner["source"], owner["metadata"])
+
+
+def test_features_that_only_tests_enable_are_not_part_of_the_wheel(owner, monkeypatch):
+    # rdflib-turbo's dev-dependencies turn on oxigraph's document-io; no wheel has it.
+    helper = load("comparison_identity")
+    wheel = helper.derive(owner["source"], owner["metadata"])
+    resolved = copy.deepcopy(owner["metadata"])
+    nodes = {node["id"]: node for node in resolved["resolve"]["nodes"]}
+    nodes["oxigraph"]["features"] = ["document-io", *nodes["oxigraph"]["features"]]
+    nodes["model"]["features"] = ["unused-by-the-wheel"]
+    commands = []
+
+    def cargo(command, **options):
+        commands.append(command)
+        assert options["cwd"] == owner["source"] and options["check"]
+        assert command[command.index("--features") + 1] == "abi3,persistence"
+        if command[1] == "metadata":
+            assert command[command.index("--filter-platform") + 1] == "x86_64-unknown-linux-gnu"
+            return SimpleNamespace(stdout=json.dumps(resolved))
+        assert command[command.index("--edges") + 1] == "normal,build"
+        assert command[command.index("--target") + 1] == "x86_64-unknown-linux-gnu"
+        lines = [
+            f"{name} v0.1.0 ({owner['source']}/vendor/{name}-0.1.0)|semantic,std{repeated}"
+            for name in helper.FORKS
+            for repeated in ("", " (*)")
+        ]
+        return SimpleNamespace(stdout="\n".join(["", *lines, "pyshacl-turbo-engine v0.7.0|"]))
+
+    monkeypatch.setattr(helper.subprocess, "run", cargo)
+    metadata = helper.compiled_metadata(
+        owner["source"], "x86_64-unknown-linux-gnu", ["abi3", "persistence"]
+    )
+    assert [command[1] for command in commands] == ["metadata", "tree"]
+    assert helper.derive(owner["source"], resolved) != wheel
+    assert helper.derive(owner["source"], metadata) == wheel
+    # A package the wheel does not compile keeps what cargo resolved.
+    assert nodes["model"] in metadata["resolve"]["nodes"]
