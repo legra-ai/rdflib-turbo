@@ -570,9 +570,6 @@
    "URI(?x)": {
     "double": "<2.5e0>"
    },
-   "xsd:string(?x)": {
-    "double": "\"2.5e0\"^^xsd:string"
-   },
    "STRDT(\"a\", ?x)": {
     "double": "\"a\"^^2.5e0"
    },
@@ -586,6 +583,15 @@
     "double": "\"2.5e0\"^^xsd:string",
     "double, \"z\"": "\"2.5e0 z\"^^xsd:string",
     "double, 3": "\"2.5e0 3\"^^xsd:string"
+   }
+  }
+ },
+ {
+  "reason": "A cast to xsd:string writes the value, as XPath does (XPath and XQuery Functions 3.1, 19.1): the boolean \"1\" becomes true, and the duration PT36H becomes P1DT12H. RDFLib copies the text, as STR does. The W3C test cast-string wants the value.",
+  "answers": {
+   "xsd:string(?x)": {
+    "boolean 1": "\"true\"^^xsd:string",
+    "dayTimeDuration": "\"P1DT12H\"^^xsd:string"
    }
   }
  },

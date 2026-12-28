@@ -9,6 +9,7 @@ use super::operations::invalid;
 use super::pattern::InputTerm;
 use crate::Result;
 
+/// Without a value, SPARQL's own evaluation order and optimizer apply.
 pub(super) struct InitialBindings {
     // bounded: parameters supplied for this one query, never stored RDF rows.
     values: Option<BTreeMap<String, Option<InputTerm>>>,
@@ -16,12 +17,17 @@ pub(super) struct InitialBindings {
 
 impl InitialBindings {
     pub(super) fn parse(source: Option<&str>) -> Result<Self> {
+        let values: Option<BTreeMap<String, Option<InputTerm>>> = source
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(invalid)?;
         Ok(Self {
-            values: source
-                .map(serde_json::from_str)
-                .transpose()
-                .map_err(invalid)?,
+            values: values.filter(|values| values.values().any(Option::is_some)),
         })
+    }
+
+    pub(super) fn are_given(&self) -> bool {
+        self.values.is_some()
     }
 
     pub(super) fn names(&self) -> impl Iterator<Item = &str> {
@@ -30,7 +36,7 @@ impl InitialBindings {
             .flat_map(|values| values.keys().map(String::as_str))
     }
 
-    fn decode(self) -> Result<Vec<(Variable, Term)>> {
+    pub(super) fn decode(self) -> Result<Vec<(Variable, Term)>> {
         self.values
             .into_iter()
             .flatten()
@@ -44,20 +50,6 @@ impl InitialBindings {
     }
 
     pub(super) fn apply(self, query: PreparedSparqlQuery) -> Result<PreparedSparqlQuery> {
-        if self.values.is_none() {
-            return Ok(query);
-        }
         Ok(query.with_initial_bindings(self.decode()?))
     }
-}
-
-pub(super) fn apply(
-    query: PreparedSparqlQuery,
-    source: Option<&str>,
-) -> Result<PreparedSparqlQuery> {
-    InitialBindings::parse(source)?.apply(query)
-}
-
-pub(super) fn decode(source: &str) -> Result<Vec<(Variable, Term)>> {
-    InitialBindings::parse(Some(source))?.decode()
 }

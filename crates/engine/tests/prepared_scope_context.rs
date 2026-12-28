@@ -77,7 +77,7 @@ fn prepared_plan_rejects_an_unrelated_query_tree() {
 }
 
 #[test]
-fn prepared_filter_keeps_original_exists_expression_scope() {
+fn prepared_filter_in_a_group_of_exists_sees_the_outer_row() {
     let (query, prepared) =
         prepare("SELECT ?s WHERE {BIND(<urn:a> AS ?s) FILTER EXISTS {{FILTER(?s=<urn:a>)}}}");
     let dataset = Dataset::new();
@@ -89,6 +89,7 @@ fn prepared_filter_keeps_original_exists_expression_scope() {
     else {
         panic!("expected solutions")
     };
+    assert_eq!(rows.next().unwrap().unwrap().len(), 1);
     assert!(rows.next().is_none());
 }
 

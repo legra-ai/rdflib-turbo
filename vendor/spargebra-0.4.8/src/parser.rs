@@ -624,6 +624,8 @@ enum SelectionVariables {
 struct Selection {
     pub option: SelectionOption,
     pub variables: SelectionVariables,
+    /// Is it a SELECT clause, and not the pattern of ASK, CONSTRUCT or DESCRIBE?
+    pub written: bool,
 }
 
 fn build_select(
@@ -711,6 +713,10 @@ fn build_select(
                             variable: variable.clone(),
                             expression,
                         };
+                        // The next expressions of the SELECT can use it (18.2.4.4).
+                        if with_aggregate {
+                            visible.insert(variable.clone());
+                        }
                         variable
                     }
                 };
@@ -722,7 +728,7 @@ fn build_select(
             true
         }
         SelectionVariables::Star => {
-            if with_aggregate {
+            if with_aggregate && select.written {
                 return Err("SELECT * is not authorized with GROUP BY");
             }
             // TODO: is it really useful to do a projection?
@@ -1137,7 +1143,8 @@ parser! {
         rule SelectClause() -> Selection = i("SELECT") _ Selection_init() o:SelectClause_option() _ v:SelectClause_variables() {
             Selection {
                 option: o,
-                variables: v
+                variables: v,
+                written: true,
             }
         }
         rule Selection_init() = {
@@ -1155,7 +1162,7 @@ parser! {
             "(" _ e:Expression() _ i("AS") _ v:Var() _ ")" _ { SelectionMember::Expression(e, v) }
 
         rule ConstructQuery() -> Query =
-            i("CONSTRUCT") _ c:ConstructTemplate() ConstructQuery_clear() _ d:DatasetClauses() _ w:WhereClause() _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
+            i("CONSTRUCT") _ Selection_init() c:ConstructTemplate() ConstructQuery_clear() _ d:DatasetClauses() _ w:WhereClause() _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
                 Ok(Query::Construct {
                     template: c,
                     dataset: d,
@@ -1163,7 +1170,7 @@ parser! {
                     base_iri: state.base_iri.clone()
                 })
             } /
-            i("CONSTRUCT") _ d:DatasetClauses() _ i("WHERE") _ "{" _ c:ConstructQuery_optional_triple_template() _ "}" _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
+            i("CONSTRUCT") _ Selection_init() d:DatasetClauses() _ i("WHERE") _ "{" _ c:ConstructQuery_optional_triple_template() _ "}" _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
                 Ok(Query::Construct {
                     template: c.clone(),
                     dataset: d,
@@ -1182,17 +1189,18 @@ parser! {
         rule ConstructQuery_optional_triple_template() -> Vec<TriplePattern> = TriplesTemplate() / { Vec::new() }
 
         rule DescribeQuery() -> Query =
-            i("DESCRIBE") _ "*" _ d:DatasetClauses() _ w:WhereClause()? _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
+            i("DESCRIBE") _ Selection_init() "*" _ d:DatasetClauses() _ w:WhereClause()? _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
                 Ok(Query::Describe {
                     dataset: d,
                     pattern: build_select(Selection::default(), w.unwrap_or_default(), g, h, o, l, v, state, None)?,
                     base_iri: state.base_iri.clone()
                 })
             } /
-            i("DESCRIBE") _ p:DescribeQuery_item()+ _ d:DatasetClauses() _ w:WhereClause()? _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
+            i("DESCRIBE") _ Selection_init() p:DescribeQuery_item()+ _ d:DatasetClauses() _ w:WhereClause()? _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
                 Ok(Query::Describe {
                     dataset: d,
                     pattern: build_select(Selection {
+                        written: false,
                         option: SelectionOption::Default,
                         variables: SelectionVariables::Explicit(p.into_iter().map(|var_or_iri| match var_or_iri {
                             NamedNodePattern::NamedNode(n) => SelectionMember::Expression(n.into(), variable()),
@@ -1204,7 +1212,7 @@ parser! {
             }
         rule DescribeQuery_item() -> NamedNodePattern = i:VarOrIri() _ { i }
 
-        rule AskQuery() -> Query = i("ASK") _ d:DatasetClauses() _ w:WhereClause() _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
+        rule AskQuery() -> Query = i("ASK") _ Selection_init() d:DatasetClauses() _ w:WhereClause() _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
             Ok(Query::Ask {
                 dataset: d,
                 pattern: build_select(Selection::default(), w, g, h, o, l, v, state, None)?,
@@ -2476,8 +2484,8 @@ parser! {
             i:$(INTEGER_NEGATIVE()) { Literal::new_typed_literal(i, xsd::INTEGER) }
 
         rule BooleanLiteral() -> Literal =
-            "true" { Literal::new_typed_literal("true", xsd::BOOLEAN) } /
-            "false" { Literal::new_typed_literal("false", xsd::BOOLEAN) }
+            i("true") { Literal::new_typed_literal("true", xsd::BOOLEAN) } /
+            i("false") { Literal::new_typed_literal("false", xsd::BOOLEAN) }
 
         rule String() -> String = STRING_LITERAL_LONG1() / STRING_LITERAL_LONG2() / STRING_LITERAL1() / STRING_LITERAL2()
 
