@@ -344,7 +344,11 @@ impl ConstraintQuery<'_> {
             }
             G::Values { .. } => {
                 return Err(Error::ValidationFailure(
-                    "SPARQL constraints cannot use VALUES".into(),
+                    "SPARQL constraints cannot use VALUES (SHACL 1.0, appendix A). Use \
+                     FILTER (?x IN (...)) for a variable that has a value, or put the values in \
+                     the data. The draft of SHACL 1.2 allows VALUES for variables that SHACL \
+                     gives no value."
+                        .into(),
                 ));
             }
             G::Bgp { patterns } => {
@@ -430,7 +434,11 @@ impl ConstraintQuery<'_> {
             } => {
                 if !variables.iter().any(|v| v.as_str() == "this") {
                     return Err(Error::ValidationFailure(
-                        "Every SELECT in a SPARQL constraint must project ?this".into(),
+                        "Every SELECT in a SPARQL constraint must project $this, also that of a \
+                         subquery (SHACL 1.0, appendix A). Add $this to the SELECT, and to a \
+                         GROUP BY if there are aggregates. The draft of SHACL 1.2 asks it only \
+                         of the outermost SELECT."
+                            .into(),
                     ));
                 }
                 for v in variables.iter() {
