@@ -598,6 +598,8 @@ Intentional differences from RDFLib:
 | JSON-LD with a context: text that is no number or boolean, such as `"x"^^xsd:double` | A plain string | Text with its datatype |
 | RDF/XML predicates and types that XML does not allow as a name, such as `e:µm` or `e:a%20b` | Written, and refused by every XML parser | Split later, as in `p1:m`, or `ValueError` with nothing written if that is impossible |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
+| `LOAD <address>` in an update | Reads Turtle, RDF/XML, N3 or N-Triples from a web address or a file | Not supported: raises `RuntimeError`, and `LOAD SILENT` loads nothing. Use `parse` |
+| `SERVICE <endpoint> { ... }` in a query | Asks the endpoint, once for each row found before it. With `SILENT`, a prefixed name or a variable as the endpoint, it asks nothing and gives no rows | Not supported: raises `RuntimeError`. **`SERVICE SILENT` gives no error:** the endpoint is never asked, and the rows come without its data, as if it had failed |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
 | A relative path against a base without a path, as in `@base <urn:x> . <y> ...` | Refused in Turtle; RDF/XML keeps `y` | Raises `ValueError` in both |
 | An RDF/XML language tag that repeats a variant, as in `sl-rozaj-rozaj` | Read | Raises `ValueError`: the tag is not valid |

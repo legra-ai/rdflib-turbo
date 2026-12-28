@@ -27,6 +27,12 @@ statement[2]
 
 For SHACL validation of a `Dataset` with formulas you need the next version of pyshacl-turbo. owlrl-turbo refuses graphs with formulas or variables with a clear error. The README lists the details and the remaining differences.
 
+## More formats to read
+
+**`Graph().parse("https://…")` now reads what a web server sends as `text/turtle`, `application/n-triples`, `application/n-quads`, `application/trig` or `text/n3`.** Every earlier version raised `NotImplementedError` for these, and also for `format="text/turtle"` and the other media types, although RDFLib reads them all. If the server sends another type, such as `text/plain`, the extension of the address decides, as in RDFLib.
+
+RDF in TriX, HexTuples and RDF Patch can now be read too, with RDFLib's own parsers, and so can formats for which you register a parser yourself. An unknown format raises RDFLib's `PluginException` instead of `NotImplementedError`, and `publicID` no longer decides the format.
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.

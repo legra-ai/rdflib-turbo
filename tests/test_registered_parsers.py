@@ -2,6 +2,7 @@
 
 import json
 from io import BytesIO, StringIO
+from xml.sax import SAXParseException
 
 import pytest
 from rdflib import BNode, Literal, URIRef, plugin
@@ -52,6 +53,14 @@ class HalfWay(Parser):
         sink.bind("half", URIRef(EX))
         assert (S, P, Literal("half")) in sink
         raise LookupError("half way")
+
+
+class Envelope(Parser):
+    """A parser that hands what it finds to another registered parser."""
+
+    def parse(self, source, sink, **options):
+        sink.add((S, P, Literal("envelope")))
+        sink.parse(data=source.getByteStream().read().decode(), format="trix")
 
 
 @pytest.fixture
@@ -324,3 +333,20 @@ def test_json_ld_in_the_encoding_that_its_source_sets(encoding):
         with pytest.raises(error):
             graph.parse(source(name), format="json-ld")
     assert not len(graph)
+
+
+@pytest.mark.parametrize("make", [ReferenceDataset, Dataset])
+def test_a_registered_parser_may_use_another_one(register, make):
+    register("envelope", Envelope)
+    graph = make()
+    graph.parse(data=DOCUMENTS["trix"], format="envelope")
+    assert {(str(o), g) for _, _, o, g in graph.quads()} == {("envelope", DEFAULT), ("é", G)}
+
+
+def test_an_error_in_the_other_parser_drops_the_rows_of_both(register):
+    register("envelope", Envelope)
+    graph = Dataset()
+    graph.add(OLD)
+    with pytest.raises(SAXParseException):
+        graph.parse(data=DOCUMENTS["trix"][:-20], format="envelope")
+    assert set(graph.quads()) == {(*OLD, DEFAULT)}
