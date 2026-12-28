@@ -1,7 +1,10 @@
 """Constraint queries against SHACL 1.0, appendix A.
 
-Each has a form that the appendix allows or forbids. pySHACL 0.40.2 finds the forbidden ones by
-searching the text, so it accepts seven of them, and refuses three that are allowed.
+Each has a form that is allowed or forbidden. The appendix also forbids a subquery that leaves
+out a parameter or `$value` that it does not use. That cannot change its result, so it is allowed
+here. pySHACL 0.40.2 finds forbidden forms by searching the text: it refuses a plain
+`SELECT $this ?n` for the parameter that is missing, and accepts it after DISTINCT or an
+aggregate.
 """
 
 import json
@@ -37,7 +40,7 @@ def shapes(form):
 
 
 @pytest.mark.parametrize("form", FORMS, ids=[form["name"] for form in FORMS])
-def test_a_query_is_refused_only_if_the_appendix_forbids_it(form):
+def test_a_query_is_refused_only_if_its_form_is_forbidden(form):
     conforms, report, _ = pyshacl_turbo.validate(
         Graph().parse(data=DATA, format="turtle"),
         shacl_graph=Graph().parse(data=shapes(form), format="turtle"),

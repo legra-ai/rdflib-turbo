@@ -32,10 +32,10 @@ fn failure(result: Result<(), Error>) -> String {
 }
 
 #[test]
-fn a_subquery_returns_every_prebound_variable() {
+fn a_subquery_returns_every_prebound_variable_that_it_uses() {
     for (query, missing) in [
         (
-            "SELECT $this WHERE { { SELECT $this WHERE { $this ?p ?o } } }",
+            "SELECT $this WHERE { { SELECT $this WHERE { $this ?p $min } } }",
             "$min",
         ),
         (
@@ -43,15 +43,15 @@ fn a_subquery_returns_every_prebound_variable() {
             "$this",
         ),
         (
-            "ASK { { SELECT $this $min WHERE { $this ?p ?o } } }",
+            "ASK { { SELECT $this $min WHERE { $this ?p $value } } }",
             "$value",
         ),
         (
-            "ASK { { SELECT $this $value WHERE { $this ?p $value } } }",
+            "ASK { { SELECT $this $value WHERE { $this ?p $value, $min } } }",
             "$min",
         ),
         (
-            "ASK { FILTER EXISTS { SELECT $this $value WHERE { $this ?p $value } } }",
+            "ASK { FILTER EXISTS { SELECT $this $value WHERE { $this ?p $value, $min } } }",
             "$min",
         ),
     ] {
@@ -61,6 +61,54 @@ fn a_subquery_returns_every_prebound_variable() {
     }
     let message = failure(constraint(
         "SELECT $this WHERE { { SELECT ?o WHERE { $this ?p ?o } } }",
+    ));
+    assert!(message.contains("$this"), "{message}");
+}
+
+/// A subquery uses a variable wherever it mentions it, also in a subquery of its own.
+#[test]
+fn every_mention_in_a_subquery_counts() {
+    for inside in [
+        "$this ?p ?o FILTER (?o > $min)",
+        "$this ?p ?o BIND ($min + 1 AS ?x)",
+        "$this ?p ?o FILTER EXISTS { ?s ?q $min }",
+        "$this ?p ?o OPTIONAL { ?s ?q ?r FILTER (?r = $min) }",
+        "$this ?p ?o . ?s ?q <<( ?a ?b $min )>>",
+        "$this $min ?o",
+        "$this ?p ?o GRAPH $min { ?s ?q ?r }",
+        "$this ?p ?o { SELECT $this $min WHERE { $this ?p $min } }",
+    ] {
+        let query = format!("SELECT $this WHERE {{ {{ SELECT $this WHERE {{ {inside} }} }} }}");
+        let message = failure(validator(&query));
+        assert!(message.contains("$min"), "{query}: {message}");
+    }
+    for modifier in [
+        "ORDER BY $min",
+        "GROUP BY $this $min",
+        "GROUP BY $this HAVING (COUNT(?o) > $min)",
+    ] {
+        let query = format!(
+            "SELECT $this WHERE {{ {{ SELECT $this WHERE {{ $this ?p ?o }} {modifier} }} }}"
+        );
+        let message = failure(validator(&query));
+        assert!(message.contains("$min"), "{query}: {message}");
+    }
+}
+
+/// The letter of the appendix asks for these variables too. A subquery that does not mention
+/// them has the same result either way.
+#[test]
+fn a_subquery_leaves_out_what_it_does_not_use() {
+    for query in [
+        "SELECT $this WHERE { { SELECT $this (COUNT(?o) AS ?n) WHERE { $this ?p ?o } GROUP BY $this } FILTER (?n > $min) }",
+        "SELECT $this WHERE { { SELECT $this ?o WHERE { $this ?p ?o } } FILTER (?o > $min) }",
+        "ASK { { SELECT $this ?o WHERE { $this ?p ?o } } FILTER (?o > $min && ?o < $value) }",
+    ] {
+        validator(query).unwrap();
+    }
+    // $this has to be returned always.
+    let message = failure(validator(
+        "SELECT $this WHERE { { SELECT ?o WHERE { ?s ?p ?o } } }",
     ));
     assert!(message.contains("$this"), "{message}");
 }

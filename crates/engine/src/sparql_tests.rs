@@ -162,7 +162,7 @@ fn source_scope_projection_visits_custom_aggregate_and_preserves_metadata() {
     let mut query = SparqlParser::new()
         .with_rdflib_query_context()
         .with_custom_aggregate_function(NamedNode::new("urn:aggregate").unwrap())
-        .parse_query("SELECT ?this WHERE {FILTER EXISTS {{SELECT ?this (<urn:aggregate>(?shapesGraph) AS ?n) WHERE {?this ?p ?o} GROUP BY ?this}}}")
+        .parse_query("SELECT ?this WHERE {FILTER EXISTS {{SELECT ?this (<urn:aggregate>(?shapesGraph) AS ?n) WHERE {?this ?p ?currentShape} GROUP BY ?this}}}")
         .unwrap();
     let Query::Select { pattern, .. } = &mut query else {
         panic!("SELECT")

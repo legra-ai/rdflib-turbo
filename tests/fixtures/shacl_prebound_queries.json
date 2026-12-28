@@ -200,12 +200,12 @@
     "rule": "no AS ?var for a potentially pre-bound variable"
   },
   {
-    "name": "component: subquery without $lim",
+    "name": "component: subquery without $lim, which it does not use",
     "kind": "select",
     "component": true,
     "query": "SELECT $this WHERE { { SELECT $this ?v WHERE { $this :p ?v } } FILTER(?v > $lim) }",
-    "allowed": false,
-    "rule": "subqueries must return all potentially pre-bound variables"
+    "allowed": true,
+    "violations": "a"
   },
   {
     "name": "ASK: MINUS",
@@ -294,5 +294,125 @@
     "query": "ASK { { SELECT $this $lim $value ?v WHERE { $value :p ?v } } FILTER(?v > 1) }",
     "allowed": true,
     "violations": "b"
+  },
+  {
+    "name": "list without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT ?n WHERE { $this :p ?n } } FILTER(?n > 1) }",
+    "allowed": false,
+    "rule": "a subquery returns every pre-bound variable that it uses"
+  },
+  {
+    "name": "count without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $this :p ?x } } FILTER(?n > 1) }",
+    "allowed": false,
+    "rule": "a subquery returns every pre-bound variable that it uses"
+  },
+  {
+    "name": "$this and count",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x } GROUP BY $this } FILTER(?n > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "DISTINCT without $this",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT DISTINCT ?n WHERE { $this :p ?n } } FILTER(?n > 1) }",
+    "allowed": false,
+    "rule": "a subquery returns every pre-bound variable that it uses"
+  },
+  {
+    "name": "component: $this and count, $lim outside",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x } GROUP BY $this } FILTER(?n > $lim) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "component: count first, $lim outside",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT (COUNT(?x) AS ?n) $this WHERE { $this :p ?x } GROUP BY $this } FILTER(?n > $lim) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "component: $lim inside, not returned",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x FILTER(?x >= $lim) } GROUP BY $this } FILTER(?n >= 2) }",
+    "allowed": false,
+    "rule": "a subquery returns every pre-bound variable that it uses"
+  },
+  {
+    "name": "component: count only, $lim inside",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $this :p ?x FILTER(?x >= $lim) } } FILTER(?n >= 2) }",
+    "allowed": false,
+    "rule": "a subquery returns every pre-bound variable that it uses"
+  },
+  {
+    "name": "component: DISTINCT, $lim outside",
+    "kind": "select",
+    "component": true,
+    "query": "SELECT $this WHERE { { SELECT DISTINCT $this ?n WHERE { $this :p ?n } } FILTER(?n > $lim) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "ASK: count, $lim outside",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { { SELECT $this $value (COUNT(?x) AS ?n) WHERE { $value :p ?x . $this a :T } GROUP BY $this $value } FILTER(?n <= $lim) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "ASK: count, $value and $lim outside",
+    "kind": "ask",
+    "component": true,
+    "query": "ASK { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x } GROUP BY $this } FILTER(?n <= $lim && isIRI($value)) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "count, $currentShape outside",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x } GROUP BY $this } FILTER(?n > 1 && $currentShape = :S) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "count, $currentShape inside",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x FILTER($currentShape = :S) } GROUP BY $this } FILTER(?n > 1) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "count, $currentShape inside and outside",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x FILTER($currentShape = :S) } GROUP BY $this } FILTER(?n > 1 && $currentShape = :S) }",
+    "allowed": true,
+    "violations": "a"
+  },
+  {
+    "name": "count, $shapesGraph inside and outside",
+    "kind": "select",
+    "component": false,
+    "query": "SELECT $this WHERE { { SELECT $this (COUNT(?x) AS ?n) WHERE { $this :p ?x GRAPH $shapesGraph { :S a ?t } } GROUP BY $this HAVING(COUNT(?x) > 1) } GRAPH $shapesGraph { :S a ?u } }",
+    "allowed": true,
+    "violations": "a"
   }
 ]

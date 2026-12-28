@@ -271,6 +271,8 @@ struct ConstraintQuery<'a> {
     prebound: &'a [Variable],
     /// Whether the next projection is the one of the query itself.
     outermost: bool,
+    /// The variables that the query mentions, up to where it has been read.
+    mentioned: HashSet<Variable>,
 }
 
 impl<'a> ConstraintQuery<'a> {
@@ -280,6 +282,7 @@ impl<'a> ConstraintQuery<'a> {
             shapes_graph: false,
             prebound,
             outermost: true,
+            mentioned: HashSet::new(),
         }
     }
     fn variable(&mut self, v: &Variable) -> Result<()> {
@@ -292,13 +295,21 @@ impl<'a> ConstraintQuery<'a> {
             }
             _ => (),
         }
+        self.mentioned.insert(v.clone());
         Ok(())
     }
     fn term(&mut self, term: &TermPattern) -> Result<()> {
-        if let TermPattern::Variable(v) = term {
-            self.variable(v)?;
+        match term {
+            TermPattern::Variable(v) => self.variable(v),
+            TermPattern::Triple(triple) => {
+                self.term(&triple.subject)?;
+                if let NamedNodePattern::Variable(v) = &triple.predicate {
+                    self.variable(v)?;
+                }
+                self.term(&triple.object)
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
     fn expression(&mut self, expr: &mut Expression) -> Result<()> {
         use Expression as E;
@@ -341,34 +352,72 @@ impl<'a> ConstraintQuery<'a> {
         }
         Ok(())
     }
-    /// Check that a query returns the focus node, and that a subquery returns
-    /// every pre-bound variable (SHACL 1.0, appendix A).
-    fn projection(&mut self, variables: &[Variable]) -> Result<()> {
+    /// A `SELECT` with its pattern. Every one returns the focus node. A subquery also returns
+    /// the pre-bound variables that it mentions.
+    ///
+    /// SHACL 1.0, appendix A, asks for all of them. One that the subquery does not mention
+    /// cannot change its result, and counting without it is a usual way to write a limit.
+    fn projection(
+        &mut self,
+        inner: &mut GraphPattern,
+        variables: &mut Vec<Variable>,
+    ) -> Result<()> {
         let outermost = std::mem::replace(&mut self.outermost, false);
-        let missing: Vec<_> = self
-            .prebound
-            .iter()
-            .filter(|v| match v.as_str() {
-                "this" => true,
-                "currentShape" | "shapesGraph" => false,
-                _ => !outermost,
-            })
-            .filter(|v| !variables.contains(v))
-            .map(|v| format!("${}", v.as_str()))
-            .collect();
-        if missing.is_empty() {
-            return Ok(());
+        if !variables.iter().any(|v| v.as_str() == "this") {
+            return Err(Error::ValidationFailure(if outermost {
+                "Every SELECT in a SPARQL constraint must project ?this".into()
+            } else {
+                Self::missing("$this")
+            }));
         }
-        Err(Error::ValidationFailure(if outermost {
-            "Every SELECT in a SPARQL constraint must project ?this".into()
-        } else {
-            format!(
-                "A nested SELECT in a SPARQL constraint must project every pre-bound variable, \
-                 and this one lacks {}. Without it, the variable inside the nested SELECT is not \
-                 the one that SHACL gives a value (SHACL 1.0, appendix A)",
-                missing.join(", ")
-            )
-        }))
+        let outside = std::mem::take(&mut self.mentioned);
+        for v in variables.iter() {
+            self.variable(v)?;
+        }
+        self.pattern(inner)?;
+        for variable in self.prebound {
+            if variables.contains(variable) || !self.mentioned.contains(variable) {
+                continue;
+            }
+            if !outermost && !["currentShape", "shapesGraph"].contains(&variable.as_str()) {
+                return Err(Error::ValidationFailure(Self::missing(&format!(
+                    "${}",
+                    variable.as_str()
+                ))));
+            }
+            // The pattern gets the value from outside through the projection.
+            Self::group_by(inner, variable);
+            variables.push(variable.clone());
+        }
+        self.mentioned.extend(outside);
+        Ok(())
+    }
+    /// Keep the value of a pre-bound variable through a `GROUP BY`. It is the same in every row,
+    /// so the groups stay the same.
+    fn group_by(pattern: &mut GraphPattern, variable: &Variable) {
+        use GraphPattern as G;
+        match pattern {
+            G::Group { variables, .. }
+                if !variables.is_empty() && !variables.contains(variable) =>
+            {
+                variables.push(variable.clone());
+            }
+            G::Extend { inner, .. }
+            | G::Filter { inner, .. }
+            | G::OrderBy { inner, .. }
+            | G::Distinct { inner }
+            | G::Reduced { inner }
+            | G::Slice { inner, .. } => Self::group_by(inner, variable),
+            _ => (),
+        }
+    }
+    fn missing(variable: &str) -> String {
+        format!(
+            "A nested SELECT in a SPARQL constraint must project $this and every other pre-bound \
+             variable that it uses, and this one lacks {variable}. A variable that is not \
+             projected is another one inside the nested SELECT than outside (SHACL 1.0, \
+             appendix A)"
+        )
     }
     fn assignment(&mut self, v: &Variable) -> Result<()> {
         if self.prebound.contains(v) {
@@ -479,25 +528,19 @@ impl<'a> ConstraintQuery<'a> {
             | G::ProjectWithSourceScope {
                 inner, variables, ..
             } => {
-                self.projection(variables)?;
-                for v in variables.iter() {
-                    self.variable(v)?;
-                }
-                // These SHACL bindings are inputs of each scope, including
-                // projections that do not expose them as query results.
-                for variable in self.prebound.iter().cloned() {
-                    if !variables.contains(&variable) {
-                        variables.push(variable);
-                    }
-                }
-                self.pattern(inner)?;
+                self.projection(inner, variables)?;
             }
             G::Distinct { inner } | G::Reduced { inner } | G::Slice { inner, .. } => {
                 self.pattern(inner)?
             }
             G::Group {
-                inner, aggregates, ..
+                inner,
+                variables,
+                aggregates,
             } => {
+                for variable in variables.iter() {
+                    self.variable(variable)?;
+                }
                 for (variable, aggregate) in aggregates {
                     self.assignment(variable)?;
                     if let AggregateExpression::FunctionCall { expr, .. } = aggregate {
