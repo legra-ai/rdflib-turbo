@@ -8,7 +8,53 @@ updates:
       timezone: Etc/UTC
     allow:
       - dependency-type: all
+    # Without this every new version waits three days. Our own crates need not.
+    cooldown:
+      default-days: 3
+      exclude:
+        - async-fs-io
+        - datalog-structural-model
+        - inference-engine
+        - iri-namespace
+        - iri-rfc3987
+        - memory-budget
+        - rdf-jsonld-codec
+        - rdf-line-codec
+        - rdf-n3-codec
+        - rdf-reasoning
+        - rdf-structural-model
+        - rdf-turtle-codec
+        - rdf-winnow
+        - rdf-xml-codec
+        - rhusky
+        - shacl-structural-model
+        - store-facade-model
+        - xml-input
+        - xsd-datatypes
     groups:
+      # No update-types: for Cargo every 0.0.x version is a major update.
+      own-crates:
+        applies-to: version-updates
+        patterns:
+          - async-fs-io
+          - datalog-structural-model
+          - inference-engine
+          - iri-namespace
+          - iri-rfc3987
+          - memory-budget
+          - rdf-jsonld-codec
+          - rdf-line-codec
+          - rdf-n3-codec
+          - rdf-reasoning
+          - rdf-structural-model
+          - rdf-turtle-codec
+          - rdf-winnow
+          - rdf-xml-codec
+          - rhusky
+          - shacl-structural-model
+          - store-facade-model
+          - xml-input
+          - xsd-datatypes
       compatible:
         update-types: [minor, patch]
         patterns: ['*']

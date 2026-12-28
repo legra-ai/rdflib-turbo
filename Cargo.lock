@@ -1145,9 +1145,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-jsonld-codec"
-version = "0.0.43"
+version = "0.0.50"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df38c4dd92e427d83914ee31d37686d3a9fdbbb07e70ce0ab8688733a1d4bb16"
+checksum = "08c3d226fbdd728a71674702413ffa1e8323d18493996438140b9980981ae236"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -1164,9 +1164,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-line-codec"
-version = "0.0.35"
+version = "0.0.38"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "656b7c94a1e5b2f3a22225d5afc1dac726ab2276acb896709844091d50ca712d"
+checksum = "a569c3a4ac9c8cc9ad9d392b51b76563148626ea71465c8fc6c4b6e4cfebac66"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -1224,9 +1224,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-turtle-codec"
-version = "0.0.52"
+version = "0.0.59"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8756bb05bcec737e3b51e65d655b8470dcc8d31e953bed47e266bef96140fade"
+checksum = "cf38ad7fe7c766bd9f54f7847a25bda4161b0237b4fb5c0982443b4769e4514d"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
@@ -1253,9 +1253,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-xml-codec"
-version = "0.0.52"
+version = "0.0.53"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "738267fca9d2853fc2bc6e272bfe76500c984cc24675eceacbc3a07bbeb998e6"
+checksum = "e0ec2e8dba01c42d573fc5a6bf69329ba5db781c20ed0cb8ff02dbeb075e7726"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
@@ -1985,9 +1985,9 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "xml-input"
-version = "0.0.3"
+version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19aa81da65764c9654c8c9242c6f1f6a201c98860aa18631471364c766eeabc0"
+checksum = "e92556972e5193d90f717c6a7f7b9476c2516b7bda620df108ae68447d722a14"
 dependencies = [
  "encoding_rs",
  "iri-namespace",
