@@ -35,6 +35,23 @@ For SHACL validation of a `Dataset` with formulas you need the next version of p
 
 RDF in TriX, HexTuples and RDF Patch can now be read too, with RDFLib's own parsers, and so can formats for which you register a parser yourself. An unknown format raises RDFLib's `PluginException` instead of `NotImplementedError`, and `publicID` no longer decides the format.
 
+## Violations that SHACL validation missed
+
+**Earlier versions could miss violations, without an error, in SHACL constraints in SPARQL that count or aggregate. Validate again if you use such constraints.** A parameter of a constraint component, `$currentShape` and `$shapesGraph` had no value after the grouping: in `HAVING`, in an expression of the `SELECT`, in `ORDER BY` and outside a subquery that aggregates. So this usual way to write "at most $max values" never gave a result:
+
+```sparql
+SELECT $this WHERE { $this ex:p ?x } GROUP BY $this HAVING (COUNT(?x) > $max)
+```
+
+Queries with a number in the place of `$max`, or with `GROUP BY $this $max`, were right.
+
+Without `GROUP BY`, a node without values counts as 0. So `HAVING (COUNT(?x) < $min)` now reports it, as SPARQL defines it. pySHACL 0.40.2 does not report that node.
+
+Two more features had the same fault, and violations could be missed there too:
+
+- A SPARQL target type with a parameter in `HAVING` found no focus nodes, so whole shapes were not checked.
+- A SPARQL rule with `$this` in the `HAVING` of a subquery that also returns `$this` added nothing, so inferred statements were missing. A subquery that does not return `$this` is not corrected yet.
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.
