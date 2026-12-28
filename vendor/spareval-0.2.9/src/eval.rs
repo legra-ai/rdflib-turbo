@@ -2061,9 +2061,12 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 Rc::new(move |from| {
                     let tuple_size = from.capacity();
                     // A substituted variable keeps its value after grouping, as after any
-                    // other operator. A projection only lets in the variables that it
-                    // returns, so without substitutions the results stay the same. RDFLib's
-                    // bindings are put back by the projection.
+                    // other operator. RDFLib's bindings are put back by the projection.
+                    //
+                    // A projection only lets in the variables that it returns. So without
+                    // substitutions one case changes: EXISTS with a subquery whose aggregate
+                    // has the name of an outer variable and is used by that name in HAVING.
+                    // The group then has the outer value. See TURBO-PATCH.md.
                     let outer = if rdflib {
                         InternalTuple::with_capacity(tuple_size)
                     } else {

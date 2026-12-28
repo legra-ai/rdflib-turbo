@@ -45,12 +45,12 @@ SELECT $this WHERE { $this ex:p ?x } GROUP BY $this HAVING (COUNT(?x) > $max)
 
 Queries with a number in the place of `$max`, or with `GROUP BY $this $max`, were right.
 
-Without `GROUP BY`, a node without values counts as 0. So `HAVING (COUNT(?x) < $min)` now reports it, as SPARQL defines it. pySHACL 0.40.2 does not report that node when the limit is a parameter.
+Without `GROUP BY`, a node without values counts as 0. So `HAVING (COUNT(?x) < $min)` now reports it, as SPARQL defines it. pySHACL 0.40.2 does not report that node.
 
 Two more features had the same fault, and violations could be missed there too:
 
 - A SPARQL target type with a parameter in `HAVING` found no focus nodes, so whole shapes were not checked.
-- A SPARQL rule with `$this` in the `HAVING` of a subquery added nothing, so inferred statements were missing.
+- A SPARQL rule with `$this` in the `HAVING` of a subquery that also returns `$this` added nothing, so inferred statements were missing. A subquery that does not return `$this` is not corrected yet.
 
 ## Corrections in writing graphs
 

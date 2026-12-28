@@ -27,10 +27,16 @@ See rdflib-turbo ADR 0042 and native/public initial-binding regressions.
 
 Unless initial bindings are set, a group starts from its input row. Upstream started
 from an empty row, so a substituted variable had no value in HAVING, in expressions of
-the SELECT, in ORDER BY and outside an aggregating subquery. Queries without
-substitutions run the same code; their results are meant to stay the same, because a
-projection only lets in the variables that it returns. See
+the SELECT, in ORDER BY and outside an aggregating subquery. See
 `tests/test_shacl_aggregate_queries.py`.
+
+Queries without substitutions run the same code. A projection only lets in the
+variables that it returns, so one case changes: `EXISTS` with a subquery whose
+aggregate has the name of an outer variable and is used by that name in `HAVING`, as in
+`?s :p ?n FILTER EXISTS { SELECT ?s (COUNT(?x) AS ?n) { ?s :q ?x } GROUP BY ?s HAVING (?n > 1) }`.
+`HAVING` then sees the outer `?n`, where it saw no value before. Neither is what RDFLib
+gives; a later change settles it. Only the class `Store` runs queries without bindings;
+`Graph.query` and `Dataset.query` always pass them.
 
 The opt-in `cached-query-plans` feature reuses immutable optimized graph patterns
 in a process-local 128-entry LRU. Exact parsed patterns and sorted initial bound
