@@ -1,14 +1,27 @@
 Functional alpha of rdflib-turbo.
 
-## Corrections in SPARQL
+## Check queries with groups, OPTIONAL or subqueries
 
-**`BNODE("label")` now gives a new blank node in each row. Check queries that use it to make one node per name.** Within one row the same label still gives the same node. This is what SPARQL 1.1 says (17.4.2.9). Earlier versions gave the same node in every row, as RDFLib does. If you want one node for each name, write an IRI: `BIND(IRI(CONCAT("urn:name:", ENCODE_FOR_URI(?name))) AS ?node)`. Or make the nodes in a subquery at the start of the pattern: `{ SELECT ?name (BNODE() AS ?node) { ?x :name ?name } GROUP BY ?name } ?s :name ?name .`
+SPARQL queries now follow the standard in what a group can see. Some queries that relied on earlier versions give other rows. The examples use Ann with the age 20 and Bob with 10.
+
+1. **A subquery sees only its own variables, also in `OPTIONAL`.** `?p :age ?a OPTIONAL { SELECT ?n { ?p :name ?n } ORDER BY ?n LIMIT 1 }` gave each person their own name, as RDFLib does. Now everyone gets "Ann", because the subquery doesn't return `?p`. Write `OPTIONAL { SELECT ?p (MIN(?x) AS ?n) { ?p :name ?x } GROUP BY ?p }`.
+2. **`BIND`, and a condition in a nested group, don't see the group around it.** `?p :age ?a OPTIONAL { ?p :name ?n BIND(?a + 1 AS ?next) }` gave 21 and 11. Now `?next` has no value, as in RDFLib. Put the `BIND` after the braces, or repeat `?p :age ?a` inside. Values in `initBindings` stay visible everywhere.
+3. **`BNODE("label")` gives a new blank node in each row.** It gave the same node in every row, as RDFLib does. For one node per name, write an IRI: `BIND(IRI(CONCAT("urn:name:", ENCODE_FOR_URI(?name))) AS ?node)`.
+4. **Rows are no longer lost.** `VALUES ?p { :ann :zoe } OPTIONAL { ?p :name ?n }` keeps the row of `:zoe`, who has no name. RDFLib loses it.
+5. **SHACL: `EXISTS` with a subquery missed violations.** In `$this :child ?c . FILTER NOT EXISTS { { SELECT $this ?n { ?c :name ?n } } }`, one child with a name hid all children without one. A condition in the subquery sees `?c` only if the subquery returns it, as in pySHACL and RDFLib. SPARQL 1.2 is still discussing this.
+6. **SHACL: `OPTIONAL` inside `OPTIONAL` missed violations or invented them.** In `?office a :Office OPTIONAL { ?team a :Team OPTIONAL { ?team :partOf ?office } } $this :worksAt ?office`, `?team` could get a value from another office. With `FILTER (!BOUND(?team))` a person was missed, with `FILTER (BOUND(?team))` one too many was reported.
+7. **Paths with `*` and `?` find the term itself, also if the graph doesn't have it.** `:absent :p* ?o` gives `:absent`. In SHACL, `$this :p* ?value` now finds such a target node.
+8. **`HAVING` works with a variable that is not in `GROUP BY`.** `GROUP BY ?s HAVING(?age > 5)` never gave a row. It takes one of the values in the group, as RDFLib does.
+9. **`xsd:string` writes the value.** `xsd:string(1E0)` is `1`. `STR(1E0)` stays `1E0`.
+10. **Valid queries are accepted.** `SELECT (COUNT(?v) AS ?n) (?n + 1 AS ?next)`, `TRUE` in capitals, and `GROUP BY` in `CONSTRUCT`, `ASK` and `DESCRIBE` were refused.
+
+Validate again if your shapes have the patterns of 5, 6 or 7.
+
+## Corrections in SPARQL
 
 **SPARQL queries and SHACL shapes that compare booleans gave wrong results in earlier versions.** `true > false` was an error, so `FILTER(?v > false)` found nothing, and SHACL constraints with such a filter reported no violation. `sh:minInclusive`, `sh:maxExclusive`, `sh:lessThan` and the like reported violations that did not exist. `false` is now smaller than `true`, as in SPARQL 1.1 and RDFLib. Validate again if your shapes compare booleans.
 
 **SHACL shapes that add a duration to a date could miss violations.** In the SPARQL of a shape, `?end > ?start + "P1M"^^xsd:yearMonthDuration` could be an error for a valid date, `dateTime` or time, and then the data conformed. It depended on the names of the variables. Queries with `Graph.query` were not affected. Validate again if your shapes calculate with dates.
-
-**SHACL-SPARQL constraints with an `OPTIONAL` inside an `OPTIONAL` could miss a violation or report one that isn't there.** It happened if a later pattern sets a variable that the inner `OPTIONAL` uses too. An example is `?office a :Office OPTIONAL { ?team a :Team OPTIONAL { ?team :partOf ?office } } $this :worksAt ?office`: `?team` got a value for each office, although the only team belongs to another one. With `FILTER (!BOUND(?team))` the person in an office without a team was missed, and with `FILTER (BOUND(?team))` that person was reported. `?team` now stays unbound there, as in pySHACL.
 
 **`ORDER BY`, `MIN` and `MAX` over values of several types are now reliable.** Numbers mixed with strings of digits could stop the query with a `PanicException`. Values of different types follow each other by the name of their type, as in RDFLib: booleans, dates, numbers, strings and so on. A comparison with `NaN` is now false instead of an error.
 
@@ -23,24 +36,6 @@ Functional alpha of rdflib-turbo.
 **Three smaller SPARQL corrections.** A text with a language is true as a condition, so `FILTER(?label)` keeps `"a"@en`, as in SPARQL 1.1 and RDFLib. The draft of SPARQL 1.2 makes this an error. `?x IN ()` is false and `?x NOT IN ()` true for IRIs and dates too. `<urn:a> <= <urn:a>` is an error like every other comparison of IRIs, so a filter no longer keeps such rows.
 
 **`IRI`, `BNODE`, `STRDT`, `STRLANG`, `MD5`, the `SHA` functions and `LANGMATCHES` accept more types.** They gave nothing for a number, a date or a text with a language, for `STRDT("a", "http://a/type")` and `STRLANG("a", "nl"@en)`, and for `IRI("abc")` without a `BASE`. RDFLib returns a value for these, and so does rdflib-turbo now. The SPARQL standard has an error there, so other engines may give nothing. Where a W3C test demands the error there is still no value: `STRDT` of a number, a date or a text with a language, and `STRLANG("a", "")`.
-
-**SHACL shapes with SPARQL could give wrong results in two more cases.** Validate again if your shapes have them.
-- **`EXISTS` or `NOT EXISTS` with a subquery.** In `$this :child ?c . FILTER NOT EXISTS { { SELECT $this ?n { ?c :name ?n } } }` the subquery did not see `?c`, so one child with a name hid all children without one. A condition in such a subquery still doesn't see `?c`, as in pySHACL and RDFLib, unless the subquery returns it.
-- **A path with `*` or `?`.** `$this :p* ?value` found nothing for a target node that is not in the data.
-
-**`HAVING` finds the groups for a variable that is not in `GROUP BY`.** `GROUP BY ?s HAVING(?age > 5)` never gave a row. It now uses one of the values of `?age` in the group, as SPARQL 1.1 (18.2.4.1) and RDFLib do. With `initBindings`, a `SELECT` with groups can use the given value: `SELECT ?s ((COUNT(?x) - ?max) AS ?rest)` was refused.
-
-**A group in a query no longer sees the variables of the group around it.** In `?s :age ?v . { BIND(?v + 1 AS ?z) }` the inner group has no `?v`, so `?z` has no value. This applies to `BIND`, to the condition of an `OPTIONAL` in a nested group, and to a subquery, which hides the variables that it does not return. A filter in a nested group of `EXISTS` does see the row outside `EXISTS`; a subquery in `EXISTS` still works as in RDFLib. It is what SPARQL 1.1 says (18.2.1) and other engines do; RDFLib 7.6.0 lets some variables through, so results can differ from RDFLib. Move the `BIND` out of the braces to use the outer variable. Values in `initBindings` are visible everywhere, as before.
-
-**A row of `VALUES` stays when a following `OPTIONAL` finds nothing for it.** `VALUES ?s { :a :absent } OPTIONAL { ?s :p ?o }` could lose the row of `:absent`, as RDFLib still does.
-
-**Two groups that give one variable different values no longer make a row, and joins with a subquery keep duplicates.** RDFLib keeps the value of the outer group, and loses equal rows.
-
-**Paths with `*` and `?` find the fixed term itself, also when it is not in the graph.** `<urn:a> :p* ?o` always includes `<urn:a>`, as in RDFLib and the standard. Inside `EXISTS` this also holds for a value of the row outside.
-
-**`xsd:string` writes the value.** `xsd:string(1E0)` is `1`; `STR(1E0)` stays `1E0`. Dates in UTC end with `Z`.
-
-**Some valid queries were refused.** `TRUE` and `False` can be written with capitals. `CONSTRUCT`, `ASK` and `DESCRIBE` accept `GROUP BY`. `SELECT (COUNT(?v) AS ?n) (?n + 1 AS ?next)` works.
 
 ## N3 formulas in a Dataset have changed
 
