@@ -151,9 +151,9 @@ impl CompiledShapes {
             Constraint::Length { minimum, count } => {
                 for slot in values.slots() {
                     let value = slot.term();
-                    let valid = (*minimum && count.is_zero())
-                        || crate::value::lexical(value)
-                            .is_some_and(|s| count.allows(s.chars().count(), *minimum));
+                    // A blank node has no string, so it never has a valid length, also not zero.
+                    let valid = crate::value::lexical(value)
+                        .is_some_and(|s| count.allows(s.chars().count(), *minimum));
                     if !valid {
                         results.push(violation(
                             if *minimum {
