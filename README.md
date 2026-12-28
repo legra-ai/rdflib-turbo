@@ -539,6 +539,9 @@ its store. `graph.store`, identifiers, namespaces and statements stay. From then
 - pyshacl-turbo validates the facts, of a graph or of an N3 text. Each formula and variable
   is a blank node there, and the statements inside formulas are no facts. In a `Dataset` with
   pre-inference pySHACL does count them, and reports violations that are not there.
+- TriX, HexTuples, RDF Patch and your own registered parsers read into the graph itself, so
+  a patch also deletes from it. An error undoes all they changed. Formulas that such a parser
+  adds need a graph that has moved before: otherwise they raise `NotImplementedError`.
 - While a graph moves, a write from another thread raises `RuntimeError`, as it does during
   a transaction.
 

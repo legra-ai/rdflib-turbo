@@ -68,7 +68,9 @@ check of the codecs.
     syntax of ours, the codec reads. Any other registered parser, such as those
     for TriX, HexTuples and RDF Patch, reads into the staged transaction, so an
     error drops all it added. Its rows go to the store in batches of at most
-    1,024, and any read inserts them first.
+    1,024, and any read inserts them first. A graph with formulas (ADR 0094) has
+    no transaction. There the parser changes the graph itself, because a patch
+    can delete what is there, and a journal undoes its changes after an error.
 
 ## What stays from ADR 0079
 

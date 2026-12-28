@@ -471,7 +471,8 @@ class Graph(
                 try:
                     reader = Reader.of(format, input_source)
                     if reader.native is None:
-                        reader.parse(input_source, self, args)
+                        with self._sink() as (sink, home):
+                            reader.parse(input_source, sink, args, home)
                         return self
                     options = JsonLdOptions(
                         reader.native, args, publicID or input_source.getPublicId() or self.base
@@ -505,7 +506,8 @@ class Graph(
                             encoding,
                         )
                     except FormulaDocumentError:
-                        if getattr(self, "_ignored", None) is None:
+                        # Inside another document, moving this graph would lose the rest.
+                        if getattr(self, "_target", None) is None:
                             raise FormulaGraphError("An explicit transaction") from None
                         raise FormulaDocument(document, options.base) from None
                     prefixes, ignored = json.loads(found)
@@ -537,6 +539,7 @@ class Graph(
                 with stage() as graph:
                     # Logged after the commit, when a handler may use this graph.
                     graph._ignored = ignored
+                    graph._target = self
                     # Keep initialization lazy in the stage so line formats do not
                     # publish extra bindings.
                     if target.__dict__["_Graph__namespace_manager"] is None:
@@ -548,6 +551,42 @@ class Graph(
             else:
                 log_ignored(ignored)
         return self
+
+    @contextmanager
+    def _sink(self):
+        """The graph for a registered parser, and its lasting store if it holds formulas.
+
+        The parser may also read the graph, and remove from it.
+
+        A graph with formulas has no transaction: there it is the graph itself, with
+        the prefixes of this stage.
+        """
+        target = getattr(self, "_target", None)
+        if target is None:
+            yield self, None
+            return
+        if not holds_formulas(target):
+            self._target = None
+            try:
+                yield self, None
+            except FormulaGraphError:
+                raise FormulaGraphError("A registered parser, for a graph without them,") from None
+            finally:
+                self._target = target
+            return
+        store = RDFLibStore(
+            target.store.backend, default_identifier=target.store.default_identifier
+        )
+        store._namespaces = self.store._namespaces
+        if isinstance(target, StoreDataset):
+            sink = StoreDataset._from_store(
+                store,
+                default_union=target.default_union,
+                default_graph_base=target.default_graph.base,
+            )
+        else:
+            sink = Graph(store, target.identifier, base=target.base, bind_namespaces="none")
+        yield sink, target.store
 
     @contextmanager
     def _document(self):
@@ -895,6 +934,7 @@ class StoreDataset(
 
     parse = Graph.parse
     _document = Graph._document
+    _sink = Graph._sink
 
     @contextmanager
     def transaction(self):

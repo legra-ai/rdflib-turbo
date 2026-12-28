@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from typing import Any, Final, NamedTuple
 
 from rdflib import plugin
+from rdflib.graph import QuotedGraph
 from rdflib.parser import InputSource, Parser
 from rdflib.util import guess_format
 
@@ -47,11 +48,15 @@ class Reader(NamedTuple):
                 return cls(None, plugin.get(guessed or name, Parser))
         return reader
 
-    def parse(self, source: InputSource, sink: Any, options: dict[str, Any]) -> None:
-        """Let the registered parser add the statements of a source to a staged graph."""
+    def parse(self, source: InputSource, sink: Any, options: dict[str, Any], home: Any) -> None:
+        """Let the registered parser add the statements of a source to a staged graph.
+
+        A graph with formulas is not staged. The formulas belong to its store, ``home``.
+        """
         parser = self.parser
         hextuples = (parser.__module__, parser.__name__) == _HEXTUPLES
-        with batched(sink.store), _default_graph_kept(sink.store, hextuples):
+        writes = batched(sink.store) if home is None else Journal(sink.store, home)
+        with writes, _default_graph_kept(sink.store, hextuples):
             parser().parse(source, sink, **options)
 
 
@@ -85,6 +90,66 @@ def _default_graph_kept(store, needed):
         yield
     finally:
         del store.remove_graph
+
+
+class Journal:
+    """The changes of a Python parser to a graph with formulas, undone after an error.
+
+    RDFLib's Memory has no transactions, and the parser has to see the statements
+    that are there: a document can remove them.
+    """
+
+    def __init__(self, store, home):
+        self._store = store
+        self._home = home
+        # bounded: one name for each graph, which Memory keeps anyway.
+        self._graphs = self._names()
+        # bounded: one entry for each statement that the document changes.
+        self._changes = []
+        self._add, self._remove = store.add, store.remove
+        store.add, store.remove = self.add, self.remove
+        store.remove_graph = self.remove_graph
+
+    def _names(self):
+        return {getattr(graph, "identifier", graph): graph for graph in self._store.contexts()}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, error, *_):
+        if error is None:
+            return
+        for change, triple, context in reversed(self._changes):
+            if change == "add":
+                self._remove(triple, context)
+            else:
+                self._add(triple, context, isinstance(context, QuotedGraph))
+        present = self._names()
+        for name in present.keys() - self._graphs.keys():
+            type(self._store).remove_graph(self._store, present[name])
+        for name in self._graphs.keys() - present.keys():
+            self._store.add_graph(self._graphs[name])
+
+    def _at_home(self, term):
+        """A formula refers to a store, and the one of the sink is gone after the document."""
+        return QuotedGraph(self._home, term.identifier) if isinstance(term, QuotedGraph) else term
+
+    def add(self, triple, context, quoted=False):
+        triple, context = tuple(map(self._at_home, triple)), self._at_home(context)
+        if not any(True for _ in self._store.triples(triple, context)):
+            self._changes.append(("add", triple, context))
+        self._add(triple, context, quoted)
+
+    def remove(self, triple, context=None):
+        for found, contexts in list(self._store.triples(triple, context)):
+            for place in contexts if context is None else (context,):
+                if place is not None:
+                    self._changes.append(("remove", found, place))
+        self._remove(triple, context)
+
+    def remove_graph(self, graph):
+        self.remove((None, None, None), graph)
+        type(self._store).remove_graph(self._store, graph)
 
 
 class _RowBatch:
