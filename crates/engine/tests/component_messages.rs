@@ -244,3 +244,52 @@ fn a_component_message_that_is_no_literal_is_skipped() {
     assert_eq!(component("ex:notliteral"), generic);
     assert_eq!(component("ex:notliteral, 'text'"), ["\"text\""]);
 }
+
+/// SHACL 1.0, section 6.2.3: a processor uses one of several validators. DASH declares one in
+/// JavaScript beside the one in SPARQL, so the one that needs no other host is used.
+#[test]
+fn one_of_several_validators_is_used() {
+    let script = "[ sh:jsFunctionName 'f' ]";
+    for (shape, role, query) in [
+        (
+            "a sh:NodeShape",
+            "validator",
+            "sh:ask 'ASK { FILTER ($value = $min) }'",
+        ),
+        (
+            "a sh:NodeShape",
+            "nodeValidator",
+            "sh:select 'SELECT $this WHERE { $this ?p ?o }'",
+        ),
+        (
+            "sh:path ex:v",
+            "propertyValidator",
+            "sh:select 'SELECT $this WHERE { $this ?p ?o }'",
+        ),
+    ] {
+        for validators in [
+            format!("[ {query} ; sh:message 'used' ], {script}"),
+            format!("{script}, [ {query} ; sh:message 'used' ]"),
+            format!("[ {query} ; sh:message 'used' ], [ {query} ; sh:message 'used' ]"),
+        ] {
+            let found = messages(shape, &format!("sh:{role} {validators}"));
+            assert_eq!(found, ["\"used\""], "{shape} {validators}");
+        }
+    }
+}
+
+/// Which one is used does not depend on the names of blank nodes or the order in the file.
+#[test]
+fn the_choice_between_validators_is_always_the_same() {
+    let validators = |order: [&str; 3]| {
+        let each = order.map(|text| {
+            format!("[ sh:ask 'ASK {{ FILTER ($value = \"{text}\") }}' ; sh:message '{text}' ]")
+        });
+        messages(
+            "a sh:NodeShape",
+            &format!("sh:validator {}", each.join(", ")),
+        )
+    };
+    assert_eq!(validators(["b", "c", "a"]), ["\"a\""]);
+    assert_eq!(validators(["c", "a", "b"]), ["\"a\""]);
+}

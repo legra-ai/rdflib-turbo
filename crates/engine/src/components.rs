@@ -119,9 +119,9 @@ impl Component {
                     "Constraint component needs a required parameter".into(),
                 ));
             }
-            let node_validator = one(graph, &node, "nodeValidator")?;
-            let property_validator = one(graph, &node, "propertyValidator")?;
-            let validator = one(graph, &node, "validator")?;
+            let node_validator = Self::validator(graph, &node, "nodeValidator", "select")?;
+            let property_validator = Self::validator(graph, &node, "propertyValidator", "select")?;
+            let validator = Self::validator(graph, &node, "validator", "ask")?;
             let validators = [&node_validator, &property_validator, &validator]
                 .into_iter()
                 .flatten()
@@ -241,6 +241,32 @@ impl Component {
             })
             .collect::<Result<_>>()
             .map(Some)
+    }
+
+    /// The one of several validators that is used. SHACL 1.0, section 6.2.3, leaves the choice
+    /// open. DASH declares one in JavaScript beside the one in SPARQL, so the one with the
+    /// `query` of its role goes first. Among those the text decides, because the names of blank
+    /// nodes differ between two readings of a file.
+    fn validator(
+        graph: &(impl GraphRead + ?Sized),
+        component: &Term,
+        role: &str,
+        query: &str,
+    ) -> Result<Option<Term>> {
+        let mut declared = values(graph, component, role)?;
+        if declared.len() < 2 {
+            return Ok(declared.pop());
+        }
+        let mut first = None;
+        for validator in declared {
+            let texts = values(graph, &validator, query)?;
+            let text = texts.iter().map(ToString::to_string).min();
+            let rank = (text.is_none(), text, validator.to_string());
+            if first.as_ref().is_none_or(|(least, _)| rank < *least) {
+                first = Some((rank, validator));
+            }
+        }
+        Ok(first.map(|(_, validator)| validator))
     }
 
     /// The validator a shape applies: its role validator, else `sh:validator`
