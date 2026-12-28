@@ -281,3 +281,48 @@ fn a_substring_can_start_or_end_beyond_the_fixed_size_integers() {
         );
     }
 }
+
+#[test]
+fn constructors_accept_what_rdflib_accepts() {
+    for (expression, expected) in [
+        ("IRI(\"abc\")", Some("<abc>")),
+        ("IRI(12)", Some("<12>")),
+        ("IRI(\"a\"@en)", Some("<a>")),
+        ("IRI(\"04:05:06\"^^xsd:time)", Some("<04:05:06>")),
+        ("IRI(\"a b\")", None),
+        ("IRI(BNODE())", None),
+        ("isBLANK(BNODE(12))", Some("true")),
+        ("BNODE(12) = BNODE(12)", Some("true")),
+        ("BNODE(12) = BNODE(\"12\")", Some("false")),
+        ("BNODE(\"a b\") = BNODE(\"a b\")", Some("true")),
+        ("isBLANK(BNODE(\"\"))", Some("true")),
+        ("BNODE(<urn:a>)", None),
+        ("DATATYPE(STRDT(\"a\", \"urn:t\"))", Some("<urn:t>")),
+        ("STRDT(<urn:a>, <urn:t>)", None),
+        ("STRDT(12, <urn:t>)", None),
+        ("STRDT(\"a\"@en, <urn:t>)", None),
+        (
+            "DATATYPE(STRDT(\"a\", \"\"))",
+            Some("<http://www.w3.org/2001/XMLSchema#string>"),
+        ),
+        ("STRDT(\"a\", \"a b\")", None),
+        ("LANG(STRLANG(\"a\", \"nl\"@en))", Some("nl")),
+        ("STRLANG(\"a\", \"\")", None),
+        ("STRLANG(\"a\", 12)", None),
+        ("STRLANG(\"a\"@en, \"nl\")", None),
+        ("MD5(\"a\"@en)", Some("0cc175b9c0f1b6a831c399e269772661")),
+        ("MD5(1)", None),
+        ("LANGMATCHES(\"en-US\"@en, \"EN\"@en)", Some("true")),
+        ("LANGMATCHES(\"\"@en, \"*\")", Some("false")),
+    ] {
+        assert_eq!(
+            rows(&format!("SELECT ({expression} AS ?v) {{}}")),
+            [expected.map(str::to_owned)],
+            "{expression}"
+        );
+    }
+    assert_eq!(
+        rows("BASE <http://b/d/e> SELECT (IRI(\"x\"@en) AS ?v) {}"),
+        [Some("<http://b/d/x>".to_owned())]
+    );
+}

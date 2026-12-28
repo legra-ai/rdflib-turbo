@@ -154,6 +154,8 @@ jobs:
       - run: uv run --no-project python scripts/test_dependabot_policy.py
       - run: uv run --no-project python scripts/test_model_crate_versions.py
       - run: uv run --no-project python scripts/test_dev_tools.py
+      - name: Check the recorded SPARQL answers with RDFLib alone
+        run: uv run --isolated --no-project --with rdflib==7.6.0 python scripts/sparql_comparison.py
       - uses: actions/create-github-app-token@v3
         id: writer
         if: github.ref == 'refs/heads/main'

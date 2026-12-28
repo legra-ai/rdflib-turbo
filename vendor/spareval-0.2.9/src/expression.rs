@@ -5,6 +5,7 @@ use crate::big_number::{
     is_big_number, negate, round,
 };
 use crate::dataset::ExpressionTerm;
+use crate::term_constructors;
 use bigdecimal::RoundingMode;
 use md5::{Digest, Md5};
 use oxiri::Iri;
@@ -549,15 +550,9 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 let language_tag = build_expression_evaluator(&parameters[0], context)?;
                 let language_range = build_expression_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
-                    let ExpressionTerm::StringLiteral(mut language_tag) = language_tag(tuple)?
-                    else {
-                        return None;
-                    };
+                    let (mut language_tag, _) = to_string_and_language(language_tag(tuple)?)?;
                     language_tag.make_ascii_lowercase();
-                    let ExpressionTerm::StringLiteral(mut language_range) = language_range(tuple)?
-                    else {
-                        return None;
-                    };
+                    let (mut language_range, _) = to_string_and_language(language_range(tuple)?)?;
                     language_range.make_ascii_lowercase();
                     Some(
                         if &*language_range == "*" {
@@ -641,30 +636,22 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 })
             }
             Function::Iri => {
-                let e = build_expression_evaluator(&parameters[0], context)?;
+                let term = build_term_evaluator(&parameters[0], context)?;
                 let base_iri = context.base_iri();
                 Rc::new(move |tuple| {
-                    Some(ExpressionTerm::NamedNode(match e(tuple)? {
-                        ExpressionTerm::NamedNode(iri) => iri,
-                        ExpressionTerm::StringLiteral(iri) => if let Some(base_iri) = &base_iri {
-                            base_iri.resolve(&iri)
-                        } else {
-                            Iri::parse(iri)
-                        }
-                        .ok()?
-                        .into(),
-                        _ => return None,
-                    }))
+                    Some(ExpressionTerm::NamedNode(term_constructors::iri(
+                        term(tuple)?,
+                        base_iri.as_deref(),
+                    )?))
                 })
             }
             Function::BNode => match parameters.first() {
                 Some(id) => {
-                    let id = build_expression_evaluator(id, context)?;
+                    let id = build_term_evaluator(id, context)?;
                     Rc::new(move |tuple| {
-                        let ExpressionTerm::StringLiteral(id) = id(tuple)? else {
-                            return None;
-                        };
-                        Some(ExpressionTerm::BlankNode(BlankNode::new(id).ok()?))
+                        Some(ExpressionTerm::BlankNode(term_constructors::blank_node(
+                            &id(tuple)?,
+                        )?))
                     })
                 }
                 None => Rc::new(|_| Some(ExpressionTerm::BlankNode(BlankNode::default()))),
@@ -1174,18 +1161,13 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::Sha512 => build_hash_expression_evaluator::<_, Sha512>(parameters, context)?,
             Function::StrLang => {
                 let lexical_form = build_expression_evaluator(&parameters[0], context)?;
-                let lang_tag = build_expression_evaluator(&parameters[1], context)?;
+                let lang_tag = build_term_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
                     let ExpressionTerm::StringLiteral(value) = lexical_form(tuple)? else {
                         return None;
                     };
-                    let ExpressionTerm::StringLiteral(language) = lang_tag(tuple)? else {
-                        return None;
-                    };
-                    Some(
-                        Term::from(Literal::new_language_tagged_literal(value, language).ok()?)
-                            .into(),
-                    )
+                    let literal = term_constructors::language_literal(value, lang_tag(tuple)?)?;
+                    Some(Term::from(literal).into())
                 })
             }
             #[cfg(feature = "sparql-12")]
@@ -1220,16 +1202,12 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 })
             }
             Function::StrDt => {
-                let lexical_form = build_expression_evaluator(&parameters[0], context)?;
-                let datatype = build_expression_evaluator(&parameters[1], context)?;
+                let lexical_form = build_term_evaluator(&parameters[0], context)?;
+                let datatype = build_term_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
-                    let ExpressionTerm::StringLiteral(value) = lexical_form(tuple)? else {
-                        return None;
-                    };
-                    let ExpressionTerm::NamedNode(datatype) = datatype(tuple)? else {
-                        return None;
-                    };
-                    Some(Term::from(Literal::new_typed_literal(value, datatype)).into())
+                    let literal =
+                        term_constructors::typed_literal(lexical_form(tuple)?, datatype(tuple)?)?;
+                    Some(Term::from(literal).into())
                 })
             }
 
@@ -1646,6 +1624,21 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
     })
 }
 
+/// Evaluates an expression to an RDF term. With `exact-custom-function-terms` that is the
+/// very term of the data, where [`ExpressionTerm`] has its canonical value.
+fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
+    expression: &Expression,
+    context: &mut C,
+) -> Result<ExpressionEvaluator<'a, C::Tuple, Term>, ExpressionEvaluationError<C::Error>> {
+    #[cfg(feature = "exact-custom-function-terms")]
+    if let Some(evaluator) = try_build_internal_expression_evaluator(expression, context)? {
+        let externalize = context.build_externalize_term();
+        return Ok(Rc::new(move |tuple| externalize(evaluator(tuple)?)));
+    }
+    let evaluator = build_expression_evaluator(expression, context)?;
+    Ok(Rc::new(move |tuple| Some(evaluator(tuple)?.into())))
+}
+
 /// Evaluates an expression and returns an internal term
 ///
 /// Returns None if building such expression implies to convert into an [`ExpressionTerm`] then back.
@@ -1667,43 +1660,28 @@ pub fn try_build_internal_expression_evaluator<'a, C: ExpressionEvaluatorContext
             if parameters.len() != arity {
                 return Ok(None);
             }
-            let value: ExpressionEvaluator<'a, C::Tuple, Term> = if let Some(evaluator) =
-                try_build_internal_expression_evaluator(&parameters[0], context)?
-            {
-                let externalize = context.build_externalize_term();
-                Rc::new(move |tuple: &C::Tuple| externalize(evaluator(tuple)?))
-            } else {
-                let evaluator = build_expression_evaluator(&parameters[0], context)?;
-                Rc::new(move |tuple: &C::Tuple| Some(evaluator(tuple)?.into()))
-            };
+            let value = build_term_evaluator(&parameters[0], context)?;
             let datatype = if cast {
                 None
             } else {
-                Some(build_expression_evaluator(&parameters[1], context)?)
+                Some(build_term_evaluator(&parameters[1], context)?)
             };
             let internalize = context.build_internalize_term();
             Rc::new(move |tuple| {
-                let value = match value(tuple)? {
-                    Term::NamedNode(value) if cast => value.into_string(),
-                    Term::Literal(value)
-                        if cast
-                            || (value.datatype() == xsd::STRING && value.language().is_none()) =>
-                    {
-                        value.value().to_owned()
-                    }
-                    _ => return None,
-                };
-                let datatype = if let Some(datatype) = &datatype {
-                    let ExpressionTerm::NamedNode(datatype) = datatype(tuple)? else {
-                        return None;
-                    };
-                    datatype
-                } else {
-                    xsd::STRING.into_owned()
-                };
                 // Keep the constructor's RDF term: ExpressionTerm canonicalizes
                 // explicit xsd:string back into a plain string.
-                internalize(Literal::new_typed_literal(value, datatype).into())
+                let value = value(tuple)?;
+                let literal = if let Some(datatype) = &datatype {
+                    term_constructors::typed_literal(value, datatype(tuple)?)?
+                } else {
+                    match value {
+                        Term::NamedNode(_) | Term::Literal(_) => {
+                            Literal::new_typed_literal(term_constructors::text(value), xsd::STRING)
+                        }
+                        _ => return None,
+                    }
+                };
+                internalize(literal.into())
             })
         }
         #[cfg(feature = "exact-custom-function-terms")]
@@ -1805,9 +1783,7 @@ fn build_hash_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>, H: Dig
 {
     let arg = build_expression_evaluator(&parameters[0], context)?;
     Ok(Rc::new(move |tuple| {
-        let ExpressionTerm::StringLiteral(input) = arg(tuple)? else {
-            return None;
-        };
+        let (input, _) = to_string_and_language(arg(tuple)?)?;
         let hash = hex::encode(H::new().chain_update(input.as_str()).finalize());
         Some(ExpressionTerm::StringLiteral(hash))
     }))

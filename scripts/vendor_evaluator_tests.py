@@ -38,6 +38,7 @@ GUARDS = (
     "order_tests::aggregates_leave_out_missing_values_but_no_errors",
     "order_tests::tagged_texts_are_conditions_and_terms_without_order_are_errors",
     "order_tests::a_substring_can_start_or_end_beyond_the_fixed_size_integers",
+    "order_tests::constructors_accept_what_rdflib_accepts",
     "construct_cache::tests::compact_result_identities_halve_actual_requested_key_storage",
     "construct_cache::tests::construct_cache_preserves_all_positions_and_clear_reuse",
     "construct_cache::tests::wide_result_identities_never_alias_small_keys_in_any_position",

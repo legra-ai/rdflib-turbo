@@ -14,6 +14,7 @@ use crate::expression::{
 };
 use crate::model::{QuerySolutionIter, QueryTripleIter};
 use crate::service::ServiceHandlerRegistry;
+use crate::term_constructors;
 use crate::{
     AggregateFunctionAccumulator, CustomAggregateFunctionRegistry, QueryDatasetSpecification,
 };
@@ -2441,13 +2442,13 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             return Ok(Rc::new(move |tuple| {
                 let internal = evaluator(tuple)?;
                 let term = dataset.externalize_term(internal.clone()).ok()?;
-                Some((Accumulated::Internal(internal), term_text(term)))
+                Some((Accumulated::Internal(internal), term_constructors::text(term)))
             }));
         }
         let evaluator = self.expression_evaluator(expression, encoded_variables, stat_children)?;
         Ok(Rc::new(move |tuple| {
             let value = evaluator(tuple)?;
-            let text = term_text(value.clone().into());
+            let text = term_constructors::text(value.clone().into());
             Some((Accumulated::Value(value), text))
         }))
     }
@@ -2830,17 +2831,6 @@ impl<T> KeptTerm<T> {
 
 /// Tells for a solution where an expression has no value if a missing value is the reason.
 type LacksValue<'a, T> = Rc<dyn Fn(&InternalTuple<T>) -> bool + 'a>;
-
-/// The text of a term: of a literal without its language or datatype.
-fn term_text(term: Term) -> String {
-    match term {
-        Term::NamedNode(term) => term.into_string(),
-        Term::BlankNode(term) => term.into_string(),
-        Term::Literal(term) => term.destruct().0,
-        #[cfg(feature = "sparql-12")]
-        term @ Term::Triple(_) => term.to_string(),
-    }
-}
 
 enum AccumulatorWrapper<'a, T> {
     CountTuple {

@@ -24,6 +24,7 @@ mod order_tests;
 mod plan_cache;
 mod service;
 mod source_identity;
+mod term_constructors;
 mod update;
 
 mod prepared_algebra;

@@ -206,6 +206,18 @@ an implementation to return a value instead of an error. All other errors stay e
 the W3C test agg-err-01 passes.
 
 A text with a language is a condition: true unless it is empty (SPARQL 1.1, 17.2.2, and
-RDFLib). The draft of SPARQL 1.2 makes it an error (17.2.3). `<`, `<=`, `>` and
+RDFLib). The draft of SPARQL 1.2 makes it an error (17.2.3). So the W3C
+test expression/not-not of SPARQL 1.2 fails for a text with a language, on purpose. `<`, `<=`, `>` and
 `>=` of an IRI, a blank node or a literal of an unknown datatype are errors, also for a term
 and itself. SUBSTR accepts integers of any size.
+
+# IRI, BNODE, STRDT, STRLANG, hashes and LANGMATCHES
+
+They accept the arguments that RDFLib accepts, also where SPARQL has an error; section
+17.6 allows that. IRI uses the text of any literal, and gives a relative IRI if the query
+has no base. BNODE accepts any literal; one that is no valid label gets a hash of the term
+as label. STRDT takes a text as datatype, and STRLANG the text of any literal as language.
+MD5, the SHA functions and LANGMATCHES accept a text with a language. The value of STRDT
+must be a text without a language, and an empty language in STRLANG is an error: the W3C
+tests strdt01, strdt03-rdf11 and lang-basedir/strlang want that, and RDFLib fails them. A text with a space or another character that no IRI has is still an
+error, where RDFLib returns an IRI that cannot be written. See `src/term_constructors.rs`.
