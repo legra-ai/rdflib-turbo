@@ -43,6 +43,7 @@ fn query_lowering_checks_literal_types_query_kinds_and_required_projection() {
         (text("ASK {}"), false, "must be SELECT"),
         (text("SELECT ?this WHERE {}"), true, "must be CONSTRUCT"),
         (text("SELECT ?missing WHERE {}"), false, "project ?this"),
+        (text("SELECT ?this WHERE {}"), false, "never gives ?this"),
     ] {
         assert!(
             query(&data, model::SparqlQuery::new(value), construct, &[], &[])
@@ -53,7 +54,7 @@ fn query_lowering_checks_literal_types_query_kinds_and_required_projection() {
         );
     }
     for (value, construct) in [
-        ("SELECT ?this WHERE {}", false),
+        ("SELECT ?this WHERE { ?this ?p ?o }", false),
         ("CONSTRUCT { $this <urn:p> true } WHERE {}", true),
     ] {
         assert!(
