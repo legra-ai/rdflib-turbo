@@ -101,6 +101,7 @@ pub struct CompiledShapes {
     /// Function names a host may claim: node-expression calls and SHACL-JS or
     /// bare SHACL function declarations.
     pub(crate) extension_functions: Vec<NamedNode>,
+    shapes_with_empty_targets: Vec<Term>,
 }
 
 fn order(value: Option<Term>, node: &Term) -> Result<BigDecimal> {
@@ -165,18 +166,26 @@ fn query(
         if !has_this {
             return Err(Error::Invalid("SPARQL target must project ?this".into()));
         }
-        // Without this error, a target that finds nothing would look like a check that passed.
-        if !given.contains(&this) && !crate::functions::can_bind(pattern, &this) {
-            return Err(Error::Invalid(
-                "SPARQL target never gives ?this a value, so it cannot find a focus node".into(),
-            ));
-        }
     }
     // The focus node holds in the template and in each subquery.
     if construct {
         crate::functions::project_bindings(&mut parsed, &[Variable::new_unchecked("this")]);
     }
     Ok(NativeQuery::new(parsed))
+}
+
+/// Whether the target is a query that returns `?this` and can never give it a
+/// value. Such a query is allowed, and has no target nodes (SHACL-AF, section
+/// 3.1), so the report cannot show that the shape checks nothing through it.
+fn never_finds_a_node(target: &Target) -> bool {
+    let Target::Sparql { query, bindings } = target else {
+        return false;
+    };
+    let Query::Select { pattern, .. } = &query.parsed else {
+        return false;
+    };
+    let this = Variable::new_unchecked("this");
+    !bindings.iter().any(|(given, _)| *given == this) && !crate::functions::can_bind(pattern, &this)
 }
 
 fn lower_target(
@@ -419,6 +428,11 @@ impl CompiledShapes {
         self.read_requirements == ReadRequirements::SelectedFramesOnly
     }
 
+    /// The shape of each target query that can never give `?this` a value.
+    pub fn shapes_with_empty_targets(&self) -> &[Term] {
+        &self.shapes_with_empty_targets
+    }
+
     /// Shape identities discovered by the shared structural compiler.
     pub fn shape_nodes(&self) -> impl Iterator<Item = &Term> {
         self.shapes.iter().map(|shape| &shape.node)
@@ -642,6 +656,7 @@ impl CompiledShapes {
         let references = ShapeReferences::new(&nodes, &options.use_shapes);
         let indices = references.indices();
         let mut shapes = Vec::new();
+        let mut shapes_with_empty_targets = Vec::new();
         for node in nodes {
             let declaration = crate::structural::read_shape(
                 &store,
@@ -674,6 +689,7 @@ impl CompiledShapes {
             };
             // ADR 0078 remains the default; conditional execution is selected
             // explicitly and does not change rule-condition compilation.
+            let deactivated = crate::structural::lower_deactivation(declaration.deactivated)?;
             let mut custom_targets = HashMap::new();
             let targets = declaration
                 .targets
@@ -686,6 +702,10 @@ impl CompiledShapes {
                     lower_target(&store, target, namespaces)
                 })
                 .collect::<Result<Vec<_>>>()?;
+            if !deactivated {
+                let empty = targets.iter().filter(|target| never_finds_a_node(target));
+                shapes_with_empty_targets.extend(empty.map(|_| declaration.id.clone()));
+            }
             let extension_targets = if advanced {
                 extension_targets(&store, &declaration.id, &custom_targets)?
             } else {
@@ -780,7 +800,7 @@ impl CompiledShapes {
                     Vec::new()
                 },
                 order: order(declaration.order, &declaration.id)?,
-                deactivated: crate::structural::lower_deactivation(declaration.deactivated)?,
+                deactivated,
                 node: declaration.id,
                 path,
                 path_node,
@@ -843,6 +863,7 @@ impl CompiledShapes {
             Vec::new()
         };
         Ok(Self {
+            shapes_with_empty_targets,
             extension_requirement,
             extension_functions,
             options,

@@ -4,6 +4,8 @@ In a rule the variable is `$this`, in a target type and in a SPARQL function it 
 The SHACL 1.2 draft gives it its value in every basic graph pattern, so also in a subquery.
 """
 
+import logging
+
 import pyshacl_turbo
 import pytest
 from rdflib import Graph, URIRef
@@ -263,12 +265,39 @@ def test_a_target_type_skips_rows_without_a_focus_node(where, expected):
     assert validate(shapes) == [*expected, "b"]
 
 
-# A check that can never find a focus node must not look like one that passed.
+def target(select, kind):
+    """A shape :S that every node violates, with this query as its target."""
+    query = f'sh:prefixes <http://e/> ; sh:select "{select}"'
+    if kind == "target":
+        shapes = f":S sh:target [ a sh:SPARQLTarget ; {query} ]"
+    else:
+        shapes = f""":Some a sh:SPARQLTargetType ; rdfs:subClassOf sh:Target ;
+            sh:parameter [ sh:path :max ] ; {query} . :S sh:target [ a :Some ; :max 2 ]"""
+    return shapes + " ; a sh:NodeShape ; sh:nodeKind sh:Literal ."
+
+
+# SHACL-AF, section 3.1: the query must have the result variable `this`.
 @pytest.mark.parametrize(
     "select",
     [
         "SELECT ?x WHERE { ?x a :T }",
         "SELECT ?ths WHERE { ?ths a :T }",
+        "SELECT ?x WHERE { ?x a :None }",
+        "SELECT * WHERE { ?x a :T }",
+    ],
+)
+@pytest.mark.parametrize("kind", ["target", "target type"])
+def test_a_target_query_that_does_not_return_this_is_an_error(select, kind):
+    with pytest.raises(ValueError, match="this"):
+        validate(target(select, kind))
+
+
+# Without a value for `this` there is no target node, and that is no error. But a check that can
+# never find a node must not look like one that passed.
+@pytest.mark.parametrize(
+    "select",
+    [
+        "SELECT ?this WHERE { }",
         "SELECT ?this WHERE { ?ths a :T }",
         "SELECT ?this WHERE { ?x a :T FILTER (?this = :a) }",
         "SELECT ?this WHERE { ?x a :T MINUS { ?this :p 1 } }",
@@ -278,12 +307,33 @@ def test_a_target_type_skips_rows_without_a_focus_node(where, expected):
     ],
 )
 @pytest.mark.parametrize("kind", ["target", "target type"])
-def test_a_target_query_that_never_sets_this_is_an_error(select, kind):
-    query = f'sh:prefixes <http://e/> ; sh:select "{select}"'
-    if kind == "target":
-        shapes = f":S sh:target [ a sh:SPARQLTarget ; {query} ]"
-    else:
-        shapes = f""":Some a sh:SPARQLTargetType ; rdfs:subClassOf sh:Target ;
-            sh:parameter [ sh:path :max ] ; {query} . :S sh:target [ a :Some ; :max 2 ]"""
-    with pytest.raises(ValueError, match="this"):
-        validate(shapes + " ; a sh:NodeShape ; sh:nodeKind sh:Literal .")
+def test_a_target_query_that_never_sets_this_gives_a_warning(caplog, select, kind):
+    other = " :Other a sh:NodeShape ; sh:targetNode :b ; sh:nodeKind sh:Literal ."
+    with caplog.at_level(logging.WARNING, logger="rdflib_turbo.shacl"):
+        assert validate(target(select, kind) + other) == ["b"]
+    [warning] = [r.getMessage() for r in caplog.records if r.name == "rdflib_turbo.shacl"]
+    assert "<http://e/S>" in warning and "?this" in warning
+
+
+@pytest.mark.parametrize("kind", ["target", "target type"])
+@pytest.mark.parametrize(
+    ("select", "expected"),
+    [
+        ("SELECT ?this WHERE { ?this a :T }", None),
+        ("SELECT ?this WHERE { ?this a :None }", []),
+        ("SELECT ?this WHERE { ?x a :T OPTIONAL { ?this a :None } }", []),
+    ],
+)
+def test_there_is_no_warning_if_the_data_decide(caplog, select, expected, kind):
+    with caplog.at_level(logging.WARNING, logger="rdflib_turbo.shacl"):
+        found = validate(target(select, kind))
+    assert found if expected is None else found == expected
+    assert not caplog.records
+
+
+def test_a_deactivated_shape_gives_no_warning(caplog):
+    with caplog.at_level(logging.WARNING, logger="rdflib_turbo.shacl"):
+        assert (
+            validate(target("SELECT ?this WHERE { }", "target") + " :S sh:deactivated true .") == []
+        )
+    assert not caplog.records
