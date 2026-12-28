@@ -8,7 +8,7 @@ from pyshacl_turbo import validate
 from rdflib import BNode, Graph, Literal, URIRef
 from rdflib.plugins.sparql import prepareQuery
 from rdflib_turbo import Graph as TurboGraph
-from rdflib_turbo import StoreDataset
+from rdflib_turbo import Store, StoreDataset
 
 DATA = "@prefix : <urn:> . :x :p 1, 2, 3, 4 ; :q 1, 2, 3 ."
 # The query, its rows, and its rows for ?v = 2.
@@ -189,6 +189,18 @@ def test_an_aggregate_in_exists_with_the_name_of_an_outer_variable(subquery, exp
         for word, answer in (("EXISTS", expected), ("NOT EXISTS", others)):
             query = f"SELECT ?s {{ ?s :k ?n FILTER {word} {{ {{ {subquery} }} }} }}"
             assert letters(graph, query, bindings) == answer
+
+
+def test_the_class_store_gives_the_same_rows_for_such_a_subquery():
+    counts = "?s :q ?x } GROUP BY ?s HAVING(?n > 1)"
+    query = f"""PREFIX : <urn:> SELECT ?s ?n {{ ?s :p ?n FILTER EXISTS {{
+        SELECT ?s (COUNT(?x) AS ?n) {{ {counts} }} }}"""
+    data = """@prefix : <urn:> . :a :p 2, 3 ; :q 1, 2 . :b :p 5 ; :q 1, 2 .
+        :c :p 2 ; :q 1, 2 . :d :p 1 ; :q 1 ."""
+    with Store() as store:
+        store.parse(data=data)
+        rows = sorted((row.s[-1], int(row.n)) for row in store.query(query))
+    assert rows == [("a", 2), ("a", 3), ("b", 5), ("c", 2)]
 
 
 def test_an_update_with_exists_changes_what_the_query_finds():
