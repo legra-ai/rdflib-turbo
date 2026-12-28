@@ -7,9 +7,11 @@ use crate::construct_projection::{ConstructProjection, StrictConstruct};
 use crate::dataset::ExpressionTriple;
 use crate::dataset::{ExpressionTerm, InternalQuad, QueryableDataset};
 use crate::error::QueryEvaluationError;
+#[cfg(feature = "exact-custom-function-terms")]
+use crate::expression::try_build_string_cast;
 use crate::expression::{
     CustomFunctionRegistry, ExpressionEvaluator, ExpressionEvaluatorContext, NumericBinaryOperands,
-    build_expression_evaluator, try_build_internal_expression_evaluator,
+    build_expression_evaluator, can_return_exact_term, try_build_internal_expression_evaluator,
 };
 use crate::model::{QuerySolutionIter, QueryTripleIter};
 use crate::service::ServiceHandlerRegistry;
@@ -2249,7 +2251,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: evaluator.clone(),
                             lacks_value: None,
-                            seen: FxHashSet::default(),
+                            seen: SeenTerms::default(),
                             accumulator: Some(Box::new(CountAccumulator::default())),
                         })
                     } else {
@@ -2270,7 +2272,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: evaluator.clone(),
                             lacks_value: Some(Rc::clone(&lacks_value)),
-                            seen: FxHashSet::default(),
+                            seen: SeenTerms::default(),
                             accumulator: Some(Box::new(SumAccumulator::default())),
                         })
                     } else {
@@ -2310,7 +2312,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: evaluator.clone(),
                             lacks_value: Some(Rc::clone(&lacks_value)),
-                            seen: FxHashSet::default(),
+                            seen: SeenTerms::default(),
                             accumulator: Some(Box::new(AvgAccumulator::default())),
                         })
                     } else {
@@ -2334,11 +2336,12 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 AggregateFunction::GroupConcat { separator } => {
                     let separator: Rc<str> = Rc::from(separator.as_deref().unwrap_or(" "));
                     let distinct = *distinct;
-                    let evaluator = self.text_evaluator(expr, encoded_variables, stat_children)?;
+                    let evaluator =
+                        self.text_evaluator(expr, distinct, encoded_variables, stat_children)?;
                     let lacks_value = self.lacks_value(expr, encoded_variables);
                     Box::new(move || AccumulatorWrapper::GroupConcat {
-                        evaluator: Rc::clone(&evaluator),
-                        seen: distinct.then(FxHashSet::default),
+                        evaluator: evaluator.clone(),
+                        seen: SeenTerms::default(),
                         lacks_value: Rc::clone(&lacks_value),
                         separator: Rc::clone(&separator),
                         text: Ok(None),
@@ -2357,7 +2360,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: evaluator.clone(),
                             lacks_value: None,
-                            seen: FxHashSet::default(),
+                            seen: SeenTerms::default(),
                             accumulator: Some(Box::new(CustomAccumulator(function()))),
                         })
                     } else {
@@ -2397,8 +2400,33 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         )?)
     }
 
-    /// Evaluate an expression for its value, together with the exact term when there is one
+    /// The internal term of an expression that can return a term which its value doesn't keep.
+    /// None for any other expression: its value says everything, and costs less.
     #[expect(clippy::type_complexity)]
+    fn exact_term_evaluator(
+        &self,
+        expression: &Expression,
+        encoded_variables: &mut Vec<Variable>,
+        stat_children: &mut Vec<Rc<EvalNodeWithStats>>,
+    ) -> Result<
+        Option<Rc<dyn Fn(&InternalTuple<D::InternalTerm>) -> Option<D::InternalTerm> + 'a>>,
+        QueryEvaluationError,
+    > {
+        let context = &mut ExpressionContext {
+            evaluator: self,
+            encoded_variables,
+            stat_children,
+        };
+        let is_exact = can_return_exact_term(expression, &mut |name| {
+            context.custom_function(name).is_some()
+        });
+        Ok(if is_exact {
+            try_build_internal_expression_evaluator(expression, context)?
+        } else {
+            None
+        })
+    }
+
     /// Has one of the variables of the expression no value in a solution? RDFLib leaves
     /// such solutions out of an aggregate. Other expression errors stay errors.
     fn lacks_value(
@@ -2419,50 +2447,105 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         Rc::new(move |tuple| variables.iter().any(|variable| !tuple.contains(*variable)))
     }
 
-    /// The text of each value as it is in the data, with the term for DISTINCT.
-    fn text_evaluator(
+    /// The text of `xsd:string(...)`, or None for another expression.
+    #[expect(clippy::type_complexity)]
+    fn string_cast_evaluator(
         &self,
         expression: &Expression,
         encoded_variables: &mut Vec<Variable>,
         stat_children: &mut Vec<Rc<EvalNodeWithStats>>,
     ) -> Result<
-        Rc<
-            dyn Fn(
-                    &InternalTuple<D::InternalTerm>,
-                ) -> Option<(Accumulated<D::InternalTerm>, String)>
-                + 'a,
-        >,
+        Option<ExpressionEvaluator<'a, InternalTuple<D::InternalTerm>, String>>,
         QueryEvaluationError,
     > {
-        if let Some(evaluator) =
-            self.internal_expression_evaluator(expression, encoded_variables, stat_children)?
+        #[cfg(feature = "exact-custom-function-terms")]
+        return Ok(try_build_string_cast(
+            expression,
+            &mut ExpressionContext {
+                evaluator: self,
+                encoded_variables,
+                stat_children,
+            },
+        )?);
+        #[cfg(not(feature = "exact-custom-function-terms"))]
         {
-            let dataset = self.dataset.clone();
-            return Ok(Rc::new(move |tuple| {
-                let internal = evaluator(tuple)?;
-                let term = dataset.externalize_term(internal.clone()).ok()?;
-                Some((
-                    Accumulated::Internal(internal),
-                    term_constructors::text(term),
-                ))
-            }));
+            let _ = (expression, encoded_variables, stat_children);
+            Ok(None)
         }
-        let evaluator = self.expression_evaluator(expression, encoded_variables, stat_children)?;
-        Ok(Rc::new(move |tuple| {
-            let value = evaluator(tuple)?;
-            let text = term_constructors::text(value.clone().into());
-            Some((Accumulated::Value(value), text))
-        }))
     }
 
+    /// The text of each value as it is in the data.
+    fn text_evaluator(
+        &self,
+        expression: &Expression,
+        distinct: bool,
+        encoded_variables: &mut Vec<Variable>,
+        stat_children: &mut Vec<Rc<EvalNodeWithStats>>,
+    ) -> Result<TextEvaluator<'a, D::InternalTerm>, QueryEvaluationError> {
+        let cast = self.string_cast_evaluator(expression, encoded_variables, stat_children)?;
+        if cast.is_none()
+            && let Some(evaluator) =
+                self.exact_term_evaluator(expression, encoded_variables, stat_children)?
+        {
+            let dataset = self.dataset.clone();
+            let text = move |term| {
+                Some(term_constructors::text(
+                    dataset.externalize_term(term).ok()?,
+                ))
+            };
+            return Ok(if distinct {
+                TextEvaluator::Distinct(Rc::new(move |tuple, seen| {
+                    let term = evaluator(tuple)?;
+                    Some(if seen.insert(term.clone()) {
+                        Some(text(term)?)
+                    } else {
+                        None
+                    })
+                }))
+            } else {
+                TextEvaluator::All(Rc::new(move |tuple| text(evaluator(tuple)?)))
+            });
+        }
+        let evaluator: ExpressionEvaluator<'a, InternalTuple<D::InternalTerm>, ExpressionTerm> =
+            if let Some(cast) = cast {
+                Rc::new(move |tuple| Some(ExpressionTerm::StringLiteral(cast(tuple)?)))
+            } else {
+                self.expression_evaluator(expression, encoded_variables, stat_children)?
+            };
+        let text = |value| match value {
+            ExpressionTerm::StringLiteral(text) => text,
+            value => term_constructors::text(value.into()),
+        };
+        Ok(if distinct {
+            TextEvaluator::Distinct(Rc::new(move |tuple, seen| {
+                let value = evaluator(tuple)?;
+                Some(seen.insert_value(&value).then(|| text(value)))
+            }))
+        } else {
+            TextEvaluator::All(Rc::new(move |tuple| Some(text(evaluator(tuple)?))))
+        })
+    }
+
+    /// Evaluate an expression for its value, together with the exact term if the value
+    /// doesn't keep it
     fn kept_term_evaluator(
         &self,
         expression: &Expression,
         encoded_variables: &mut Vec<Variable>,
         stat_children: &mut Vec<Rc<EvalNodeWithStats>>,
     ) -> Result<KeptTermEvaluator<'a, D::InternalTerm>, QueryEvaluationError> {
+        if let Some(cast) =
+            self.string_cast_evaluator(expression, encoded_variables, stat_children)?
+        {
+            return Ok(KeptTermEvaluator::Expression(Rc::new(move |tuple| {
+                Some(KeptTerm {
+                    exact: ExactTerm::TypedString,
+                    value: ExpressionTerm::StringLiteral(cast(tuple)?),
+                })
+            })));
+        }
         if let Some(evaluator) =
-            self.internal_expression_evaluator(expression, encoded_variables, stat_children)?
+            self.exact_term_evaluator(expression, encoded_variables, stat_children)?
         {
             if matches!(expression, Expression::Variable(_)) {
                 return Ok(KeptTermEvaluator::Variable {
@@ -2479,14 +2562,14 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 let internal = evaluator(tuple)?;
                 Some(KeptTerm {
                     value: dataset.externalize_expression_term(internal.clone()).ok()?,
-                    internal: Some(internal),
+                    exact: ExactTerm::Internal(internal),
                 })
             })));
         }
         let evaluator = self.expression_evaluator(expression, encoded_variables, stat_children)?;
         Ok(KeptTermEvaluator::Expression(Rc::new(move |tuple| {
             Some(KeptTerm {
-                internal: None,
+                exact: ExactTerm::SameAsValue,
                 value: evaluator(tuple)?,
             })
         })))
@@ -2812,11 +2895,18 @@ fn put_variable_value<T: Clone>(
 
 /// A value with the term it came from, so that MIN, MAX and SAMPLE return that very term.
 struct KeptTerm<T> {
-    internal: Option<T>,
+    exact: ExactTerm<T>,
     value: ExpressionTerm,
 }
 
-#[derive(PartialEq, Eq, Hash)]
+enum ExactTerm<T> {
+    /// The value says everything.
+    SameAsValue,
+    Internal(T),
+    /// The text of the value with the datatype xsd:string, which the value doesn't keep.
+    TypedString,
+}
+
 enum Accumulated<T> {
     Internal(T),
     Value(ExpressionTerm),
@@ -2824,8 +2914,92 @@ enum Accumulated<T> {
 
 impl<T> KeptTerm<T> {
     fn into_term(self) -> Accumulated<T> {
-        self.internal
-            .map_or(Accumulated::Value(self.value), Accumulated::Internal)
+        Accumulated::Value(match (self.exact, self.value) {
+            (ExactTerm::Internal(term), _) => return Accumulated::Internal(term),
+            (ExactTerm::TypedString, ExpressionTerm::StringLiteral(value)) => {
+                ExpressionTerm::OtherTypedLiteral {
+                    value,
+                    datatype: xsd::STRING.into_owned(),
+                }
+            }
+            (ExactTerm::TypedString | ExactTerm::SameAsValue, value) => value,
+        })
+    }
+}
+
+/// The terms so far, for DISTINCT. An expression always uses the same one of the two sets.
+struct SeenTerms<T> {
+    terms: FxHashSet<T>,
+    values: FxHashSet<DistinctValue>,
+}
+
+impl<T> Default for SeenTerms<T> {
+    fn default() -> Self {
+        Self {
+            terms: FxHashSet::default(),
+            values: FxHashSet::default(),
+        }
+    }
+}
+
+impl<T: Eq + Hash> SeenTerms<T> {
+    fn insert(&mut self, term: T) -> bool {
+        self.terms.insert(term)
+    }
+
+    fn insert_value(&mut self, value: &ExpressionTerm) -> bool {
+        self.values.insert(DistinctValue(value.clone()))
+    }
+}
+
+/// A value that is only equal to the same term: a moment in two time zones is two terms.
+struct DistinctValue(ExpressionTerm);
+
+impl PartialEq for DistinctValue {
+    fn eq(&self, other: &Self) -> bool {
+        use ExpressionTerm as E;
+        match (&self.0, &other.0) {
+            (E::DateTimeLiteral(a), E::DateTimeLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "sep-0002")]
+            (E::DateLiteral(a), E::DateLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "sep-0002")]
+            (E::TimeLiteral(a), E::TimeLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "calendar-ext")]
+            (E::GYearLiteral(a), E::GYearLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "calendar-ext")]
+            (E::GYearMonthLiteral(a), E::GYearMonthLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "calendar-ext")]
+            (E::GMonthLiteral(a), E::GMonthLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "calendar-ext")]
+            (E::GMonthDayLiteral(a), E::GMonthDayLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "calendar-ext")]
+            (E::GDayLiteral(a), E::GDayLiteral(b)) => a.is_identical_with(*b),
+            (a, b) => a == b,
+        }
+    }
+}
+
+impl Eq for DistinctValue {}
+
+impl Hash for DistinctValue {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+
+/// Evaluates the argument of GROUP_CONCAT to its text.
+enum TextEvaluator<'a, T> {
+    All(ExpressionEvaluator<'a, InternalTuple<T>, String>),
+    /// The text if the term is new. The outer None is an expression error.
+    Distinct(Rc<dyn Fn(&InternalTuple<T>, &mut SeenTerms<T>) -> Option<Option<String>> + 'a>),
+}
+
+impl<T> Clone for TextEvaluator<'_, T> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::All(evaluator) => Self::All(Rc::clone(evaluator)),
+            Self::Distinct(evaluator) => Self::Distinct(Rc::clone(evaluator)),
+        }
     }
 }
 
@@ -2866,7 +3040,7 @@ impl<T: Clone + Eq + Hash> KeptTermEvaluator<'_, T> {
                 let value = value(tuple)?;
                 if keep(&value) {
                     Some(KeptTerm {
-                        internal: Some(term(tuple)?),
+                        exact: ExactTerm::Internal(term(tuple)?),
                         value,
                     })
                 } else {
@@ -2884,21 +3058,23 @@ impl<T: Clone + Eq + Hash> KeptTermEvaluator<'_, T> {
     fn evaluate_new(
         &self,
         tuple: &InternalTuple<T>,
-        seen: &mut FxHashSet<Accumulated<T>>,
+        seen: &mut SeenTerms<T>,
     ) -> Option<Option<ExpressionTerm>> {
         Some(match self {
             Self::Variable { term, value } => {
-                if seen.insert(Accumulated::Internal(term(tuple)?)) {
+                if seen.insert(term(tuple)?) {
                     Some(value(tuple)?)
                 } else {
                     None
                 }
             }
             Self::Expression(evaluator) => {
-                let KeptTerm { internal, value } = evaluator(tuple)?;
-                let term = internal
-                    .map_or_else(|| Accumulated::Value(value.clone()), Accumulated::Internal);
-                seen.insert(term).then_some(value)
+                let KeptTerm { exact, value } = evaluator(tuple)?;
+                let is_new = match exact {
+                    ExactTerm::Internal(term) => seen.insert(term),
+                    ExactTerm::SameAsValue | ExactTerm::TypedString => seen.insert_value(&value),
+                };
+                is_new.then_some(value)
             }
         })
     }
@@ -2942,7 +3118,7 @@ enum AccumulatorWrapper<'a, T> {
     },
     /// DISTINCT compares terms, not values: "1"^^xsd:long and "01"^^xsd:integer are two.
     DistinctExpression {
-        seen: FxHashSet<Accumulated<T>>,
+        seen: SeenTerms<T>,
         evaluator: KeptTermEvaluator<'a, T>,
         lacks_value: Option<LacksValue<'a, T>>,
         accumulator: Option<Box<dyn Accumulator>>,
@@ -2950,10 +3126,10 @@ enum AccumulatorWrapper<'a, T> {
     /// Joins the text of every value and leaves out missing ones. The text is None before
     /// the first value, and an error after an expression error.
     GroupConcat {
-        evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<(Accumulated<T>, String)> + 'a>,
+        evaluator: TextEvaluator<'a, T>,
         lacks_value: LacksValue<'a, T>,
-        /// The terms so far, for DISTINCT only.
-        seen: Option<FxHashSet<Accumulated<T>>>,
+        /// For DISTINCT only.
+        seen: SeenTerms<T>,
         separator: Rc<str>,
         text: Result<Option<String>, ()>,
     },
@@ -3067,15 +3243,19 @@ impl<T: Clone + Eq + Hash> AccumulatorWrapper<'_, T> {
                 let Ok(current) = text else {
                     return; // Already failed
                 };
-                let Some((term, value)) = evaluator(tuple) else {
+                let value = match evaluator {
+                    TextEvaluator::All(evaluator) => evaluator(tuple).map(Some),
+                    TextEvaluator::Distinct(evaluator) => evaluator(tuple, seen),
+                };
+                let Some(value) = value else {
                     if !lacks_value(tuple) {
                         *text = Err(());
                     }
                     return;
                 };
-                if seen.as_mut().is_some_and(|seen| !seen.insert(term)) {
-                    return;
-                }
+                let Some(value) = value else {
+                    return; // Not new
+                };
                 if let Some(current) = current {
                     current.push_str(separator);
                     current.push_str(&value);

@@ -4,6 +4,8 @@
 #![doc(html_favicon_url = "https://raw.githubusercontent.com/oxigraph/oxigraph/main/logo.svg")]
 #![doc(html_logo_url = "https://raw.githubusercontent.com/oxigraph/oxigraph/main/logo.svg")]
 
+#[cfg(all(test, feature = "exact-custom-function-terms"))]
+mod aggregate_term_tests;
 mod big_number;
 mod construct_cache;
 mod construct_projection;

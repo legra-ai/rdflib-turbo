@@ -70,13 +70,16 @@ pub trait ExpressionEvaluatorContext<'a> {
     fn now(&mut self) -> DateTime;
     fn base_iri(&mut self) -> Option<Arc<Iri<String>>>;
     fn custom_functions(&mut self) -> &CustomFunctionRegistry;
-    fn custom_function(&mut self, name: &NamedNode) -> Option<crate::dataset::ScopedCustomFunction<'a>> {
+    fn custom_function(
+        &mut self,
+        name: &NamedNode,
+    ) -> Option<crate::dataset::ScopedCustomFunction<'a>> {
         self.custom_functions().get(name).cloned().map(|function| {
-            let callback: crate::dataset::ScopedCustomFunction<'a> = Rc::new(move |args: &[Term]| function(args));
+            let callback: crate::dataset::ScopedCustomFunction<'a> =
+                Rc::new(move |args: &[Term]| function(args));
             callback
         })
     }
-
 }
 
 pub type ExpressionEvaluator<'a, I, O> = Rc<dyn (Fn(&I) -> Option<O>) + 'a>;
@@ -1161,6 +1164,23 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::Sha512 => build_hash_expression_evaluator::<_, Sha512>(parameters, context)?,
             Function::StrLang => {
                 let lexical_form = build_expression_evaluator(&parameters[0], context)?;
+                // A language that is the same for all rows is checked once.
+                if let Expression::Literal(language) = &parameters[1]
+                    && let Some(literal) =
+                        term_constructors::language_literal(String::new(), language.clone().into())
+                    && let Some(language) = literal.language()
+                {
+                    let language = language.to_owned();
+                    return Ok(Rc::new(move |tuple| match lexical_form(tuple)? {
+                        ExpressionTerm::StringLiteral(value) => {
+                            Some(ExpressionTerm::LangStringLiteral {
+                                value,
+                                language: language.clone(),
+                            })
+                        }
+                        _ => None,
+                    }));
+                }
                 let lang_tag = build_term_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
                     let ExpressionTerm::StringLiteral(value) = lexical_form(tuple)? else {
@@ -1631,12 +1651,139 @@ fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
     context: &mut C,
 ) -> Result<ExpressionEvaluator<'a, C::Tuple, Term>, ExpressionEvaluationError<C::Error>> {
     #[cfg(feature = "exact-custom-function-terms")]
-    if let Some(evaluator) = try_build_internal_expression_evaluator(expression, context)? {
+    if can_return_exact_term(expression, &mut |name| {
+        context.custom_function(name).is_some()
+    }) && let Some(evaluator) = try_build_internal_expression_evaluator(expression, context)?
+    {
         let externalize = context.build_externalize_term();
         return Ok(Rc::new(move |tuple| externalize(evaluator(tuple)?)));
     }
     let evaluator = build_expression_evaluator(expression, context)?;
     Ok(Rc::new(move |tuple| Some(evaluator(tuple)?.into())))
+}
+
+/// The text of `xsd:string(...)`, or None for another expression. The result is always a
+/// literal with that text and the datatype xsd:string.
+#[cfg(feature = "exact-custom-function-terms")]
+pub fn try_build_string_cast<'a, C: ExpressionEvaluatorContext<'a>>(
+    expression: &Expression,
+    context: &mut C,
+) -> Result<Option<ExpressionEvaluator<'a, C::Tuple, String>>, ExpressionEvaluationError<C::Error>>
+{
+    let Expression::FunctionCall(Function::Custom(name), parameters) = expression else {
+        return Ok(None);
+    };
+    let [parameter] = parameters.as_slice() else {
+        return Ok(None);
+    };
+    if *name != xsd::STRING {
+        return Ok(None);
+    }
+    let term = build_term_evaluator(parameter, context)?;
+    Ok(Some(Rc::new(move |tuple| match term(tuple)? {
+        term @ (Term::NamedNode(_) | Term::Literal(_)) => Some(term_constructors::text(term)),
+        _ => None,
+    })))
+}
+
+/// Can the expression return a term that its [`ExpressionTerm`] doesn't keep, such as
+/// `"01"^^xsd:integer`?
+///
+/// If not, [`try_build_internal_expression_evaluator`] only turns the value into a term, so an
+/// caller can read the value directly. There is no wildcard: decide for each new expression and
+/// function, add it to `aggregate_term_tests.rs`, and choose `true` if it isn't clear.
+pub fn can_return_exact_term(
+    expression: &Expression,
+    is_custom_function: &mut dyn FnMut(&NamedNode) -> bool,
+) -> bool {
+    match expression {
+        Expression::NamedNode(_) | Expression::Literal(_) | Expression::Variable(_) => true,
+        Expression::If(_, then, otherwise) => {
+            can_return_exact_term(then, is_custom_function)
+                || can_return_exact_term(otherwise, is_custom_function)
+        }
+        Expression::Coalesce(branches) => branches
+            .iter()
+            .any(|branch| can_return_exact_term(branch, is_custom_function)),
+        Expression::Or(_)
+        | Expression::And(_)
+        | Expression::Equal(_, _)
+        | Expression::SameTerm(_, _)
+        | Expression::Greater(_, _)
+        | Expression::GreaterOrEqual(_, _)
+        | Expression::Less(_, _)
+        | Expression::LessOrEqual(_, _)
+        | Expression::Add(_, _)
+        | Expression::Subtract(_, _)
+        | Expression::Multiply(_, _)
+        | Expression::Divide(_, _)
+        | Expression::UnaryPlus(_)
+        | Expression::UnaryMinus(_)
+        | Expression::Not(_)
+        | Expression::Exists(_)
+        | Expression::Bound(_) => false,
+        Expression::FunctionCall(function, _) => match function {
+            Function::StrDt => true,
+            // The parts of a triple can be any term.
+            #[cfg(feature = "sparql-12")]
+            Function::Triple | Function::Subject | Function::Predicate | Function::Object => true,
+            Function::Custom(name) => *name == xsd::STRING || is_custom_function(name),
+            // These make an IRI, a blank node, a text, a number, a boolean or a date.
+            Function::Str
+            | Function::Lang
+            | Function::LangMatches
+            | Function::Datatype
+            | Function::Iri
+            | Function::BNode
+            | Function::Rand
+            | Function::Abs
+            | Function::Ceil
+            | Function::Floor
+            | Function::Round
+            | Function::Concat
+            | Function::SubStr
+            | Function::StrLen
+            | Function::Replace
+            | Function::UCase
+            | Function::LCase
+            | Function::EncodeForUri
+            | Function::Contains
+            | Function::StrStarts
+            | Function::StrEnds
+            | Function::StrBefore
+            | Function::StrAfter
+            | Function::Year
+            | Function::Month
+            | Function::Day
+            | Function::Hours
+            | Function::Minutes
+            | Function::Seconds
+            | Function::Timezone
+            | Function::Tz
+            | Function::Now
+            | Function::Uuid
+            | Function::StrUuid
+            | Function::Md5
+            | Function::Sha1
+            | Function::Sha256
+            | Function::Sha384
+            | Function::Sha512
+            | Function::StrLang
+            | Function::IsIri
+            | Function::IsBlank
+            | Function::IsLiteral
+            | Function::IsNumeric
+            | Function::Regex => false,
+            #[cfg(feature = "sparql-12")]
+            Function::IsTriple
+            | Function::LangDir
+            | Function::HasLang
+            | Function::HasLangDir
+            | Function::StrLangDir => false,
+            #[cfg(feature = "sep-0002")]
+            Function::Adjust => false,
+        },
+    }
 }
 
 /// Evaluates an expression and returns an internal term
@@ -1651,46 +1798,36 @@ pub fn try_build_internal_expression_evaluator<'a, C: ExpressionEvaluatorContext
 {
     Ok(Some(match expression {
         #[cfg(feature = "exact-custom-function-terms")]
-        Expression::FunctionCall(function, parameters)
-            if matches!(function, Function::StrDt)
-                || matches!(function, Function::Custom(name) if *name == xsd::STRING) =>
-        {
-            let cast = matches!(function, Function::Custom(_));
-            let arity = if cast { 1 } else { 2 };
-            if parameters.len() != arity {
+        Expression::FunctionCall(Function::StrDt, parameters) => {
+            let [value, datatype] = parameters.as_slice() else {
                 return Ok(None);
-            }
-            let value = build_term_evaluator(&parameters[0], context)?;
-            let datatype = if cast {
-                None
-            } else {
-                Some(build_term_evaluator(&parameters[1], context)?)
             };
+            let value = build_term_evaluator(value, context)?;
+            let datatype = build_term_evaluator(datatype, context)?;
             let internalize = context.build_internalize_term();
             Rc::new(move |tuple| {
-                // Keep the constructor's RDF term: ExpressionTerm canonicalizes
-                // explicit xsd:string back into a plain string.
-                let value = value(tuple)?;
-                let literal = if let Some(datatype) = &datatype {
-                    term_constructors::typed_literal(value, datatype(tuple)?)?
-                } else {
-                    match value {
-                        Term::NamedNode(_) | Term::Literal(_) => {
-                            Literal::new_typed_literal(term_constructors::text(value), xsd::STRING)
-                        }
-                        _ => return None,
-                    }
-                };
-                internalize(literal.into())
+                internalize(
+                    term_constructors::typed_literal(value(tuple)?, datatype(tuple)?)?.into(),
+                )
+            })
+        }
+        #[cfg(feature = "exact-custom-function-terms")]
+        Expression::FunctionCall(Function::Custom(name), _) if *name == xsd::STRING => {
+            let Some(text) = try_build_string_cast(expression, context)? else {
+                return Ok(None);
+            };
+            let internalize = context.build_internalize_term();
+            // Keep the constructor's RDF term: ExpressionTerm canonicalizes
+            // explicit xsd:string back into a plain string.
+            Rc::new(move |tuple| {
+                internalize(Literal::new_typed_literal(text(tuple)?, xsd::STRING).into())
             })
         }
         #[cfg(feature = "exact-custom-function-terms")]
         Expression::FunctionCall(Function::Custom(name), parameters)
             if context.custom_function(name).is_some() =>
         {
-            let function = context
-                .custom_function(name)
-                .expect("registered function");
+            let function = context.custom_function(name).expect("registered function");
             let args = parameters
                 .iter()
                 .map(|arg| {

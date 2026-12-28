@@ -187,7 +187,16 @@ numbers keep their path. It adds the dependency bigdecimal, which the engine has
 # Exact results of MIN, MAX and SAMPLE
 
 These return the very term of the input, not its canonical value: `"1"^^xsd:long` stays
-`xsd:long`. DISTINCT in an aggregate compares terms too. An expression without an internal term keeps the former behaviour.
+`xsd:long`. DISTINCT in an aggregate compares terms too.
+
+Making a term costs more than the value, so an aggregate only does it for an expression that
+can return a term which its value doesn't keep. `can_return_exact_term` in `expression.rs`
+decides that for each kind of expression and function, without a wildcard. Every other
+expression uses its value, also as the key for DISTINCT, where one moment in two time zones
+counts as two terms. `xsd:string(...)` is a text with a fixed datatype, so it needs no term
+either. The arguments of IRI, BNODE, STRDT, STRLANG and the hash functions follow the same
+decision, and a fixed language in STRLANG is checked once.
+`aggregate_term_tests.rs` checks that an aggregate gives the term of BIND.
 
 # Texts
 
