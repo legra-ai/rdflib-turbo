@@ -77,6 +77,8 @@
     "store::generalized::lexical_tests::generalized_lexical_projection_keeps_every_role_mask_and_strict_projection_errors",
     "store::generalized::lexical_tests::generalized_projected_words_outlive_owner_and_keep_pinned_committed_version",
     "store::generalized::lexical_tests::union_row_contexts_pin_the_same_version_and_outlive_outer_cursor_and_store",
+    "store::language_tests::disk_keeps_the_first_spelling_of_each_statement",
+    "store::language_tests::memory_keeps_the_first_spelling_of_each_statement",
     "store::tests::store",
     "store::tests::test_send_sync"
   ],
@@ -136,6 +138,8 @@
     "store::generalized::lexical_tests::generalized_lexical_projection_keeps_every_role_mask_and_strict_projection_errors",
     "store::generalized::lexical_tests::generalized_projected_words_outlive_owner_and_keep_pinned_committed_version",
     "store::generalized::lexical_tests::union_row_contexts_pin_the_same_version_and_outlive_outer_cursor_and_store",
+    "store::language_tests::disk_keeps_the_first_spelling_of_each_statement",
+    "store::language_tests::memory_keeps_the_first_spelling_of_each_statement",
     "store::tests::store",
     "store::tests::test_send_sync"
   ],

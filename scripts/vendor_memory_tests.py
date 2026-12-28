@@ -41,8 +41,14 @@ CHANGE_TESTS = (
     "store::generalized::changes_tests::memory_change_capture_rejects_prior_writes_and_missing_begin_without_commit",
 )
 
-# bounded: only the two native owner cohorts are selected, never unrelated suites.
-COHORTS = ("storage::", "store::generalized::")
+# bounded: the spelling of language tags, in memory and on disk (ADR 0097).
+LANGUAGE_TESTS = (
+    "store::language_tests::memory_keeps_the_first_spelling_of_each_statement",
+    "store::language_tests::disk_keeps_the_first_spelling_of_each_statement",
+)
+
+# bounded: only the three native owner cohorts are selected, never unrelated suites.
+COHORTS = ("storage::", "store::generalized::", "store::language_tests::")
 
 EXACT_FEATURES = "exact-term-storage,rocksdb,spareval/rdf-set-union,spareval/exact-custom-function-terms,spareval/exact-term-builtins"
 UNION_BUDGET = "storage::memory::lock_tests::union_cache::native_union_query_cache_does_not_exceed_sixteen_mebibytes"
@@ -56,6 +62,7 @@ REQUIRED_TESTS = (
     "store::generalized::lexical_tests::generalized_projected_words_outlive_owner_and_keep_pinned_committed_version",
     *PREFIX_TESTS,
     *COMPACT_GRAPH_TESTS,
+    *LANGUAGE_TESTS,
     "storage::memory::lock_tests::quad_range_first_lock_does_not_allocate",
     "storage::generalized_decoder_tests::generalized_strict_decoder_rejects_first_position_before_later_dictionary_reads",
     "storage::generalized_decoder_tests::generalized_decoder_propagates_actual_dictionary_read_failure",
@@ -138,6 +145,7 @@ def run(root):
             *CHANGE_TESTS,
             *PREFIX_TESTS,
             *COMPACT_GRAPH_TESTS,
+            *LANGUAGE_TESTS,
             "storage::numeric_encoder::tests::str_hash_stability",
             "storage::rocksdb::upstream_hash_tests::exact_hash_declarations_are_rejected_before_upstream_migration",
         ),

@@ -86,7 +86,7 @@ def test_vendor_memory_runner_applies_current_root_patches_and_locked_native_tes
 
     monkeypatch.setattr(vendor_memory_tests.subprocess, "run", cargo)
     vendor_memory_tests.run(root)
-    assert len(calls) == 9
+    assert len(calls) == 11
     assert "build" in calls[0][0] and calls[0][0][-1] == "--lib"
     assert calls[1][0][-2:] == ["--", "--list"]
     arguments, directory, checked = calls[2]
@@ -95,7 +95,7 @@ def test_vendor_memory_runner_applies_current_root_patches_and_locked_native_tes
     assert "--locked" in arguments and "--lib" in arguments
     assert "storage::" in arguments
     assert arguments[arguments.index("--features") + 1] == vendor_memory_tests.EXACT_FEATURES
-    assert calls[8][0][calls[8][0].index("--features") + 1] == "rocksdb"
+    assert calls[9][0][calls[9][0].index("--features") + 1] == "rocksdb"
     assert arguments[arguments.index("--manifest-path") + 1] == str(
         root / "vendor/oxigraph-0.5.13/Cargo.toml"
     )
@@ -105,7 +105,7 @@ def test_vendor_memory_runner_applies_current_root_patches_and_locked_native_tes
     assert 'patch.crates-io.fancy-regex.rev="abc123"' in config
 
 
-def test_native_inventory_respects_real_filtering_and_runs_both_owning_cohorts(
+def test_native_inventory_respects_real_filtering_and_runs_all_owning_cohorts(
     tmp_path, monkeypatch, vendor_memory_tests
 ):
     (tmp_path / "Cargo.toml").write_text("[patch.crates-io]\n")
@@ -129,9 +129,11 @@ def test_native_inventory_respects_real_filtering_and_runs_both_owning_cohorts(
     assert executed == [
         "storage::",
         "store::generalized::",
+        "store::language_tests::",
         vendor_memory_tests.UNION_BUDGET,
         "storage::",
         "store::generalized::",
+        "store::language_tests::",
     ]
 
 
@@ -261,7 +263,7 @@ def test_missing_upstream_store_guard_fails_inventory(tmp_path, monkeypatch, ven
     monkeypatch.setattr(vendor_memory_tests.subprocess, "run", cargo)
     with pytest.raises(RuntimeError, match="Missing native storage regressions"):
         vendor_memory_tests.run(tmp_path)
-    assert len(calls) == 7
+    assert len(calls) == 8
 
 
 @pytest.mark.parametrize(
@@ -355,7 +357,7 @@ def test_missing_compact_graph_contract_fails_before_execution(
     monkeypatch.setattr(vendor_memory_tests.subprocess, "run", cargo)
     with pytest.raises(RuntimeError, match="Missing native storage regressions"):
         vendor_memory_tests.run(tmp_path)
-    assert len(calls) == (7 if upstream else 2)
+    assert len(calls) == (8 if upstream else 2)
 
 
 @pytest.mark.parametrize(
