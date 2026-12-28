@@ -1,4 +1,4 @@
-//! Diagnostic conversion follows owlrl 7.6.2, separately from RDFLib values.
+//! Literal checks: lexical validity by the standards, values as RDFLib has them.
 
 mod cardinality;
 mod comparison;
@@ -9,10 +9,10 @@ mod decimal;
 mod duration_truthiness;
 mod integer;
 mod lexical;
+mod lexical_space;
 pub(super) mod list_truthiness;
 mod numeric;
 mod signals;
-mod temporal;
 mod text;
 mod truthiness;
 pub(crate) use shacl_bindings::host_unicode as unicode;

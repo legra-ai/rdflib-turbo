@@ -43,16 +43,15 @@ impl Diagnostics {
     pub(in crate::inference) fn literal(
         &mut self,
         literal: &Literal,
-        valid: impl Fn(&Literal) -> Result<bool>,
-    ) -> Result<()> {
-        if !valid(literal)? {
+        valid: impl Fn(&Literal) -> bool,
+    ) {
+        if !valid(literal) {
             self.add(format!(
                 "Lexical value of the literal '{}' does not match its datatype ({})",
                 literal.value(),
                 literal.datatype().as_str()
             ));
         }
-        Ok(())
     }
 
     pub(in crate::inference) fn round(&mut self, data: &impl Graph) -> Result<()> {

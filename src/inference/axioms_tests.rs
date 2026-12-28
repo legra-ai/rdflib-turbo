@@ -169,11 +169,11 @@ fn datatype_aliases_receive_original_subsumptions_without_invented_base_membersh
         ),
         (
             Literal::new_typed_literal("typed", iri(XSD, "string")),
-            &[(RDFS, "Datatype")][..],
+            &[][..],
         ),
         (
             Literal::new_typed_literal("7", iri(XSD, "integer")),
-            &[(RDFS, "Datatype"), (XSD, "decimal")][..],
+            &[(XSD, "decimal")][..],
         ),
     ] {
         let alias = iri("urn:", "alias");

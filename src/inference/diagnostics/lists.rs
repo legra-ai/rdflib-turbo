@@ -60,14 +60,9 @@ fn check(
             break;
         };
         let mut inner = outer.tail();
-        // Preserve OWL-RL 7.6.2's exclusion of the final element in these two
-        // loops; AllDisjointClasses intentionally uses the complete suffix.
-        let end = if matches!(kind, Kind::Classes) {
-            list.len
-        } else {
-            list.len - 1
-        };
-        for _ in index + 1..end {
+        // Every pair counts: OWL-RL 7.6.2 leaves out the last member of
+        // AllDifferent and AllDisjointProperties, which is a bug (ADR 0095).
+        for _ in index + 1..list.len {
             let Some(right) = inner.next()? else {
                 break;
             };

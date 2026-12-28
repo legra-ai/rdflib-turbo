@@ -130,14 +130,14 @@ fn nothing_and_complements(data: &impl Graph, errors: &mut Diagnostics) -> Resul
         let left: Term = declaration.subject;
         let right = declaration.object;
         for member in data.quads(None, Some(rdf_type.as_ref().into()), Some(left.as_ref())) {
-            if has(data, &member?.subject, rdf_type.as_ref().into(), &right)? {
-                // The pinned reference prints the complement class in its
-                // element field, rather than the individual being checked.
+            let member: Term = member?.subject;
+            if has(data, &member, rdf_type.as_ref().into(), &right)? {
+                // OWL-RL 7.6.2 prints the complement class as the element (ADR 0095).
                 errors.add(format!(
                     "Violation of complementarity for classes {} and {} on element {}",
                     text(&left),
                     text(&right),
-                    text(&right)
+                    text(&member)
                 ));
             }
         }

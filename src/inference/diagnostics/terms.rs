@@ -40,15 +40,8 @@ pub(super) fn objects<'a>(
         .map(|quad| quad.map(|quad| quad.object))
 }
 
-pub(in crate::inference) fn valid_lexical(
-    literal: &Literal,
-    context: &LexicalContext,
-) -> Result<bool> {
-    match diagnostic_datatypes::check(literal, context) {
-        LexicalResult::Valid => Ok(true),
-        LexicalResult::Diagnostic => Ok(false),
-        LexicalResult::Failure(failure) => Err(Error::Lexical(failure)),
-    }
+pub(in crate::inference) fn valid_lexical(literal: &Literal, context: &LexicalContext) -> bool {
+    diagnostic_datatypes::check(literal, context) == LexicalResult::Valid
 }
 
 pub(in crate::inference) fn cardinality_zero(

@@ -1,5 +1,5 @@
 use super::context::*;
-use super::{LexicalFailure, LexicalResult, unicode};
+use super::{LexicalFailure, unicode};
 
 struct Finite {
     digits: String,
@@ -87,20 +87,12 @@ fn parse(text: &str) -> Option<Parsed> {
     Some(Parsed::Finite(Finite { digits, exponent }))
 }
 
-pub(super) fn decimal(text: &str, context: &DecimalContext) -> LexicalResult {
-    if text.contains(['e', 'E']) {
-        return LexicalResult::Diagnostic;
-    }
-    if parse(text).is_some() {
-        return LexicalResult::Valid;
-    }
-    let mut signals = [false; 7]; // bounded: fixed Decimal signal vocabulary.
-    signals[INVALID] = true;
-    context.signals.record(signals);
-    if context.traps[INVALID] {
-        LexicalResult::Failure(LexicalFailure::DecimalInvalidOperation)
-    } else {
-        LexicalResult::Valid
+/// The status flag that owlrl's conversion of an xsd:decimal raises.
+pub(super) fn record_construction(text: &str, context: &DecimalContext) {
+    if !text.contains(['e', 'E']) && parse(text).is_none() {
+        let mut signals = [false; 7]; // bounded: fixed Decimal signal vocabulary.
+        signals[INVALID] = true;
+        context.signals.record(signals);
     }
 }
 
@@ -166,26 +158,20 @@ impl Finite {
             }
         }
     }
-
-    fn above_power(&self, power: i128) -> bool {
-        self.adjusted() > power
-            || (self.adjusted() == power
-                && (self.digits.as_bytes()[0] != b'1'
-                    || self.digits.as_bytes()[1..].iter().any(|&c| c != b'0')))
-    }
 }
 
-pub(super) fn float(text: &str, single: bool, context: &DecimalContext) -> bool {
+/// The status flags that owlrl's range check of an xsd:float or xsd:double raises.
+pub(super) fn record_range_check(text: &str, context: &DecimalContext) {
     let mut signals = [false; 7]; // bounded: fixed Decimal signal vocabulary.
     let mut value = match parse(text) {
         Some(Parsed::Finite(value)) => value,
-        Some(Parsed::Infinity) => return false,
+        Some(Parsed::Infinity) => return,
         Some(Parsed::Nan { .. }) | None => {
             // Decimal construction, signaling-NaN abs, or quiet-NaN ordered
             // comparison signals InvalidOperation even when the trap is off.
             signals[INVALID] = true;
             context.signals.record(signals);
-            return false;
+            return;
         }
     };
     if value.digits.is_empty() {
@@ -198,7 +184,7 @@ pub(super) fn float(text: &str, single: bool, context: &DecimalContext) -> bool 
             };
         signals[CLAMPED] = value.exponent < etiny || value.exponent > maximum;
         context.signals.record(signals);
-        return false;
+        return;
     }
     signals[SUBNORMAL] = value.adjusted() < i128::from(context.emin);
     value.round(context, &mut signals);
@@ -215,26 +201,6 @@ pub(super) fn float(text: &str, single: bool, context: &DecimalContext) -> bool 
         signals[CLAMPED] = true;
     }
     context.signals.record(signals);
-    if signals
-        .into_iter()
-        .zip(context.traps)
-        .any(|(raised, trapped)| raised && trapped)
-    {
-        return false;
-    }
-    let (lower, upper) = if single {
-        (-50i128, 40i128)
-    } else {
-        (-330i128, 310i128)
-    };
-    if signals[OVERFLOW] {
-        return matches!(
-            context.rounding,
-            Rounding::Down | Rounding::Floor | Rounding::ZeroFiveUp
-        ) && i128::from(context.emax) >= lower
-            && i128::from(context.emax) < upper;
-    }
-    !value.digits.is_empty() && value.above_power(lower) && value.adjusted() < upper
 }
 
 /// Default RDFLib Decimal value comparison, distinct from Alt lexical diagnostics.

@@ -1,14 +1,16 @@
 """Per-call axiom options match the pinned reference's complete RDF relation."""
 
+import time
 from itertools import product
 
 import pytest
-from owlrl import DeductiveClosure, OWLRL_Semantics, RDFS_OWLRL_Semantics, RDFS_Semantics
+from owlrl import DeductiveClosure
 from rdflib import RDF, RDFS, URIRef
 from rdflib import Dataset as ReferenceDataset
 from rdflib import Graph as ReferenceGraph
 from rdflib_turbo import Dataset, Store
 
+from .corrected_owlrl import OWLRL_Semantics, RDFS_OWLRL_Semantics, RDFS_Semantics
 from .inference_observers import union_graph
 
 CLASSES = {"rdfs": RDFS_Semantics, "owlrl": OWLRL_Semantics, "both": RDFS_OWLRL_Semantics}
@@ -99,26 +101,49 @@ def test_destination_axioms_and_delta_match_reference(mode, axioms, datatypes):
     assert quad_set(delta.to_rdflib()) == quad_set(source) - original
 
 
-@pytest.mark.parametrize("persistent", [False, True])
-def test_container_count_uses_distinct_union_triples_and_reference_repetition(persistent, tmp_path):
-    path = tmp_path / "store" if persistent else None
-    with Store(path) as store:
-        store.parse(
-            data="""
-        <urn:a> { <urn:s> <http://www.w3.org/1999/02/22-rdf-syntax-ns#_1> <urn:o> . }
-        <urn:b> { <urn:s> <http://www.w3.org/1999/02/22-rdf-syntax-ns#_1> <urn:o> . }
-        """,
-            format="trig",
-        )
-        store.infer(inference="rdfs", axiomatic_triples=True, output="generalized")
-        assert not store.query(
-            f"ASK {{ <{RDF['_2']}> a <{RDFS.ContainerMembershipProperty}> }}", default_union=True
-        )
-        store.update(f"INSERT DATA {{ <urn:t> <{RDF['_1']}> <urn:o> }}")
-        store.infer(inference="rdfs", axiomatic_triples=True, output="generalized")
-        assert store.query(
-            f"ASK {{ <{RDF['_2']}> a <{RDFS.ContainerMembershipProperty}> }}", default_union=True
-        )
+CONTAINER_AXIOMS = f"SELECT ?p {{ ?p a <{RDFS.ContainerMembershipProperty}> }}"
+
+
+def container_properties(graph):
+    return {str(row[0]).removeprefix(str(RDF)) for row in graph.query(CONTAINER_AXIOMS)}
+
+
+@pytest.mark.parametrize("mode", ["rdfs", "both"])
+@pytest.mark.parametrize(
+    "used,described",
+    [
+        (["_1"], {"_1"}),
+        (["_1", "_1"], {"_1"}),
+        (["_3"], {"_1", "_2", "_3"}),
+        (["_1", "_3"], {"_1", "_2", "_3"}),
+        (["_0", "_01", "_x", "_"], set()),
+    ],
+)
+def test_container_axioms_reach_the_largest_index_of_the_graph(used, described, mode):
+    graph = Dataset()
+    for index, name in enumerate(used):
+        graph.parse(data=f"<urn:s{index}> <{RDF}{name}> <urn:o> .", format="nt")
+    graph.infer(inference=mode, axiomatic_triples=True)
+    assert container_properties(graph) == described
+
+
+@pytest.mark.parametrize("mode", ["rdfs", "both"])
+def test_container_axioms_have_no_gaps_below_the_limit(mode):
+    # The native tests check the limit itself; a closure over 400,000 axioms is slow.
+    graph = Dataset().parse(data=f"<urn:s> <{RDF}_1000> <urn:o> .", format="nt")
+    graph.infer(inference=mode, axiomatic_triples=True)
+    assert container_properties(graph) == {f"_{index}" for index in range(1, 1001)}
+
+
+@pytest.mark.parametrize("name", ["_100001", "_999999999", "_99999999999999999999999"])
+@pytest.mark.parametrize("mode", ["rdfs", "both"])
+def test_beyond_the_limit_only_the_container_properties_in_the_graph_are_described(name, mode):
+    data = "".join(f"<urn:s> <{RDF}{each}> <urn:o> .\n" for each in ("_2", name))
+    graph = Dataset().parse(data=data, format="nt")
+    started = time.monotonic()
+    graph.infer(inference=mode, axiomatic_triples=True)
+    assert time.monotonic() - started < 5
+    assert container_properties(graph) == {"_2", name}
 
 
 @pytest.mark.parametrize("api", ["dataset", "delta", "store", "transaction"])

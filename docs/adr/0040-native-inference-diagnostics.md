@@ -31,17 +31,14 @@ published into the base owner on rollback. Dataset namespace binding happens
 under its existing write lock; graph-adapter bindings use their transaction's
 existing staged namespace store.
 
-The diagnostic lexical profile follows the actual AltXSDToPYTHON converter,
+Lexical validity follows the standards, not the reference's converters (ADR 0095),
 separately from default RDFLib Literal.value semantics used by RDFS. Capture
 required interpreter conversion configuration per invocation without global
-mutable state. Distinguish reference ValueError (an inconsistency diagnostic)
-from other conversion exceptions (an execution failure). Preserve reference
-numeric bounds and lexical quirks through differential boundary tests rather
-than substituting strict SHACL datatype validation. Capture integer digit limits, Decimal precision/rounding/exponent bounds,
-clamp and relevant traps, and the running interpreter time-parser policy as
-owned per-invocation data. Unicode classification uses one audited scalar-only
+mutable state: integer digit limits, Decimal precision/rounding/exponent bounds,
+clamp and relevant traps, as owned per-invocation data. They decide values and
+status flags, never validity. Unicode classification uses one audited scalar-only
 CPython boundary; it borrows no Python objects during detached execution.
-XML acceptance uses roxmltree with differential minidom fixtures. Newly raised Decimal status flags are caller-visible even when conversion
+Newly raised Decimal status flags are caller-visible even when conversion
 traps become diagnostics or a later inference/storage failure aborts the graph.
 Each invocation owns one fixed atomic signal bitset shared by its native lexical
 configuration and a caller-side publisher. The native worker retains no Python
@@ -54,10 +51,10 @@ raise seven and do not synthesize DivisionByZero or FloatOperation. Detached
 conversion, trapped errors, default cardinality comparisons, late failures and
 all public owners are regression-tested separately from graph atomicity.
 
-Reference compatibility includes observable rule quirks: AllDifferent and
-AllDisjointProperties exclude the final list member; AllDisjointClasses does
-not. Complementarity messages use the reference's class-valued element field.
-These are covered explicitly rather than silently replaced by idealized rules.
+The bugs of the reference are not copied (ADR 0095): AllDifferent and
+AllDisjointProperties compare the final list member as well, complementarity
+messages name the element, and an invalid literal is always a diagnostic, never
+an execution failure.
 
 Validation compares exact messages, ordinary graph isomorphism, fresh nodes,
 destinations, namespace collisions, repeated/prior-message calls, and atomic

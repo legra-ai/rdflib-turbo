@@ -21,7 +21,7 @@ pub(super) fn zero(literal: &Literal, context: &LexicalContext) -> Result<bool, 
         "integer" | "byte" | "short" | "int" | "long" | "unsignedByte" | "unsignedShort"
         | "unsignedInt" | "unsignedLong" | "positiveInteger" | "negativeInteger"
         | "nonPositiveInteger" | "nonNegativeInteger" => {
-            integer::digits(value, 10, context.integer_digit_limit)
+            integer::digits(value, context.integer_digit_limit)
                 .is_some_and(|(_, digits)| digits.bytes().all(|c| c == b'0'))
         }
         "decimal" => return decimal::zero(value, &context.decimal),

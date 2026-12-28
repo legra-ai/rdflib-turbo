@@ -40,7 +40,6 @@ pub(crate) struct LexicalContext {
     pub integer_digit_limit: usize,
     pub(super) float_operation_trap: bool,
     pub(super) decimal: DecimalContext,
-    pub(super) hour_leading_space: bool,
 }
 
 impl Default for LexicalContext {
@@ -57,7 +56,6 @@ impl Default for LexicalContext {
                 traps: [true, false, false, false, false, true, false],
                 signals: Arc::default(),
             },
-            hour_leading_space: true,
         }
     }
 }
@@ -124,8 +122,6 @@ impl LexicalContext {
                 ));
             }
         };
-        let strptime = py.import("_strptime")?.getattr("_TimeRE_cache")?;
-        let hour: String = strptime.get_item("H")?.extract()?;
         Ok(Self {
             float_operation_trap: traps
                 .get_item(decimal.getattr("FloatOperation")?)?
@@ -143,7 +139,6 @@ impl LexicalContext {
                 traps: flags,
                 signals: Arc::default(),
             },
-            hour_leading_space: hour.contains(' '),
         })
     }
 }

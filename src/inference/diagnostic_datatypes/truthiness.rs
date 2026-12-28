@@ -21,7 +21,7 @@ pub(in crate::inference) fn truthy(literal: &Literal, integer_digit_limit: usize
         "integer" | "byte" | "short" | "int" | "long" | "unsignedByte" | "unsignedShort"
         | "unsignedInt" | "unsignedLong" | "positiveInteger" | "negativeInteger"
         | "nonPositiveInteger" | "nonNegativeInteger" => {
-            !integer::digits(text, 10, integer_digit_limit)
+            !integer::digits(text, integer_digit_limit)
                 .is_some_and(|(_, digits)| digits.bytes().all(|digit| digit == b'0'))
         }
         // bool(Decimal) does not compare sNaN or raise comparison flags.

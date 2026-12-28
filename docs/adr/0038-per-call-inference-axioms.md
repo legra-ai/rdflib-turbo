@@ -13,13 +13,11 @@ OWL-RL 7.6.2 constants, with source provenance and its original license retained
 No Python reasoner runs in the native implementation. This does not implement
 OWL-RL's separate global datatype conversion hooks.
 
-RDFS container axioms use the reference constructor's initial logical-graph
-enumeration: start at canonical `rdf:_1`, advance once per distinct matching
-triple, and stop at the first empty predicate. This includes the reference's
-behavior for repeated container predicates and gaps. Storage union reads can
-repeat a triple across contexts; an exact indexed probe chooses one snapshot
-representative without retaining a predicate-sized deduplication set. Memory
-storage iteration order is not assumed to be sorted.
+RDFS container axioms cover `rdf:_1` up to the largest canonical `rdf:_n` that
+the initial logical graph uses as a predicate, and only the used ones when that
+number is above 100,000. One pass over the graph finds it.
+The reference documents the same, but counts triples and stops at the first gap
+(ADR 0095).
 
 Explicit optional axioms belong to the destination even when an identical SPO
 already exists in another source context, when generalized output is selected
@@ -53,8 +51,9 @@ receive the reference's ancestor types without copying their existing base type
 to a separate destination.
 
 Keep sameAs aliases distinct from implicit literal subjects. OWL7.6.2's explicit
-map also classifies such an alias as rdfs:Datatype and emits its ancestor types;
-it does not directly copy the literal's base datatype membership to the alias.
+map emits the ancestor types of such an alias; it does not directly copy the
+literal's base datatype membership to the alias. That it also classifies the
+alias as rdfs:Datatype is a bug that is not copied (ADR 0095).
 Synthetic original one-time probes and native regressions preserve these roles,
 including explicit xsd:string, integer/decimal ancestry, plain/language controls
 and separate-destination behavior.

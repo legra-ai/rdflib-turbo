@@ -1,6 +1,5 @@
 """Scoped inference carries options and history through its native request."""
 
-import owlrl
 import pytest
 from rdflib import BNode, Literal, Namespace
 from rdflib import Dataset as ReferenceDataset
@@ -8,6 +7,8 @@ from rdflib import Graph as ReferenceGraph
 from rdflib.compare import isomorphic
 from rdflib.namespace import OWL, RDF, RDFS
 from rdflib_turbo import Graph, Store, StoreDataset
+
+from . import corrected_owlrl
 
 EX = Namespace("urn:scoped-options:")
 
@@ -58,7 +59,7 @@ def ordinary(graph):
 )
 def test_scoped_flags_and_prior_history_match_original(kind, mode, name, axioms, daxioms):
     reference, graph = source(kind, False), source(kind, True)
-    semantics = getattr(owlrl, name)(reference, axioms, daxioms)
+    semantics = getattr(corrected_owlrl, name)(reference, axioms, daxioms)
     semantics.error_messages.extend(["retained", "retained"])
     semantics.closure()
     assert (
