@@ -4,7 +4,6 @@ use crate::expression::NodeExpression;
 use crate::functions::{Functions, NativeQuery};
 use bigdecimal::BigDecimal;
 use oxigraph::model::*;
-use spargebra::algebra::GraphPattern;
 use spargebra::{Query, SparqlParser};
 
 use crate::constraints::{self, Constraint};
@@ -126,6 +125,7 @@ fn query(
     store: &(impl GraphRead + ?Sized),
     declaration: model::SparqlQuery<Term>,
     construct: bool,
+    given: &[Variable],
     namespaces: &[(String, String)],
 ) -> Result<NativeQuery> {
     let Term::Literal(text) = declaration.text else {
@@ -136,19 +136,20 @@ fn query(
     if text.datatype() != iri(XSD, "string").as_ref() {
         return Err(Error::Invalid("SPARQL query must be an xsd:string".into()));
     }
-    let parser = SparqlParser::new();
-    let parser = if construct {
-        parser.with_external_variable(Variable::new_unchecked("this"))
+    let text = format!(
+        "{}\n{}",
+        crate::sparql::prefixes(store, declaration.prefixes, namespaces)?,
+        text.value()
+    );
+    let parsed = if construct {
+        // A rule must not assign its focus node.
+        SparqlParser::new()
+            .with_external_variable(Variable::new_unchecked("this"))
+            .parse_query(&text)
     } else {
-        parser
+        crate::functions::parse(&text, given)
     };
-    let mut parsed = parser
-        .parse_query(&format!(
-            "{}\n{}",
-            crate::sparql::prefixes(store, declaration.prefixes, namespaces)?,
-            text.value()
-        ))
-        .map_err(|e| Error::Invalid(format!("SPARQL parse error: {e}")))?;
+    let mut parsed = parsed.map_err(|e| Error::Invalid(format!("SPARQL parse error: {e}")))?;
     if (construct && !matches!(parsed, Query::Construct { .. }))
         || (!construct && !matches!(parsed, Query::Select { .. }))
     {
@@ -164,20 +165,9 @@ fn query(
             return Err(Error::Invalid("SPARQL target must project ?this".into()));
         }
     }
-    // CONSTRUCT is parsed with an implicit projection. Retain the
-    // focus binding through that projection for template instantiation.
-    if let Query::Construct { pattern, .. } = &mut parsed {
-        let mut projection = pattern;
-        while let GraphPattern::Slice { inner, .. } = projection {
-            projection = inner;
-        }
-        let GraphPattern::Project { variables, .. } = projection else {
-            unreachable!("CONSTRUCT parser supplies an implicit projection");
-        };
-        let focus = Variable::new_unchecked("this");
-        if !variables.contains(&focus) {
-            variables.push(focus);
-        }
+    // The focus node holds in the template and in each subquery.
+    if construct {
+        crate::functions::project_bindings(&mut parsed, &[Variable::new_unchecked("this")]);
     }
     Ok(NativeQuery::new(parsed))
 }
@@ -199,7 +189,7 @@ fn lower_target(
         model::Target::SubjectsOf(predicate) => Target::Subjects(predicate),
         model::Target::ObjectsOf(predicate) => Target::Objects(predicate),
         model::Target::Sparql(target) => Target::Sparql {
-            query: Box::new(query(graph, target.select, false, namespaces)?),
+            query: Box::new(query(graph, target.select, false, &[], namespaces)?),
             bindings: Vec::new(),
         },
         model::Target::Custom(target) => {
@@ -224,11 +214,9 @@ fn lower_target(
                     bindings.push((parameter.variable, value.clone()));
                 }
             }
-            let mut parsed = query(graph, definition.select, false, namespaces)?.parsed;
-            crate::functions::project_bindings(
-                &mut parsed,
-                &bindings.iter().map(|(v, _)| v.clone()).collect::<Vec<_>>(),
-            );
+            let given: Vec<_> = bindings.iter().map(|(v, _)| v.clone()).collect();
+            let mut parsed = query(graph, definition.select, false, &given, namespaces)?.parsed;
+            crate::functions::project_bindings(&mut parsed, &given);
             Target::Sparql {
                 query: Box::new(NativeQuery::new(parsed)),
                 bindings,
@@ -247,7 +235,9 @@ fn lower_rule(
     let mut triple = None;
     for kind in declaration.kinds {
         match kind {
-            model::RuleKind::Sparql(body) => queries.push(query(graph, body, true, namespaces)?),
+            model::RuleKind::Sparql(body) => {
+                queries.push(query(graph, body, true, &[], namespaces)?)
+            }
             model::RuleKind::Triple(body) => {
                 if triple.is_some() {
                     return Err(Error::Invalid("Multiple TripleRule bodies".into()));

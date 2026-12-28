@@ -45,7 +45,7 @@ fn query_lowering_checks_literal_types_query_kinds_and_required_projection() {
         (text("SELECT ?missing WHERE {}"), false, "project ?this"),
     ] {
         assert!(
-            query(&data, model::SparqlQuery::new(value), construct, &[])
+            query(&data, model::SparqlQuery::new(value), construct, &[], &[])
                 .err()
                 .unwrap()
                 .to_string()
@@ -56,7 +56,16 @@ fn query_lowering_checks_literal_types_query_kinds_and_required_projection() {
         ("SELECT ?this WHERE {}", false),
         ("CONSTRUCT { $this <urn:p> true } WHERE {}", true),
     ] {
-        assert!(query(&data, model::SparqlQuery::new(text(value)), construct, &[]).is_ok());
+        assert!(
+            query(
+                &data,
+                model::SparqlQuery::new(text(value)),
+                construct,
+                &[],
+                &[]
+            )
+            .is_ok()
+        );
     }
 }
 

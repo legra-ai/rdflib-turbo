@@ -52,6 +52,21 @@ Two more features had the same fault, and violations could be missed there too:
 - A SPARQL target type with a parameter in `HAVING` found no focus nodes, so whole shapes were not checked.
 - A SPARQL rule with `$this` in the `HAVING` of a subquery that also returns `$this` added nothing, so inferred statements were missing. A subquery that does not return `$this` is not corrected yet.
 
+**SHACL rules could also add wrong statements, and target types could check nothing. Run your rules and validate again if they contain a subquery that uses such a variable without returning it.** The variable had no value in the subquery, and there was no error:
+
+| Subquery | Before | Now |
+| --- | --- | --- |
+| In a SPARQL rule, with `$this` | It looked at all nodes, so the rule could add a statement to a node to which it does not apply | It looks at the focus node |
+| In a SPARQL target type, with a parameter | No focus nodes were found, so the shape was not checked | The parameter has its value |
+| In a SPARQL function, with an argument | The function could return a wrong value or none | The argument has its value |
+
+For example, this rule marked every node as soon as one node had more than two values:
+
+```sparql
+CONSTRUCT { $this a ex:Busy }
+WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $this ex:p ?x } } FILTER (?n > 2) }
+```
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.
