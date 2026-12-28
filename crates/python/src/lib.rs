@@ -72,7 +72,7 @@ fn error(error: Error) -> PyErr {
         Error::ConstraintLoad { message, link } => ConstraintLoadFailure::new_err((message, link)),
         Error::TypeError(message) => PyTypeError::new_err(message),
         Error::Unsupported(_) => PyNotImplementedError::new_err(error.to_string()),
-        Error::Invalid(_) => PyValueError::new_err(error.to_string()),
+        Error::Invalid(_) | Error::RecursiveList => PyValueError::new_err(error.to_string()),
         Error::Malformed { kind, message } => malformed(kind, message),
         Error::Runtime(_) => ReportableRuntimeFailure::new_err(error.to_string()),
         _ => PyRuntimeError::new_err(error.to_string()),

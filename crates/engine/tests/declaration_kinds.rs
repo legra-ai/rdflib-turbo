@@ -28,15 +28,27 @@ fn an_error_names_the_kind_of_declaration() {
         (Shape, "sh:deactivated 1"),
         (Shape, "sh:targetClass 1"),
         (Constraint, "sh:datatype ex:A, ex:B"),
-        (Constraint, "sh:in ex:notalist"),
+        (Constraint, "sh:in (1), (2)"),
         (Constraint, "sh:sparql [ sh:select 1 ]"),
         (Constraint, "sh:closed 1"),
         (Rule, "sh:rule [ a sh:SPARQLRule ]"),
         (RuleType, "sh:rule 1"),
         (General, "sh:property 1"),
         (General, "sh:languageIn ( 1 )"),
-        (General, "sh:property [ sh:path [ sh:inversePath 1 ] ]"),
+        (General, "sh:property [ sh:path [ ex:q ex:v ] ]"),
     ] {
         assert_eq!(kind(declaration), expected, "{declaration}");
     }
+}
+
+#[test]
+fn a_list_that_refers_to_itself_has_no_kind() {
+    let shapes = "@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+         @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://e/> .
+         ex:S a sh:NodeShape ; sh:in ex:L . ex:L rdf:first 1 ; rdf:rest ex:L .";
+    let source = IndexedShapesSource::parse_graph(shapes, RdfSyntax::Turtle, None).unwrap();
+    assert!(matches!(
+        CompiledShapes::compile(source, true),
+        Err(Error::RecursiveList)
+    ));
 }

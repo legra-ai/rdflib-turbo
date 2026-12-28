@@ -110,6 +110,9 @@ pub enum Error {
         kind: DeclarationKind,
         message: String,
     },
+    /// A list in the shapes graph that refers to itself.
+    #[error("List contains a recursive rdf:rest reference")]
+    RecursiveList,
     #[error("{0}")]
     Runtime(String),
     #[error("{0}")]
