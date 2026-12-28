@@ -9,12 +9,13 @@ both are deterministic functions of the graph contents.
 from __future__ import annotations
 
 from rdflib import Dataset as RDFLibDataset
+from rdflib import compare as rdflib_compare
 from rdflib.compare import IsomorphicGraph, similar, to_isomorphic
 from rdflib.graph import Graph as RDFLibGraph
 from rdflib.graph import ReadOnlyGraphAggregate
 from rdflib.term import BNode
 
-from ._canonical import DEFAULT_WORK_BUDGET, canonical_store, exact_nquads
+from ._canonical import DEFAULT_WORK_BUDGET, canonical_store, exact_nquads, unless_formulas
 
 __all__ = [
     "IsomorphicGraph",
@@ -36,7 +37,12 @@ def isomorphic(
     RDFLib graphs are explicitly copied into native storage first. Datasets
     are compared quad by quad, including graph names.
     """
-    return exact_nquads(graph1, work_budget) == exact_nquads(graph2, work_budget)
+    return unless_formulas(
+        lambda: exact_nquads(graph1, work_budget) == exact_nquads(graph2, work_budget),
+        lambda: rdflib_compare.isomorphic(graph1, graph2),
+        graph1,
+        graph2,
+    )
 
 
 def to_canonical_graph(
@@ -48,8 +54,10 @@ def to_canonical_graph(
 
     if isinstance(g1, RDFLibDataset):
         raise TypeError("to_canonical_graph requires a Graph; use Dataset.canonicalize()")
+    native = unless_formulas(lambda: canonical_store(g1, work_budget), lambda: None, g1)
+    if native is None:
+        return rdflib_compare.to_canonical_graph(g1, stats)
     identifier = BNode()
-    native = canonical_store(g1, work_budget)
     store = RDFLibStore(Store._from_native(native), default_identifier=identifier)
     graph = Graph(store=store, identifier=identifier, bind_namespaces="none")
     if stats is not None:

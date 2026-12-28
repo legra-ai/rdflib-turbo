@@ -7,6 +7,7 @@ mod document;
 mod errors;
 mod graph;
 mod inference;
+mod n3_formulas;
 mod native_dataset;
 mod python_module;
 mod rdf12;

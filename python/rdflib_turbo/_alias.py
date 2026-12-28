@@ -66,12 +66,13 @@ class OverlayType(ABCMeta):
         return super().__new__(mcls, name, bases, namespace, **kwargs)
 
     def __call__(cls, *args, **kwargs):
+        from ._formulas import FormulaOwner
         from .graph import RDFLibStore
         from .store import Store, Transaction
 
         store = args[0] if args else kwargs.get("store", "default")
         if not (isinstance(store, str) and store in NATIVE_STORE_NAMES) and not isinstance(
-            store, (Store, Transaction, RDFLibStore)
+            store, (Store, Transaction, FormulaOwner, RDFLibStore)
         ):
             raise UnsupportedStoreError(cls.__name__, store)
         return cls.native(*args, **kwargs)

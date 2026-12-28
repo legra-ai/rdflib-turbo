@@ -50,8 +50,6 @@ pub(super) enum Operation {
         format: RdfSyntax,
         base: Option<String>,
         graph: String,
-        /// The receiver is one graph, with no place for the statements of an N3 formula.
-        single_graph: bool,
     },
     Graphs,
     ForkGraph(Option<String>, super::fork::Placement),
@@ -232,7 +230,6 @@ impl Operation {
                 format,
                 base,
                 graph,
-                single_graph,
             } => {
                 // RDFLib parses a dataset document into a Graph's store: default-graph
                 // statements land in the Graph, named graphs in their own contexts.
@@ -243,9 +240,6 @@ impl Operation {
                 // syntaxes scope their blank labels to each parse operation.
                 if format != RdfSyntax::JsonLd {
                     parser = parser.rename_blank_nodes();
-                }
-                if single_graph {
-                    parser = parser.without_formulas();
                 }
                 let found = load(parser, format, &source, transaction)?;
                 serde_json::to_string(&(found.prefixes, found.warnings))

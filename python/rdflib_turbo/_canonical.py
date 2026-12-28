@@ -9,14 +9,16 @@ RDFC-1.0 "poison" inputs.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, TypeVar
 
 from rdflib import Dataset as RDFLibDataset
 from rdflib import Graph as RDFLibGraph
 
+from ._formulas import FormulaGraphError
 from ._native import CanonicalizationBudgetExceeded
-from ._reads import encode_graph
+from ._reads import encode_graph, has_formula_term
 
 if TYPE_CHECKING:
     from ._native import NativeStore
@@ -46,6 +48,7 @@ class _Identity(StrEnum):
     EXACT = "exact"
 
 
+_Answer = TypeVar("_Answer")
 _Output = Literal["nquads", "store"]
 
 
@@ -82,6 +85,20 @@ def native_owner(graph: RDFLibGraph) -> RDFLibGraph:
 
     copy = StoreDataset.from_rdflib(graph)
     return copy if isinstance(graph, RDFLibDataset) else copy.default_graph
+
+
+def unless_formulas(
+    native: Callable[[], _Answer], reference: Callable[[], _Answer], *graphs: RDFLibGraph
+) -> _Answer:
+    """The native result, or RDFLib's for graphs with N3 formulas or variables."""
+    try:
+        return native()
+    except FormulaGraphError:
+        return reference()
+    except TypeError:
+        if not any(has_formula_term(statement) for graph in graphs for statement in graph):
+            raise
+        return reference()
 
 
 def exact_nquads(graph: RDFLibGraph, work_budget: int) -> str:
@@ -141,4 +158,9 @@ class GraphCanonicalization:
         false positives; this answer is exact.
         """
         assert isinstance(self, RDFLibGraph)
-        return exact_nquads(self, work_budget) == exact_nquads(other, work_budget)
+        return unless_formulas(
+            lambda: exact_nquads(self, work_budget) == exact_nquads(other, work_budget),
+            lambda: RDFLibGraph.isomorphic(self, other),
+            self,
+            other,
+        )

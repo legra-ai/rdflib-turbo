@@ -1,10 +1,8 @@
-"""What N3 input gives today, first recorded with rdflib-turbo 0.2.32.
+"""What N3 without formulas and variables gives, first recorded with rdflib-turbo 0.2.32.
 
-This is a record, not a specification. RDFLib keeps a formula as a QuotedGraph
-and reads variables; here a Graph refuses a formula that has statements, and
-variables are refused everywhere. Until 0.2.36 a Graph lost those statements.
-Since 0.2.50 our own codec reads N3: literal subjects, literal and blank node
-predicates, @forSome and @keywords give what RDFLib gives.
+Since 0.2.53 our own codec reads N3: literal subjects, literal and blank node
+predicates, @forSome and @keywords give what RDFLib gives. Formulas and variables
+are in test_n3_formulas.py.
 """
 
 import itertools
@@ -16,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from rdflib import URIRef
+from rdflib.graph import QuotedGraph
 from rdflib_turbo import Dataset, Graph
 
 RECORD = Path(__file__).parent / "fixtures" / "n3_behaviour.json"
@@ -44,12 +43,6 @@ def test_n3_input_gives_what_is_recorded(container, name):
     data = "@prefix : <urn:e:> .\n" + CASES[name]["text"]
     expected = CASES[name][container]
     graph = CONTAINERS[container]()
-    if isinstance(expected, str):
-        with pytest.raises(ValueError) as error:
-            graph.parse(data=data, format="n3")
-        assert f"{type(error.value).__name__}: {error.value}" == expected
-        assert len(graph) == 0
-        return
     graph.parse(data=data, format="n3")
     rows = graph.quads() if container == "dataset" else graph
     assert canonical([[shown(term) for term in row] for row in rows]) == expected
@@ -84,49 +77,47 @@ def test_an_undeclared_empty_prefix_follows_the_base(container, name):
 
 
 FORMULA = "@prefix : <urn:e:> .\n:kept :p :o .\n:a :says { :x :y :z } .\n"
-# bounded: one entry for each way to reach a single graph.
-SINGLE_GRAPHS = {
+# bounded: one entry for each way to reach a graph.
+RECEIVERS = {
     "graph": Graph,
     "graph of a dataset": lambda: Dataset().graph(URIRef("urn:g")),
     "default graph of a dataset": lambda: Dataset().default_graph,
+    "dataset": Dataset,
 }
 
 
 @pytest.mark.parametrize("source", ("data", "file", "guessed format", "open file"))
-@pytest.mark.parametrize("receiver", SINGLE_GRAPHS)
-def test_a_formula_in_a_single_graph_raises_and_changes_nothing(receiver, source, tmp_path):
+@pytest.mark.parametrize("receiver", RECEIVERS)
+def test_a_formula_can_come_from_every_source(receiver, source, tmp_path):
     path = tmp_path / "formula.n3"
     path.write_text(FORMULA)
-    graph = SINGLE_GRAPHS[receiver]()
-    before = (URIRef("urn:before"), URIRef("urn:p"), URIRef("urn:o"))
-    graph.add(before)
-    namespaces = list(graph.store.namespaces())
-    with pytest.raises(ValueError, match=r"N3 formulas .* would be lost"):
-        if source == "data":
-            graph.parse(data=FORMULA, format="n3")
-        elif source == "file":
-            graph.parse(str(path), format="n3")
-        elif source == "guessed format":
-            graph.parse(path)
-        else:
-            with path.open("rb") as file:
-                graph.parse(file=file, format="n3")
-    assert set(graph) == {before}
-    assert len(list(graph.store.triples((None, None, None)))) == 1
-    assert list(graph.store.namespaces()) == namespaces
+    graph = RECEIVERS[receiver]()
+    graph.add((URIRef("urn:before"), URIRef("urn:p"), URIRef("urn:o")))
+    if source == "data":
+        graph.parse(data=FORMULA, format="n3")
+    elif source == "file":
+        graph.parse(str(path), format="n3")
+    elif source == "guessed format":
+        graph.parse(path)
+    else:
+        with path.open("rb") as file:
+            graph.parse(file=file, format="n3")
+    assert len(graph) == 3
+    formula = next(iter(graph.objects(URIRef("urn:e:a"))))
+    assert isinstance(formula, QuotedGraph) and len(formula) == 1
 
 
-def test_a_formula_raises_through_the_import_alias():
+def test_a_formula_can_be_read_through_the_import_alias():
     # A source checkout has no site-packages .pth; run its exact line first.
     pth = Path(__file__).resolve().parents[1] / "python/rdflib_turbo_alias.pth"
     script = pth.read_text() + (
         "import sys, rdflib\n"
-        "graph = rdflib.Graph()\n"
+        "from rdflib import Graph, RDF, URIRef\n"
         "assert getattr(rdflib, '__turbo__', False)\n"
-        "try:\n"
-        "    graph.parse(data=sys.stdin.read(), format='n3')\n"
-        "except ValueError as error:\n"
-        "    print(len(graph), error)\n"
+        "graph = Graph().parse(data=sys.stdin.read(), format='n3')\n"
+        "formula = next(graph.objects(URIRef('urn:e:a')))\n"
+        "again = Graph(graph.store.backend, graph.identifier)\n"
+        "print(type(formula).__name__, isinstance(formula, Graph), len(graph), len(again))\n"
     )
     result = subprocess.run(
         [sys.executable, "-c", script],
@@ -136,4 +127,15 @@ def test_a_formula_raises_through_the_import_alias():
         env=os.environ | {"RDFLIB_TURBO_ALIAS": "1", "TURBO_ALIAS": "1"},
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.startswith("0 N3 formulas ({ ... }) are not supported in a Graph yet")
+    assert result.stdout.split() == ["QuotedGraph", "True", "2", "0"]
+
+
+@pytest.mark.parametrize("format", ["n3", "turtle"])
+def test_names_have_only_characters_that_an_iri_can_have(format):
+    document = "@prefix : <http://e/> . :a{} :b :c ."
+    for character in ("\uffef", "\U0002fa1d"):
+        graph = Graph().parse(data=document.format(character), format=format)
+        assert set(graph.subjects()) == {URIRef(f"http://e/a{character}")}
+    for character in ("\U000e01ef", "\U000effff"):
+        with pytest.raises(ValueError, match="not a valid IRI"):
+            Graph().parse(data=document.format(character), format=format)

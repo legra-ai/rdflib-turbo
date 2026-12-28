@@ -29,10 +29,12 @@ def permitted_format(graph, destination, format):
 class GraphSerialization:
     def serialize(self, destination=None, format="turtle", base=None, encoding=None, **args):
         # Import after graph construction to keep its facade/mixin dependency acyclic.
+        from ._formulas import holds_formulas
         from .graph import Graph
 
         if (
             type(self) is Graph
+            and not holds_formulas(self)
             and destination is None
             and format in ("nt", "nt11", "ntriples")
             and base is None

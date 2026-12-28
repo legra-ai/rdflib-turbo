@@ -36,7 +36,8 @@ graphs and did not change.
 3. **The move is one step.** A document is read to its end first. A native write
    transaction then holds off other writers while a private `Memory` is filled.
    Changing the class of the owner publishes it. An error before that leaves the
-   native store as it was. Cursors that are open keep their snapshot.
+   native store as it was. Cursors that are open keep their snapshot. The native
+   store closes before other writers can use it again, so no write is lost.
 4. **Ordinary graphs do not pay.** There is no test on the paths that add, find
    or iterate. The native path raises when it meets a formula, a variable or a
    moved owner, and only then is the other path taken.
@@ -46,8 +47,16 @@ graphs and did not change.
 6. **RDFLib's code runs on a moved graph.** SPARQL, SPARQL Update, set
    operations, serializers, comparison and pickling are RDFLib's own. Documents
    in other formats are still read by our codecs, and then added.
+   `LOAD` opens addresses and files, as the owner decided on 2026-12-28.
+   Three things in SPARQL are ours (`_formula_sparql.py`). `SERVICE` raises for
+   now: RDFLib can join its answers to the wrong rows, and never asks a `SILENT`
+   service. An unknown graph in `FROM` or `USING` is empty, as on a native graph.
+   And updates change what they change on a native graph. RDFLib empties all
+   graphs for `CLEAR DEFAULT`, and deletes and inserts for each solution in
+   turn, so that swapping two values loses a statement. Only the `WHERE` of an
+   update with `default_union=True` stays RDFLib's: it finds the union.
 7. **What RDFLib does not have raises `FormulaGraphError`**, a
-   `NotImplementedError`: explicit transactions, inference, SHACL validation,
+   `NotImplementedError`: explicit transactions, inference, SHACL rules,
    canonicalization, and the methods of a `Store` that has moved. The native
    handle of a moved owner always raises, so nothing can miss statements
    by accident. A persistent `Store` never moves, because `Memory` would lose
@@ -56,6 +65,11 @@ graphs and did not change.
    `log:implies` with its sides exchanged. `@forAll` gives a `Variable` with the
    part of the IRI after `#`. A name of `@forSome` is a blank node only in the
    formula that declares it.
+9. **Validation gets the facts.** A formula is a blank node there, and its
+   statements are no facts. The SHACL engine reads an N3 text that way, and
+   pyshacl-turbo gets a native copy of a moved graph (`_facts.py`), in which
+   variables are blank nodes too. pySHACL counts the statements as facts when it
+   infers on a Dataset; we do not follow that.
 
 ## This changes what a Dataset does
 
@@ -74,8 +88,8 @@ As in RDFLib, SPARQL `GRAPH ?g { ... }` still finds the statements of formulas.
   JSON-LD writes `null`, HexTuples leaves such statements out, and RDF/XML raises.
   Use N3 to keep them.
 - SPARQL on a moved graph is as fast as RDFLib's, and updates are not atomic.
-- pySHACL and owlrl accept such graphs. pyshacl-turbo and owlrl-turbo raise, as
-  they already do for an RDFLib graph with formulas. In a `Dataset`, pySHACL can
-  treat the statements of a formula as facts, which is not worth copying.
+- pySHACL and owlrl accept such graphs. pyshacl-turbo validates their facts
+  (point 9) and raises for SHACL rules. owlrl-turbo raises, as it already does for
+  an RDFLib graph with formulas.
 - `store.formula_aware` is true, as in RDFLib.
 - N3 rules are read and written, not run.

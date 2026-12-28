@@ -17,6 +17,11 @@ pub enum ParseError {
     /// The document is not in UTF-8, although it is read as UTF-8.
     #[error(transparent)]
     Utf8(#[from] FromUtf8Error),
+    /// The N3 document has a formula or a variable, and the caller keeps RDF
+    /// only. [`DocumentParser::parse_formulas`](crate::DocumentParser::parse_formulas)
+    /// reads it.
+    #[error("N3 formulas ({{ ... }}) and variables (?x) need a Graph or a Dataset")]
+    Formula,
     /// Triple terms nest deeper than the shared model allows.
     #[error("triple term nesting exceeds the limit of {limit}")]
     TripleTermNesting {
@@ -29,20 +34,6 @@ impl ParseError {
     /// A graph name in a document that must be one graph.
     pub(crate) fn named_graph() -> Self {
         Self::Syntax("Named graphs are not allowed".into())
-    }
-
-    /// An N3 formula with statements, in a document that must be one graph.
-    pub(crate) fn formula() -> Self {
-        Self::Syntax(
-            "N3 formulas ({ ... }) are not supported in a Graph yet: the statements inside \
-             the formula would be lost. A Dataset keeps them in a named graph"
-                .into(),
-        )
-    }
-
-    /// An N3 variable: the caller keeps RDF terms only.
-    pub(crate) fn variable() -> Self {
-        Self::Syntax("N3 variables (?x and the names of @forAll) are not supported yet".into())
     }
 
     /// N3 terms go anywhere, RDF terms do not.

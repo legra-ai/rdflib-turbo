@@ -41,6 +41,16 @@ impl Control {
         self.store.take();
         Ok(())
     }
+
+    /// Close the store while the caller's own writer holds it, so that no other
+    /// writer gets in between: a statement it added would be lost.
+    pub fn retire(&mut self) -> Result<()> {
+        if !self.active_writer {
+            return Err(Error::Runtime("Retiring a store needs its writer".into()));
+        }
+        self.store.take();
+        Ok(())
+    }
 }
 
 fn closed() -> Error {

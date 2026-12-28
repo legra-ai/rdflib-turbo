@@ -7,7 +7,7 @@ use rdf_xml_codec::CharacterEncoding;
 use crate::codec::{
     JsonLdDocument, LineDocument, N3Document, Statements, TurtleDocument, XmlDocument,
 };
-use crate::{ParseError, RdfSyntax};
+use crate::{FormulaStatement, ParseError, RdfSyntax};
 
 /// The prefixes that a document declares, with their namespaces.
 pub(crate) type Prefixes = Vec<(String, String)>;
@@ -39,7 +39,6 @@ pub struct DocumentParser<'a> {
     pub(crate) base: Option<&'a str>,
     pub(crate) default_graph: GraphName,
     pub(crate) named_graphs: bool,
-    pub(crate) formulas: bool,
     pub(crate) skip_formulas: bool,
     pub(crate) rename_blank_nodes: bool,
     pub(crate) encoding: Option<CharacterEncoding>,
@@ -53,7 +52,6 @@ impl<'a> DocumentParser<'a> {
             base: None,
             default_graph: GraphName::DefaultGraph,
             named_graphs: true,
-            formulas: true,
             skip_formulas: false,
             rename_blank_nodes: false,
             encoding: None,
@@ -76,13 +74,6 @@ impl<'a> DocumentParser<'a> {
     /// Refuse statements in a named graph.
     pub const fn without_named_graphs(mut self) -> Self {
         self.named_graphs = false;
-        self
-    }
-
-    /// Refuse an N3 formula that has statements. The caller keeps one graph and
-    /// has no place for them. Other syntaxes have no formulas and ignore it.
-    pub const fn without_formulas(mut self) -> Self {
-        self.formulas = false;
         self
     }
 
@@ -124,7 +115,7 @@ impl<'a> DocumentParser<'a> {
     /// # Errors
     ///
     /// The first error of the document or of `sink`, or an N3 statement that
-    /// is not RDF: see [`Self::parse_generalized`]. The statements before it
+    /// is not RDF: see [`Self::parse_generalized`] and [`Self::parse_formulas`]. The statements before it
     /// have been handed over: a caller that needs all or nothing stages them.
     pub fn parse<E: From<ParseError>>(
         self,
@@ -186,6 +177,22 @@ impl<'a> DocumentParser<'a> {
         } else {
             self.parse(text, |quad| sink(quad.into()))
         }
+    }
+
+    /// Hand each statement of the N3 document `text` to `sink`, with its
+    /// formulas and variables. Return the number of formulas too, which are
+    /// numbered from one in the order in which they open.
+    ///
+    /// # Errors
+    ///
+    /// The first error of the document or of `sink`.
+    pub fn parse_formulas<E: From<ParseError>>(
+        self,
+        text: &str,
+        sink: impl FnMut(FormulaStatement<'_>) -> Result<(), E>,
+    ) -> Result<(Declarations, u64), E> {
+        let (prefixes, formulas) = N3Document::new(&self, text)?.read_formulas(sink)?;
+        Ok((prefixes.into(), formulas))
     }
 
     fn narrow(quad: GeneralizedQuadRef<'_>) -> Result<QuadRef<'_>, ParseError> {

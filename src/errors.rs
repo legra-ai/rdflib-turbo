@@ -35,6 +35,9 @@ pub(crate) enum Error {
     Query(#[from] oxigraph::sparql::QueryEvaluationError),
     #[error(transparent)]
     Nesting(#[from] crate::rdf12::NestingTooDeep),
+    /// An N3 document has formulas or variables, which no native store holds.
+    #[error("{0}")]
+    Formula(ParseError),
     /// An RDF 1.2 term reached an operation without a lossless representation.
     #[error("{0}")]
     Unrepresentable(String),
@@ -48,6 +51,7 @@ impl From<ParseError> for Error {
                 limit,
             }),
             ParseError::Utf8(invalid) => Self::Utf8(invalid),
+            ParseError::Formula => Self::Formula(error),
             ParseError::BaseIri(_) | ParseError::Syntax(_) => Self::Invalid(error.to_string()),
         }
     }
@@ -65,6 +69,7 @@ pub(crate) fn error(error: Error) -> PyErr {
         Error::Lexical(failure) => lexical_error(failure),
         Error::CanonicalBudget(exceeded) => crate::canonical::budget_error(exceeded),
         Error::Nesting(_) => crate::rdf12::TripleTermNestingError::new_err(error.to_string()),
+        Error::Formula(_) => crate::n3_formulas::FormulaDocumentError::new_err(error.to_string()),
         Error::Unrepresentable(_) => {
             crate::rdf12::UnrepresentableTermError::new_err(error.to_string())
         }

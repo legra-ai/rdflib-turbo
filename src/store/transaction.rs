@@ -92,7 +92,7 @@ impl NativeTransaction {
         })
         .map_err(error)
     }
-    #[pyo3(signature = (source, rdf_format, base, graph, single_graph, encoding=None))]
+    #[pyo3(signature = (source, rdf_format, base, graph, encoding=None))]
     #[allow(clippy::too_many_arguments)]
     fn load_graph(
         &self,
@@ -101,7 +101,6 @@ impl NativeTransaction {
         rdf_format: &str,
         base: Option<String>,
         graph: String,
-        single_graph: bool,
         encoding: Option<&str>,
     ) -> PyResult<String> {
         let format = match format(rdf_format) {
@@ -118,7 +117,6 @@ impl NativeTransaction {
                 format,
                 base,
                 graph,
-                single_graph,
             })? {
                 Reply::Text(text) => Ok(text),
                 _ => unreachable!("native graph load reply type"),

@@ -244,13 +244,14 @@ def test_namespace_rebinding_matches_original_store_contract():
         ) == original.namespace_manager.normalizeUri(namespace + "term")
 
 
-def test_language_literals_and_invalid_term_kinds():
+def test_language_literals_and_predicates_that_are_no_terms():
     graph = rdflib_turbo.Graph()
     value = Literal("bonjour", lang="fr")
     graph.add((EX.s, EX.p, value))
     assert list(graph.objects()) == [value]
-    with pytest.raises(TypeError, match="Unsupported RDF term"):
-        graph.add((Variable("s"), EX.p, value))
+    # A variable moves the graph to RDFLib's Memory (ADR 0094).
+    graph.add((Variable("s"), EX.p, value))
+    assert set(graph) == {(EX.s, EX.p, value), (Variable("s"), EX.p, value)}
 
 
 def test_constructor_boundaries_and_explicit_native_conversion():
@@ -282,10 +283,11 @@ def test_context_selection_and_removal_preserve_other_graphs():
     assert list(dataset.default_graph) == [triple]
     dataset.remove_graph(dataset.default_graph)
     assert len(dataset) == 0
-    with pytest.raises(ValueError, match="Quoted"):
-        dataset.get_context(EX.named, quoted=True)
-    with pytest.raises(ValueError, match="Quoted"):
-        dataset.store.add(triple, dataset.default_graph, quoted=True)
+    # A quoted graph is a formula: its statements are not in the dataset (ADR 0094).
+    quoted = dataset.get_context(EX.quoted, quoted=True)
+    assert len(quoted) == 0
+    dataset.store.add(triple, quoted, quoted=True)
+    assert len(dataset) == 0 and list(quoted) == [triple]
 
 
 @pytest.mark.parametrize("factory", [rdflib_turbo.Graph, rdflib_turbo.StoreDataset])

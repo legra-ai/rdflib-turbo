@@ -3,8 +3,8 @@
 mod oxigraph;
 
 use oxrdf::dataset::CanonicalizationAlgorithm;
-use oxrdf::{BlankNode, Dataset, GeneralizedQuad, GraphName, NamedNode, Quad, Term};
-use turbo_rdf_io::{DocumentParser, ParseError, RdfSyntax};
+use oxrdf::{BlankNode, Dataset, GeneralizedQuad, GraphName, Quad, Term};
+use turbo_rdf_io::{DocumentParser, N3Term, ParseError, RdfSyntax};
 
 use oxigraph::{ours, read, w3c_files};
 
@@ -46,6 +46,14 @@ fn the_w3c_turtle_files_read_as_oxigraph_reads_them() {
         if let Ok((quads, prefixes)) = as_n3 {
             if name.starts_with("nt-ttl12-langdir-bad-") {
                 assert!(found.unwrap_err().contains("language tag"), "{name}");
+                continue;
+            }
+            if found
+                .as_ref()
+                .is_err_and(|error| error.contains("need a Graph"))
+            {
+                // The file is no Turtle: it has a formula, which has its own reader.
+                assert!(as_turtle.is_err(), "{name}");
                 continue;
             }
             let (found, declared) = found.unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -118,27 +126,122 @@ fn terms_go_where_rdflib_allows_them() {
     }
 }
 
+/// The statements with their formulas, one line each, and the number of formulas.
+fn formulas(text: &str) -> Result<(Vec<String>, u64), String> {
+    let shown = |term: N3Term<'_>| match term {
+        N3Term::Rdf(term) => term.to_string(),
+        N3Term::Formula(number) => format!("{{{number}}}"),
+        N3Term::Variable(name) => format!("?{name}"),
+        other => panic!("{other:?}"),
+    };
+    let mut lines = Vec::new();
+    DocumentParser::new(RdfSyntax::N3)
+        .with_base_iri(Some("urn:base"))
+        .parse_formulas(text, |statement| {
+            lines.push(format!(
+                "{} | {} {} {}",
+                statement.formula,
+                shown(statement.subject),
+                shown(statement.predicate),
+                shown(statement.object)
+            ));
+            Ok::<_, ParseError>(())
+        })
+        .map(|(_, count)| (lines, count))
+        .map_err(|error| error.to_string())
+}
+
 #[test]
-fn variables_are_refused() {
+fn formulas_and_variables_have_their_own_reader() {
     for text in [
+        "<urn:s> <urn:p> {} .",
+        "<urn:kept> <urn:p> <urn:o> . { <urn:s> <urn:p> <urn:o> } <urn:p> <urn:o> .",
         "?x <urn:p> <urn:o> .",
         "<urn:s> ?p <urn:o> .",
         "<urn:s> <urn:p> ?o .",
-        "<urn:s> <urn:p> <<( ?x <urn:p> <urn:o> )>> .",
         "@forAll <urn:x> . <urn:x> <urn:p> <urn:o> .",
     ] {
-        let error = generalized(text).unwrap_err();
-        assert!(error.starts_with("N3 variables"), "{text}: {error}");
+        let parsed =
+            DocumentParser::new(RdfSyntax::N3).parse_generalized(text, |_| Ok::<_, ParseError>(()));
+        assert!(matches!(parsed, Err(ParseError::Formula)), "{text}");
     }
+    assert_eq!(
+        formulas("{ ?x <urn:p> { ?x <urn:q> 1 } } => { } ."),
+        Ok((
+            vec![
+                "2 | ?x <urn:q> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer>".into(),
+                "1 | ?x <urn:p> {2}".into(),
+                "0 | {1} <http://www.w3.org/2000/10/swap/log#implies> {3}".into(),
+            ],
+            3
+        ))
+    );
+    // RDFLib's reading of `<=`.
+    assert_eq!(
+        formulas("<urn:a> <= <urn:b> .").unwrap().0,
+        ["0 | <urn:b> <http://www.w3.org/2000/10/swap/log#implies> <urn:a>"]
+    );
+    // A name of `@forAll` holds in nested formulas too.
+    assert_eq!(
+        formulas("@forAll <urn:x#y>, <urn:z> . <urn:x#y> <urn:p> { <urn:z> <urn:p> <urn:x#y> } .")
+            .unwrap()
+            .0,
+        ["1 | ?urn:z <urn:p> ?y", "0 | ?y <urn:p> {1}"]
+    );
+    for text in [
+        "<urn:s> <urn:p> <<( ?x <urn:p> <urn:o> )>> .",
+        "{ <urn:s> <urn:p> } .",
+    ] {
+        assert!(formulas(text).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn a_blank_node_label_counts_in_one_formula() {
+    let (lines, _) =
+        formulas("_:x <urn:p> { _:x <urn:q> _:x . _:x <urn:r> { _:x <urn:s> _:y } } .").unwrap();
+    let subjects: Vec<_> = lines
+        .iter()
+        .map(|line| line.split(' ').nth(2).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 4);
+    assert!(lines[3].starts_with("0 | _:x "), "{lines:?}");
+    let (inner, middle): (Vec<_>, Vec<_>) =
+        lines[..3].iter().partition(|line| line.starts_with("2 |"));
+    assert_eq!((inner.len(), middle.len()), (1, 2));
+    let mut distinct = subjects.clone();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_eq!(distinct.len(), 3, "{lines:?}");
+}
+
+/// For validation, which needs the facts.
+#[test]
+fn a_reader_of_facts_gets_a_blank_node_for_a_formula() {
+    let mut lines = Vec::new();
+    DocumentParser::new(RdfSyntax::N3)
+        .without_formula_statements()
+        .parse(
+            "<urn:s> <urn:p> { ?x <urn:q> _:y . \"a\" <urn:q> {} } . { } => <urn:o> .",
+            |quad| {
+                assert!(quad.graph_name.is_default_graph());
+                lines.push((quad.subject.is_blank_node(), quad.object.is_blank_node()));
+                Ok::<_, ParseError>(())
+            },
+        )
+        .unwrap();
+    assert_eq!(lines, [(false, true), (true, false)]);
+    let variable = DocumentParser::new(RdfSyntax::N3)
+        .without_formula_statements()
+        .parse("?x <urn:q> <urn:o> .", |_| Ok::<_, ParseError>(()));
+    assert!(matches!(variable, Err(ParseError::Formula)));
 }
 
 /// RDFLib replaces such a name only in the formula that declares it.
 #[test]
 fn a_for_some_name_is_a_blank_node_where_it_is_declared() {
-    let x = Term::from(NamedNode::new_unchecked("urn:x"));
     let quads = generalized(
-        "@forSome <urn:x> . <urn:x> <urn:p> <urn:x>, <<( <urn:x> <urn:p> <urn:x> )>>, _:x,
-         { <urn:x> <urn:q> <<( <urn:x> <urn:p> <urn:x> )>> } .",
+        "@forSome <urn:x> . <urn:x> <urn:p> <urn:x>, <<( <urn:x> <urn:p> <urn:x> )>>, _:x .",
     )
     .unwrap();
     let node = quads[0].subject.clone();
@@ -147,12 +250,15 @@ fn a_for_some_name_is_a_blank_node_where_it_is_declared() {
     let nested = quads[1].object.to_string();
     assert_eq!(nested, format!("<<( {node} <urn:p> {node} )>>"));
     assert_ne!(quads[2].object, node);
-    let inner = quads
-        .iter()
-        .find(|quad| quad.predicate != quads[0].predicate);
-    let inner = inner.unwrap();
-    assert_eq!(inner.subject, x);
-    assert_eq!(inner.object.to_string(), "<<( <urn:x> <urn:p> <urn:x> )>>");
+    let (lines, _) = formulas(
+        "@forSome <urn:x> . <urn:s> <urn:p>
+         { <urn:x> <urn:q> <<( <urn:x> <urn:p> <urn:x> )>> } .",
+    )
+    .unwrap();
+    assert_eq!(
+        lines[0],
+        "1 | <urn:x> <urn:q> <<( <urn:x> <urn:p> <urn:x> )>>"
+    );
 }
 
 #[test]
@@ -203,7 +309,7 @@ fn nesting_uses_no_stack_and_triple_terms_have_a_limit() {
             open.repeat(depth),
             close.repeat(depth)
         );
-        assert!(generalized(&text).unwrap().len() > depth, "{open}");
+        assert!(formulas(&text).unwrap().0.len() > depth, "{open}");
     }
     for (depth, accepted) in [(32, true), (33, false), (127, false)] {
         let text = format!(
@@ -229,22 +335,4 @@ fn labelled_nodes_keep_their_label_unless_they_are_renamed() {
     assert!(quads.iter().any(|quad| quad.subject != x.clone().into()));
     let renamed = generalized(text).unwrap();
     assert!(renamed.iter().all(|quad| quad.subject != x.clone().into()));
-}
-
-/// For validation, which needs the facts.
-#[test]
-fn a_reader_of_facts_gets_a_blank_node_for_a_formula() {
-    let mut lines = Vec::new();
-    DocumentParser::new(RdfSyntax::N3)
-        .without_formula_statements()
-        .parse(
-            "<urn:s> <urn:p> { ?x <urn:q> _:y . \"a\" <urn:q> {} } . { } => <urn:o> .",
-            |quad| {
-                assert!(quad.graph_name.is_default_graph());
-                lines.push((quad.subject.is_blank_node(), quad.object.is_blank_node()));
-                Ok::<_, ParseError>(())
-            },
-        )
-        .unwrap();
-    assert_eq!(lines, [(false, true), (true, false)]);
 }
