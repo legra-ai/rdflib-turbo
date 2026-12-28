@@ -6,6 +6,8 @@ Functional alpha of rdflib-turbo.
 
 **`ORDER BY`, `MIN` and `MAX` over values of several types are now reliable.** Numbers mixed with strings of digits could stop the query with a `PanicException`. Values of different types follow each other by the name of their type, as in RDFLib: booleans, dates, numbers, strings and so on. A comparison with `NaN` is now false instead of an error.
 
+**Large numbers, texts and exact terms in SPARQL now give the results of RDFLib.** Integers beyond 64 bits and long decimals can be compared, added, summed and sorted. `MIN`, `MAX` and `SAMPLE` return the value as it is in the data, so `"1"^^xsd:long` stays `xsd:long`. `SUM(DISTINCT ...)` and `AVG(DISTINCT ...)` leave out equal terms, no longer equal values: `"1"^^xsd:long` and `"01"^^xsd:integer` both count. `ORDER BY` puts texts without a language first and then sorts by language: a list with labels in several languages can get another order. `xsd:integer(" 1 ")` is 1, and `=` works for two values of `xsd:token`, `xsd:normalizedString` or `xsd:language`.
+
 ## N3 formulas in a Dataset have changed
 
 A `Dataset` that reads an N3 formula (`{ ... }`) now gives what RDFLib gives. The

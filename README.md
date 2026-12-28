@@ -595,6 +595,7 @@ Intentional differences from RDFLib:
 | JSON-LD values `INF`, `-INF` and `NaN` of `xsd:double` | The words `Infinity` and `NaN`, which are no JSON | Text with its datatype |
 | JSON-LD with a context: text that is no number or boolean, such as `"x"^^xsd:double` | A plain string | Text with its datatype |
 | RDF/XML predicates and types that XML does not allow as a name, such as `e:µm` or `e:a%20b` | Written, and refused by every XML parser | Split later, as in `p1:m`, or `ValueError` with nothing written if that is impossible |
+| SPARQL `<`, `<=`, `>` and `>=` for an `xsd:dateTime` with and one without a time zone | The one without a zone is always smaller, so `"2021-01-01T00:00:00"^^xsd:dateTime < "2020-01-01T00:00:00Z"^^xsd:dateTime` is true | That example is false. If the answer depends on the missing zone, because the two are less than 14 hours apart, the comparison is an error |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
 | A relative path against a base without a path, as in `@base <urn:x> . <y> ...` | Refused in Turtle; RDF/XML keeps `y` | Raises `ValueError` in both |

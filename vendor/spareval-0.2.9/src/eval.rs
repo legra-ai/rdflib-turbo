@@ -1,3 +1,7 @@
+use crate::big_number::{
+    Operation, calculate, calculate_overflow, cmp_exact_and_double, exact_decimal, exact_value,
+    is_big_number,
+};
 use crate::construct_cache::ConstructCache;
 use crate::construct_projection::{ConstructProjection, StrictConstruct};
 #[cfg(feature = "sparql-12")]
@@ -13,9 +17,10 @@ use crate::service::ServiceHandlerRegistry;
 use crate::{
     AggregateFunctionAccumulator, CustomAggregateFunctionRegistry, QueryDatasetSpecification,
 };
+use bigdecimal::BigDecimal;
 use json_event_parser::{JsonEvent, WriterJsonSerializer};
 use oxiri::Iri;
-use oxrdf::vocab::{rdf, xsd};
+use oxrdf::vocab::xsd;
 #[cfg(feature = "sparql-12")]
 use oxrdf::{BaseDirection, NamedOrBlankNode};
 use oxrdf::{
@@ -2120,7 +2125,11 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                         if let Some(value) = accumulator.finish() {
                                             result.set(
                                                 *variable,
-                                                dataset.internalize_expression_term(value)?,
+                                                match value {
+                                                    Accumulated::Internal(value) => value,
+                                                    Accumulated::Value(value) => dataset
+                                                        .internalize_expression_term(value)?,
+                                                },
                                             );
                                         }
                                     }
@@ -2234,15 +2243,17 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             })
                         });
                     }
-                    let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
                     if *distinct {
+                        let evaluator =
+                            self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
                             seen: FxHashSet::default(),
                             accumulator: Some(Box::new(CountAccumulator::default())),
                         })
                     } else {
+                        let evaluator =
+                            self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
                             accumulator: Some(Box::new(CountAccumulator::default())),
@@ -2250,63 +2261,50 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     }
                 }
                 AggregateFunction::Sum => {
-                    let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
                     if *distinct {
+                        let evaluator =
+                            self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
                             seen: FxHashSet::default(),
                             accumulator: Some(Box::new(SumAccumulator::default())),
                         })
                     } else {
+                        let evaluator =
+                            self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
                             accumulator: Some(Box::new(SumAccumulator::default())),
                         })
                     }
                 }
-                AggregateFunction::Min => {
+                // DISTINCT does not change the smallest or the largest value.
+                AggregateFunction::Min | AggregateFunction::Max => {
                     let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
-                    if *distinct {
-                        Box::new(move || AccumulatorWrapper::DistinctExpression {
-                            evaluator: Rc::clone(&evaluator),
-                            seen: FxHashSet::default(),
-                            accumulator: Some(Box::new(MinAccumulator::default())),
-                        })
+                        self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
+                    let replace = if *name == AggregateFunction::Min {
+                        Ordering::Less
                     } else {
-                        Box::new(move || AccumulatorWrapper::Expression {
-                            evaluator: Rc::clone(&evaluator),
-                            accumulator: Some(Box::new(MinAccumulator::default())),
-                        })
-                    }
-                }
-                AggregateFunction::Max => {
-                    let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
-                    if *distinct {
-                        Box::new(move || AccumulatorWrapper::DistinctExpression {
-                            evaluator: Rc::clone(&evaluator),
-                            seen: FxHashSet::default(),
-                            accumulator: Some(Box::new(MaxAccumulator::default())),
-                        })
-                    } else {
-                        Box::new(move || AccumulatorWrapper::Expression {
-                            evaluator: Rc::clone(&evaluator),
-                            accumulator: Some(Box::new(MaxAccumulator::default())),
-                        })
-                    }
+                        Ordering::Greater
+                    };
+                    Box::new(move || AccumulatorWrapper::Extreme {
+                        evaluator: Rc::clone(&evaluator),
+                        replace,
+                        value: Ok(None),
+                    })
                 }
                 AggregateFunction::Avg => {
-                    let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
                     if *distinct {
+                        let evaluator =
+                            self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
                             seen: FxHashSet::default(),
                             accumulator: Some(Box::new(AvgAccumulator::default())),
                         })
                     } else {
+                        let evaluator =
+                            self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
                             accumulator: Some(Box::new(AvgAccumulator::default())),
@@ -2315,7 +2313,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 }
                 AggregateFunction::Sample => {
                     let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
+                        self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                     Box::new(move || AccumulatorWrapper::Sample {
                         evaluator: Rc::clone(&evaluator),
                         value: None,
@@ -2323,9 +2321,9 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 }
                 AggregateFunction::GroupConcat { separator } => {
                     let separator = Rc::from(separator.as_deref().unwrap_or(" "));
-                    let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
                     if *distinct {
+                        let evaluator =
+                            self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
                             seen: FxHashSet::default(),
@@ -2334,6 +2332,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             )))),
                         })
                     } else {
+                        let evaluator =
+                            self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
                             accumulator: Some(Box::new(GroupConcatAccumulator::new(Rc::clone(
@@ -2348,16 +2348,18 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             function_name.clone(),
                         ));
                     };
-                    let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
                     let function = Arc::clone(function);
                     if *distinct {
+                        let evaluator =
+                            self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
                             seen: FxHashSet::default(),
                             accumulator: Some(Box::new(CustomAccumulator(function()))),
                         })
                     } else {
+                        let evaluator =
+                            self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
                             accumulator: Some(Box::new(CustomAccumulator(function()))),
@@ -2389,6 +2391,38 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 stat_children,
             },
         )?)
+    }
+
+    /// Evaluate an expression for its value, together with the exact term when there is one
+    #[expect(clippy::type_complexity)]
+    fn kept_term_evaluator(
+        &self,
+        expression: &Expression,
+        encoded_variables: &mut Vec<Variable>,
+        stat_children: &mut Vec<Rc<EvalNodeWithStats>>,
+    ) -> Result<
+        Rc<dyn Fn(&InternalTuple<D::InternalTerm>) -> Option<KeptTerm<D::InternalTerm>> + 'a>,
+        QueryEvaluationError,
+    > {
+        if let Some(evaluator) =
+            self.internal_expression_evaluator(expression, encoded_variables, stat_children)?
+        {
+            let dataset = self.dataset.clone();
+            return Ok(Rc::new(move |tuple| {
+                let internal = evaluator(tuple)?;
+                Some(KeptTerm {
+                    value: dataset.externalize_expression_term(internal.clone()).ok()?,
+                    internal: Some(internal),
+                })
+            }));
+        }
+        let evaluator = self.expression_evaluator(expression, encoded_variables, stat_children)?;
+        Ok(Rc::new(move |tuple| {
+            Some(KeptTerm {
+                internal: None,
+                value: evaluator(tuple)?,
+            })
+        }))
     }
 
     /// Evaluate an expression and return its effective boolean value
@@ -2775,6 +2809,34 @@ fn put_variable_value<T: Clone>(
     false
 }
 
+/// A value with the term it came from, so that MIN, MAX and SAMPLE return that very term.
+struct KeptTerm<T> {
+    internal: Option<T>,
+    value: ExpressionTerm,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+enum Accumulated<T> {
+    Internal(T),
+    Value(ExpressionTerm),
+}
+
+impl<T> KeptTerm<T> {
+    /// The term, and its value for calculations.
+    fn split(self) -> (Accumulated<T>, ExpressionTerm) {
+        if let Some(internal) = self.internal {
+            (Accumulated::Internal(internal), self.value)
+        } else {
+            (Accumulated::Value(self.value.clone()), self.value)
+        }
+    }
+
+    fn into_term(self) -> Accumulated<T> {
+        self.internal
+            .map_or(Accumulated::Value(self.value), Accumulated::Internal)
+    }
+}
+
 enum AccumulatorWrapper<'a, T> {
     CountTuple {
         count: u64,
@@ -2793,17 +2855,23 @@ enum AccumulatorWrapper<'a, T> {
         count: u64,
     },
     Sample {
-        // TODO: add internal variant
-        evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<ExpressionTerm> + 'a>,
-        value: Option<ExpressionTerm>,
+        evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<KeptTerm<T>> + 'a>,
+        value: Option<KeptTerm<T>>,
+    },
+    /// MIN and MAX. The value is an error after the first expression error.
+    Extreme {
+        evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<KeptTerm<T>> + 'a>,
+        replace: Ordering,
+        value: Result<Option<KeptTerm<T>>, ()>,
     },
     Expression {
         evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<ExpressionTerm> + 'a>,
         accumulator: Option<Box<dyn Accumulator>>,
     },
+    /// DISTINCT compares terms, not values: "1"^^xsd:long and "01"^^xsd:integer are two.
     DistinctExpression {
-        seen: FxHashSet<ExpressionTerm>,
-        evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<ExpressionTerm> + 'a>,
+        seen: FxHashSet<Accumulated<T>>,
+        evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<KeptTerm<T>> + 'a>,
         accumulator: Option<Box<dyn Accumulator>>,
     },
 }
@@ -2842,6 +2910,24 @@ impl<T: Clone + Eq + Hash> AccumulatorWrapper<'_, T> {
                 }
                 *value = evaluator(tuple);
             }
+            Self::Extreme {
+                evaluator,
+                replace,
+                value,
+            } => {
+                let Ok(current) = value else {
+                    return; // Already failed
+                };
+                let Some(element) = evaluator(tuple) else {
+                    *value = Err(());
+                    return;
+                };
+                if current.as_ref().is_none_or(|current| {
+                    cmp_terms(Some(&element.value), Some(&current.value)) == *replace
+                }) {
+                    *current = Some(element);
+                }
+            }
             Self::Expression {
                 evaluator,
                 accumulator,
@@ -2873,26 +2959,28 @@ impl<T: Clone + Eq + Hash> AccumulatorWrapper<'_, T> {
                 let Some(accumulator) = accumulator else {
                     return;
                 };
-                if seen.insert(value.clone()) {
+                let (term, value) = value.split();
+                if seen.insert(term) {
                     accumulator.accumulate(value);
                 }
             }
         }
     }
 
-    fn finish(self) -> Option<ExpressionTerm> {
-        match self {
+    fn finish(self) -> Option<Accumulated<T>> {
+        Some(match self {
             Self::CountTuple { count, .. }
             | Self::CountDistinctTuple { count, .. }
             | Self::CountInternal { count, .. }
-            | Self::CountDistinctInternal { count, .. } => Some(ExpressionTerm::IntegerLiteral(
-                i64::try_from(count).ok()?.into(),
-            )),
-            Self::Sample { value, .. } => value,
+            | Self::CountDistinctInternal { count, .. } => Accumulated::Value(
+                ExpressionTerm::IntegerLiteral(i64::try_from(count).ok()?.into()),
+            ),
+            Self::Sample { value, .. } => value?.into_term(),
+            Self::Extreme { value, .. } => value.ok()??.into_term(),
             Self::Expression { accumulator, .. } | Self::DistinctExpression { accumulator, .. } => {
-                accumulator?.finish()
+                Accumulated::Value(accumulator?.finish()?)
             }
-        }
+        })
     }
 }
 
@@ -2934,19 +3022,23 @@ impl Accumulator for SumAccumulator {
         let Some(sum) = &self.sum else {
             return;
         };
-        self.sum = if let Some(operands) = NumericBinaryOperands::new(sum.clone(), element) {
+        self.sum = if let Some(sum) = calculate(sum, &element, Operation::Add) {
+            Some(sum)
+        } else if let Some(operands) = NumericBinaryOperands::new(sum.clone(), element) {
             // TODO: unify with addition?
             match operands {
                 NumericBinaryOperands::Float(v1, v2) => Some(ExpressionTerm::FloatLiteral(v1 + v2)),
                 NumericBinaryOperands::Double(v1, v2) => {
                     Some(ExpressionTerm::DoubleLiteral(v1 + v2))
                 }
-                NumericBinaryOperands::Integer(v1, v2) => {
-                    v1.checked_add(v2).map(ExpressionTerm::IntegerLiteral)
-                }
-                NumericBinaryOperands::Decimal(v1, v2) => {
-                    v1.checked_add(v2).map(ExpressionTerm::DecimalLiteral)
-                }
+                NumericBinaryOperands::Integer(v1, v2) => v1
+                    .checked_add(v2)
+                    .map(ExpressionTerm::IntegerLiteral)
+                    .or_else(|| calculate_overflow(v1, v2, Operation::Add, true)),
+                NumericBinaryOperands::Decimal(v1, v2) => v1
+                    .checked_add(v2)
+                    .map(ExpressionTerm::DecimalLiteral)
+                    .or_else(|| calculate_overflow(v1, v2, Operation::Add, false)),
                 #[cfg(feature = "sep-0002")]
                 _ => None,
             }
@@ -2986,58 +3078,20 @@ impl Accumulator for AvgAccumulator {
             ExpressionTerm::DoubleLiteral(sum) => {
                 Some(ExpressionTerm::DoubleLiteral(sum / Double::from(count)))
             }
-            ExpressionTerm::IntegerLiteral(sum) => Some(ExpressionTerm::DecimalLiteral(
-                Decimal::from(sum).checked_div(count)?,
-            )),
-            ExpressionTerm::DecimalLiteral(sum) => {
-                Some(ExpressionTerm::DecimalLiteral(sum.checked_div(count)?))
-            }
-            _ => None,
+            ExpressionTerm::IntegerLiteral(sum) => Decimal::from(sum)
+                .checked_div(count)
+                .map(ExpressionTerm::DecimalLiteral)
+                .or_else(|| calculate_overflow(sum, count, Operation::Divide, true)),
+            ExpressionTerm::DecimalLiteral(sum) => sum
+                .checked_div(count)
+                .map(ExpressionTerm::DecimalLiteral)
+                .or_else(|| calculate_overflow(sum, count, Operation::Divide, false)),
+            sum => calculate(
+                &sum,
+                &ExpressionTerm::IntegerLiteral(count),
+                Operation::Divide,
+            ),
         }
-    }
-}
-
-#[derive(Default)]
-#[expect(clippy::option_option)]
-struct MinAccumulator {
-    min: Option<Option<ExpressionTerm>>,
-}
-
-impl Accumulator for MinAccumulator {
-    fn accumulate(&mut self, element: ExpressionTerm) {
-        if let Some(min) = &self.min {
-            if cmp_terms(Some(&element), min.as_ref()) == Ordering::Less {
-                self.min = Some(Some(element));
-            }
-        } else {
-            self.min = Some(Some(element))
-        }
-    }
-
-    fn finish(&mut self) -> Option<ExpressionTerm> {
-        self.min.clone()?
-    }
-}
-
-#[derive(Default)]
-#[expect(clippy::option_option)]
-struct MaxAccumulator {
-    max: Option<Option<ExpressionTerm>>,
-}
-
-impl Accumulator for MaxAccumulator {
-    fn accumulate(&mut self, element: ExpressionTerm) {
-        if let Some(max) = &self.max {
-            if cmp_terms(Some(&element), max.as_ref()) == Ordering::Greater {
-                self.max = Some(Some(element))
-            }
-        } else {
-            self.max = Some(Some(element))
-        }
-    }
-
-    fn finish(&mut self) -> Option<ExpressionTerm> {
-        self.max.clone()?
     }
 }
 
@@ -3164,6 +3218,8 @@ fn cmp_terms(a: Option<&ExpressionTerm>, b: Option<&ExpressionTerm>) -> Ordering
 /// xsd:duration comes after 1.5 and before 1. So all numbers stand where xsd:integer does.
 fn sort_group(term: &ExpressionTerm) -> &str {
     match term {
+        // A number of any size and its fixed-size neighbours are one group.
+        term if is_big_number(term) => xsd::INTEGER.as_str(),
         ExpressionTerm::IntegerLiteral(_)
         | ExpressionTerm::DecimalLiteral(_)
         | ExpressionTerm::FloatLiteral(_)
@@ -3204,16 +3260,21 @@ enum LiteralSortKey<'a> {
     #[cfg(feature = "sep-0002")]
     Duration(i128, Decimal),
     Numeric(NumericSortKey),
+    // Datatype, language, value and direction. Texts with a language follow the other
+    // strings, and the language goes before the text, as in RDFLib.
     Lexical(
-        &'a str,
         NamedNodeRef<'a>,
         Option<&'a str>,
+        &'a str,
         Option<&'static str>,
     ),
 }
 
 impl<'a> LiteralSortKey<'a> {
     fn new(term: &'a ExpressionTerm) -> Self {
+        if let Some(value) = exact_value(term) {
+            return Self::Numeric(NumericSortKey::Big(value));
+        }
         match term {
             ExpressionTerm::IntegerLiteral(value) => {
                 Self::Numeric(NumericSortKey::Decimal((*value).into()))
@@ -3253,9 +3314,9 @@ impl<'a> LiteralSortKey<'a> {
             ExpressionTerm::YearMonthDurationLiteral(value) => Self::duration((*value).into()),
             #[cfg(feature = "sep-0002")]
             ExpressionTerm::DayTimeDurationLiteral(value) => Self::duration((*value).into()),
-            ExpressionTerm::StringLiteral(value) => Self::Lexical(value, xsd::STRING, None, None),
+            ExpressionTerm::StringLiteral(value) => Self::Lexical(xsd::STRING, None, value, None),
             ExpressionTerm::LangStringLiteral { value, language } => {
-                Self::Lexical(value, rdf::LANG_STRING, Some(language), None)
+                Self::Lexical(xsd::STRING, Some(language), value, None)
             }
             #[cfg(feature = "sparql-12")]
             ExpressionTerm::DirLangStringLiteral {
@@ -3263,16 +3324,16 @@ impl<'a> LiteralSortKey<'a> {
                 language,
                 direction,
             } => Self::Lexical(
-                value,
-                rdf::DIR_LANG_STRING,
+                xsd::STRING,
                 Some(language),
+                value,
                 Some(match direction {
                     BaseDirection::Ltr => "ltr",
                     BaseDirection::Rtl => "rtl",
                 }),
             ),
             ExpressionTerm::OtherTypedLiteral { value, datatype } => {
-                Self::Lexical(value, datatype.as_ref(), None, None)
+                Self::Lexical(datatype.as_ref(), None, value, None)
             }
             ExpressionTerm::BlankNode(_) | ExpressionTerm::NamedNode(_) => {
                 unreachable!("expected a literal")
@@ -3326,6 +3387,7 @@ impl<'a> LiteralSortKey<'a> {
 
 enum NumericSortKey {
     Decimal(Decimal),
+    Big(BigDecimal),
     Double(Double),
 }
 
@@ -3336,6 +3398,11 @@ impl Ord for NumericSortKey {
             (Self::Decimal(a), Self::Decimal(b)) => a.cmp(b),
             (Self::Decimal(a), Self::Double(b)) => cmp_decimal_and_double(*a, *b),
             (Self::Double(a), Self::Decimal(b)) => cmp_decimal_and_double(*b, *a).reverse(),
+            (Self::Big(a), Self::Big(b)) => a.cmp(b),
+            (Self::Big(a), Self::Decimal(b)) => a.cmp(&exact_decimal(*b)),
+            (Self::Decimal(a), Self::Big(b)) => exact_decimal(*a).cmp(b),
+            (Self::Big(a), Self::Double(b)) => cmp_exact_and_double(a, *b),
+            (Self::Double(a), Self::Big(b)) => cmp_exact_and_double(b, *a).reverse(),
             (Self::Double(a), Self::Double(b)) => a
                 .partial_cmp(b)
                 .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan())),

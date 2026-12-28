@@ -1,3 +1,5 @@
+use crate::big_number::exact_value;
+use bigdecimal::num_bigint::Sign;
 #[cfg(feature = "sparql-12")]
 use oxrdf::BaseDirection;
 use oxrdf::{BlankNode, Dataset, GraphNameRef, Literal, NamedNode, QuadRef, Term, TermRef};
@@ -529,12 +531,13 @@ impl ExpressionTerm {
             ExpressionTerm::DoubleLiteral(value) => Some(Boolean::from(*value).into()),
             ExpressionTerm::IntegerLiteral(value) => Some(Boolean::from(*value).into()),
             ExpressionTerm::DecimalLiteral(value) => Some(Boolean::from(*value).into()),
-            _ => None,
+            // Zero always fits in the variants above, unless it has more than 18 decimals.
+            term => Some(exact_value(term)?.sign() != Sign::NoSign),
         }
     }
 }
 
-fn parse_typed_literal(value: &str, datatype: &str) -> Option<ExpressionTerm> {
+pub(crate) fn parse_typed_literal(value: &str, datatype: &str) -> Option<ExpressionTerm> {
     Some(match datatype {
         "http://www.w3.org/2001/XMLSchema#boolean" => {
             ExpressionTerm::BooleanLiteral(value.parse().ok()?)

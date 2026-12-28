@@ -166,4 +166,24 @@ in RDFLib's order, by datatype IRI, with all numbers in the place of xsd:integer
 the groups have another order, and `false` and `true` sort among the numbers as 0 and 1.
 A comparison of two numbers of which one is NaN is false, where 0.2.10 gives an
 expression error, or true for `NaN <= NaN`. Keep both, and `src/order_tests.rs`, when
-upgrading. The other changes of 0.2.10 are not included.
+upgrading. The casts from xsd:string that ignore surrounding whitespace are also from
+0.2.10. The other changes of 0.2.10 are not included.
+
+# Numbers beyond the fixed-size types
+
+An integer beyond 64 bits, or a decimal beyond `Decimal`, stays an `OtherTypedLiteral`.
+`src/big_number.rs` gives it a value for comparison, sorting, arithmetic, SUM, AVG, ABS,
+CEIL, FLOOR, ROUND, isNumeric, casts and the effective boolean value. The operators go there only when an
+operand is an `OtherTypedLiteral` or when the fixed-size result overflows, so ordinary
+numbers keep their path. It adds the dependency bigdecimal, which the engine has already.
+
+# Exact results of MIN, MAX and SAMPLE
+
+These return the very term of the input, not its canonical value: `"1"^^xsd:long` stays
+`xsd:long`. DISTINCT in an aggregate compares terms too. An expression without an internal term keeps the former behaviour.
+
+# Texts
+
+ORDER BY sorts texts without a language first, then by language tag and by text, as
+RDFLib does. `=` and `!=` compare two values of the same type xsd:normalizedString,
+xsd:token or xsd:language.

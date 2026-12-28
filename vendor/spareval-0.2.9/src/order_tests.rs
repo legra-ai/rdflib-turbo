@@ -131,3 +131,53 @@ fn ordering_of_mixed_types_is_a_total_order() {
         assert_eq!(expected.get_or_insert_with(|| sorted.clone()), &sorted);
     }
 }
+
+#[test]
+fn numbers_beyond_the_fixed_size_types_compare_and_calculate_by_value() {
+    const BIG: &str = "99999999999999999999";
+    const LESS: [Option<bool>; 4] = [Some(true), Some(true), Some(false), Some(false)];
+    check("1.5e0", BIG, LESS);
+    check(&format!("-{BIG}"), "-5", LESS);
+    check(BIG, &format!("{BIG}.5"), LESS);
+    check(BIG, "\"NaN\"^^xsd:double", [Some(false); 4]);
+    assert_eq!(
+        truth(&format!("{BIG} = \"0{BIG}\"^^xsd:integer")),
+        Some(true)
+    );
+    for (expression, expected) in [
+        ("9223372036854775807 + 1", "9223372036854775808"),
+        ("-9223372036854775807 - 2", "-9223372036854775809"),
+        ("99999999999999999999 - 99999999999999999998", "1"),
+        ("99999999999999999999 / 2", "49999999999999999999.5"),
+    ] {
+        assert_eq!(
+            rows(&format!("SELECT ({expression} AS ?v) {{}}")),
+            [Some(expected.to_owned())]
+        );
+    }
+    assert_eq!(
+        rows(&format!(
+            "SELECT ?v {{ VALUES ?v {{ {BIG} -5 1e30 -{BIG} 0.5 }} }} ORDER BY ?v"
+        )),
+        [&format!("-{BIG}"), "-5", "0.5", BIG, "1e30"].map(|value| Some(value.to_owned()))
+    );
+}
+
+#[test]
+fn extremes_and_samples_keep_the_term() {
+    for function in ["MIN", "MAX", "SAMPLE"] {
+        assert_eq!(
+            rows(&format!(
+                "SELECT (STR(?m) AS ?v) {{ {{ SELECT ({function}(?x) AS ?m) {{ VALUES ?x {{ \"01\"^^xsd:long }} }} }} }}"
+            )),
+            [Some(
+                if cfg!(feature = "exact-term-builtins") {
+                    "01"
+                } else {
+                    "1"
+                }
+                .to_owned()
+            )]
+        );
+    }
+}
