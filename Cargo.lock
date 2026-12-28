@@ -1253,9 +1253,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-xml-codec"
-version = "0.0.50"
+version = "0.0.52"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0c3d5f8054c5653d6b0ee3e4f152c2b7e76c64f89631648b8a1464ee3d02de0"
+checksum = "738267fca9d2853fc2bc6e272bfe76500c984cc24675eceacbc3a07bbeb998e6"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
@@ -1985,9 +1985,9 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "xml-input"
-version = "0.0.2"
+version = "0.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "385737d9be3a0ca13b2bd9de08c7aee203ab7a4f17c93b1af37652b546a8dc42"
+checksum = "19aa81da65764c9654c8c9242c6f1f6a201c98860aa18631471364c766eeabc0"
 dependencies = [
  "encoding_rs",
  "iri-namespace",

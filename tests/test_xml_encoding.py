@@ -2,12 +2,13 @@
 
 import codecs
 import io
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 import rdflib
-from rdflib import Literal, URIRef
+from rdflib import RDF, Literal, URIRef
 from rdflib.compare import isomorphic
 from rdflib.parser import FileInputSource, InputSource, StringInputSource
 from rdflib_turbo import Dataset, Graph, Store
@@ -72,6 +73,18 @@ def read(source=None, *, graph=None, **options):
         assert len(graph) == before
         raise
     return list(graph.objects())
+
+
+def statements(graph):
+    """The statements, of which an XML literal keeps no namespace declarations:
+    here it has all that are in scope, in RDFLib only those that it uses.
+    """
+    found = rdflib.Graph()
+    for subject, predicate, value in graph:
+        if isinstance(value, Literal) and value.datatype == RDF.XMLLiteral:
+            value = Literal(re.sub(r' xmlns(:\w+)?="[^"]*"', "", value))
+        found.add((subject, predicate, value))
+    return found
 
 
 def input_source(document, encoding=None):
@@ -148,7 +161,7 @@ def test_every_place_with_text_is_decoded(name, codec, text, mark, tmp_path):
         Graph().parse(io.BytesIO(encoded), **options),
         Dataset().parse(data=encoded, **options).default_graph,
     ):
-        assert isomorphic(rdflib.Graph() + graph, expected)
+        assert isomorphic(statements(graph), statements(expected))
         assert (letter, URIRef(f"urn:{letter}:")) in set(graph.namespaces())
 
 
@@ -192,11 +205,12 @@ def test_every_route_reads_the_declared_encoding(name, tmp_path):
     # What the caller says outranks the declaration, and text was decoded.
     assert read(StringInputSource(document, name)) == expected
     assert read(FileInputSource(path.open("rb"), encoding=name)) == expected
-    for store in (Store(), Store()):
-        with store.transaction() as transaction:
-            transaction.parse(data=document, format="xml")
-        store.parse(path, format="xml")
-        assert store.serialize().count('"é"') == 2
+    for options in ({"data": document}, {"source": path}):
+        direct, staged = Store(), Store()
+        direct.parse(format="xml", **options)
+        with staged.transaction() as transaction:
+            transaction.parse(format="xml", **options)
+        assert '"é"' in direct.serialize() and '"é"' in staged.serialize()
 
 
 def test_a_caller_defined_graph_reads_the_same_bytes():
