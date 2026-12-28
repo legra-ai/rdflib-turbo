@@ -20,9 +20,11 @@ All earlier versions of pyshacl-turbo with rdflib-turbo have this fault. A liter
 
 **SHACL shapes that add a duration to a date could miss violations.** In the SPARQL of a shape, `?end > ?start + "P1M"^^xsd:yearMonthDuration` could be an error for a valid date, `dateTime` or time, and then the data conformed. It depended on the names of the variables. Queries with `Graph.query` were not affected. Validate again if your shapes calculate with dates.
 
+**An `OPTIONAL` inside an `OPTIONAL` could give a variable a value that it can't have.** It happened in SHACL shapes if another pattern sets the variable that the inner `OPTIONAL` uses too: `?w :r ?y OPTIONAL { ?n :r :a OPTIONAL { ?z :q ?y } } $this :r ?y` gave `?n` a value. It now stays unbound, as in pySHACL.
+
 **`ORDER BY`, `MIN` and `MAX` over values of several types are now reliable.** Numbers mixed with strings of digits could stop the query with a `PanicException`. Values of different types follow each other by the name of their type, as in RDFLib: booleans, dates, numbers, strings and so on. A comparison with `NaN` is now false instead of an error.
 
-**SPARQL calculates with large numbers.** Integers beyond 64 bits and long decimals can be compared with other numbers, added, subtracted, multiplied, divided, summed, averaged and sorted. Not right yet: `=`, `!=`, `IN` and `NOT IN` between a large number and a text or boolean give an error, so `FILTER(?v != "a")` leaves out large numbers. `ABS(-9223372036854775808)` is an error too, and so are `CEIL`, `FLOOR` and `ROUND` of a decimal at the edge of the fixed-size type, such as 170141183460469231731.5.
+**SPARQL calculates with large numbers.** Integers beyond 64 bits and long decimals can be compared with other numbers, added, subtracted, multiplied, divided, summed, averaged and sorted. `=`, `!=`, `IN` and `NOT IN` also work with a text, a boolean or a date on the other side.
 
 **`MIN`, `MAX`, `SAMPLE` and `DISTINCT` keep the exact terms.** `MIN`, `MAX` and `SAMPLE` return the value as it is in the data, so `"1"^^xsd:long` stays `xsd:long`. `SUM(DISTINCT ...)` and `AVG(DISTINCT ...)` leave out equal terms, no longer equal values: `"1"^^xsd:long` and `"01"^^xsd:integer` both count. `ORDER BY` puts texts without a language first and then sorts by language: a list with labels in several languages can get another order. `xsd:integer(" 1 ")` is 1, and `=` works for two values of `xsd:token`, `xsd:normalizedString` or `xsd:language`.
 
