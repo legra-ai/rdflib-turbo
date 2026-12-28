@@ -600,6 +600,11 @@ Intentional differences from RDFLib:
 | JSON-LD values `INF`, `-INF` and `NaN` of `xsd:double` | The words `Infinity` and `NaN`, which are no JSON | Text with its datatype |
 | JSON-LD with a context: text that is no number or boolean, such as `"x"^^xsd:double` | A plain string | Text with its datatype |
 | RDF/XML predicates and types that XML does not allow as a name, such as `e:µm` or `e:a%20b` | Written, and refused by every XML parser | Split later, as in `p1:m`, or `ValueError` with nothing written if that is impossible |
+| SPARQL `<`, `<=`, `>` and `>=` for an `xsd:dateTime` with and one without a time zone | The one without a zone is always smaller, so `"2021-01-01T00:00:00"^^xsd:dateTime < "2020-01-01T00:00:00Z"^^xsd:dateTime` is true | That example is false. If the answer depends on the missing zone, because the two are less than 14 hours apart, the comparison is an error |
+| SPARQL `AVG` over values that are not all numbers, such as 1, `"a"` and 3 | The average of the numbers: 2 | No value, as the W3C tests want. A missing value, as with `OPTIONAL`, is left out in both |
+| SPARQL `GROUP_CONCAT` or `COUNT` of an expression with an error, such as `1/?x` for 0 | Joins the message `divide by 0`, or counts the error | `GROUP_CONCAT` gives no value, `COUNT` leaves the error out |
+| SPARQL `MIN` and `MAX` of IRIs | A string with the text of the IRI | The IRI |
+| SPARQL `STRDT` of a number, date, IRI or text with a language, and `STRLANG("a", "")` | A literal | No value, as the W3C tests want |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
 | `DELETE WHERE { ... }`, `DELETE DATA { ... }` and `CLEAR DEFAULT` on a `Dataset`, without `GRAPH` | Also delete from the named graphs, with and without `default_union` | Delete only from the default graph, as SPARQL says. To delete a statement everywhere, run `DELETE { GRAPH ?g { ... } } WHERE { GRAPH ?g { ... } } ; DELETE WHERE { ... }`, and `CLEAR ALL` to empty all graphs |
 | `ADD`, `COPY` and `MOVE DEFAULT TO <graph>` on a `Dataset` | Raise `ValueError`; `COPY` and `MOVE` empty the target first | Copy or move the statements of the default graph itself, also with `default_union` |
@@ -609,6 +614,12 @@ Intentional differences from RDFLib:
 | A relative path against a base without a path, as in `@base <urn:x> . <y> ...` | Refused in Turtle; RDF/XML keeps `y` | Raises `ValueError` in both |
 | An RDF/XML language tag that repeats a variant, as in `sl-rozaj-rozaj` | Read | Raises `ValueError`: the tag is not valid |
 | U+E01EF or U+EFFFF in a Turtle, TriG or N3 name | Read | Raises `ValueError`, because RFC 3987 does not allow it in an IRI |
+
+Some SPARQL functions follow RDFLib where the standard has an error. Another engine may give
+nothing for `IRI(12)`, `IRI("abc")` without a `BASE`, `BNODE(12)`, `STRDT("a", "http://a/type")`,
+`STRLANG("a", "nl"@en)` or `MD5("a"@en)`. SPARQL 1.1 allows such values in section 17.6. It
+also leaves open how `ORDER BY`, `MIN` and `MAX` sort values of different types: as in RDFLib
+they follow each other by the IRI of their datatype, and all numbers stand where `xsd:integer` does.
 
 JSON-LD differs from releases up to 0.2.37 where an object repeats a member. The
 last one counts, as in RDFLib. Those releases raised an error for a repeated

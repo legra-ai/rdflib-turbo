@@ -166,3 +166,87 @@ planning duration only for an explained query; execute, which discards the
 explanation, skips the two wall-clock reads per prepared query. The evaluator
 reads the clock for `NOW()` on its first use and shares that one instant with
 every clone in the evaluation, so a query without `NOW()` reads no clock.
+
+# Comparison and sort order
+
+Two parts are taken from spareval 0.2.10 (Oxigraph 0.5.14) ahead of the upgrade:
+`<`, `<=`, `>` and `>=` for two booleans, and `LiteralSortKey`, the order of ORDER BY,
+MIN and MAX. The former order compared some pairs by value and others by text. That
+is not an order, so the sort panicked on a mix of numbers and numeric strings.
+
+Two differences from 0.2.10 remain local. `sort_group` puts literals of different types
+in RDFLib's order, by datatype IRI, with all numbers in the place of xsd:integer. In 0.2.10
+the groups have another order, and `false` and `true` sort among the numbers as 0 and 1.
+A comparison of two numbers of which one is NaN is false, where 0.2.10 gives an
+expression error, or true for `NaN <= NaN`. Keep both, and `src/order_tests.rs`, when
+upgrading.
+
+`cmp_literals` compares two values of one common type directly, because sorting does that
+for every pair of rows. All other pairs go through the sort key. A test compares both ways
+for all pairs of a list with every type. MIN, MAX and the DISTINCT aggregates read the term
+or the value of a variable only for the rows that need it.
+
+The casts from xsd:string that ignore surrounding whitespace are also from
+0.2.10. The other changes of 0.2.10 are not included.
+
+# Numbers beyond the fixed-size types
+
+An integer beyond 64 bits, or a decimal beyond `Decimal`, stays an `OtherTypedLiteral`.
+`src/big_number.rs` gives it a value for comparison, sorting, arithmetic, SUM, AVG, ABS,
+CEIL, FLOOR, ROUND, isNumeric, casts and the effective boolean value. The operators go there only when an
+operand is an `OtherTypedLiteral` or when the fixed-size result overflows, so ordinary
+numbers keep their path. It adds the dependency bigdecimal, which the engine has already.
+
+# Exact results of MIN, MAX and SAMPLE
+
+These return the very term of the input, not its canonical value: `"1"^^xsd:long` stays
+`xsd:long`. DISTINCT in an aggregate compares terms too.
+
+Making a term costs more than the value, so an aggregate only does it for an expression that
+can return a term which its value doesn't keep. `can_return_exact_term` in `expression.rs`
+decides that for each kind of expression and function, without a wildcard. Every other
+expression uses its value, also as the key for DISTINCT, where one moment in two time zones
+counts as two terms. `xsd:string(...)` is a text with a fixed datatype, so it needs no term
+either. The arguments of IRI, BNODE, STRDT, STRLANG and the hash functions follow the same
+decision, and a fixed language in STRLANG is checked once.
+`aggregate_term_tests.rs` checks that an aggregate gives the term of BIND.
+
+# Texts
+
+ORDER BY sorts texts without a language first, then by language tag and by text, as
+RDFLib does. `=` and `!=` compare two values of the same type xsd:normalizedString,
+xsd:token or xsd:language.
+
+# GROUP_CONCAT
+
+It joins the text of every value: of literals of any type as written, of IRIs, and the
+label of blank nodes. The result has no language, which the W3C tests agg-groupconcat-04
+and -06 want too. A solution in which a variable of the expression has no value is left
+out, as in RDFLib. SPARQL calls that an error, and section 17.6 allows a value instead of
+an error. Other expression errors still make the result an error. In 0.2.10 one value
+that is not a string does that.
+
+# Missing values, conditions and comparisons
+
+SUM and AVG leave out a solution in which a variable of the expression has no value, and
+MIN and MAX one in which their variable has none, as RDFLib does. SPARQL 1.1 calls an
+unbound value an error; only COUNT drops errors by its definition, but section 17.6 allows
+an implementation to return a value instead of an error. All other errors stay errors, so
+the W3C test agg-err-01 passes.
+
+A text with a language is a condition: true unless it is empty (SPARQL 1.1, 17.2.2, and
+RDFLib). The draft of SPARQL 1.2 makes it an error (17.2.3). So the W3C
+test expression/not-not of SPARQL 1.2 fails for a text with a language, on purpose. `<`, `<=`, `>` and
+`>=` of an IRI, a blank node or a literal of an unknown datatype are errors, also for a term
+and itself. SUBSTR accepts integers of any size.
+
+# IRI, BNODE, STRDT, STRLANG, hashes and LANGMATCHES
+
+They accept the arguments that RDFLib accepts, also where SPARQL has an error; section
+17.6 allows that. IRI uses the text of any literal, and gives a relative IRI if the query
+has no base. BNODE accepts any literal; one that is no valid label gets a hash of the term
+as label. STRDT takes a text as datatype, and STRLANG the text of any literal as language.
+MD5, the SHA functions and LANGMATCHES accept a text with a language. The value of STRDT
+must be a text without a language, and an empty language in STRLANG is an error: the W3C
+tests strdt01, strdt03-rdf11 and lang-basedir/strlang want that, and RDFLib fails them. A text with a space or another character that no IRI has is still an
+error, where RDFLib returns an IRI that cannot be written. See `src/term_constructors.rs`.

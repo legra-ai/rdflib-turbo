@@ -4,6 +4,9 @@
 #![doc(html_favicon_url = "https://raw.githubusercontent.com/oxigraph/oxigraph/main/logo.svg")]
 #![doc(html_logo_url = "https://raw.githubusercontent.com/oxigraph/oxigraph/main/logo.svg")]
 
+#[cfg(all(test, feature = "exact-custom-function-terms"))]
+mod aggregate_term_tests;
+mod big_number;
 mod construct_cache;
 mod construct_projection;
 #[cfg(test)]
@@ -17,10 +20,13 @@ mod inference_construct_stats_tests;
 #[cfg(test)]
 mod inference_construct_tests;
 mod model;
+#[cfg(test)]
+mod order_tests;
 #[cfg(feature = "cached-query-plans")]
 mod plan_cache;
 mod service;
 mod source_identity;
+mod term_constructors;
 mod update;
 
 mod prepared_algebra;

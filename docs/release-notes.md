@@ -1,5 +1,25 @@
 Functional alpha of rdflib-turbo.
 
+## Corrections in SPARQL
+
+**SPARQL queries and SHACL shapes that compare booleans gave wrong results in earlier versions.** `true > false` was an error, so `FILTER(?v > false)` found nothing, and SHACL constraints with such a filter reported no violation. `sh:minInclusive`, `sh:maxExclusive`, `sh:lessThan` and the like reported violations that did not exist. `false` is now smaller than `true`, as in SPARQL 1.1 and RDFLib. Validate again if your shapes compare booleans.
+
+**SHACL shapes that add a duration to a date could miss violations.** In the SPARQL of a shape, `?end > ?start + "P1M"^^xsd:yearMonthDuration` could be an error for a valid date, `dateTime` or time, and then the data conformed. It depended on the names of the variables. Queries with `Graph.query` were not affected. Validate again if your shapes calculate with dates.
+
+**`ORDER BY`, `MIN` and `MAX` over values of several types are now reliable.** Numbers mixed with strings of digits could stop the query with a `PanicException`. Values of different types follow each other by the name of their type, as in RDFLib: booleans, dates, numbers, strings and so on. A comparison with `NaN` is now false instead of an error.
+
+**SPARQL calculates with large numbers.** Integers beyond 64 bits and long decimals can be compared with other numbers, added, subtracted, multiplied, divided, summed, averaged and sorted. Not right yet: `=`, `!=`, `IN` and `NOT IN` between a large number and a text or boolean give an error, so `FILTER(?v != "a")` leaves out large numbers. `ABS(-9223372036854775808)` is an error too, and so are `CEIL`, `FLOOR` and `ROUND` of a decimal at the edge of the fixed-size type, such as 170141183460469231731.5.
+
+**`MIN`, `MAX`, `SAMPLE` and `DISTINCT` keep the exact terms.** `MIN`, `MAX` and `SAMPLE` return the value as it is in the data, so `"1"^^xsd:long` stays `xsd:long`. `SUM(DISTINCT ...)` and `AVG(DISTINCT ...)` leave out equal terms, no longer equal values: `"1"^^xsd:long` and `"01"^^xsd:integer` both count. `ORDER BY` puts texts without a language first and then sorts by language: a list with labels in several languages can get another order. `xsd:integer(" 1 ")` is 1, and `=` works for two values of `xsd:token`, `xsd:normalizedString` or `xsd:language`.
+
+**`GROUP_CONCAT` gave no value at all if one of the values was a number, a date, an IRI or missing.** It now joins the texts of all values and leaves out missing ones, as RDFLib does: 1, "b" and an unbound variable give `1 b`. The result no longer has a language if all texts have the same one, as in RDFLib and the W3C tests.
+
+**One missing value no longer makes `SUM`, `AVG`, `MIN` and `MAX` give nothing.** They leave it out, as RDFLib does. This happened often with `OPTIONAL`. A value of the wrong type still gives no result: the average of 1, "a" and 3 is unbound, as the W3C tests want, where RDFLib gives 2. By the standard a missing value is an error too; section 17.6 allows a value instead.
+
+**Three smaller SPARQL corrections.** A text with a language is true as a condition, so `FILTER(?label)` keeps `"a"@en`, as in SPARQL 1.1 and RDFLib. The draft of SPARQL 1.2 makes this an error. `?x IN ()` is false and `?x NOT IN ()` true for IRIs and dates too. `<urn:a> <= <urn:a>` is an error like every other comparison of IRIs, so a filter no longer keeps such rows.
+
+**`IRI`, `BNODE`, `STRDT`, `STRLANG`, `MD5`, the `SHA` functions and `LANGMATCHES` accept more types.** They gave nothing for a number, a date or a text with a language, for `STRDT("a", "http://a/type")` and `STRLANG("a", "nl"@en)`, and for `IRI("abc")` without a `BASE`. RDFLib returns a value for these, and so does rdflib-turbo now. The SPARQL standard has an error there, so other engines may give nothing. Where a W3C test demands the error there is still no value: `STRDT` of a number, a date or a text with a language, and `STRLANG("a", "")`.
+
 ## N3 formulas in a Dataset have changed
 
 A `Dataset` that reads an N3 formula (`{ ... }`) now gives what RDFLib gives. The

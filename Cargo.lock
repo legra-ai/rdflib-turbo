@@ -1545,6 +1545,7 @@ dependencies = [
 name = "spareval"
 version = "0.2.9"
 dependencies = [
+ "bigdecimal",
  "hex",
  "json-event-parser",
  "md-5",

@@ -1,24 +1,36 @@
+use crate::big_number::{
+    Operation, calculate, calculate_overflow, cmp_exact_and_double, exact_decimal, exact_value,
+};
 use crate::construct_cache::ConstructCache;
 use crate::construct_projection::{ConstructProjection, StrictConstruct};
 #[cfg(feature = "sparql-12")]
 use crate::dataset::ExpressionTriple;
 use crate::dataset::{ExpressionTerm, InternalQuad, QueryableDataset};
 use crate::error::QueryEvaluationError;
+#[cfg(feature = "exact-custom-function-terms")]
+use crate::expression::try_build_string_cast;
 use crate::expression::{
     CustomFunctionRegistry, ExpressionEvaluator, ExpressionEvaluatorContext, NumericBinaryOperands,
-    build_expression_evaluator, partial_cmp_literals, try_build_internal_expression_evaluator,
+    build_expression_evaluator, can_return_exact_term, try_build_internal_expression_evaluator,
 };
 use crate::model::{QuerySolutionIter, QueryTripleIter};
 use crate::service::ServiceHandlerRegistry;
+use crate::term_constructors;
 use crate::{
     AggregateFunctionAccumulator, CustomAggregateFunctionRegistry, QueryDatasetSpecification,
 };
+use bigdecimal::BigDecimal;
 use json_event_parser::{JsonEvent, WriterJsonSerializer};
 use oxiri::Iri;
+use oxrdf::vocab::xsd;
 #[cfg(feature = "sparql-12")]
 use oxrdf::{BaseDirection, NamedOrBlankNode};
-use oxrdf::{BlankNode, GraphName, Literal, NamedNode, Term, TermRef, Triple, Variable};
+use oxrdf::{
+    BlankNode, GraphName, Literal, NamedNode, NamedNodeRef, Term, TermRef, Triple, Variable,
+};
 use oxsdatatypes::{DateTime, DayTimeDuration, Decimal, Double, Float, Integer};
+#[cfg(feature = "sep-0002")]
+use oxsdatatypes::{Duration, YearMonthDuration};
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet, FxHasher};
 use spargebra::algebra::{AggregateFunction, PropertyPathExpression};
 #[cfg(feature = "sparql-12")]
@@ -2128,7 +2140,11 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                         if let Some(value) = accumulator.finish() {
                                             result.set(
                                                 *variable,
-                                                dataset.internalize_expression_term(value)?,
+                                                match value {
+                                                    Accumulated::Internal(value) => value,
+                                                    Accumulated::Value(value) => dataset
+                                                        .internalize_expression_term(value)?,
+                                                },
                                             );
                                         }
                                     }
@@ -2242,113 +2258,107 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             })
                         });
                     }
-                    let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
                     if *distinct {
+                        let evaluator =
+                            self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
-                            evaluator: Rc::clone(&evaluator),
-                            seen: FxHashSet::default(),
+                            evaluator: evaluator.clone(),
+                            lacks_value: None,
+                            seen: Box::default(),
                             accumulator: Some(Box::new(CountAccumulator::default())),
                         })
                     } else {
+                        let evaluator =
+                            self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
+                            lacks_value: None,
                             accumulator: Some(Box::new(CountAccumulator::default())),
                         })
                     }
                 }
                 AggregateFunction::Sum => {
-                    let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
+                    let lacks_value = self.lacks_value(expr, encoded_variables);
                     if *distinct {
+                        let evaluator =
+                            self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
-                            evaluator: Rc::clone(&evaluator),
-                            seen: FxHashSet::default(),
+                            evaluator: evaluator.clone(),
+                            lacks_value: Some(Rc::clone(&lacks_value)),
+                            seen: Box::default(),
                             accumulator: Some(Box::new(SumAccumulator::default())),
                         })
                     } else {
+                        let evaluator =
+                            self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
+                            lacks_value: Some(Rc::clone(&lacks_value)),
                             accumulator: Some(Box::new(SumAccumulator::default())),
                         })
                     }
                 }
-                AggregateFunction::Min => {
+                // DISTINCT does not change the smallest or the largest value.
+                AggregateFunction::Min | AggregateFunction::Max => {
                     let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
-                    if *distinct {
-                        Box::new(move || AccumulatorWrapper::DistinctExpression {
-                            evaluator: Rc::clone(&evaluator),
-                            seen: FxHashSet::default(),
-                            accumulator: Some(Box::new(MinAccumulator::default())),
-                        })
+                        self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
+                    let replace = if *name == AggregateFunction::Min {
+                        Ordering::Less
                     } else {
-                        Box::new(move || AccumulatorWrapper::Expression {
-                            evaluator: Rc::clone(&evaluator),
-                            accumulator: Some(Box::new(MinAccumulator::default())),
-                        })
-                    }
-                }
-                AggregateFunction::Max => {
-                    let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
-                    if *distinct {
-                        Box::new(move || AccumulatorWrapper::DistinctExpression {
-                            evaluator: Rc::clone(&evaluator),
-                            seen: FxHashSet::default(),
-                            accumulator: Some(Box::new(MaxAccumulator::default())),
-                        })
-                    } else {
-                        Box::new(move || AccumulatorWrapper::Expression {
-                            evaluator: Rc::clone(&evaluator),
-                            accumulator: Some(Box::new(MaxAccumulator::default())),
-                        })
-                    }
+                        Ordering::Greater
+                    };
+                    // RDFLib gives no value if an expression such as ?x + 1 lacks one.
+                    let lacks_value = matches!(expr, Expression::Variable(_))
+                        .then(|| self.lacks_value(expr, encoded_variables));
+                    Box::new(move || AccumulatorWrapper::Extreme {
+                        evaluator: evaluator.clone(),
+                        lacks_value: lacks_value.clone(),
+                        replace,
+                        value: Ok(None),
+                    })
                 }
                 AggregateFunction::Avg => {
-                    let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
+                    let lacks_value = self.lacks_value(expr, encoded_variables);
                     if *distinct {
+                        let evaluator =
+                            self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
-                            evaluator: Rc::clone(&evaluator),
-                            seen: FxHashSet::default(),
+                            evaluator: evaluator.clone(),
+                            lacks_value: Some(Rc::clone(&lacks_value)),
+                            seen: Box::default(),
                             accumulator: Some(Box::new(AvgAccumulator::default())),
                         })
                     } else {
+                        let evaluator =
+                            self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
+                            lacks_value: Some(Rc::clone(&lacks_value)),
                             accumulator: Some(Box::new(AvgAccumulator::default())),
                         })
                     }
                 }
                 AggregateFunction::Sample => {
                     let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
+                        self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                     Box::new(move || AccumulatorWrapper::Sample {
-                        evaluator: Rc::clone(&evaluator),
+                        evaluator: evaluator.clone(),
                         value: None,
                     })
                 }
                 AggregateFunction::GroupConcat { separator } => {
-                    let separator = Rc::from(separator.as_deref().unwrap_or(" "));
+                    let separator: Rc<str> = Rc::from(separator.as_deref().unwrap_or(" "));
+                    let distinct = *distinct;
                     let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
-                    if *distinct {
-                        Box::new(move || AccumulatorWrapper::DistinctExpression {
-                            evaluator: Rc::clone(&evaluator),
-                            seen: FxHashSet::default(),
-                            accumulator: Some(Box::new(GroupConcatAccumulator::new(Rc::clone(
-                                &separator,
-                            )))),
-                        })
-                    } else {
-                        Box::new(move || AccumulatorWrapper::Expression {
-                            evaluator: Rc::clone(&evaluator),
-                            accumulator: Some(Box::new(GroupConcatAccumulator::new(Rc::clone(
-                                &separator,
-                            )))),
-                        })
-                    }
+                        self.text_evaluator(expr, distinct, encoded_variables, stat_children)?;
+                    let lacks_value = self.lacks_value(expr, encoded_variables);
+                    Box::new(move || AccumulatorWrapper::GroupConcat {
+                        evaluator: evaluator.clone(),
+                        seen: Box::default(),
+                        lacks_value: Rc::clone(&lacks_value),
+                        separator: Rc::clone(&separator),
+                        text: Ok(None),
+                    })
                 }
                 AggregateFunction::Custom(function_name) => {
                     let Some(function) = self.custom_aggregate_functions.get(function_name) else {
@@ -2356,18 +2366,22 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             function_name.clone(),
                         ));
                     };
-                    let evaluator =
-                        self.expression_evaluator(expr, encoded_variables, stat_children)?;
                     let function = Arc::clone(function);
                     if *distinct {
+                        let evaluator =
+                            self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
-                            evaluator: Rc::clone(&evaluator),
-                            seen: FxHashSet::default(),
+                            evaluator: evaluator.clone(),
+                            lacks_value: None,
+                            seen: Box::default(),
                             accumulator: Some(Box::new(CustomAccumulator(function()))),
                         })
                     } else {
+                        let evaluator =
+                            self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
+                            lacks_value: None,
                             accumulator: Some(Box::new(CustomAccumulator(function()))),
                         })
                     }
@@ -2397,6 +2411,164 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 stat_children,
             },
         )?)
+    }
+
+    /// The internal term of an expression that can return a term which its value doesn't keep.
+    /// None for any other expression: its value says everything, and costs less.
+    #[expect(clippy::type_complexity)]
+    fn exact_term_evaluator(
+        &self,
+        expression: &Expression,
+        encoded_variables: &mut Vec<Variable>,
+        stat_children: &mut Vec<Rc<EvalNodeWithStats>>,
+    ) -> Result<
+        Option<Rc<dyn Fn(&InternalTuple<D::InternalTerm>) -> Option<D::InternalTerm> + 'a>>,
+        QueryEvaluationError,
+    > {
+        let context = &mut ExpressionContext {
+            evaluator: self,
+            encoded_variables,
+            stat_children,
+        };
+        let is_exact = can_return_exact_term(expression, &mut |name| {
+            context.custom_function(name).is_some()
+        });
+        Ok(if is_exact {
+            try_build_internal_expression_evaluator(expression, context)?
+        } else {
+            None
+        })
+    }
+
+    /// Has one of the variables of the expression no value in a solution? RDFLib leaves
+    /// such solutions out of an aggregate. Other expression errors stay errors.
+    fn lacks_value(
+        &self,
+        expression: &Expression,
+        encoded_variables: &mut Vec<Variable>,
+    ) -> LacksValue<'a, D::InternalTerm> {
+        let variables = expression
+            .used_variables()
+            .into_iter()
+            .filter(|variable| {
+                self.initial_bindings
+                    .as_ref()
+                    .is_none_or(|bindings| !bindings.contains_key(*variable))
+            })
+            .map(|variable| encode_variable(encoded_variables, variable))
+            .collect::<Vec<_>>();
+        Rc::new(move |tuple| variables.iter().any(|variable| !tuple.contains(*variable)))
+    }
+
+    /// The text of `xsd:string(...)`, or None for another expression.
+    #[expect(clippy::type_complexity)]
+    fn string_cast_evaluator(
+        &self,
+        expression: &Expression,
+        encoded_variables: &mut Vec<Variable>,
+        stat_children: &mut Vec<Rc<EvalNodeWithStats>>,
+    ) -> Result<
+        Option<ExpressionEvaluator<'a, InternalTuple<D::InternalTerm>, String>>,
+        QueryEvaluationError,
+    > {
+        #[cfg(feature = "exact-custom-function-terms")]
+        return Ok(try_build_string_cast(
+            expression,
+            &mut ExpressionContext {
+                evaluator: self,
+                encoded_variables,
+                stat_children,
+            },
+        )?);
+        #[cfg(not(feature = "exact-custom-function-terms"))]
+        {
+            let _ = (expression, encoded_variables, stat_children);
+            Ok(None)
+        }
+    }
+
+    /// The text of each value as it is in the data.
+    fn text_evaluator(
+        &self,
+        expression: &Expression,
+        distinct: bool,
+        encoded_variables: &mut Vec<Variable>,
+        stat_children: &mut Vec<Rc<EvalNodeWithStats>>,
+    ) -> Result<TextEvaluator<'a, D::InternalTerm>, QueryEvaluationError> {
+        let cast = self.string_cast_evaluator(expression, encoded_variables, stat_children)?;
+        if cast.is_none()
+            && let Some(evaluator) =
+                self.exact_term_evaluator(expression, encoded_variables, stat_children)?
+        {
+            let dataset = self.dataset.clone();
+            let text = move |term| {
+                Some(term_constructors::text(
+                    dataset.externalize_term(term).ok()?,
+                ))
+            };
+            return Ok(if distinct {
+                TextEvaluator::Distinct(Rc::new(move |tuple, seen| {
+                    let term = evaluator(tuple)?;
+                    Some(if seen.insert(term.clone()) {
+                        Some(text(term)?)
+                    } else {
+                        None
+                    })
+                }))
+            } else {
+                TextEvaluator::All(Rc::new(move |tuple| text(evaluator(tuple)?)))
+            });
+        }
+        let evaluator: ExpressionEvaluator<'a, InternalTuple<D::InternalTerm>, ExpressionTerm> =
+            if let Some(cast) = cast {
+                Rc::new(move |tuple| Some(ExpressionTerm::StringLiteral(cast(tuple)?)))
+            } else {
+                self.expression_evaluator(expression, encoded_variables, stat_children)?
+            };
+        let text = |value| match value {
+            ExpressionTerm::StringLiteral(text) => text,
+            value => term_constructors::text(value.into()),
+        };
+        Ok(if distinct {
+            TextEvaluator::Distinct(Rc::new(move |tuple, seen| {
+                let value = evaluator(tuple)?;
+                Some(seen.insert_value(&value).then(|| text(value)))
+            }))
+        } else {
+            TextEvaluator::All(Rc::new(move |tuple| Some(text(evaluator(tuple)?))))
+        })
+    }
+
+    /// Evaluate an expression for its value, together with the exact term if the value
+    /// doesn't keep it
+    fn kept_term_evaluator(
+        &self,
+        expression: &Expression,
+        encoded_variables: &mut Vec<Variable>,
+        stat_children: &mut Vec<Rc<EvalNodeWithStats>>,
+    ) -> Result<KeptTermEvaluator<'a, D::InternalTerm>, QueryEvaluationError> {
+        if let Some(cast) =
+            self.string_cast_evaluator(expression, encoded_variables, stat_children)?
+        {
+            return Ok(KeptTermEvaluator::TypedString(cast));
+        }
+        let Some(term) = self.exact_term_evaluator(expression, encoded_variables, stat_children)?
+        else {
+            return Ok(KeptTermEvaluator::Value(self.expression_evaluator(
+                expression,
+                encoded_variables,
+                stat_children,
+            )?));
+        };
+        if matches!(expression, Expression::Variable(_)) {
+            let value = self.expression_evaluator(expression, encoded_variables, stat_children)?;
+            return Ok(KeptTermEvaluator::Variable { term, value });
+        }
+        let dataset = self.dataset.clone();
+        Ok(KeptTermEvaluator::Term {
+            term,
+            value_of: Rc::new(move |term| dataset.externalize_expression_term(term).ok()),
+        })
     }
 
     /// Evaluate an expression and return its effective boolean value
@@ -2614,72 +2786,6 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
     }
 }
 
-#[cfg(feature = "sparql-12")]
-type LanguageWithMaybeBaseDirection = (String, Option<BaseDirection>);
-#[cfg(not(feature = "sparql-12"))]
-type LanguageWithMaybeBaseDirection = String;
-
-#[cfg(feature = "sparql-12")]
-fn to_string_and_language(
-    term: ExpressionTerm,
-) -> Option<(String, Option<LanguageWithMaybeBaseDirection>)> {
-    match term {
-        ExpressionTerm::StringLiteral(value) => Some((value, None)),
-        ExpressionTerm::LangStringLiteral { value, language } => {
-            Some((value, Some((language, None))))
-        }
-        ExpressionTerm::DirLangStringLiteral {
-            value,
-            language,
-            direction,
-        } => Some((value, Some((language, Some(direction))))),
-        _ => None,
-    }
-}
-
-#[cfg(not(feature = "sparql-12"))]
-fn to_string_and_language(
-    term: ExpressionTerm,
-) -> Option<(String, Option<LanguageWithMaybeBaseDirection>)> {
-    match term {
-        ExpressionTerm::StringLiteral(value) => Some((value, None)),
-        ExpressionTerm::LangStringLiteral { value, language } => Some((value, Some(language))),
-        _ => None,
-    }
-}
-
-#[cfg(feature = "sparql-12")]
-fn build_plain_literal(
-    value: String,
-    language: Option<LanguageWithMaybeBaseDirection>,
-) -> ExpressionTerm {
-    if let Some((language, direction)) = language {
-        if let Some(direction) = direction {
-            ExpressionTerm::DirLangStringLiteral {
-                value,
-                language,
-                direction,
-            }
-        } else {
-            ExpressionTerm::LangStringLiteral { value, language }
-        }
-    } else {
-        ExpressionTerm::StringLiteral(value)
-    }
-}
-
-#[cfg(not(feature = "sparql-12"))]
-fn build_plain_literal(
-    value: String,
-    language: Option<LanguageWithMaybeBaseDirection>,
-) -> ExpressionTerm {
-    if let Some(language) = language {
-        ExpressionTerm::LangStringLiteral { value, language }
-    } else {
-        ExpressionTerm::StringLiteral(value)
-    }
-}
-
 fn select_projection(pattern: &GraphPattern) -> &[Variable] {
     match pattern {
         GraphPattern::Project { variables, .. } => variables,
@@ -2783,6 +2889,214 @@ fn put_variable_value<T: Clone>(
     false
 }
 
+/// A value with the term it came from, so that MIN, MAX and SAMPLE return that very term.
+struct KeptTerm<T> {
+    exact: ExactTerm<T>,
+    value: ExpressionTerm,
+}
+
+enum ExactTerm<T> {
+    /// The value says everything.
+    SameAsValue,
+    Internal(T),
+    /// The text of the value with the datatype xsd:string, which the value doesn't keep.
+    TypedString,
+}
+
+enum Accumulated<T> {
+    Internal(T),
+    Value(ExpressionTerm),
+}
+
+impl<T> KeptTerm<T> {
+    fn into_term(self) -> Accumulated<T> {
+        Accumulated::Value(match (self.exact, self.value) {
+            (ExactTerm::Internal(term), _) => return Accumulated::Internal(term),
+            (ExactTerm::TypedString, ExpressionTerm::StringLiteral(value)) => {
+                ExpressionTerm::OtherTypedLiteral {
+                    value,
+                    datatype: xsd::STRING.into_owned(),
+                }
+            }
+            (ExactTerm::TypedString | ExactTerm::SameAsValue, value) => value,
+        })
+    }
+}
+
+/// The terms so far, for DISTINCT. An expression always uses the same one of the two sets.
+struct SeenTerms<T> {
+    terms: FxHashSet<T>,
+    values: FxHashSet<DistinctValue>,
+}
+
+impl<T> Default for SeenTerms<T> {
+    fn default() -> Self {
+        Self {
+            terms: FxHashSet::default(),
+            values: FxHashSet::default(),
+        }
+    }
+}
+
+impl<T: Eq + Hash> SeenTerms<T> {
+    fn insert(&mut self, term: T) -> bool {
+        self.terms.insert(term)
+    }
+
+    fn insert_value(&mut self, value: &ExpressionTerm) -> bool {
+        self.values.insert(DistinctValue(value.clone()))
+    }
+}
+
+/// A value that is only equal to the same term: a moment in two time zones is two terms.
+struct DistinctValue(ExpressionTerm);
+
+impl PartialEq for DistinctValue {
+    fn eq(&self, other: &Self) -> bool {
+        use ExpressionTerm as E;
+        match (&self.0, &other.0) {
+            (E::DateTimeLiteral(a), E::DateTimeLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "sep-0002")]
+            (E::DateLiteral(a), E::DateLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "sep-0002")]
+            (E::TimeLiteral(a), E::TimeLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "calendar-ext")]
+            (E::GYearLiteral(a), E::GYearLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "calendar-ext")]
+            (E::GYearMonthLiteral(a), E::GYearMonthLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "calendar-ext")]
+            (E::GMonthLiteral(a), E::GMonthLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "calendar-ext")]
+            (E::GMonthDayLiteral(a), E::GMonthDayLiteral(b)) => a.is_identical_with(*b),
+            #[cfg(feature = "calendar-ext")]
+            (E::GDayLiteral(a), E::GDayLiteral(b)) => a.is_identical_with(*b),
+            (a, b) => a == b,
+        }
+    }
+}
+
+impl Eq for DistinctValue {}
+
+impl Hash for DistinctValue {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+
+/// Evaluates the argument of GROUP_CONCAT to its text.
+enum TextEvaluator<'a, T> {
+    All(ExpressionEvaluator<'a, InternalTuple<T>, String>),
+    /// The text if the term is new. The outer None is an expression error.
+    Distinct(Rc<dyn Fn(&InternalTuple<T>, &mut SeenTerms<T>) -> Option<Option<String>> + 'a>),
+}
+
+impl<T> Clone for TextEvaluator<'_, T> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::All(evaluator) => Self::All(Rc::clone(evaluator)),
+            Self::Distinct(evaluator) => Self::Distinct(Rc::clone(evaluator)),
+        }
+    }
+}
+
+/// Evaluates the argument of an aggregate to its value and its term.
+enum KeptTermEvaluator<'a, T> {
+    /// A variable has its term in the solution, so only the solutions that need the term
+    /// or the value pay for it.
+    Variable {
+        term: ExpressionEvaluator<'a, InternalTuple<T>, T>,
+        value: ExpressionEvaluator<'a, InternalTuple<T>, ExpressionTerm>,
+    },
+    /// An expression that can return a term which its value doesn't keep.
+    Term {
+        term: ExpressionEvaluator<'a, InternalTuple<T>, T>,
+        value_of: Rc<dyn Fn(T) -> Option<ExpressionTerm> + 'a>,
+    },
+    /// An expression whose value says everything.
+    Value(ExpressionEvaluator<'a, InternalTuple<T>, ExpressionTerm>),
+    /// The text of `xsd:string(...)`.
+    TypedString(ExpressionEvaluator<'a, InternalTuple<T>, String>),
+}
+
+impl<T> Clone for KeptTermEvaluator<'_, T> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Variable { term, value } => Self::Variable {
+                term: Rc::clone(term),
+                value: Rc::clone(value),
+            },
+            Self::Term { term, value_of } => Self::Term {
+                term: Rc::clone(term),
+                value_of: Rc::clone(value_of),
+            },
+            Self::Value(value) => Self::Value(Rc::clone(value)),
+            Self::TypedString(text) => Self::TypedString(Rc::clone(text)),
+        }
+    }
+}
+
+impl<T: Clone + Eq + Hash> KeptTermEvaluator<'_, T> {
+    /// The value with its term if `keep` accepts the value. The outer None is an
+    /// expression error.
+    fn evaluate_if(
+        &self,
+        tuple: &InternalTuple<T>,
+        keep: impl FnOnce(&ExpressionTerm) -> bool,
+    ) -> Option<Option<Box<KeptTerm<T>>>> {
+        let (value, exact) = match self {
+            Self::Variable { term, value } => {
+                let value = value(tuple)?;
+                if !keep(&value) {
+                    return Some(None);
+                }
+                let exact = ExactTerm::Internal(term(tuple)?);
+                return Some(Some(Box::new(KeptTerm { exact, value })));
+            }
+            Self::Term { term, value_of } => {
+                let term = term(tuple)?;
+                (value_of(term.clone())?, ExactTerm::Internal(term))
+            }
+            Self::Value(value) => (value(tuple)?, ExactTerm::SameAsValue),
+            Self::TypedString(text) => (
+                ExpressionTerm::StringLiteral(text(tuple)?),
+                ExactTerm::TypedString,
+            ),
+        };
+        Some(keep(&value).then(|| Box::new(KeptTerm { exact, value })))
+    }
+
+    /// The value if its term is new in `seen`. The outer None is an expression error.
+    fn evaluate_new(
+        &self,
+        tuple: &InternalTuple<T>,
+        seen: &mut SeenTerms<T>,
+    ) -> Option<Option<ExpressionTerm>> {
+        let value = match self {
+            Self::Variable { term, value } => {
+                return Some(if seen.insert(term(tuple)?) {
+                    Some(value(tuple)?)
+                } else {
+                    None
+                });
+            }
+            Self::Term { term, value_of } => {
+                let term = term(tuple)?;
+                return Some(if seen.insert(term.clone()) {
+                    Some(value_of(term)?)
+                } else {
+                    None
+                });
+            }
+            Self::Value(value) => value(tuple)?,
+            Self::TypedString(text) => ExpressionTerm::StringLiteral(text(tuple)?),
+        };
+        Some(seen.insert_value(&value).then_some(value))
+    }
+}
+
+/// Tells for a solution where an expression has no value if a missing value is the reason.
+type LacksValue<'a, T> = Rc<dyn Fn(&InternalTuple<T>) -> bool + 'a>;
+
 enum AccumulatorWrapper<'a, T> {
     CountTuple {
         count: u64,
@@ -2801,18 +3115,37 @@ enum AccumulatorWrapper<'a, T> {
         count: u64,
     },
     Sample {
-        // TODO: add internal variant
-        evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<ExpressionTerm> + 'a>,
-        value: Option<ExpressionTerm>,
+        evaluator: KeptTermEvaluator<'a, T>,
+        value: Option<Box<KeptTerm<T>>>,
+    },
+    /// MIN and MAX. The value is an error after the first expression error.
+    Extreme {
+        evaluator: KeptTermEvaluator<'a, T>,
+        lacks_value: Option<LacksValue<'a, T>>,
+        replace: Ordering,
+        value: Result<Option<Box<KeptTerm<T>>>, ()>,
     },
     Expression {
         evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<ExpressionTerm> + 'a>,
+        lacks_value: Option<LacksValue<'a, T>>,
         accumulator: Option<Box<dyn Accumulator>>,
     },
+    /// DISTINCT compares terms, not values: "1"^^xsd:long and "01"^^xsd:integer are two.
     DistinctExpression {
-        seen: FxHashSet<ExpressionTerm>,
-        evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<ExpressionTerm> + 'a>,
+        seen: Box<SeenTerms<T>>,
+        evaluator: KeptTermEvaluator<'a, T>,
+        lacks_value: Option<LacksValue<'a, T>>,
         accumulator: Option<Box<dyn Accumulator>>,
+    },
+    /// Joins the text of every value and leaves out missing ones. The text is None before
+    /// the first value, and an error after an expression error.
+    GroupConcat {
+        evaluator: TextEvaluator<'a, T>,
+        lacks_value: LacksValue<'a, T>,
+        /// For DISTINCT only.
+        seen: Box<SeenTerms<T>>,
+        separator: Rc<str>,
+        text: Result<Option<String>, ()>,
     },
 }
 
@@ -2848,17 +3181,43 @@ impl<T: Clone + Eq + Hash> AccumulatorWrapper<'_, T> {
                 if value.is_some() {
                     return; // We already got a value
                 }
-                *value = evaluator(tuple);
+                *value = evaluator.evaluate_if(tuple, |_| true).flatten();
+            }
+            Self::Extreme {
+                evaluator,
+                lacks_value,
+                replace,
+                value,
+            } => {
+                let Ok(current) = value else {
+                    return; // Already failed
+                };
+                let Some(element) = evaluator.evaluate_if(tuple, |element| {
+                    current.as_ref().is_none_or(|current| {
+                        cmp_terms(Some(element), Some(&current.value)) == *replace
+                    })
+                }) else {
+                    if !lacks_value.as_ref().is_some_and(|lacks| lacks(tuple)) {
+                        *value = Err(());
+                    }
+                    return;
+                };
+                if element.is_some() {
+                    *current = element;
+                }
             }
             Self::Expression {
                 evaluator,
+                lacks_value,
                 accumulator,
             } => {
                 if accumulator.is_none() {
                     return; // Already failed
                 }
                 let Some(value) = evaluator(tuple) else {
-                    *accumulator = None;
+                    if !lacks_value.as_ref().is_some_and(|lacks| lacks(tuple)) {
+                        *accumulator = None;
+                    }
                     return;
                 };
                 let Some(accumulator) = accumulator else {
@@ -2869,38 +3228,75 @@ impl<T: Clone + Eq + Hash> AccumulatorWrapper<'_, T> {
             Self::DistinctExpression {
                 seen,
                 evaluator,
+                lacks_value,
                 accumulator,
             } => {
                 if accumulator.is_none() {
                     return; // Already failed
                 }
-                let Some(value) = evaluator(tuple) else {
-                    *accumulator = None;
+                let Some(value) = evaluator.evaluate_new(tuple, seen) else {
+                    if !lacks_value.as_ref().is_some_and(|lacks| lacks(tuple)) {
+                        *accumulator = None;
+                    }
                     return;
                 };
                 let Some(accumulator) = accumulator else {
                     return;
                 };
-                if seen.insert(value.clone()) {
+                if let Some(value) = value {
                     accumulator.accumulate(value);
+                }
+            }
+            Self::GroupConcat {
+                evaluator,
+                lacks_value,
+                seen,
+                separator,
+                text,
+            } => {
+                let Ok(current) = text else {
+                    return; // Already failed
+                };
+                let value = match evaluator {
+                    TextEvaluator::All(evaluator) => evaluator(tuple).map(Some),
+                    TextEvaluator::Distinct(evaluator) => evaluator(tuple, seen),
+                };
+                let Some(value) = value else {
+                    if !lacks_value(tuple) {
+                        *text = Err(());
+                    }
+                    return;
+                };
+                let Some(value) = value else {
+                    return; // Not new
+                };
+                if let Some(current) = current {
+                    current.push_str(separator);
+                    current.push_str(&value);
+                } else {
+                    *current = Some(value);
                 }
             }
         }
     }
 
-    fn finish(self) -> Option<ExpressionTerm> {
-        match self {
+    fn finish(self) -> Option<Accumulated<T>> {
+        Some(match self {
             Self::CountTuple { count, .. }
             | Self::CountDistinctTuple { count, .. }
             | Self::CountInternal { count, .. }
-            | Self::CountDistinctInternal { count, .. } => Some(ExpressionTerm::IntegerLiteral(
-                i64::try_from(count).ok()?.into(),
+            | Self::CountDistinctInternal { count, .. } => Accumulated::Value(
+                ExpressionTerm::IntegerLiteral(i64::try_from(count).ok()?.into()),
+            ),
+            Self::Sample { value, .. } => value?.into_term(),
+            Self::Extreme { value, .. } => value.ok()??.into_term(),
+            Self::GroupConcat { text, .. } => Accumulated::Value(ExpressionTerm::StringLiteral(
+                text.ok()?.unwrap_or_default(),
             )),
-            Self::Sample { value, .. } => value,
             Self::Expression { accumulator, .. } | Self::DistinctExpression { accumulator, .. } => {
-                accumulator?.finish()
+                Accumulated::Value(accumulator?.finish()?)
             }
-        }
+        })
     }
 }
 
@@ -2939,22 +3335,46 @@ impl Default for SumAccumulator {
 
 impl Accumulator for SumAccumulator {
     fn accumulate(&mut self, element: ExpressionTerm) {
-        let Some(sum) = &self.sum else {
+        let Some(sum) = &mut self.sum else {
             return;
         };
-        self.sum = if let Some(operands) = NumericBinaryOperands::new(sum.clone(), element) {
+        // The usual sums, without a copy of the sum. All others follow below.
+        match (&mut *sum, &element) {
+            (ExpressionTerm::IntegerLiteral(sum), ExpressionTerm::IntegerLiteral(element)) => {
+                if let Some(value) = sum.checked_add(*element) {
+                    *sum = value;
+                    return;
+                }
+            }
+            (ExpressionTerm::DecimalLiteral(sum), ExpressionTerm::DecimalLiteral(element)) => {
+                if let Some(value) = sum.checked_add(*element) {
+                    *sum = value;
+                    return;
+                }
+            }
+            (ExpressionTerm::DoubleLiteral(sum), ExpressionTerm::DoubleLiteral(element)) => {
+                *sum = *sum + *element;
+                return;
+            }
+            _ => (),
+        }
+        self.sum = if let Some(sum) = calculate(sum, &element, Operation::Add) {
+            Some(sum)
+        } else if let Some(operands) = NumericBinaryOperands::new(sum.clone(), element) {
             // TODO: unify with addition?
             match operands {
                 NumericBinaryOperands::Float(v1, v2) => Some(ExpressionTerm::FloatLiteral(v1 + v2)),
                 NumericBinaryOperands::Double(v1, v2) => {
                     Some(ExpressionTerm::DoubleLiteral(v1 + v2))
                 }
-                NumericBinaryOperands::Integer(v1, v2) => {
-                    v1.checked_add(v2).map(ExpressionTerm::IntegerLiteral)
-                }
-                NumericBinaryOperands::Decimal(v1, v2) => {
-                    v1.checked_add(v2).map(ExpressionTerm::DecimalLiteral)
-                }
+                NumericBinaryOperands::Integer(v1, v2) => v1
+                    .checked_add(v2)
+                    .map(ExpressionTerm::IntegerLiteral)
+                    .or_else(|| calculate_overflow(v1, v2, Operation::Add, true)),
+                NumericBinaryOperands::Decimal(v1, v2) => v1
+                    .checked_add(v2)
+                    .map(ExpressionTerm::DecimalLiteral)
+                    .or_else(|| calculate_overflow(v1, v2, Operation::Add, false)),
                 #[cfg(feature = "sep-0002")]
                 _ => None,
             }
@@ -2994,105 +3414,24 @@ impl Accumulator for AvgAccumulator {
             ExpressionTerm::DoubleLiteral(sum) => {
                 Some(ExpressionTerm::DoubleLiteral(sum / Double::from(count)))
             }
-            ExpressionTerm::IntegerLiteral(sum) => Some(ExpressionTerm::DecimalLiteral(
-                Decimal::from(sum).checked_div(count)?,
-            )),
-            ExpressionTerm::DecimalLiteral(sum) => {
-                Some(ExpressionTerm::DecimalLiteral(sum.checked_div(count)?))
-            }
-            _ => None,
+            ExpressionTerm::IntegerLiteral(sum) => Decimal::from(sum)
+                .checked_div(count)
+                .map(ExpressionTerm::DecimalLiteral)
+                .or_else(|| calculate_overflow(sum, count, Operation::Divide, true)),
+            ExpressionTerm::DecimalLiteral(sum) => sum
+                .checked_div(count)
+                .map(ExpressionTerm::DecimalLiteral)
+                .or_else(|| calculate_overflow(sum, count, Operation::Divide, false)),
+            sum => calculate(
+                &sum,
+                &ExpressionTerm::IntegerLiteral(count),
+                Operation::Divide,
+            ),
         }
-    }
-}
-
-#[derive(Default)]
-#[expect(clippy::option_option)]
-struct MinAccumulator {
-    min: Option<Option<ExpressionTerm>>,
-}
-
-impl Accumulator for MinAccumulator {
-    fn accumulate(&mut self, element: ExpressionTerm) {
-        if let Some(min) = &self.min {
-            if cmp_terms(Some(&element), min.as_ref()) == Ordering::Less {
-                self.min = Some(Some(element));
-            }
-        } else {
-            self.min = Some(Some(element))
-        }
-    }
-
-    fn finish(&mut self) -> Option<ExpressionTerm> {
-        self.min.clone()?
-    }
-}
-
-#[derive(Default)]
-#[expect(clippy::option_option)]
-struct MaxAccumulator {
-    max: Option<Option<ExpressionTerm>>,
-}
-
-impl Accumulator for MaxAccumulator {
-    fn accumulate(&mut self, element: ExpressionTerm) {
-        if let Some(max) = &self.max {
-            if cmp_terms(Some(&element), max.as_ref()) == Ordering::Greater {
-                self.max = Some(Some(element))
-            }
-        } else {
-            self.max = Some(Some(element))
-        }
-    }
-
-    fn finish(&mut self) -> Option<ExpressionTerm> {
-        self.max.clone()?
     }
 }
 
 #[expect(clippy::option_option)]
-struct GroupConcatAccumulator {
-    concat: Option<String>,
-    language: Option<Option<LanguageWithMaybeBaseDirection>>,
-    separator: Rc<str>,
-}
-
-impl GroupConcatAccumulator {
-    fn new(separator: Rc<str>) -> Self {
-        Self {
-            concat: Some(String::new()),
-            language: None,
-            separator,
-        }
-    }
-}
-
-impl Accumulator for GroupConcatAccumulator {
-    fn accumulate(&mut self, element: ExpressionTerm) {
-        let Some(concat) = self.concat.as_mut() else {
-            return;
-        };
-        let Some((value, e_language)) = to_string_and_language(element) else {
-            self.concat = None;
-            return;
-        };
-        if let Some(lang) = &self.language {
-            if *lang != e_language {
-                self.language = Some(None)
-            }
-            concat.push_str(&self.separator);
-        } else {
-            self.language = Some(e_language)
-        }
-        concat.push_str(&value);
-    }
-
-    fn finish(&mut self) -> Option<ExpressionTerm> {
-        self.concat
-            .take()
-            .map(|result| build_plain_literal(result, self.language.take().flatten()))
-    }
-}
-
 struct CustomAccumulator(Box<dyn AggregateFunctionAccumulator + Send + Sync>);
 
 impl Accumulator for CustomAccumulator {
@@ -3133,51 +3472,351 @@ fn slice_key<T: Eq>(slice: &[T], element: &T) -> Option<usize> {
 }
 
 /// Comparison for ordering
+///
+/// Must be a super order of the one used for the <= operator
 fn cmp_terms(a: Option<&ExpressionTerm>, b: Option<&ExpressionTerm>) -> Ordering {
     match (a, b) {
-        (Some(a), Some(b)) => {
-            match a {
-                ExpressionTerm::BlankNode(a) => match b {
-                    ExpressionTerm::BlankNode(b) => a.as_str().cmp(b.as_str()),
-                    _ => Ordering::Less,
-                },
-                ExpressionTerm::NamedNode(a) => match b {
-                    ExpressionTerm::BlankNode(_) => Ordering::Greater,
-                    ExpressionTerm::NamedNode(b) => a.as_str().cmp(b.as_str()),
-                    _ => Ordering::Less,
-                },
+        (Some(a), Some(b)) => match a {
+            ExpressionTerm::BlankNode(a) => match b {
+                ExpressionTerm::BlankNode(b) => a.as_str().cmp(b.as_str()),
+                _ => Ordering::Less,
+            },
+            ExpressionTerm::NamedNode(a) => match b {
+                ExpressionTerm::BlankNode(_) => Ordering::Greater,
+                ExpressionTerm::NamedNode(b) => a.as_str().cmp(b.as_str()),
+                _ => Ordering::Less,
+            },
+            #[cfg(feature = "sparql-12")]
+            ExpressionTerm::Triple(a) => match b {
+                ExpressionTerm::Triple(b) => cmp_triples(a, b),
+                _ => Ordering::Greater,
+            },
+            _ => match b {
+                ExpressionTerm::NamedNode(_) | ExpressionTerm::BlankNode(_) => Ordering::Greater,
                 #[cfg(feature = "sparql-12")]
-                ExpressionTerm::Triple(a) => match b {
-                    ExpressionTerm::Triple(b) => cmp_triples(a, b),
-                    _ => Ordering::Greater,
-                },
-                _ => match b {
-                    ExpressionTerm::NamedNode(_) | ExpressionTerm::BlankNode(_) => {
-                        Ordering::Greater
-                    }
-                    #[cfg(feature = "sparql-12")]
-                    ExpressionTerm::Triple(_) => Ordering::Less,
-                    _ => {
-                        if let Some(ord) = partial_cmp_literals(a, b) {
-                            ord
-                        } else if let (Term::Literal(a), Term::Literal(b)) =
-                            (a.clone().into(), b.clone().into())
-                        {
-                            (a.value(), a.datatype(), a.language()).cmp(&(
-                                b.value(),
-                                b.datatype(),
-                                b.language(),
-                            ))
-                        } else {
-                            Ordering::Equal // Should never happen
-                        }
-                    }
-                },
-            }
-        }
+                ExpressionTerm::Triple(_) => Ordering::Less,
+                _ => cmp_literals(a, b),
+            },
+        },
         (Some(_), None) => Ordering::Greater,
         (None, Some(_)) => Ordering::Less,
         (None, None) => Ordering::Equal,
+    }
+}
+
+/// Compares two values of one common type directly. The result is that of
+/// [`cmp_literals_by_key`], which serves all other pairs.
+#[inline]
+pub(crate) fn cmp_literals(a: &ExpressionTerm, b: &ExpressionTerm) -> Ordering {
+    match (a, b) {
+        (ExpressionTerm::IntegerLiteral(a), ExpressionTerm::IntegerLiteral(b)) => a.cmp(b),
+        (ExpressionTerm::StringLiteral(a), ExpressionTerm::StringLiteral(b)) => a.cmp(b),
+        (
+            ExpressionTerm::LangStringLiteral {
+                value: a,
+                language: a_language,
+            },
+            ExpressionTerm::LangStringLiteral {
+                value: b,
+                language: b_language,
+            },
+        ) => a_language.cmp(b_language).then_with(|| a.cmp(b)),
+        (ExpressionTerm::DecimalLiteral(a), ExpressionTerm::DecimalLiteral(b)) => a.cmp(b),
+        (ExpressionTerm::DoubleLiteral(a), ExpressionTerm::DoubleLiteral(b)) => cmp_doubles(*a, *b),
+        (ExpressionTerm::FloatLiteral(a), ExpressionTerm::FloatLiteral(b)) => {
+            cmp_doubles((*a).into(), (*b).into())
+        }
+        (ExpressionTerm::BooleanLiteral(a), ExpressionTerm::BooleanLiteral(b)) => a.cmp(b),
+        (ExpressionTerm::DateTimeLiteral(a), ExpressionTerm::DateTimeLiteral(b)) => {
+            calendar_key(a.to_be_bytes()).cmp(&calendar_key(b.to_be_bytes()))
+        }
+        #[cfg(feature = "sep-0002")]
+        (ExpressionTerm::DateLiteral(a), ExpressionTerm::DateLiteral(b)) => {
+            calendar_key(a.to_be_bytes()).cmp(&calendar_key(b.to_be_bytes()))
+        }
+        #[cfg(feature = "sep-0002")]
+        (ExpressionTerm::TimeLiteral(a), ExpressionTerm::TimeLiteral(b)) => {
+            calendar_key(a.to_be_bytes()).cmp(&calendar_key(b.to_be_bytes()))
+        }
+        _ => cmp_literals_by_key(a, b),
+    }
+}
+
+/// The order of any two literals: first by group, then by value.
+#[inline(never)]
+pub(crate) fn cmp_literals_by_key(a: &ExpressionTerm, b: &ExpressionTerm) -> Ordering {
+    let (a_key, b_key) = (LiteralSortKey::new(a), LiteralSortKey::new(b));
+    sort_group(a, &a_key)
+        .cmp(sort_group(b, &b_key))
+        .then_with(|| a_key.cmp(&b_key))
+}
+
+/// NaN is last, and equal to itself.
+#[inline]
+fn cmp_doubles(a: Double, b: Double) -> Ordering {
+    a.partial_cmp(&b)
+        .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
+}
+
+/// The moment of an encoded date or time, and whether it has a time zone.
+#[inline]
+fn calendar_key(bytes: [u8; 18]) -> (i128, bool) {
+    // The encoded timestamp is UTC-normalized when a timezone is present.
+    // Use UTC for ordering unzoned values, breaking ties by timezone presence.
+    let (timestamp, timezone) = bytes.split_first_chunk::<16>().unwrap();
+    (
+        i128::from_be_bytes(*timestamp),
+        timezone != i16::MIN.to_be_bytes(),
+    )
+}
+
+/// Literals of different types follow each other by datatype IRI, as in RDFLib. RDFLib
+/// also compares numbers of all types by value. Both rules together are no order: an
+/// xsd:duration comes after 1.5 and before 1. So all numbers stand where xsd:integer does.
+fn sort_group<'a>(term: &'a ExpressionTerm, key: &LiteralSortKey<'_>) -> &'a str {
+    // A number of any size and its fixed-size neighbours are one group.
+    if matches!(key, LiteralSortKey::Numeric(_)) {
+        return xsd::INTEGER.as_str();
+    }
+    match term {
+        ExpressionTerm::BooleanLiteral(_) => xsd::BOOLEAN.as_str(),
+        ExpressionTerm::DateTimeLiteral(_) => xsd::DATE_TIME.as_str(),
+        #[cfg(feature = "sep-0002")]
+        ExpressionTerm::DateLiteral(_) => xsd::DATE.as_str(),
+        #[cfg(feature = "sep-0002")]
+        ExpressionTerm::TimeLiteral(_) => xsd::TIME.as_str(),
+        #[cfg(feature = "calendar-ext")]
+        ExpressionTerm::GYearLiteral(_) => xsd::G_YEAR.as_str(),
+        #[cfg(feature = "calendar-ext")]
+        ExpressionTerm::GYearMonthLiteral(_) => xsd::G_YEAR_MONTH.as_str(),
+        #[cfg(feature = "calendar-ext")]
+        ExpressionTerm::GMonthLiteral(_) => xsd::G_MONTH.as_str(),
+        #[cfg(feature = "calendar-ext")]
+        ExpressionTerm::GMonthDayLiteral(_) => xsd::G_MONTH_DAY.as_str(),
+        #[cfg(feature = "calendar-ext")]
+        ExpressionTerm::GDayLiteral(_) => xsd::G_DAY.as_str(),
+        #[cfg(feature = "sep-0002")]
+        ExpressionTerm::DurationLiteral(_) => xsd::DURATION.as_str(),
+        #[cfg(feature = "sep-0002")]
+        ExpressionTerm::YearMonthDurationLiteral(_) => xsd::YEAR_MONTH_DURATION.as_str(),
+        #[cfg(feature = "sep-0002")]
+        ExpressionTerm::DayTimeDurationLiteral(_) => xsd::DAY_TIME_DURATION.as_str(),
+        ExpressionTerm::OtherTypedLiteral { datatype, .. } => datatype.as_str(),
+        _ => xsd::STRING.as_str(),
+    }
+}
+
+// The order of two literals of one group. Values that are no valid number, boolean or
+// date of their datatype follow the valid ones.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum LiteralSortKey<'a> {
+    Boolean(bool),
+    Calendar(NamedNodeRef<'static>, i128, bool),
+    #[cfg(feature = "sep-0002")]
+    Duration(i128, Decimal),
+    Numeric(NumericSortKey),
+    // Datatype, language, value and direction. Texts with a language follow the other
+    // strings, and the language goes before the text, as in RDFLib.
+    Lexical(
+        NamedNodeRef<'a>,
+        Option<&'a str>,
+        &'a str,
+        Option<&'static str>,
+    ),
+}
+
+impl<'a> LiteralSortKey<'a> {
+    fn new(term: &'a ExpressionTerm) -> Self {
+        if let Some(value) = exact_value(term) {
+            return Self::Numeric(NumericSortKey::Big(value));
+        }
+        match term {
+            ExpressionTerm::IntegerLiteral(value) => {
+                Self::Numeric(NumericSortKey::Decimal((*value).into()))
+            }
+            ExpressionTerm::DecimalLiteral(value) => Self::Numeric(NumericSortKey::Decimal(*value)),
+            ExpressionTerm::FloatLiteral(value) => {
+                Self::Numeric(NumericSortKey::Double((*value).into()))
+            }
+            ExpressionTerm::DoubleLiteral(value) => Self::Numeric(NumericSortKey::Double(*value)),
+            ExpressionTerm::BooleanLiteral(value) => Self::Boolean((*value).into()),
+            ExpressionTerm::DateTimeLiteral(value) => {
+                Self::calendar(xsd::DATE_TIME, value.to_be_bytes())
+            }
+            #[cfg(feature = "sep-0002")]
+            ExpressionTerm::DateLiteral(value) => Self::calendar(xsd::DATE, value.to_be_bytes()),
+            #[cfg(feature = "sep-0002")]
+            ExpressionTerm::TimeLiteral(value) => Self::calendar(xsd::TIME, value.to_be_bytes()),
+            #[cfg(feature = "calendar-ext")]
+            ExpressionTerm::GYearLiteral(value) => Self::calendar(xsd::G_YEAR, value.to_be_bytes()),
+            #[cfg(feature = "calendar-ext")]
+            ExpressionTerm::GYearMonthLiteral(value) => {
+                Self::calendar(xsd::G_YEAR_MONTH, value.to_be_bytes())
+            }
+            #[cfg(feature = "calendar-ext")]
+            ExpressionTerm::GMonthLiteral(value) => {
+                Self::calendar(xsd::G_MONTH, value.to_be_bytes())
+            }
+            #[cfg(feature = "calendar-ext")]
+            ExpressionTerm::GMonthDayLiteral(value) => {
+                Self::calendar(xsd::G_MONTH_DAY, value.to_be_bytes())
+            }
+            #[cfg(feature = "calendar-ext")]
+            ExpressionTerm::GDayLiteral(value) => Self::calendar(xsd::G_DAY, value.to_be_bytes()),
+            #[cfg(feature = "sep-0002")]
+            ExpressionTerm::DurationLiteral(value) => Self::duration(*value),
+            #[cfg(feature = "sep-0002")]
+            ExpressionTerm::YearMonthDurationLiteral(value) => Self::duration((*value).into()),
+            #[cfg(feature = "sep-0002")]
+            ExpressionTerm::DayTimeDurationLiteral(value) => Self::duration((*value).into()),
+            ExpressionTerm::StringLiteral(value) => Self::Lexical(xsd::STRING, None, value, None),
+            ExpressionTerm::LangStringLiteral { value, language } => {
+                Self::Lexical(xsd::STRING, Some(language), value, None)
+            }
+            #[cfg(feature = "sparql-12")]
+            ExpressionTerm::DirLangStringLiteral {
+                value,
+                language,
+                direction,
+            } => Self::Lexical(
+                xsd::STRING,
+                Some(language),
+                value,
+                Some(match direction {
+                    BaseDirection::Ltr => "ltr",
+                    BaseDirection::Rtl => "rtl",
+                }),
+            ),
+            ExpressionTerm::OtherTypedLiteral { value, datatype } => {
+                Self::Lexical(datatype.as_ref(), None, value, None)
+            }
+            ExpressionTerm::BlankNode(_) | ExpressionTerm::NamedNode(_) => {
+                unreachable!("expected a literal")
+            }
+            #[cfg(feature = "sparql-12")]
+            ExpressionTerm::Triple(_) => unreachable!("expected a literal"),
+        }
+    }
+
+    fn calendar(datatype: NamedNodeRef<'static>, bytes: [u8; 18]) -> Self {
+        let (timestamp, has_timezone) = calendar_key(bytes);
+        Self::Calendar(datatype, timestamp, has_timezone)
+    }
+
+    #[cfg(feature = "sep-0002")]
+    fn duration(duration: Duration) -> Self {
+        const MONTHS_PER_CYCLE: i64 = 400 * 12;
+        const DAYS_PER_CYCLE: i128 = 146_097;
+        const SECONDS_PER_DAY: i64 = 86_400;
+        // Measure months from a fixed calendar date. A Gregorian cycle has an exact
+        // length, so only the remaining months need date arithmetic.
+        let reference = DateTime::from_be_bytes([0; 18]); // 0001-01-01T00:00:00Z
+        let months = duration.years() * 12 + duration.months();
+        let cycles = i128::from(months.div_euclid(MONTHS_PER_CYCLE));
+        let remaining_months = YearMonthDuration::new(months.rem_euclid(MONTHS_PER_CYCLE));
+        let remaining_days = reference
+            .checked_add_year_month_duration(remaining_months)
+            .unwrap()
+            .checked_sub(reference)
+            .unwrap()
+            .days();
+        let seconds = duration
+            .seconds()
+            .checked_add(duration.hours() * 3600 + duration.minutes() * 60)
+            .unwrap();
+
+        // Keep the seconds within a day nonnegative so the tuple sorts chronologically.
+        Self::Duration(
+            cycles * DAYS_PER_CYCLE + i128::from(remaining_days) + i128::from(duration.days())
+                - i128::from(seconds.is_negative()),
+            seconds.checked_rem_euclid(SECONDS_PER_DAY).unwrap(),
+        )
+    }
+}
+
+enum NumericSortKey {
+    Decimal(Decimal),
+    Big(BigDecimal),
+    Double(Double),
+}
+
+impl Ord for NumericSortKey {
+    #[inline]
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Self::Decimal(a), Self::Decimal(b)) => a.cmp(b),
+            (Self::Decimal(a), Self::Double(b)) => cmp_decimal_and_double(*a, *b),
+            (Self::Double(a), Self::Decimal(b)) => cmp_decimal_and_double(*b, *a).reverse(),
+            (Self::Big(a), Self::Big(b)) => a.cmp(b),
+            (Self::Big(a), Self::Decimal(b)) => a.cmp(&exact_decimal(*b)),
+            (Self::Decimal(a), Self::Big(b)) => exact_decimal(*a).cmp(b),
+            (Self::Big(a), Self::Double(b)) => cmp_exact_and_double(a, *b),
+            (Self::Double(a), Self::Big(b)) => cmp_exact_and_double(b, *a).reverse(),
+            (Self::Double(a), Self::Double(b)) => cmp_doubles(*a, *b),
+        }
+    }
+}
+
+impl PartialOrd for NumericSortKey {
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for NumericSortKey {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for NumericSortKey {}
+
+fn cmp_decimal_and_double(decimal: Decimal, double: Double) -> Ordering {
+    // Decimal encodes a signed integer in units of 10^-18.
+    const DECIMAL_SCALE: u128 = 1_000_000_000_000_000_000;
+
+    let double = f64::from(double);
+    if double.is_nan() || double == f64::INFINITY {
+        return Ordering::Less;
+    }
+    if double == f64::NEG_INFINITY {
+        return Ordering::Greater;
+    }
+
+    let value = i128::from_be_bytes(decimal.to_be_bytes());
+    let negative = value < 0;
+    let double_negative = double < 0.0;
+    if negative != double_negative {
+        return double_negative.cmp(&negative);
+    }
+
+    // Express the double's magnitude in decimal units as scaled × 2^exponent.
+    let bits = double.to_bits();
+    let biased_exponent = i32::try_from((bits >> 52) & 0x7ff).unwrap();
+    let fraction = bits & ((1 << 52) - 1);
+    let significand = fraction | (u64::from(biased_exponent != 0) << 52);
+    let scaled = u128::from(significand) * DECIMAL_SCALE;
+    let magnitude = value.unsigned_abs();
+    let exponent = biased_exponent.max(1) - 1023 - 52;
+
+    // Move the power of two to the numerator where it becomes a right shift.
+    // A nonzero remainder puts the shifted value above its integer quotient.
+    let swapped = exponent < 0;
+    let (numerator, integer) = if swapped {
+        (scaled, magnitude)
+    } else {
+        (magnitude, scaled)
+    };
+    let shift = exponent.unsigned_abs();
+    let quotient = numerator.checked_shr(shift).unwrap_or_default();
+    let has_remainder = numerator != 0 && shift > numerator.trailing_zeros();
+    let order = (quotient, has_remainder).cmp(&(integer, false));
+    if swapped == negative {
+        order
+    } else {
+        order.reverse()
     }
 }
 

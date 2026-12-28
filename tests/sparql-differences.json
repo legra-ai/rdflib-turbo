@@ -1,0 +1,777 @@
+[
+ {
+  "reason": "RDFLib gives a literal where a W3C test wants an error: STRDT of anything but a text without a language (strdt01, strdt03-rdf11), and STRLANG with an empty language (lang-basedir/strlang).",
+  "answers": {
+   "STRLANG(\"a\", ?x)": {
+    "empty text": ""
+   },
+   "STRDT(?x, <urn:t>)": {
+    "text@en": "",
+    "integer": "",
+    "integer 0": "",
+    "decimal": "",
+    "double": "",
+    "float": "",
+    "long": "",
+    "big integer": "",
+    "NaN": "",
+    "INF": "",
+    "boolean": "",
+    "boolean 1": "",
+    "dateTime": "",
+    "dateTime Z": "",
+    "dateTime +02:00": "",
+    "date": "",
+    "time": "",
+    "duration": "",
+    "dayTimeDuration": "",
+    "yearMonthDuration": "",
+    "gYear": "",
+    "token": "",
+    "anyURI": "",
+    "own datatype": "",
+    "invalid integer": "",
+    "IRI": "",
+    "blank node": ""
+   }
+  }
+ },
+ {
+  "reason": "RDFLib raises an exception for a missing value in SUM, AVG and GROUP_CONCAT with DISTINCT, and for SUM of an expression without a value. rdflib-turbo leaves it out, as RDFLib does in AVG without DISTINCT.",
+  "answers": {
+   "SUM(DISTINCT ?x)": {
+    "integer, UNDEF": "\"12\"^^xsd:integer",
+    "integer 0, UNDEF": "\"0\"^^xsd:integer",
+    "decimal, UNDEF": "\"1.5\"^^xsd:decimal",
+    "double, UNDEF": "\"2.5\"^^xsd:double",
+    "float, UNDEF": "\"2.5\"^^xsd:float",
+    "long, UNDEF": "\"12\"^^xsd:integer",
+    "big integer, UNDEF": "\"99999999999999999999\"^^xsd:integer",
+    "NaN, UNDEF": "\"nan\"^^xsd:double",
+    "INF, UNDEF": "\"inf\"^^xsd:double",
+    "unbound": "\"0\"^^xsd:integer",
+    "unbound, 3": "\"3\"^^xsd:integer",
+    "unbound, UNDEF": "\"0\"^^xsd:integer"
+   },
+   "AVG(DISTINCT ?x)": {
+    "integer, UNDEF": "\"12\"^^xsd:decimal",
+    "integer 0, UNDEF": "\"0\"^^xsd:decimal",
+    "decimal, UNDEF": "\"1.5\"^^xsd:decimal",
+    "double, UNDEF": "\"2.5\"^^xsd:double",
+    "float, UNDEF": "\"2.5\"^^xsd:float",
+    "long, UNDEF": "\"12\"^^xsd:decimal",
+    "big integer, UNDEF": "\"99999999999999999999\"^^xsd:decimal",
+    "NaN, UNDEF": "\"nan\"^^xsd:double",
+    "INF, UNDEF": "\"inf\"^^xsd:double",
+    "unbound": "\"0\"^^xsd:integer",
+    "unbound, 3": "\"3\"^^xsd:decimal",
+    "unbound, UNDEF": "\"0\"^^xsd:integer"
+   },
+   "GROUP_CONCAT(DISTINCT ?x)": {
+    "text, UNDEF": "\"abc\"^^xsd:string",
+    "xsd:string, UNDEF": "\"abc\"^^xsd:string",
+    "text@en, UNDEF": "\"abc\"^^xsd:string",
+    "empty text, UNDEF": "\"\"^^xsd:string",
+    "digits, UNDEF": "\"12\"^^xsd:string",
+    "integer, UNDEF": "\"12\"^^xsd:string",
+    "integer 0, UNDEF": "\"0\"^^xsd:string",
+    "decimal, UNDEF": "\"1.5\"^^xsd:string",
+    "double, UNDEF": "\"2.5e0\"^^xsd:string",
+    "float, UNDEF": "\"2.5\"^^xsd:string",
+    "long, UNDEF": "\"12\"^^xsd:string",
+    "big integer, UNDEF": "\"99999999999999999999\"^^xsd:string",
+    "NaN, UNDEF": "\"NaN\"^^xsd:string",
+    "INF, UNDEF": "\"INF\"^^xsd:string",
+    "boolean, UNDEF": "\"true\"^^xsd:string",
+    "boolean 1, UNDEF": "\"1\"^^xsd:string",
+    "dateTime, UNDEF": "\"2020-02-03T04:05:06\"^^xsd:string",
+    "dateTime Z, UNDEF": "\"2020-02-03T04:05:06Z\"^^xsd:string",
+    "dateTime +02:00, UNDEF": "\"2020-02-03T04:05:06.5+02:00\"^^xsd:string",
+    "date, UNDEF": "\"2020-02-03\"^^xsd:string",
+    "time, UNDEF": "\"04:05:06\"^^xsd:string",
+    "duration, UNDEF": "\"P1Y2M3DT4H\"^^xsd:string",
+    "dayTimeDuration, UNDEF": "\"PT36H\"^^xsd:string",
+    "yearMonthDuration, UNDEF": "\"P1Y2M\"^^xsd:string",
+    "gYear, UNDEF": "\"2020\"^^xsd:string",
+    "token, UNDEF": "\"abc\"^^xsd:string",
+    "anyURI, UNDEF": "\"http://a/b\"^^xsd:string",
+    "own datatype, UNDEF": "\"abc\"^^xsd:string",
+    "invalid integer, UNDEF": "\"abc\"^^xsd:string",
+    "IRI, UNDEF": "\"http://a/b\"^^xsd:string",
+    "blank node, UNDEF": "\"node\"^^xsd:string",
+    "unbound": "\"\"^^xsd:string",
+    "unbound, \"z\"": "\"z\"^^xsd:string",
+    "unbound, 3": "\"3\"^^xsd:string",
+    "unbound, UNDEF": "\"\"^^xsd:string"
+   },
+   "SUM(?x + 1)": {
+    "VALUES ?x { 1 UNDEF 3 }": "\"6\"^^xsd:integer"
+   },
+   "SUM(DISTINCT ?x + 1)": {
+    "VALUES ?x { 1 UNDEF 3 }": "\"6\"^^xsd:integer"
+   }
+  }
+ },
+ {
+  "reason": "RDFLib leaves values that are no numbers out of AVG, although its SUM raises an exception. SPARQL 1.1 has an error (18.5.1), and the W3C test agg-err-01 wants no value.",
+  "answers": {
+   "AVG(?x)": {
+    "text": "",
+    "text, \"z\"": "",
+    "text, 3": "",
+    "text, UNDEF": "",
+    "xsd:string": "",
+    "xsd:string, \"z\"": "",
+    "xsd:string, 3": "",
+    "xsd:string, UNDEF": "",
+    "text@en": "",
+    "text@en, \"z\"": "",
+    "text@en, 3": "",
+    "text@en, UNDEF": "",
+    "empty text": "",
+    "empty text, \"z\"": "",
+    "empty text, 3": "",
+    "empty text, UNDEF": "",
+    "digits": "",
+    "digits, \"z\"": "",
+    "digits, 3": "",
+    "digits, UNDEF": "",
+    "integer, \"z\"": "",
+    "integer 0, \"z\"": "",
+    "decimal, \"z\"": "",
+    "double, \"z\"": "",
+    "float, \"z\"": "",
+    "long, \"z\"": "",
+    "big integer, \"z\"": "",
+    "NaN, \"z\"": "",
+    "INF, \"z\"": "",
+    "boolean": "",
+    "boolean, \"z\"": "",
+    "boolean, 3": "",
+    "boolean, UNDEF": "",
+    "boolean 1": "",
+    "boolean 1, \"z\"": "",
+    "boolean 1, 3": "",
+    "boolean 1, UNDEF": "",
+    "dateTime": "",
+    "dateTime, \"z\"": "",
+    "dateTime, 3": "",
+    "dateTime, UNDEF": "",
+    "dateTime Z": "",
+    "dateTime Z, \"z\"": "",
+    "dateTime Z, 3": "",
+    "dateTime Z, UNDEF": "",
+    "dateTime +02:00": "",
+    "dateTime +02:00, \"z\"": "",
+    "dateTime +02:00, 3": "",
+    "dateTime +02:00, UNDEF": "",
+    "date": "",
+    "date, \"z\"": "",
+    "date, 3": "",
+    "date, UNDEF": "",
+    "time": "",
+    "time, \"z\"": "",
+    "time, 3": "",
+    "time, UNDEF": "",
+    "duration": "",
+    "duration, \"z\"": "",
+    "duration, 3": "",
+    "duration, UNDEF": "",
+    "dayTimeDuration": "",
+    "dayTimeDuration, \"z\"": "",
+    "dayTimeDuration, 3": "",
+    "dayTimeDuration, UNDEF": "",
+    "yearMonthDuration": "",
+    "yearMonthDuration, \"z\"": "",
+    "yearMonthDuration, 3": "",
+    "yearMonthDuration, UNDEF": "",
+    "gYear": "",
+    "gYear, \"z\"": "",
+    "gYear, 3": "",
+    "gYear, UNDEF": "",
+    "token": "",
+    "token, \"z\"": "",
+    "token, 3": "",
+    "token, UNDEF": "",
+    "anyURI": "",
+    "anyURI, \"z\"": "",
+    "anyURI, 3": "",
+    "anyURI, UNDEF": "",
+    "own datatype": "",
+    "own datatype, \"z\"": "",
+    "own datatype, 3": "",
+    "own datatype, UNDEF": "",
+    "IRI": "",
+    "IRI, \"z\"": "",
+    "IRI, 3": "",
+    "IRI, UNDEF": "",
+    "blank node": "",
+    "blank node, \"z\"": "",
+    "blank node, 3": "",
+    "blank node, UNDEF": "",
+    "unbound, \"z\"": ""
+   },
+   "AVG(DISTINCT ?x)": {
+    "text": "",
+    "text, \"z\"": "",
+    "text, 3": "",
+    "xsd:string": "",
+    "xsd:string, \"z\"": "",
+    "xsd:string, 3": "",
+    "text@en": "",
+    "text@en, \"z\"": "",
+    "text@en, 3": "",
+    "empty text": "",
+    "empty text, \"z\"": "",
+    "empty text, 3": "",
+    "digits": "",
+    "digits, \"z\"": "",
+    "digits, 3": "",
+    "integer, \"z\"": "",
+    "integer 0, \"z\"": "",
+    "decimal, \"z\"": "",
+    "double, \"z\"": "",
+    "float, \"z\"": "",
+    "long, \"z\"": "",
+    "big integer, \"z\"": "",
+    "NaN, \"z\"": "",
+    "INF, \"z\"": "",
+    "boolean": "",
+    "boolean, \"z\"": "",
+    "boolean, 3": "",
+    "boolean 1": "",
+    "boolean 1, \"z\"": "",
+    "boolean 1, 3": "",
+    "dateTime": "",
+    "dateTime, \"z\"": "",
+    "dateTime, 3": "",
+    "dateTime Z": "",
+    "dateTime Z, \"z\"": "",
+    "dateTime Z, 3": "",
+    "dateTime +02:00": "",
+    "dateTime +02:00, \"z\"": "",
+    "dateTime +02:00, 3": "",
+    "date": "",
+    "date, \"z\"": "",
+    "date, 3": "",
+    "time": "",
+    "time, \"z\"": "",
+    "time, 3": "",
+    "duration": "",
+    "duration, \"z\"": "",
+    "duration, 3": "",
+    "dayTimeDuration": "",
+    "dayTimeDuration, \"z\"": "",
+    "dayTimeDuration, 3": "",
+    "yearMonthDuration": "",
+    "yearMonthDuration, \"z\"": "",
+    "yearMonthDuration, 3": "",
+    "gYear": "",
+    "gYear, \"z\"": "",
+    "gYear, 3": "",
+    "token": "",
+    "token, \"z\"": "",
+    "token, 3": "",
+    "anyURI": "",
+    "anyURI, \"z\"": "",
+    "anyURI, 3": "",
+    "own datatype": "",
+    "own datatype, \"z\"": "",
+    "own datatype, 3": "",
+    "IRI": "",
+    "IRI, \"z\"": "",
+    "IRI, 3": "",
+    "blank node": "",
+    "blank node, \"z\"": "",
+    "blank node, 3": ""
+   }
+  }
+ },
+ {
+  "reason": "RDFLib counts an expression error, joins the message of its exception, or leaves the error out of AVG. In SPARQL 1.1 only COUNT leaves out errors (18.5.1).",
+  "answers": {
+   "COUNT(6 / ?x)": {
+    "VALUES ?x { 1 0 3 }": "\"2\"^^xsd:integer"
+   },
+   "COUNT(?x + 1)": {
+    "VALUES ?x { 1 UNDEF 3 }": "\"2\"^^xsd:integer"
+   },
+   "COUNT(DISTINCT 6 / ?x)": {
+    "VALUES ?x { 1 0 3 }": "\"2\"^^xsd:integer"
+   },
+   "COUNT(DISTINCT ?x + 1)": {
+    "VALUES ?x { 1 UNDEF 3 }": "\"2\"^^xsd:integer"
+   },
+   "AVG(6 / ?x)": {
+    "VALUES ?x { 1 0 3 }": ""
+   },
+   "AVG(DISTINCT 6 / ?x)": {
+    "VALUES ?x { 1 0 3 }": ""
+   },
+   "GROUP_CONCAT(6 / ?x)": {
+    "VALUES ?x { 1 0 3 }": ""
+   },
+   "GROUP_CONCAT(DISTINCT 6 / ?x)": {
+    "VALUES ?x { 1 0 3 }": ""
+   }
+  }
+ },
+ {
+  "reason": "RDFLib turns an IRI or a blank node into a string. SPARQL 1.1 returns the term (18.5.1.5).",
+  "answers": {
+   "MIN(?x)": {
+    "IRI": "<http://a/b>",
+    "IRI, \"z\"": "<http://a/b>",
+    "IRI, 3": "<http://a/b>",
+    "IRI, UNDEF": "<http://a/b>",
+    "blank node": "_:node",
+    "blank node, \"z\"": "_:node",
+    "blank node, 3": "_:node",
+    "blank node, UNDEF": "_:node"
+   },
+   "MIN(DISTINCT ?x)": {
+    "IRI": "<http://a/b>",
+    "IRI, \"z\"": "<http://a/b>",
+    "IRI, 3": "<http://a/b>",
+    "IRI, UNDEF": "<http://a/b>",
+    "blank node": "_:node",
+    "blank node, \"z\"": "_:node",
+    "blank node, 3": "_:node",
+    "blank node, UNDEF": "_:node"
+   },
+   "MAX(?x)": {
+    "IRI": "<http://a/b>",
+    "IRI, UNDEF": "<http://a/b>",
+    "blank node": "_:node",
+    "blank node, UNDEF": "_:node"
+   },
+   "MAX(DISTINCT ?x)": {
+    "IRI": "<http://a/b>",
+    "IRI, UNDEF": "<http://a/b>",
+    "blank node": "_:node",
+    "blank node, UNDEF": "_:node"
+   }
+  }
+ },
+ {
+  "reason": "A date, time, duration, token or URI is no condition: SPARQL 1.1 (17.2.2) says error, and so does the comment in the code of RDFLib, which gives true.",
+  "answers": {
+   "!?x": {
+    "dateTime": "",
+    "dateTime Z": "",
+    "dateTime +02:00": "",
+    "date": "",
+    "time": "",
+    "duration": "",
+    "dayTimeDuration": "",
+    "yearMonthDuration": "",
+    "token": "",
+    "anyURI": ""
+   },
+   "?x && true": {
+    "dateTime": "",
+    "dateTime Z": "",
+    "dateTime +02:00": "",
+    "date": "",
+    "time": "",
+    "duration": "",
+    "dayTimeDuration": "",
+    "yearMonthDuration": "",
+    "token": "",
+    "anyURI": ""
+   },
+   "?x || false": {
+    "dateTime": "",
+    "dateTime Z": "",
+    "dateTime +02:00": "",
+    "date": "",
+    "time": "",
+    "duration": "",
+    "dayTimeDuration": "",
+    "yearMonthDuration": "",
+    "token": "",
+    "anyURI": ""
+   },
+   "IF(?x, \"yes\", \"no\")": {
+    "dateTime": "",
+    "dateTime Z": "",
+    "dateTime +02:00": "",
+    "date": "",
+    "time": "",
+    "duration": "",
+    "dayTimeDuration": "",
+    "yearMonthDuration": "",
+    "token": "",
+    "anyURI": ""
+   }
+  }
+ },
+ {
+  "reason": "NaN is false as a condition, and not equal to or smaller than itself (SPARQL 1.1, 17.2.2 and 17.3).",
+  "answers": {
+   "!?x": {
+    "NaN": "\"true\"^^xsd:boolean"
+   },
+   "?x && true": {
+    "NaN": "\"false\"^^xsd:boolean"
+   },
+   "?x || false": {
+    "NaN": "\"false\"^^xsd:boolean"
+   },
+   "IF(?x, \"yes\", \"no\")": {
+    "NaN": "\"no\"^^xsd:string"
+   },
+   "?x < ?x": {
+    "NaN": "\"false\"^^xsd:boolean"
+   },
+   "?x <= ?x": {
+    "NaN": "\"false\"^^xsd:boolean"
+   },
+   "?x IN (?x)": {
+    "NaN": "\"false\"^^xsd:boolean"
+   }
+  }
+ },
+ {
+  "reason": "The type of a calculated number follows XPath: integer times integer is an integer, a float stays a float, a double makes the result a double. RDFLib gives xsd:decimal for products and quotients, and xsd:double for a float.",
+  "answers": {
+   "ABS(?x)": {
+    "float": "\"2.5\"^^xsd:float"
+   },
+   "-?x": {
+    "float": "\"-2.5\"^^xsd:float"
+   },
+   "+?x": {
+    "float": "\"2.5\"^^xsd:float"
+   },
+   "?x * 2": {
+    "integer": "\"24\"^^xsd:integer",
+    "integer 0": "\"0\"^^xsd:integer",
+    "double": "\"5.0\"^^xsd:double",
+    "float": "\"5.0\"^^xsd:float",
+    "long": "\"24\"^^xsd:integer",
+    "big integer": "\"199999999999999999998\"^^xsd:integer",
+    "NaN": "\"nan\"^^xsd:double",
+    "INF": "\"inf\"^^xsd:double"
+   },
+   "2.5e0 * ?x": {
+    "integer": "\"30.0\"^^xsd:double",
+    "integer 0": "\"0.0\"^^xsd:double",
+    "decimal": "\"3.75\"^^xsd:double",
+    "long": "\"30.0\"^^xsd:double",
+    "big integer": "\"2.5e+20\"^^xsd:double"
+   },
+   "?x * ?x": {
+    "integer": "\"144\"^^xsd:integer",
+    "integer 0": "\"0\"^^xsd:integer",
+    "float": "\"6.25\"^^xsd:float",
+    "long": "\"144\"^^xsd:integer",
+    "big integer": "\"9999999999999999999800000000000000000000\"^^xsd:integer"
+   },
+   "?x / 2": {
+    "double": "\"1.25\"^^xsd:double",
+    "float": "\"1.25\"^^xsd:float",
+    "NaN": "\"nan\"^^xsd:double",
+    "INF": "\"inf\"^^xsd:double"
+   },
+   "2.5e0 / ?x": {
+    "integer": "\"0.20833333333333334\"^^xsd:double",
+    "decimal": "\"1.6666666666666667\"^^xsd:double",
+    "long": "\"0.20833333333333334\"^^xsd:double",
+    "big integer": "\"2.5e-20\"^^xsd:double"
+   },
+   "?x / ?x": {
+    "float": "\"1.0\"^^xsd:float"
+   },
+   "AVG(?x)": {
+    "float": "\"2.5\"^^xsd:float",
+    "float, 3": "\"2.75\"^^xsd:float",
+    "float, UNDEF": "\"2.5\"^^xsd:float"
+   },
+   "AVG(DISTINCT ?x)": {
+    "float": "\"2.5\"^^xsd:float",
+    "float, 3": "\"2.75\"^^xsd:float"
+   }
+  }
+ },
+ {
+  "reason": "Rounding and sums of a derived integer type give xsd:integer, as in XPath. RDFLib keeps the type.",
+  "answers": {
+   "CEIL(?x)": {
+    "long": "\"12\"^^xsd:integer"
+   },
+   "FLOOR(?x)": {
+    "long": "\"12\"^^xsd:integer"
+   },
+   "ROUND(?x)": {
+    "long": "\"12\"^^xsd:integer"
+   },
+   "SUM(?x)": {
+    "long": "\"12\"^^xsd:integer",
+    "long, UNDEF": "\"12\"^^xsd:integer"
+   },
+   "SUM(DISTINCT ?x)": {
+    "long": "\"12\"^^xsd:integer"
+   }
+  }
+ },
+ {
+  "reason": "A cast from the table in SPARQL 1.1 (17.1), or STRLANG of an xsd:string, that RDFLib does not have.",
+  "answers": {
+   "xsd:boolean(?x)": {
+    "integer": "\"true\"^^xsd:boolean",
+    "decimal": "\"true\"^^xsd:boolean",
+    "double": "\"true\"^^xsd:boolean",
+    "float": "\"true\"^^xsd:boolean",
+    "long": "\"true\"^^xsd:boolean",
+    "NaN": "\"false\"^^xsd:boolean",
+    "INF": "\"true\"^^xsd:boolean"
+   },
+   "xsd:integer(?x)": {
+    "decimal": "\"1\"^^xsd:integer",
+    "double": "\"2\"^^xsd:integer",
+    "float": "\"2\"^^xsd:integer",
+    "boolean": "\"1\"^^xsd:integer"
+   },
+   "xsd:decimal(?x)": {
+    "boolean": "\"1\"^^xsd:decimal"
+   },
+   "xsd:float(?x)": {
+    "boolean": "\"1.0\"^^xsd:float"
+   },
+   "xsd:double(?x)": {
+    "boolean": "\"1.0\"^^xsd:double"
+   },
+   "STRLANG(?x, \"en\")": {
+    "xsd:string": "\"abc\"@en"
+   }
+  }
+ },
+ {
+  "reason": "NOT IN uses !=, which is an error for two terms that cannot be compared (SPARQL 1.1, 17.4.1.7 and 17.4.1.10). RDFLib compares the terms.",
+  "answers": {
+   "?x NOT IN (1)": {
+    "token": "",
+    "anyURI": "",
+    "own datatype": "",
+    "invalid integer": ""
+   }
+  }
+ },
+ {
+  "reason": "The text of a literal as written. RDFLib rewrites the double 2.5e0 as 2.5.",
+  "answers": {
+   "STR(?x)": {
+    "double": "\"2.5e0\"^^xsd:string"
+   },
+   "IRI(?x)": {
+    "double": "<2.5e0>"
+   },
+   "URI(?x)": {
+    "double": "<2.5e0>"
+   },
+   "xsd:string(?x)": {
+    "double": "\"2.5e0\"^^xsd:string"
+   },
+   "STRDT(\"a\", ?x)": {
+    "double": "\"a\"^^2.5e0"
+   },
+   "GROUP_CONCAT(?x)": {
+    "double": "\"2.5e0\"^^xsd:string",
+    "double, \"z\"": "\"2.5e0 z\"^^xsd:string",
+    "double, 3": "\"2.5e0 3\"^^xsd:string",
+    "double, UNDEF": "\"2.5e0\"^^xsd:string"
+   },
+   "GROUP_CONCAT(DISTINCT ?x)": {
+    "double": "\"2.5e0\"^^xsd:string",
+    "double, \"z\"": "\"2.5e0 z\"^^xsd:string",
+    "double, 3": "\"2.5e0 3\"^^xsd:string"
+   }
+  }
+ },
+ {
+  "reason": "xsd:string gives a string without a language. RDFLib keeps the language.",
+  "answers": {
+   "xsd:string(?x)": {
+    "text@en": "\"abc\"^^xsd:string"
+   }
+  }
+ },
+ {
+  "reason": "Errors of RDFLib: SUBSTR with start 0 counts from the end, isNUMERIC accepts an integer that is not valid and a missing value, xsd:decimal accepts NaN and INF, rounding NaN or INF raises an exception, and a double divided by 0 gives no value.",
+  "answers": {
+   "CEIL(?x)": {
+    "NaN": "\"nan\"^^xsd:double",
+    "INF": "\"inf\"^^xsd:double"
+   },
+   "FLOOR(?x)": {
+    "NaN": "\"nan\"^^xsd:double",
+    "INF": "\"inf\"^^xsd:double"
+   },
+   "ROUND(?x)": {
+    "NaN": "\"nan\"^^xsd:double",
+    "INF": "\"inf\"^^xsd:double"
+   },
+   "isNUMERIC(?x)": {
+    "invalid integer": "\"false\"^^xsd:boolean",
+    "unbound": ""
+   },
+   "xsd:decimal(?x)": {
+    "NaN": "",
+    "INF": ""
+   },
+   "SUBSTR(\"abcdefghijklmnop\", ?x)": {
+    "integer 0": "\"abcdefghijklmnop\"^^xsd:string"
+   },
+   "2.5e0 / ?x": {
+    "integer 0": "\"inf\"^^xsd:double"
+   }
+  }
+ },
+ {
+  "reason": "A blank node has no text in STR and STRDT (SPARQL 1.1, 17.4.2.5). RDFLib gives its internal label.",
+  "answers": {
+   "STR(?x)": {
+    "blank node": ""
+   },
+   "STRDT(\"a\", ?x)": {
+    "blank node": ""
+   }
+  }
+ },
+ {
+  "reason": "Dates, times and durations: rdflib-turbo has more functions, comparisons, casts and arithmetic.",
+  "answers": {
+   "YEAR(?x)": {
+    "gYear": "\"2020\"^^xsd:integer"
+   },
+   "HOURS(?x)": {
+    "time": "\"4\"^^xsd:integer"
+   },
+   "MINUTES(?x)": {
+    "time": "\"5\"^^xsd:integer"
+   },
+   "SECONDS(?x)": {
+    "time": "\"6\"^^xsd:decimal"
+   },
+   "TZ(?x)": {
+    "date": "\"\"^^xsd:string",
+    "time": "\"\"^^xsd:string",
+    "gYear": "\"\"^^xsd:string"
+   },
+   "xsd:dateTime(?x)": {
+    "date": "\"2020-02-03T00:00:00\"^^xsd:dateTime"
+   },
+   "xsd:date(?x)": {
+    "dateTime": "\"2020-02-03\"^^xsd:date",
+    "dateTime Z": "\"2020-02-03Z\"^^xsd:date",
+    "dateTime +02:00": "\"2020-02-03+02:00\"^^xsd:date",
+    "date": "\"2020-02-03\"^^xsd:date"
+   },
+   "xsd:time(?x)": {
+    "dateTime": "\"04:05:06\"^^xsd:time",
+    "dateTime Z": "\"04:05:06Z\"^^xsd:time",
+    "dateTime +02:00": "\"04:05:06.5+02:00\"^^xsd:time",
+    "time": "\"04:05:06\"^^xsd:time"
+   },
+   "-?x": {
+    "duration": "\"-P1Y2M3DT4H\"^^xsd:duration",
+    "dayTimeDuration": "\"-P1DT12H\"^^xsd:dayTimeDuration",
+    "yearMonthDuration": "\"-P1Y2M\"^^xsd:yearMonthDuration"
+   },
+   "+?x": {
+    "duration": "\"P1Y2M3DT4H\"^^xsd:duration",
+    "dayTimeDuration": "\"P1DT12H\"^^xsd:dayTimeDuration",
+    "yearMonthDuration": "\"P1Y2M\"^^xsd:yearMonthDuration"
+   },
+   "?x < ?x": {
+    "time": "\"false\"^^xsd:boolean",
+    "duration": "\"false\"^^xsd:boolean",
+    "dayTimeDuration": "\"false\"^^xsd:boolean",
+    "yearMonthDuration": "\"false\"^^xsd:boolean",
+    "gYear": "\"false\"^^xsd:boolean"
+   },
+   "?x <= ?x": {
+    "time": "\"true\"^^xsd:boolean",
+    "duration": "\"true\"^^xsd:boolean",
+    "dayTimeDuration": "\"true\"^^xsd:boolean",
+    "yearMonthDuration": "\"true\"^^xsd:boolean",
+    "gYear": "\"true\"^^xsd:boolean"
+   },
+   "?x > ?x": {
+    "time": "\"false\"^^xsd:boolean",
+    "duration": "\"false\"^^xsd:boolean",
+    "dayTimeDuration": "\"false\"^^xsd:boolean",
+    "yearMonthDuration": "\"false\"^^xsd:boolean",
+    "gYear": "\"false\"^^xsd:boolean"
+   },
+   "?x >= ?x": {
+    "time": "\"true\"^^xsd:boolean",
+    "duration": "\"true\"^^xsd:boolean",
+    "dayTimeDuration": "\"true\"^^xsd:boolean",
+    "yearMonthDuration": "\"true\"^^xsd:boolean",
+    "gYear": "\"true\"^^xsd:boolean"
+   },
+   "?x + ?x": {
+    "duration": "\"P2Y4M6DT8H\"^^xsd:duration",
+    "dayTimeDuration": "\"P3D\"^^xsd:dayTimeDuration",
+    "yearMonthDuration": "\"P2Y4M\"^^xsd:yearMonthDuration"
+   },
+   "?x - ?x": {
+    "time": "\"PT0S\"^^xsd:dayTimeDuration",
+    "duration": "\"PT0S\"^^xsd:duration",
+    "dayTimeDuration": "\"PT0S\"^^xsd:dayTimeDuration",
+    "yearMonthDuration": "\"P0M\"^^xsd:yearMonthDuration"
+   },
+   "?x + \"P1D\"^^xsd:dayTimeDuration": {
+    "time": "\"04:05:06\"^^xsd:time",
+    "duration": "\"P1Y2M4DT4H\"^^xsd:duration",
+    "dayTimeDuration": "\"P2DT12H\"^^xsd:dayTimeDuration",
+    "yearMonthDuration": "\"P1Y2M1D\"^^xsd:duration"
+   },
+   "?x + \"P1M\"^^xsd:yearMonthDuration": {
+    "duration": "\"P1Y3M3DT4H\"^^xsd:duration",
+    "dayTimeDuration": "\"P1M1DT12H\"^^xsd:duration",
+    "yearMonthDuration": "\"P1Y3M\"^^xsd:yearMonthDuration"
+   },
+   "?x - \"P1D\"^^xsd:dayTimeDuration": {
+    "time": "\"04:05:06\"^^xsd:time",
+    "duration": "\"P1Y2M2DT4H\"^^xsd:duration",
+    "dayTimeDuration": "\"PT12H\"^^xsd:dayTimeDuration"
+   },
+   "?x - \"P1M\"^^xsd:yearMonthDuration": {
+    "duration": "\"P1Y1M3DT4H\"^^xsd:duration",
+    "yearMonthDuration": "\"P1Y1M\"^^xsd:yearMonthDuration"
+   }
+  }
+ },
+ {
+  "reason": "The same value of a date or duration, written as XPath does: RDFLib writes P0D and .500000, and gives xsd:duration for the difference of two dates.",
+  "answers": {
+   "TIMEZONE(?x)": {
+    "dateTime Z": "\"PT0S\"^^xsd:dayTimeDuration"
+   },
+   "xsd:dateTime(?x)": {
+    "dateTime +02:00": "\"2020-02-03T04:05:06.5+02:00\"^^xsd:dateTime"
+   },
+   "?x - ?x": {
+    "dateTime": "\"PT0S\"^^xsd:dayTimeDuration",
+    "dateTime Z": "\"PT0S\"^^xsd:dayTimeDuration",
+    "dateTime +02:00": "\"PT0S\"^^xsd:dayTimeDuration",
+    "date": "\"PT0S\"^^xsd:dayTimeDuration"
+   },
+   "?x + \"P1D\"^^xsd:dayTimeDuration": {
+    "dateTime +02:00": "\"2020-02-04T04:05:06.5+02:00\"^^xsd:dateTime"
+   },
+   "?x + \"P1M\"^^xsd:yearMonthDuration": {
+    "dateTime +02:00": "\"2020-03-03T04:05:06.5+02:00\"^^xsd:dateTime"
+   },
+   "?x - \"P1D\"^^xsd:dayTimeDuration": {
+    "dateTime +02:00": "\"2020-02-02T04:05:06.5+02:00\"^^xsd:dateTime"
+   },
+   "?x - \"P1M\"^^xsd:yearMonthDuration": {
+    "dateTime +02:00": "\"2020-01-03T04:05:06.5+02:00\"^^xsd:dateTime"
+   }
+  }
+ }
+]
