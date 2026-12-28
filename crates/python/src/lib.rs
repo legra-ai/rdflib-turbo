@@ -9,6 +9,8 @@ mod boolean_input;
 mod boolean_validation;
 mod canonical;
 mod extension_host;
+mod ignored_constraints;
+pub use ignored_constraints::log_ignored_constraints;
 #[cfg(test)]
 mod provider_tests;
 mod regex_policy;
@@ -377,7 +379,9 @@ impl PyCompiledShapes {
                 )?),
             })
         });
-        policy.finish(result)
+        let shapes: Self = policy.finish(result)?;
+        log_ignored_constraints(py, &shapes.inner);
+        Ok(shapes)
     }
 
     #[new]
@@ -422,7 +426,9 @@ impl PyCompiledShapes {
                 )?),
             })
         });
-        policy.finish(result)
+        let shapes: Self = policy.finish(result)?;
+        log_ignored_constraints(py, &shapes.inner);
+        Ok(shapes)
     }
 
     /// This program limited to `use_shapes`, compiled from its retained source.

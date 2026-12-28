@@ -275,7 +275,8 @@ fn custom_component_bindings_keep_distinct_terms_through_model_lowering() {
     let path = crate::path::Path::Predicate(iri("urn:example:", "p"));
     let compiled = components[0]
         .lower(&source, application, Some(&path), &[])
-        .unwrap();
+        .unwrap()
+        .expect("a suitable validator");
     let owner =
         CompiledShapes::compile(shape_graph("ex:P a sh:PropertyShape; sh:path ex:p."), false)
             .unwrap();

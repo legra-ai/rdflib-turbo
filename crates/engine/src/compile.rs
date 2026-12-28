@@ -102,6 +102,19 @@ pub struct CompiledShapes {
     /// Function names a host may claim: node-expression calls and SHACL-JS or
     /// bare SHACL function declarations.
     pub(crate) extension_functions: Vec<NamedNode>,
+    ignored_constraints: Vec<IgnoredConstraint>,
+}
+
+/// A use of a constraint component that has no validator for that kind of
+/// shape. SHACL 1.0, section 6.2.3, says to ignore it, so the report cannot
+/// show that the check did not run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct IgnoredConstraint {
+    /// The shape that uses the component.
+    pub shape: Term,
+    /// The constraint component.
+    pub component: NamedNode,
 }
 
 fn order(value: Option<Term>, node: &Term) -> Result<BigDecimal> {
@@ -422,6 +435,11 @@ impl CompiledShapes {
         self.read_requirements == ReadRequirements::SelectedFramesOnly
     }
 
+    /// Constraints that validation ignores, each shape and component once.
+    pub fn ignored_constraints(&self) -> &[IgnoredConstraint] {
+        &self.ignored_constraints
+    }
+
     /// Shape identities discovered by the shared structural compiler.
     pub fn shape_nodes(&self) -> impl Iterator<Item = &Term> {
         self.shapes.iter().map(|shape| &shape.node)
@@ -645,6 +663,7 @@ impl CompiledShapes {
         let references = ShapeReferences::new(&nodes, &options.use_shapes);
         let indices = references.indices();
         let mut shapes = Vec::new();
+        let mut ignored_constraints = Vec::new();
         for node in nodes {
             let declaration = crate::structural::read_shape(
                 &store,
@@ -677,6 +696,7 @@ impl CompiledShapes {
             };
             // ADR 0078 remains the default; conditional execution is selected
             // explicitly and does not change rule-condition compilation.
+            let deactivated = crate::structural::lower_deactivation(declaration.deactivated)?;
             let mut custom_targets = HashMap::new();
             let targets = declaration
                 .targets
@@ -735,12 +755,14 @@ impl CompiledShapes {
                             extension_requirement =
                                 Some(format!("No applicable validator for {}", definition.node));
                         }
-                        constraints.extend(definition.lower(
-                            &store,
-                            application,
-                            path.as_ref(),
-                            namespaces,
-                        )?);
+                        match definition.lower(&store, application, path.as_ref(), namespaces)? {
+                            Some(lowered) => constraints.extend(lowered),
+                            None if !deactivated => ignored_constraints.push(IgnoredConstraint {
+                                shape: declaration.id.clone(),
+                                component: definition.node.clone(),
+                            }),
+                            None => (),
+                        }
                     }
                     core => {
                         if let Some(constraint) = constraints::lower_one(
@@ -783,7 +805,7 @@ impl CompiledShapes {
                     Vec::new()
                 },
                 order: order(declaration.order, &declaration.id)?,
-                deactivated: crate::structural::lower_deactivation(declaration.deactivated)?,
+                deactivated,
                 node: declaration.id,
                 path,
                 path_node,
@@ -848,6 +870,7 @@ impl CompiledShapes {
         Ok(Self {
             extension_requirement,
             extension_functions,
+            ignored_constraints,
             options,
             read_requirements: if selected_frames {
                 ReadRequirements::SelectedFramesOnly
