@@ -8,7 +8,7 @@ Functional alpha of rdflib-turbo.
 
 **SHACL shapes that add a duration to a date could miss violations.** In the SPARQL of a shape, `?end > ?start + "P1M"^^xsd:yearMonthDuration` could be an error for a valid date, `dateTime` or time, and then the data conformed. It depended on the names of the variables. Queries with `Graph.query` were not affected. Validate again if your shapes calculate with dates.
 
-**An `OPTIONAL` inside an `OPTIONAL` could give a variable a value that it can't have.** It happened in SHACL shapes if another pattern sets the variable that the inner `OPTIONAL` uses too: `?w :r ?y OPTIONAL { ?n :r :a OPTIONAL { ?z :q ?y } } $this :r ?y` gave `?n` a value. It now stays unbound, as in pySHACL.
+**SHACL-SPARQL constraints with an `OPTIONAL` inside an `OPTIONAL` could miss a violation or report one that isn't there.** It happened if a later pattern sets a variable that the inner `OPTIONAL` uses too. An example is `?office a :Office OPTIONAL { ?team a :Team OPTIONAL { ?team :partOf ?office } } $this :worksAt ?office`: `?team` got a value for each office, although the only team belongs to another one. With `FILTER (!BOUND(?team))` the person in an office without a team was missed, and with `FILTER (BOUND(?team))` that person was reported. `?team` now stays unbound there, as in pySHACL.
 
 **`ORDER BY`, `MIN` and `MAX` over values of several types are now reliable.** Numbers mixed with strings of digits could stop the query with a `PanicException`. Values of different types follow each other by the name of their type, as in RDFLib: booleans, dates, numbers, strings and so on. A comparison with `NaN` is now false instead of an error.
 
@@ -25,7 +25,7 @@ Functional alpha of rdflib-turbo.
 **`IRI`, `BNODE`, `STRDT`, `STRLANG`, `MD5`, the `SHA` functions and `LANGMATCHES` accept more types.** They gave nothing for a number, a date or a text with a language, for `STRDT("a", "http://a/type")` and `STRLANG("a", "nl"@en)`, and for `IRI("abc")` without a `BASE`. RDFLib returns a value for these, and so does rdflib-turbo now. The SPARQL standard has an error there, so other engines may give nothing. Where a W3C test demands the error there is still no value: `STRDT` of a number, a date or a text with a language, and `STRLANG("a", "")`.
 
 **SHACL shapes with SPARQL could give wrong results in two more cases.** Validate again if your shapes have them.
-- **`EXISTS` or `NOT EXISTS` with a subquery.** In `$this :child ?c . FILTER NOT EXISTS { { SELECT $this ?n { ?c :name ?n } } }` the subquery did not see `?c`, so one child with a name hid all children without one.
+- **`EXISTS` or `NOT EXISTS` with a subquery.** In `$this :child ?c . FILTER NOT EXISTS { { SELECT $this ?n { ?c :name ?n } } }` the subquery did not see `?c`, so one child with a name hid all children without one. A condition in such a subquery still doesn't see `?c`, as in pySHACL and RDFLib, unless the subquery returns it.
 - **A path with `*` or `?`.** `$this :p* ?value` found nothing for a target node that is not in the data.
 
 **`HAVING` finds the groups for a variable that is not in `GROUP BY`.** `GROUP BY ?s HAVING(?age > 5)` never gave a row. It now uses one of the values of `?age` in the group, as SPARQL 1.1 (18.2.4.1) and RDFLib do. With `initBindings`, a `SELECT` with groups can use the given value: `SELECT ?s ((COUNT(?x) - ?max) AS ?rest)` was refused.

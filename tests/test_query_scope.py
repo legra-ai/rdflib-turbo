@@ -318,6 +318,49 @@ def test_a_subquery_in_exists_of_a_shape_sees_the_outer_row(subquery, not_, expe
 
 
 @pytest.mark.parametrize(
+    "subquery,expected",
+    [
+        ("SELECT $this ?y { ?s <urn:q> ?y FILTER(?s = <urn:s1>) }", ""),
+        ("SELECT $this ?y { ?z <urn:q> ?y FILTER(?s = <urn:s2>) }", ""),
+        ("SELECT $this ?y { { ?s <urn:q> ?y } FILTER(?s = <urn:s1>) }", ""),
+        ("SELECT $this ?y { ?s <urn:q> ?y BIND(?s AS ?w) FILTER(?w = <urn:s1>) }", ""),
+        (
+            "SELECT $this ?y { ?s <urn:q> ?y FILTER EXISTS { ?z <urn:q> 2 FILTER(?s = <urn:s1>) } }",
+            "",
+        ),
+        (
+            "SELECT $this (COUNT(?y) AS ?n) { ?z <urn:q> ?y } GROUP BY $this HAVING(?s = <urn:s2>)",
+            "bc",
+        ),
+        (
+            "SELECT $this (COUNT(?s) AS ?n) { ?z <urn:q> ?y } GROUP BY $this HAVING(COUNT(?s) = 3)",
+            "abc",
+        ),
+        (
+            "SELECT $this (COUNT(*) AS ?n) { ?s <urn:q> ?y } GROUP BY $this ?s HAVING(?s = <urn:s1>)",
+            "ac",
+        ),
+        (
+            "SELECT $this (COUNT(*) AS ?n) { ?z <urn:q> ?y } GROUP BY $this ?s HAVING(?s = <urn:s2>)",
+            "bc",
+        ),
+    ],
+)
+def test_conditions_in_a_subquery_of_exists_see_what_it_returns(subquery, expected):
+    # The answers of RDFLib: aggregates and group keys see the outer row, conditions don't.
+    data = (
+        "<urn:a> <urn:k> <urn:s1> . <urn:b> <urn:k> <urn:s2> . <urn:c> <urn:k> <urn:s1>, "
+        "<urn:s2> . <urn:s1> <urn:q> 1, 5 . <urn:s3> <urn:q> 2 ."
+    )
+    pattern = f"{{ $this <urn:k> ?s FILTER EXISTS {{ {{ {subquery} }} }} }}"
+    found = focus_values(data, "<urn:a>, <urn:b>, <urn:c>", f"SELECT $this {pattern}")
+    assert found == [f"urn:{name}" for name in expected]
+    # The same text as an ordinary query.
+    rows = Graph().parse(data=data, format="turtle").query(f"SELECT DISTINCT $this {pattern}")
+    assert sorted(str(row.this) for row in rows) == found
+
+
+@pytest.mark.parametrize(
     "pattern",
     [
         "$this <urn:p>* ?value",
@@ -337,3 +380,22 @@ def test_an_optional_in_an_optional_of_a_shape_beside_another_join():
     # Without a ?value, the value of a result is its target.
     select = f"SELECT $this (?n AS ?value) {{ ?w {NESTED_OPTIONAL} $this <urn:r> ?y }}"
     assert focus_values(NESTED_DATA, "<urn:b>, <urn:d>", select) == ["urn:b", "urn:d"]
+
+
+@pytest.mark.parametrize(
+    "condition,expected",
+    [("!BOUND(?team)", ["urn:ann"]), ("BOUND(?team)", ["urn:bob"])],
+)
+def test_a_nested_optional_neither_hides_nor_invents_a_violation(condition, expected):
+    # The answers of pySHACL with RDFLib. Up to 0.2.55: no violation, and both persons.
+    data = (
+        "<urn:ann> <urn:worksAt> <urn:north> . <urn:bob> <urn:worksAt> <urn:south> . "
+        "<urn:north> a <urn:Office> . <urn:south> a <urn:Office> . "
+        "<urn:sales> a <urn:Team> ; <urn:partOf> <urn:south> ."
+    )
+    select = (
+        "SELECT $this ($this AS ?value) { ?office a <urn:Office> OPTIONAL { ?team a <urn:Team> "
+        "OPTIONAL { ?team <urn:partOf> ?office } } $this <urn:worksAt> ?office "
+        f"FILTER ({condition}) }}"
+    )
+    assert focus_values(data, "<urn:ann>, <urn:bob>", select) == expected
