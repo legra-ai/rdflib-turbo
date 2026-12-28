@@ -134,7 +134,7 @@ def test_selected_registered_parser_error_rolls_back(monkeypatch):
             raise ValueError("registered parser error")
 
     def get(name, kind):
-        return CustomParser if name == "application/ld+json" else original(name, kind)
+        return CustomParser if name == "json-ld" else original(name, kind)
 
     monkeypatch.setattr(plugin, "get", get)
     with pytest.raises(ValueError, match="registered parser error"):

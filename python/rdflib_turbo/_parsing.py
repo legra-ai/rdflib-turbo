@@ -3,9 +3,12 @@
 import json
 import re
 from inspect import getattr_static
+from io import BytesIO
 
 from rdflib import plugin
-from rdflib.parser import Parser, StringInputSource
+from rdflib.parser import InputSource, Parser, PythonInputSource, StringInputSource
+
+from ._parsers import batched
 
 # bounded: the seven named options in RDFLib's JSON-LD parser contract.
 JSONLD_OPTIONS = frozenset(
@@ -19,11 +22,11 @@ JSONLD_OPTIONS = frozenset(
         "extract_all_scripts",
     }
 )
-# bounded: the native alias and the two RDFLib JSON-LD format names.
-JSONLD_FORMATS = frozenset({"json-ld", "jsonld", "application/ld+json"})
 
 # bounded: the native names of RDF/XML and its media type.
 XML_FORMATS = frozenset({"xml", "rdfxml", "application/rdf+xml"})
+# bounded: RDFLib's name of TriX, which is XML too, and its media type.
+TRIX_FORMATS = frozenset({"trix", "application/trix"})
 
 # RDFLib's own parser refuses a file that calls UTF-8 "utf8", but not such bytes.
 _UTF_8_DECLARED = re.compile(
@@ -41,13 +44,28 @@ def given_bytes(source, data):
     return bytes(document) if isinstance(document, (bytes, bytearray)) else None
 
 
-def bytes_for_rdflib(source, data):
-    """The RDF/XML bytes that RDFLib's own parser has to read as a file.
+def as_file(source, data):
+    """The two arguments of ``parse``, with bytes of XML that RDFLib has to read as a file.
 
     These are the ones that do not declare UTF-8, for which RDFLib takes them.
     """
     document = given_bytes(source, data)
-    return None if document is None or _UTF_8_DECLARED.match(document) else document
+    if (
+        document is None
+        or _UTF_8_DECLARED.match(document)
+        or (source is not None and data is not None)
+    ):
+        return source, data
+    return BytesIO(document), None
+
+
+def bytes_encoding(source: InputSource) -> str:
+    """The encoding of the bytes of a JSON-LD source: UTF-8 unless its caller set another.
+
+    RDFLib takes a given document for UTF-8, also when an ``InputSource`` holds it.
+    """
+    given = None if isinstance(source, StringInputSource) else source.getEncoding()
+    return given or "utf-8"
 
 
 def _context_metadata(source):
@@ -100,12 +118,11 @@ def references_remote_context(document):
 
 
 class JsonLdOptions:
-    def __init__(self, rdf_format, options, base):
+    def __init__(self, native_format, options, base):
         self.base = base
-        self.is_jsonld = rdf_format in JSONLD_FORMATS
-        self.is_xml = rdf_format in XML_FORMATS
-        self.format = "json-ld" if self.is_jsonld else "xml" if self.is_xml else rdf_format
-        self.plugin_format = "json-ld" if rdf_format == "jsonld" else rdf_format
+        self.is_jsonld = native_format == "json-ld"
+        self.is_xml = native_format == "xml"
+        self.format = native_format
         self.requested_options = options
         self.plugin_options = None
         if not options:
@@ -120,7 +137,6 @@ class JsonLdOptions:
         version = float(options.get("version", 1.1))
         if version not in {1.0, 1.1}:
             raise NotImplementedError(f"Unsupported JSON-LD version: {version}")
-        self.format = "json-ld"
         self.base = options.get("base") or base
         # The native parser already implements the default 1.1 mode and base IRI.
         if version == 1.1 and options.keys() <= {"version", "base"}:
@@ -130,11 +146,14 @@ class JsonLdOptions:
     def parse_plugin(self, source, sink):
         options = self.plugin_options
         if options is None:
-            if not self.is_jsonld or not _context_metadata(source):
+            if not self.is_jsonld or not (
+                isinstance(source, PythonInputSource) or _context_metadata(source)
+            ):
                 return False
             options = self.requested_options
         # Selected option capability, never a retry after a native parser error.
-        plugin.get(self.plugin_format, Parser)().parse(source, sink, **options)
+        with batched(sink.store):
+            plugin.get("json-ld", Parser)().parse(source, sink, **options)
         return True
 
     def parse_remote_contexts(self, document, source, sink):
@@ -146,5 +165,6 @@ class JsonLdOptions:
             return False
         selected = StringInputSource(document.encode("utf-8"), system_id=source.getSystemId())
         selected.setPublicId(source.getPublicId())
-        plugin.get("json-ld", Parser)().parse(selected, sink, **(self.requested_options or {}))
+        with batched(sink.store):
+            plugin.get("json-ld", Parser)().parse(selected, sink, **(self.requested_options or {}))
         return True

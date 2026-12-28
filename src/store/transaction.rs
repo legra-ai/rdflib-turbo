@@ -6,6 +6,7 @@ use pyo3::prelude::*;
 use std::sync::Arc;
 
 use super::canonical::CanonicalCall;
+use super::import::Batch;
 use super::nt_python_output::nt_python_output;
 use super::operations::{Operation, Reply};
 use super::session::Session;
@@ -67,6 +68,26 @@ impl NativeTransaction {
                 .execute(Operation::InsertTerms(Box::new(QuadInput::new(
                     subject, predicate, object, graph,
                 ))))
+        })
+        .map(|_| ())
+        .map_err(error)
+    }
+
+    /// Insert the rows that `insert_terms` would insert one by one, in one step.
+    fn insert_rows(
+        &self,
+        py: Python<'_>,
+        rows: Vec<(TermTuple, TermTuple, TermTuple, Option<TermTuple>)>,
+    ) -> PyResult<()> {
+        py.detach(|| {
+            let rows = rows
+                .into_iter()
+                .map(|(subject, predicate, object, graph)| {
+                    QuadInput::new(subject, predicate, object, graph)
+                })
+                .collect();
+            self.session
+                .execute(Operation::ImportBatch(Batch::Terms(rows)))
         })
         .map(|_| ())
         .map_err(error)
