@@ -71,9 +71,10 @@ class _CompleteConverter(Converter):
         terms = self.context.terms.values()
         self._has_list_terms = any(LIST in term.container for term in terms)
         result = super().convert(graph)
-        # An object of a list that has only "@graph" is a graph without a name.
+        # An object with only "@graph" is the default graph if it is the whole document,
+        # but a graph without a name if it is in a list.
         key = self.context.graph_key
-        if isinstance(result, list) and len(result) > 1 and result[0].keys() == {key}:
+        if isinstance(result, list) and result and result[0].keys() == {key}:
             return result[0][key] + result[1:]
         return result
 

@@ -1,5 +1,6 @@
 """A list is written once, whatever the names of its blank nodes are."""
 
+import json
 import random
 
 import pytest
@@ -200,6 +201,34 @@ def test_json_ld_of_named_graphs_has_every_statement_once(context):
                 graph.add(triple)
         text = dataset.serialize(format="json-ld", context=CONTEXTS[context])
         assert isomorphic(dataset, Dataset().parse(data=text, format="json-ld")), text
+
+
+@pytest.mark.parametrize("named", ("none", "empty", "filled"))
+@pytest.mark.parametrize("count", (0, 1, 3))
+@pytest.mark.parametrize("context", (None, {"e": "http://e/"}))
+def test_json_ld_keeps_the_default_graph(context, count, named):
+    ours, reference = Dataset(), rdflib.Dataset()
+    for dataset in (ours, reference):
+        for index in range(count):
+            dataset.add((URIRef(f"http://e/s{index}"), URIRef("http://e/p"), Literal("x")))
+        if named != "none":
+            graph = dataset.graph(URIRef("http://e/g"))
+            if named == "filled":
+                graph.add((URIRef("http://e/s0"), URIRef("http://e/q"), Literal("y")))
+    text = ours.serialize(format="json-ld", context=context)
+    assert isomorphic(ours, Dataset().parse(data=text, format="json-ld"))
+
+    def canonical(document):
+        if isinstance(document, list):
+            return sorted((canonical(value) for value in document), key=repr)
+        if isinstance(document, dict):
+            return {name: canonical(value) for name, value in sorted(document.items())}
+        return document
+
+    written = json.loads(reference.serialize(format="json-ld", context=context))
+    same = canonical(json.loads(text)) == canonical(written)
+    # Only a list can turn the default graph into a graph without a name.
+    assert same == (count < 2 or named == "none" or (context is not None and named == "empty"))
 
 
 @pytest.mark.parametrize("depth", (1, 2, 3, 5, 50))

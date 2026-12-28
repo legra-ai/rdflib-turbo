@@ -515,7 +515,7 @@ Intentional differences from RDFLib:
 | JSON-LD with a list that several nodes mention, or that is circular | The list is written again for each of them, or its statements are lost | Such a list is written as `rdf:first` and `rdf:rest` nodes; `@list` only if that says everything |
 | JSON-LD or `pretty-xml` with blank nodes that only mention each other | Left out | Written |
 | JSON-LD context with a `@container: @list` term, for several lists, no list, or items of another type | Lists are joined, `TypeError`, or items are lost | The term is used only if it fits |
-| JSON-LD of a `Dataset` whose default graph has several nodes | An object with only `@graph`, which other readers take for a graph without a name | The nodes themselves |
+| JSON-LD of a `Dataset` with named graphs, whose default graph has several nodes | An object with only `@graph` beside the others, which means a graph without a name | The nodes themselves. A document with only the default graph is the same as RDFLib's |
 | `pretty-xml` with a blank node that is used twice more than `max_depth` levels deep | Its statements are lost | Written |
 | `pretty-xml` with literals, or an item written before, in a list | `parseType="Collection"`, which no longer has them, or `ValueError` when it is read | Ordinary `rdf:first` and `rdf:rest`, or a reference to the item |
 | JSON-LD values `INF`, `-INF` and `NaN` of `xsd:double` | The words `Infinity` and `NaN`, which are no JSON | Text with its datatype |
