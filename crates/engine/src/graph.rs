@@ -73,7 +73,9 @@ fn parse_with_graphs(
     named: bool,
     store_strings: bool,
 ) -> Result<Dataset> {
-    let mut parser = DocumentParser::new(format).with_base_iri(base_iri);
+    let mut parser = DocumentParser::new(format)
+        .with_base_iri(base_iri)
+        .without_formula_statements();
     if !named {
         parser = parser.without_named_graphs();
     }

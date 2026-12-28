@@ -277,6 +277,10 @@ the number of others.
 N3 input has two gaps compared with RDFLib. A formula (`{ ... }`) is not kept as a
 `QuotedGraph`: a Dataset puts its statements in a named graph, and a Graph raises
 `ValueError` instead of losing them. Variables (`?x`) raise `ValueError` everywhere.
+pyshacl-turbo reads an N3 text with formulas as pySHACL does: the statements inside a
+formula are no facts, and the formula itself is a node without statements. A result that
+points at a formula shows a blank node, where pySHACL makes an invalid IRI from the text
+of the Python object.
 Store accepts UTF-8 text, bytes or a local path; its source URL and file-object
 inputs are not implemented. Graph and Dataset use RDFLib input-source handling.
 Dataset queries use the default graph unless `default_union=True` is selected.

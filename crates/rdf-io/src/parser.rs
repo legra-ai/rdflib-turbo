@@ -38,6 +38,7 @@ pub struct DocumentParser<'a> {
     pub(crate) default_graph: GraphName,
     pub(crate) named_graphs: bool,
     pub(crate) formulas: bool,
+    pub(crate) skip_formulas: bool,
     pub(crate) rename_blank_nodes: bool,
 }
 
@@ -50,6 +51,7 @@ impl<'a> DocumentParser<'a> {
             default_graph: GraphName::DefaultGraph,
             named_graphs: true,
             formulas: true,
+            skip_formulas: false,
             rename_blank_nodes: false,
         }
     }
@@ -77,6 +79,14 @@ impl<'a> DocumentParser<'a> {
     /// has no place for them. Other syntaxes have no formulas and ignore it.
     pub const fn without_formulas(mut self) -> Self {
         self.formulas = false;
+        self
+    }
+
+    /// Read an N3 formula as a blank node, without its statements: they are no
+    /// facts. For a reader that needs the facts only. Other syntaxes have no
+    /// formulas and ignore it.
+    pub const fn without_formula_statements(mut self) -> Self {
+        self.skip_formulas = true;
         self
     }
 

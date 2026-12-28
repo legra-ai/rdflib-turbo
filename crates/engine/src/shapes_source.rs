@@ -51,7 +51,8 @@ impl IndexedShapesSource {
             text,
             DocumentParser::new(format)
                 .with_base_iri(base_iri)
-                .without_named_graphs(),
+                .without_named_graphs()
+                .without_formula_statements(),
             Some(GraphName::DefaultGraph),
         )
     }
@@ -69,7 +70,9 @@ impl IndexedShapesSource {
     ) -> Result<Self> {
         Self::parse_with(
             text,
-            DocumentParser::new(format).with_base_iri(base_iri),
+            DocumentParser::new(format)
+                .with_base_iri(base_iri)
+                .without_formula_statements(),
             scope,
         )
     }

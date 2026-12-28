@@ -16,6 +16,8 @@ use crate::{DocumentParser, ParseError};
 pub(crate) struct N3Document<'a> {
     statements: SliceN3Parser<'a>,
     terms: RdfTerms,
+    /// Whether a formula is only a name here, and its statements are left out.
+    skip_formulas: bool,
 }
 
 impl<'a> N3Document<'a> {
@@ -33,6 +35,7 @@ impl<'a> N3Document<'a> {
                 formulas: parser.formulas && parser.named_graphs,
                 renamed: parser.rename_blank_nodes.then(HashMap::new),
             },
+            skip_formulas: parser.skip_formulas,
         })
     }
 
@@ -42,6 +45,10 @@ impl<'a> N3Document<'a> {
     ) -> Result<Prefixes, E> {
         for statement in self.statements.by_ref() {
             let statement = statement.map_err(|error| ParseError::Syntax(error.to_string()))?;
+            // The parser puts the statements of a formula in a graph, and no others.
+            if self.skip_formulas && !statement.graph_name.is_default_graph() {
+                continue;
+            }
             sink(self.terms.quad(statement)?.as_ref())?;
         }
         Ok(self
