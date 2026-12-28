@@ -64,8 +64,10 @@ fn prepared_forms_and_supplied_metadata_use_owned_native_algebra() {
                 .with_rdflib_query_context()
                 .parse_query(source)
                 .unwrap();
-            let query =
-                super::super::super::bindings::apply(query, case.bindings.as_deref()).unwrap();
+            let bindings =
+                super::super::super::bindings::InitialBindings::parse(case.bindings.as_deref())
+                    .unwrap();
+            let query = bindings.apply(query).unwrap();
             let actual = match query.on_store(&store).execute().unwrap() {
                 QueryResults::Boolean(value) => usize::from(value),
                 QueryResults::Solutions(values) => values

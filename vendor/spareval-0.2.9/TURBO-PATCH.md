@@ -254,3 +254,30 @@ MD5, the SHA functions and LANGMATCHES accept a text with a language. The value 
 must be a text without a language, and an empty language in STRLANG is an error: the W3C
 tests strdt01, strdt03-rdf11 and lang-basedir/strlang want that, and RDFLib fails them. A text with a space or another character that no IRI has is still an
 error, where RDFLib returns an IRI that cannot be written. See `src/term_constructors.rs`.
+
+# Scope of variables with initial bindings
+
+With `with_initial_bindings` a join hands the rows of its left side to its right side.
+`src/variable_scope.rs` limits what the expressions of the right side see to the variables
+of their own group and the given ones, so the answers are those of the ordinary mode.
+BIND drops a row when the outer group has another value for its variable. A subquery hides
+the variables that it does not return. The right side of a join does not get the values of
+variables that it mentions but may leave without a value; they are compared afterwards.
+MINUS compares the variables of its own group. Nothing of this applies inside EXISTS, where
+every group sees the outer row, filters too.
+RdfLibIndependent joins keep duplicates. The keys and aggregates of a group see a given value,
+also after a subquery that does not return it, as in RDFLib.
+
+# Paths of length zero
+
+A fixed or given end of `p*` or `p?` reaches itself, also when it is not in the graph
+(SPARQL 1.1, 18.4), and in every named graph for `GRAPH ?g`. The end of a path that gets
+its value from a join must be in the graph. In EXISTS the values of the outer row are fixed
+ends too (18.6): `src/outer_row.rs` hands them to the paths, except in a subquery that does
+not return the variable.
+
+# The cast to xsd:string
+
+xsd:string writes the value as XPath does, so `1E0`
+becomes `1` and `1e7` becomes `1.0E7`; STR keeps the text. Oxigraph 0.5.14 has none of the
+changes to paths. Keep `src/path_tests.rs` and `src/variable_scope_tests.rs`.

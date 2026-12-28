@@ -15,6 +15,8 @@ pub use query::*;
 pub use update::*;
 
 #[cfg(test)]
+mod query_syntax_tests;
+#[cfg(test)]
 mod rdflib_context_tests;
 
 mod source_identity;

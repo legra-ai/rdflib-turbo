@@ -1408,15 +1408,14 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
 
                 match function_name.as_ref() {
                     xsd::STRING => {
-                        cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::StringLiteral(
-                            match t.into() {
-                                Term::NamedNode(term) => term.into_string(),
-                                Term::BlankNode(_) => return None,
-                                Term::Literal(term) => term.destruct().0,
-                                #[cfg(feature = "sparql-12")]
-                                Term::Triple(_) => return None,
-                            }
-                        )))
+                        cast_fn!(|t: ExpressionTerm| match t {
+                            ExpressionTerm::BlankNode(_) => None,
+                            #[cfg(feature = "sparql-12")]
+                            ExpressionTerm::Triple(_) => None,
+                            term => Some(ExpressionTerm::StringLiteral(
+                                term_constructors::value_text(term)
+                            )),
+                        })
                     }
                     xsd::BOOLEAN => {
                         cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::BooleanLiteral(
@@ -1681,7 +1680,7 @@ pub fn try_build_string_cast<'a, C: ExpressionEvaluatorContext<'a>>(
     }
     let term = build_term_evaluator(parameter, context)?;
     Ok(Some(Rc::new(move |tuple| match term(tuple)? {
-        term @ (Term::NamedNode(_) | Term::Literal(_)) => Some(term_constructors::text(term)),
+        term @ (Term::NamedNode(_) | Term::Literal(_)) => Some(term_constructors::value_text(term.into())),
         _ => None,
     })))
 }

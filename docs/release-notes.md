@@ -20,6 +20,16 @@ Functional alpha of rdflib-turbo.
 
 **`IRI`, `BNODE`, `STRDT`, `STRLANG`, `MD5`, the `SHA` functions and `LANGMATCHES` accept more types.** They gave nothing for a number, a date or a text with a language, for `STRDT("a", "http://a/type")` and `STRLANG("a", "nl"@en)`, and for `IRI("abc")` without a `BASE`. RDFLib returns a value for these, and so does rdflib-turbo now. The SPARQL standard has an error there, so other engines may give nothing. Where a W3C test demands the error there is still no value: `STRDT` of a number, a date or a text with a language, and `STRLANG("a", "")`.
 
+**A group in a query no longer sees the variables of the group around it.** In `?s :age ?v . { BIND(?v + 1 AS ?z) }` the inner group has no `?v`, so `?z` has no value. This applies to `BIND`, to the condition of an `OPTIONAL` in a nested group, and to a subquery, which hides the variables that it does not return. A filter in a nested group of `EXISTS` does see the row outside `EXISTS`. It is what SPARQL 1.1 says (18.2.1) and other engines do; RDFLib 7.6.0 lets some variables through, so results can differ from RDFLib. Move the `BIND` out of the braces to use the outer variable. Values in `initBindings` are visible everywhere, as before.
+
+**Two groups that give one variable different values no longer make a row, and joins with a subquery keep duplicates.** RDFLib keeps the value of the outer group, and loses equal rows.
+
+**Paths with `*` and `?` find the fixed term itself, also when it is not in the graph.** `<urn:a> :p* ?o` always includes `<urn:a>`, as in RDFLib and the standard. Inside `EXISTS` this also holds for a value of the row outside.
+
+**`xsd:string` writes the value.** `xsd:string(1E0)` is `1`; `STR(1E0)` stays `1E0`. Dates in UTC end with `Z`.
+
+**Some valid queries were refused.** `TRUE` and `False` can be written with capitals. `CONSTRUCT`, `ASK` and `DESCRIBE` accept `GROUP BY`. `SELECT (COUNT(?v) AS ?n) (?n + 1 AS ?next)` works.
+
 ## N3 formulas in a Dataset have changed
 
 A `Dataset` that reads an N3 formula (`{ ... }`) now gives what RDFLib gives. The

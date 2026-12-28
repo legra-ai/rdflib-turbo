@@ -26,8 +26,14 @@ mod order_tests;
 mod plan_cache;
 mod service;
 mod source_identity;
+mod outer_row;
 mod term_constructors;
 mod update;
+mod variable_scope;
+#[cfg(test)]
+mod path_tests;
+#[cfg(test)]
+mod variable_scope_tests;
 
 mod prepared_algebra;
 pub use crate::construct_projection::InferenceProjection;
