@@ -526,7 +526,10 @@ impl ExpressionTerm {
     pub(crate) fn effective_boolean_value(&self) -> Option<bool> {
         match self {
             ExpressionTerm::BooleanLiteral(value) => Some((*value).into()),
-            ExpressionTerm::StringLiteral(value) => Some(!value.is_empty()),
+            ExpressionTerm::StringLiteral(value)
+            | ExpressionTerm::LangStringLiteral { value, .. } => Some(!value.is_empty()),
+            #[cfg(feature = "sparql-12")]
+            ExpressionTerm::DirLangStringLiteral { value, .. } => Some(!value.is_empty()),
             ExpressionTerm::FloatLiteral(value) => Some(Boolean::from(*value).into()),
             ExpressionTerm::DoubleLiteral(value) => Some(Boolean::from(*value).into()),
             ExpressionTerm::IntegerLiteral(value) => Some(Boolean::from(*value).into()),

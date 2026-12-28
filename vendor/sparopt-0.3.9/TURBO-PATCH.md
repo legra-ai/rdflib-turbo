@@ -27,3 +27,6 @@ OPTIONAL metadata is optional: None denotes a translated EXISTS graph that never
 received RDFLib's `_addVars` pass and therefore skips the unmatched-row retry.
 Pinned source-set and explicit-versus-wildcard result regressions protect these
 observed distinctions; no alternate Python evaluator is used.
+
+`x IN ()` is false for a value of every type. Upstream took the effective boolean value of
+`x` first, so it was an error for an IRI or a date.

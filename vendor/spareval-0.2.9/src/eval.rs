@@ -2248,6 +2248,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
+                            lacks_value: None,
                             seen: FxHashSet::default(),
                             accumulator: Some(Box::new(CountAccumulator::default())),
                         })
@@ -2256,16 +2257,19 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
+                            lacks_value: None,
                             accumulator: Some(Box::new(CountAccumulator::default())),
                         })
                     }
                 }
                 AggregateFunction::Sum => {
+                    let lacks_value = self.lacks_value(expr, encoded_variables);
                     if *distinct {
                         let evaluator =
                             self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
+                            lacks_value: Some(Rc::clone(&lacks_value)),
                             seen: FxHashSet::default(),
                             accumulator: Some(Box::new(SumAccumulator::default())),
                         })
@@ -2274,6 +2278,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
+                            lacks_value: Some(Rc::clone(&lacks_value)),
                             accumulator: Some(Box::new(SumAccumulator::default())),
                         })
                     }
@@ -2287,18 +2292,24 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     } else {
                         Ordering::Greater
                     };
+                    // RDFLib gives no value if an expression such as ?x + 1 lacks one.
+                    let lacks_value = matches!(expr, Expression::Variable(_))
+                        .then(|| self.lacks_value(expr, encoded_variables));
                     Box::new(move || AccumulatorWrapper::Extreme {
                         evaluator: Rc::clone(&evaluator),
+                        lacks_value: lacks_value.clone(),
                         replace,
                         value: Ok(None),
                     })
                 }
                 AggregateFunction::Avg => {
+                    let lacks_value = self.lacks_value(expr, encoded_variables);
                     if *distinct {
                         let evaluator =
                             self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
+                            lacks_value: Some(Rc::clone(&lacks_value)),
                             seen: FxHashSet::default(),
                             accumulator: Some(Box::new(AvgAccumulator::default())),
                         })
@@ -2307,6 +2318,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
+                            lacks_value: Some(Rc::clone(&lacks_value)),
                             accumulator: Some(Box::new(AvgAccumulator::default())),
                         })
                     }
@@ -2344,6 +2356,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             self.kept_term_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
+                            lacks_value: None,
                             seen: FxHashSet::default(),
                             accumulator: Some(Box::new(CustomAccumulator(function()))),
                         })
@@ -2352,6 +2365,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             self.expression_evaluator(expr, encoded_variables, stat_children)?;
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
+                            lacks_value: None,
                             accumulator: Some(Box::new(CustomAccumulator(function()))),
                         })
                     }
@@ -2852,17 +2866,20 @@ enum AccumulatorWrapper<'a, T> {
     /// MIN and MAX. The value is an error after the first expression error.
     Extreme {
         evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<KeptTerm<T>> + 'a>,
+        lacks_value: Option<LacksValue<'a, T>>,
         replace: Ordering,
         value: Result<Option<KeptTerm<T>>, ()>,
     },
     Expression {
         evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<ExpressionTerm> + 'a>,
+        lacks_value: Option<LacksValue<'a, T>>,
         accumulator: Option<Box<dyn Accumulator>>,
     },
     /// DISTINCT compares terms, not values: "1"^^xsd:long and "01"^^xsd:integer are two.
     DistinctExpression {
         seen: FxHashSet<Accumulated<T>>,
         evaluator: Rc<dyn Fn(&InternalTuple<T>) -> Option<KeptTerm<T>> + 'a>,
+        lacks_value: Option<LacksValue<'a, T>>,
         accumulator: Option<Box<dyn Accumulator>>,
     },
     /// Joins the text of every value and leaves out missing ones. The text is None before
@@ -2913,6 +2930,7 @@ impl<T: Clone + Eq + Hash> AccumulatorWrapper<'_, T> {
             }
             Self::Extreme {
                 evaluator,
+                lacks_value,
                 replace,
                 value,
             } => {
@@ -2920,7 +2938,9 @@ impl<T: Clone + Eq + Hash> AccumulatorWrapper<'_, T> {
                     return; // Already failed
                 };
                 let Some(element) = evaluator(tuple) else {
-                    *value = Err(());
+                    if !lacks_value.as_ref().is_some_and(|lacks| lacks(tuple)) {
+                        *value = Err(());
+                    }
                     return;
                 };
                 if current.as_ref().is_none_or(|current| {
@@ -2931,13 +2951,16 @@ impl<T: Clone + Eq + Hash> AccumulatorWrapper<'_, T> {
             }
             Self::Expression {
                 evaluator,
+                lacks_value,
                 accumulator,
             } => {
                 if accumulator.is_none() {
                     return; // Already failed
                 }
                 let Some(value) = evaluator(tuple) else {
-                    *accumulator = None;
+                    if !lacks_value.as_ref().is_some_and(|lacks| lacks(tuple)) {
+                        *accumulator = None;
+                    }
                     return;
                 };
                 let Some(accumulator) = accumulator else {
@@ -2948,13 +2971,16 @@ impl<T: Clone + Eq + Hash> AccumulatorWrapper<'_, T> {
             Self::DistinctExpression {
                 seen,
                 evaluator,
+                lacks_value,
                 accumulator,
             } => {
                 if accumulator.is_none() {
                     return; // Already failed
                 }
                 let Some(value) = evaluator(tuple) else {
-                    *accumulator = None;
+                    if !lacks_value.as_ref().is_some_and(|lacks| lacks(tuple)) {
+                        *accumulator = None;
+                    }
                     return;
                 };
                 let Some(accumulator) = accumulator else {

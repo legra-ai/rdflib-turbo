@@ -216,3 +216,68 @@ fn group_concat_joins_the_text_of_every_value() {
         );
     }
 }
+
+#[test]
+fn aggregates_leave_out_missing_values_but_no_errors() {
+    for (call, values, expected) in [
+        ("SUM(?x)", "1 UNDEF 3", Some("4")),
+        ("SUM(DISTINCT ?x)", "1 UNDEF 1", Some("1")),
+        ("SUM(?x + 1)", "1 UNDEF 3", Some("6")),
+        ("SUM(?x)", "UNDEF", Some("0")),
+        ("AVG(?x)", "1 UNDEF 3", Some("2")),
+        ("MIN(?x)", "3 UNDEF 1", Some("1")),
+        ("MAX(?x)", "UNDEF 1 3", Some("3")),
+        ("MAX(?x)", "UNDEF", None),
+        ("MIN(?x + 1)", "1 UNDEF", None),
+        ("SUM(6 / ?x)", "1 0", None),
+        ("SUM(6 / ?x)", "UNDEF 1 0", None),
+        ("MIN(6 / ?x)", "1 0", None),
+        // The W3C test agg-err-01.
+        ("AVG(?x)", "1 \"a\" 3", None),
+        ("AVG(?x)", "1 <urn:a> 3", None),
+    ] {
+        assert_eq!(
+            rows(&format!(
+                "SELECT ({call} AS ?v) {{ VALUES ?x {{ {values} }} }}"
+            )),
+            [expected.map(str::to_owned)],
+            "{call} {values}"
+        );
+    }
+}
+
+#[test]
+fn tagged_texts_are_conditions_and_terms_without_order_are_errors() {
+    for (expression, expected) in [
+        ("!\"a\"@en", Some(false)),
+        ("!\"\"@en", Some(true)),
+        ("<urn:a> IN ()", Some(false)),
+        ("<urn:a> NOT IN ()", Some(true)),
+        ("\"a\"^^<urn:t> IN ()", Some(false)),
+        ("?missing IN ()", None),
+        ("<urn:a> <= <urn:a>", None),
+        ("\"a\"^^<urn:t> >= \"a\"^^<urn:t>", None),
+        ("\"a\"^^xsd:token <= \"a\"^^xsd:token", None),
+        ("\"a\"^^xsd:integer <= \"a\"^^xsd:integer", Some(true)),
+        ("\"a\"^^<urn:t> = \"a\"^^<urn:t>", Some(true)),
+        ("\"a\"@en <= \"a\"@en", Some(true)),
+    ] {
+        assert_eq!(truth(expression), expected, "{expression}");
+    }
+}
+
+#[test]
+fn a_substring_can_start_or_end_beyond_the_fixed_size_integers() {
+    for (start, expected) in [
+        ("99999999999999999999", ""),
+        ("9223372036854775807, 9223372036854775807", ""),
+        ("2, 99999999999999999999", "bc"),
+        ("-99999999999999999999", "abc"),
+    ] {
+        assert_eq!(
+            rows(&format!("SELECT (SUBSTR(\"abc\", {start}) AS ?v) {{}}")),
+            [Some(expected.to_owned())],
+            "{start}"
+        );
+    }
+}

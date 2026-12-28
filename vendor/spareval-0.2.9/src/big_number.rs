@@ -112,6 +112,22 @@ pub fn compare(
     Some(partial_cmp(&a, &b).is_some_and(accepts))
 }
 
+/// An integer of any size as an i64: a larger one becomes the largest i64, a smaller one
+/// the smallest. No text is so long that this changes a position in it.
+pub fn saturating_integer(term: &ExpressionTerm) -> Option<i64> {
+    if let ExpressionTerm::IntegerLiteral(value) = term {
+        return Some((*value).into());
+    }
+    let BigNumber::Integer(value) = BigNumber::new(term)? else {
+        return None;
+    };
+    Some(if value.sign() == Sign::Minus {
+        i64::MIN
+    } else {
+        i64::MAX
+    })
+}
+
 /// Calculate with two numbers of which at least one is big; None for all other operands.
 pub fn calculate(
     a: &ExpressionTerm,

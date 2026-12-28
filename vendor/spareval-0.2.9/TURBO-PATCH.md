@@ -196,3 +196,16 @@ and -06 want too. A solution in which a variable of the expression has no value 
 out, as in RDFLib. SPARQL calls that an error, and section 17.6 allows a value instead of
 an error. Other expression errors still make the result an error. In 0.2.10 one value
 that is not a string does that.
+
+# Missing values, conditions and comparisons
+
+SUM and AVG leave out a solution in which a variable of the expression has no value, and
+MIN and MAX one in which their variable has none, as RDFLib does. SPARQL 1.1 calls an
+unbound value an error; only COUNT drops errors by its definition, but section 17.6 allows
+an implementation to return a value instead of an error. All other errors stay errors, so
+the W3C test agg-err-01 passes.
+
+A text with a language is a condition: true unless it is empty (SPARQL 1.1, 17.2.2, and
+RDFLib). The draft of SPARQL 1.2 makes it an error (17.2.3). `<`, `<=`, `>` and
+`>=` of an IRI, a blank node or a literal of an unknown datatype are errors, also for a term
+and itself. SUBSTR accepts integers of any size.

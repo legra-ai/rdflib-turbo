@@ -297,7 +297,12 @@ impl Expression {
             AlExpression::In(left, right) => {
                 let left = Self::from_sparql_algebra(mode, left, graph_name);
                 match right.len() {
-                    0 => Self::if_cond(left, false.into(), false.into()),
+                    // Always false, whatever the type of the value, unless it is an error.
+                    0 => Self::if_cond(
+                        Self::FunctionCall(Function::IsIri, vec![left]),
+                        false.into(),
+                        false.into(),
+                    ),
                     1 => Self::Equal(
                         Box::new(left),
                         Box::new(Self::from_sparql_algebra(mode, &right[0], graph_name)),

@@ -776,18 +776,9 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 Rc::new(move |tuple| {
                     let (source, language) = to_string_and_language(source(tuple)?)?;
 
-                    let starting_location =
-                        if let ExpressionTerm::IntegerLiteral(v) = starting_loc(tuple)? {
-                            i64::from(v)
-                        } else {
-                            return None;
-                        };
+                    let starting_location = big_number::saturating_integer(&starting_loc(tuple)?)?;
                     let length = if let Some(length) = &length {
-                        if let ExpressionTerm::IntegerLiteral(v) = length(tuple)? {
-                            Some(i64::from(v))
-                        } else {
-                            return None;
-                        }
+                        Some(big_number::saturating_integer(&length(tuple)?)?)
                     } else {
                         None
                     };
@@ -2137,10 +2128,45 @@ fn is_numeric(term: &ExpressionTerm) -> bool {
     )
 }
 
+/// Does SPARQL order the values of this datatype? RDFLib compares a term of such a type
+/// with itself even if it is not valid, as in `"x"^^xsd:integer`.
+fn is_ordered(datatype: NamedNodeRef<'_>) -> bool {
+    [
+        xsd::BOOLEAN,
+        xsd::DATE,
+        xsd::DATE_TIME,
+        xsd::DECIMAL,
+        xsd::DOUBLE,
+        xsd::FLOAT,
+        xsd::INTEGER,
+        xsd::BYTE,
+        xsd::SHORT,
+        xsd::INT,
+        xsd::LONG,
+        xsd::UNSIGNED_BYTE,
+        xsd::UNSIGNED_SHORT,
+        xsd::UNSIGNED_INT,
+        xsd::UNSIGNED_LONG,
+        xsd::POSITIVE_INTEGER,
+        xsd::NEGATIVE_INTEGER,
+        xsd::NON_POSITIVE_INTEGER,
+        xsd::NON_NEGATIVE_INTEGER,
+    ]
+    .contains(&datatype)
+}
+
 /// Comparison for <, >, <= and >= operators
 ///
 /// Must be a sub order of the one used for ORDER BY
 fn partial_cmp(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<Ordering> {
+    // The operators have no meaning for these, so not even for a term and itself.
+    match a {
+        ExpressionTerm::NamedNode(_) | ExpressionTerm::BlankNode(_) => return None,
+        ExpressionTerm::OtherTypedLiteral { datatype, .. } if !is_ordered(datatype.as_ref()) => {
+            return None;
+        }
+        _ => (),
+    }
     if a == b {
         return Some(Ordering::Equal);
     }
@@ -2578,12 +2604,8 @@ fn write_hexa_bytes(bytes: &[u8], buffer: &mut String) {
 
 fn substring(source_string: &str, start: i64, length: Option<i64>) -> Option<&str> {
     // We make start and end zero-based
-    let start = start.checked_sub(1)?;
-    let end = if let Some(length) = length {
-        Some(start.checked_add(length)?)
-    } else {
-        None
-    };
+    let start = start.saturating_sub(1);
+    let end = length.map(|length| start.saturating_add(length));
     let mut start_position = None;
     // We want to slice on char indices, not byte indices
     for (position, (byte_position, _)) in source_string.char_indices().enumerate() {
