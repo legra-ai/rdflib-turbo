@@ -107,3 +107,27 @@ fn a_graph_name_that_looks_like_a_tag_stays_as_it_is() {
         "<urn:x:p> <urn:x:p> \"a\"@en-GB <urn:g\"@en-gb> .\n"
     );
 }
+
+#[test]
+fn json_ld_keeps_the_case_in_each_place_for_a_language() {
+    for (place, text) in [
+        (
+            "the default of a context",
+            r#"{"@context":{"@language":"en-GB"},"@id":"urn:x:s","urn:x:p":"a"}"#,
+        ),
+        (
+            "a term definition",
+            r#"{"@context":{"p":{"@id":"urn:x:p","@language":"en-GB"}},"@id":"urn:x:s","p":"a"}"#,
+        ),
+        (
+            "a value",
+            r#"{"@id":"urn:x:s","urn:x:p":{"@value":"a","@language":"en-GB"}}"#,
+        ),
+        (
+            "a key of a language map",
+            r#"{"@context":{"p":{"@id":"urn:x:p","@container":"@language"}},"@id":"urn:x:s","p":{"en-GB":"a"}}"#,
+        ),
+    ] {
+        assert_eq!(read(RdfSyntax::JsonLd, text), [r#""a"@en-GB"#], "{place}");
+    }
+}
