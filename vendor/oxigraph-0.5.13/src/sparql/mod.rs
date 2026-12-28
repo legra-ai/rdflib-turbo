@@ -95,6 +95,14 @@ impl SparqlEvaluator {
         self
     }
 
+    /// Allows a variable that gets its value from `with_initial_bindings` in the SELECT
+    /// expressions of a query with groups.
+    #[must_use]
+    pub fn with_external_variable(mut self, variable: Variable) -> Self {
+        self.parser = self.parser.with_external_variable(variable);
+        self
+    }
+
     /// Provides an IRI that could be used to resolve the operation relative IRIs.
     ///
     /// ```

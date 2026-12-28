@@ -130,4 +130,4 @@ class QueryGenerator:
             return f"MINUS {text}", set()
         selected = self.random.sample(VARIABLES, 2)
         distinct = self.random.choice(["", "DISTINCT "])
-        return f"{{ SELECT {distinct}{' '.join(selected)} {text} }}", names & set(selected)
+        return f"{{ SELECT {distinct}{' '.join(selected)} {text} }}", set(selected)

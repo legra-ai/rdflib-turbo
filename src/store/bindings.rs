@@ -48,6 +48,15 @@ impl InitialBindings {
             .flat_map(|values| values.keys().map(String::as_str))
     }
 
+    /// The variables with a given value, which the text may use anywhere.
+    pub(super) fn variables(&self) -> impl Iterator<Item = Variable> {
+        self.values
+            .iter()
+            .flatten()
+            .filter(|(_, value)| value.is_some())
+            .map(|(name, _)| Variable::new_unchecked(name))
+    }
+
     pub(super) fn decode(self) -> Result<Vec<(Variable, Term)>> {
         self.values
             .into_iter()

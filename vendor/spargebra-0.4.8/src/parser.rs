@@ -167,6 +167,8 @@ impl SparqlParser {
             self.prefixes,
             self.custom_aggregate_functions,
         );
+        state.external_variables = self.external_variables;
+        state.rdflib_query_context = self.rdflib_query_context;
         #[cfg(feature = "standard-unicode-escaping")]
         let update = unescape_unicode_codepoints(update);
         let operations =
@@ -643,7 +645,8 @@ fn build_select(
     let mut with_aggregate = false;
 
     // GROUP BY
-    let aggregates = state.aggregates.pop().unwrap_or_default();
+    let mut aggregates = state.aggregates.pop().unwrap_or_default();
+    let mut having = having;
     if group.is_none() && !aggregates.is_empty() {
         group = Some((vec![], vec![]));
     }
@@ -655,6 +658,9 @@ fn build_select(
                 variable,
                 expression,
             };
+        }
+        if let Some(having) = &mut having {
+            sample_ungrouped_variables(having, &clauses, &mut aggregates);
         }
         p = GraphPattern::Group {
             inner: Box::new(p),
@@ -685,6 +691,7 @@ fn build_select(
             p.on_in_scope_variable(|v| {
                 visible.insert(v.clone());
             });
+            let in_scope = visible.clone();
             visible.extend(state.external_variables.iter().cloned());
             for sel_item in sel_items {
                 let v = match sel_item {
@@ -696,7 +703,12 @@ fn build_select(
                         v
                     }
                     SelectionMember::Expression(expression, variable) => {
-                        if visible.contains(&variable) {
+                        // As in RDFLib, a SELECT may give a new value to a given variable.
+                        let given = state.rdflib_query_context
+                            && state.external_variables.contains(&variable)
+                            && !in_scope.contains(&variable)
+                            && !pv.contains(&variable);
+                        if visible.contains(&variable) && !given {
                             // We disallow to override an existing variable with an expression
                             return Err(
                                 "The SELECT overrides an existing variable using an expression",
@@ -781,6 +793,69 @@ fn build_select(
         }
     }
     Ok(m)
+}
+
+/// Replaces each variable that is not a key of the group by a sample of its values
+/// (SPARQL 1.1, 18.2.4.1). `EXISTS` keeps its pattern.
+fn sample_ungrouped_variables(
+    expression: &mut Expression,
+    keys: &[Variable],
+    aggregates: &mut Vec<(Variable, AggregateExpression)>,
+) {
+    match expression {
+        Expression::NamedNode(_) | Expression::Literal(_) | Expression::Exists(_) => (),
+        Expression::Variable(name) | Expression::Bound(name) => {
+            if keys.contains(name) || aggregates.iter().any(|(known, _)| known == name) {
+                return;
+            }
+            let sample = AggregateExpression::FunctionCall {
+                name: AggregateFunction::Sample,
+                expr: Expression::Variable(name.clone()),
+                distinct: false,
+            };
+            *name = if let Some((known, _)) = aggregates.iter().find(|(_, a)| *a == sample) {
+                known.clone()
+            } else {
+                let new = variable();
+                aggregates.push((new.clone(), sample));
+                new
+            };
+        }
+        Expression::UnaryPlus(e) | Expression::UnaryMinus(e) | Expression::Not(e) => {
+            sample_ungrouped_variables(e, keys, aggregates);
+        }
+        Expression::Or(a, b)
+        | Expression::And(a, b)
+        | Expression::Equal(a, b)
+        | Expression::SameTerm(a, b)
+        | Expression::Greater(a, b)
+        | Expression::GreaterOrEqual(a, b)
+        | Expression::Less(a, b)
+        | Expression::LessOrEqual(a, b)
+        | Expression::Add(a, b)
+        | Expression::Subtract(a, b)
+        | Expression::Multiply(a, b)
+        | Expression::Divide(a, b) => {
+            sample_ungrouped_variables(a, keys, aggregates);
+            sample_ungrouped_variables(b, keys, aggregates);
+        }
+        Expression::In(a, list) => {
+            sample_ungrouped_variables(a, keys, aggregates);
+            for e in list {
+                sample_ungrouped_variables(e, keys, aggregates);
+            }
+        }
+        Expression::FunctionCall(_, list) | Expression::Coalesce(list) => {
+            for e in list {
+                sample_ungrouped_variables(e, keys, aggregates);
+            }
+        }
+        Expression::If(a, b, c) => {
+            for e in [a, b, c] {
+                sample_ungrouped_variables(e, keys, aggregates);
+            }
+        }
+    }
 }
 
 fn are_variables_bound(expression: &Expression, variables: &HashSet<Variable>) -> bool {
