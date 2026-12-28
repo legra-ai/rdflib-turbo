@@ -4,7 +4,7 @@ Every query runs without given variables, with one that it does not use, and wit
 """
 
 import pytest
-from rdflib import Graph, Literal, URIRef
+from rdflib import BNode, Graph, Literal, URIRef
 from rdflib_turbo import Graph as TurboGraph
 from rdflib_turbo import StoreDataset
 
@@ -90,3 +90,11 @@ def test_queries_that_were_refused():
     )
     assert list(graph.query(query)) == [(URIRef("urn:x"), URIRef("urn:rank"), Literal(1))]
     assert graph.query("ASK { ?s ?p ?o } GROUP BY ?s HAVING(COUNT(*) > 6)").askAnswer
+
+
+def test_a_label_gives_a_new_blank_node_in_each_row():
+    graph = TurboGraph().parse(data=DATA, format="turtle")
+    query = 'SELECT (BNODE("a") AS ?x) (BNODE("a") AS ?y) (BNODE("b") AS ?z) { <urn:x> <urn:q> ?v }'
+    result = list(graph.query(query))
+    assert all(row.x == row.y and isinstance(row.x, BNode) for row in result)
+    assert len({node for row in result for node in row}) == 6

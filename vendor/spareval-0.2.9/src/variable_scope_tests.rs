@@ -321,6 +321,24 @@ fn groups_inside_exists_see_the_outer_row() {
 }
 
 #[test]
+fn a_labelled_blank_node_is_new_for_each_row() {
+    let query = "SELECT (BNODE(\"a\") AS ?x) (BNODE(\"a\") AS ?y) (BNODE(\"b\") AS ?z) \
+                 { <urn:x> <urn:q> ?v }";
+    for evaluator in [QueryEvaluator::new(), given("other", 1)] {
+        let mut nodes = std::collections::HashSet::new();
+        for row in rows(&evaluator, query) {
+            let [x, y, z] = row.split(' ').collect::<Vec<_>>()[..] else {
+                panic!("three nodes: {row}")
+            };
+            assert_eq!(x[2..], y[2..]);
+            nodes.insert(x[2..].to_owned());
+            nodes.insert(z[2..].to_owned());
+        }
+        assert_eq!(nodes.len(), 6);
+    }
+}
+
+#[test]
 fn a_cast_to_string_writes_the_value() {
     for (value, expected) in [
         ("1E0", "1"),

@@ -27,6 +27,7 @@ mod plan_cache;
 mod service;
 mod source_identity;
 mod outer_row;
+mod row_labels;
 mod term_constructors;
 mod update;
 mod variable_scope;
@@ -479,6 +480,10 @@ impl QueryEvaluator {
             type Term = Term;
             type Tuple = HashMap<&'a Variable, Term>;
             type Error = QueryEvaluationError;
+
+            fn row_labels(&mut self) -> row_labels::RowLabels {
+                row_labels::RowLabels::default()
+            }
 
             fn build_variable_lookup(
                 &mut self,

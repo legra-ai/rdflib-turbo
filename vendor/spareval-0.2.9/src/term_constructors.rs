@@ -1,14 +1,13 @@
-//! IRI, BNODE, STRDT and STRLANG with the arguments that RDFLib accepts.
+//! IRI, STRDT and STRLANG with the arguments that RDFLib accepts.
 //!
 //! SPARQL 1.1 defines them for fewer types and has an error for the others. Section 17.6
 //! allows an implementation to return a value instead of such an error. Where a W3C test
 //! wants the error, there is one, although RDFLib returns a value.
 
 use crate::dataset::ExpressionTerm;
-use md5::{Digest, Md5};
 use oxiri::{Iri, IriRef};
 use oxrdf::vocab::xsd;
-use oxrdf::{BlankNode, Literal, NamedNode, NamedNodeRef, Term};
+use oxrdf::{Literal, NamedNode, NamedNodeRef, Term};
 
 /// The text of a literal or IRI, or the label of a blank node.
 pub fn text(term: Term) -> String {
@@ -80,23 +79,6 @@ fn in_utc(text: &str) -> String {
 /// Is it too large or too small to be written as a decimal number?
 fn has_exponent(value: f64) -> bool {
     value.is_finite() && value != 0.0 && !(0.000_001..1_000_000.0).contains(&value.abs())
-}
-
-/// The blank node of a literal: one for each term.
-pub fn blank_node(term: &Term) -> Option<BlankNode> {
-    let Term::Literal(literal) = term else {
-        return None;
-    };
-    if literal.datatype() == xsd::STRING
-        && let Ok(node) = BlankNode::new(literal.value())
-    {
-        return Some(node);
-    }
-    let digest = Md5::new().chain_update(term.to_string()).finalize();
-    Some(BlankNode::new_unchecked(format!(
-        "literal{}",
-        hex::encode(digest)
-    )))
 }
 
 /// Only a text without a language can get a datatype: W3C tests strdt01 and strdt03-rdf11.

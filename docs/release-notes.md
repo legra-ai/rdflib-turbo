@@ -2,6 +2,8 @@ Functional alpha of rdflib-turbo.
 
 ## Corrections in SPARQL
 
+**`BNODE("label")` now gives a new blank node in each row. Check queries that use it to make one node per name.** Within one row the same label still gives the same node. This is what SPARQL 1.1 says (17.4.2.9). Earlier versions gave the same node in every row, as RDFLib does. If you want one node for each name, write an IRI: `BIND(IRI(CONCAT("urn:name:", ENCODE_FOR_URI(?name))) AS ?node)`. Or make the nodes in a subquery at the start of the pattern: `{ SELECT ?name (BNODE() AS ?node) { ?x :name ?name } GROUP BY ?name } ?s :name ?name .`
+
 **SPARQL queries and SHACL shapes that compare booleans gave wrong results in earlier versions.** `true > false` was an error, so `FILTER(?v > false)` found nothing, and SHACL constraints with such a filter reported no violation. `sh:minInclusive`, `sh:maxExclusive`, `sh:lessThan` and the like reported violations that did not exist. `false` is now smaller than `true`, as in SPARQL 1.1 and RDFLib. Validate again if your shapes compare booleans.
 
 **SHACL shapes that add a duration to a date could miss violations.** In the SPARQL of a shape, `?end > ?start + "P1M"^^xsd:yearMonthDuration` could be an error for a valid date, `dateTime` or time, and then the data conformed. It depended on the names of the variables. Queries with `Graph.query` were not affected. Validate again if your shapes calculate with dates.

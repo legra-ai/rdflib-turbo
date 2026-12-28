@@ -248,8 +248,7 @@ and itself. SUBSTR accepts integers of any size.
 
 They accept the arguments that RDFLib accepts, also where SPARQL has an error; section
 17.6 allows that. IRI uses the text of any literal, and gives a relative IRI if the query
-has no base. BNODE accepts any literal; one that is no valid label gets a hash of the term
-as label. STRDT takes a text as datatype, and STRLANG the text of any literal as language.
+has no base. BNODE accepts any literal as label. STRDT takes a text as datatype, and STRLANG the text of any literal as language.
 MD5, the SHA functions and LANGMATCHES accept a text with a language. The value of STRDT
 must be a text without a language, and an empty language in STRLANG is an error: the W3C
 tests strdt01, strdt03-rdf11 and lang-basedir/strlang want that, and RDFLib fails them. A text with a space or another character that no IRI has is still an
@@ -276,8 +275,10 @@ its value from a join must be in the graph. In EXISTS the values of the outer ro
 ends too (18.6): `src/outer_row.rs` hands them to the paths, except in a subquery that does
 not return the variable.
 
-# The cast to xsd:string
+# Blank node labels and the cast to xsd:string
 
-xsd:string writes the value as XPath does, so `1E0`
+BNODE("label") gives a new node in each row, and the same one for a label within a row
+(17.4.2.9): `src/row_labels.rs` shares the labels in a chain of BIND, which is also how the
+expressions of a SELECT are evaluated. xsd:string writes the value as XPath does, so `1E0`
 becomes `1` and `1e7` becomes `1.0E7`; STR keeps the text. Oxigraph 0.5.14 has none of the
-changes to paths. Keep `src/path_tests.rs` and `src/variable_scope_tests.rs`.
+changes to paths and labels. Keep `src/path_tests.rs` and `src/variable_scope_tests.rs`.
