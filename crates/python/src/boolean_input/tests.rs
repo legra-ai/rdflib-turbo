@@ -372,3 +372,58 @@ fn selected_focus_existing_caller_layouts_are_observed() {
     );
     assert_eq!(std::mem::size_of::<super::live::Acquired>(), 24);
 }
+
+/// The subjects of an exact copy's rows, in the order they were inserted.
+fn copied_subjects(code: &std::ffi::CStr) -> Vec<String> {
+    Python::initialize();
+    Python::attach(|py| {
+        let (input, _) = input(py, code);
+        assert!(input.exact);
+        let mut subjects: Vec<String> = input
+            .data
+            .as_ref()
+            .unwrap()
+            .quads()
+            .map(|quad| quad.unwrap().subject.to_string())
+            .collect();
+        // The native store lists its newest quad first.
+        subjects.reverse();
+        subjects
+    })
+}
+
+#[test]
+fn an_exact_copy_takes_its_rows_in_the_stores_subject_order() {
+    // Every round names each subject with a new, equal object, and subjects of
+    // another context come between the copied ones.
+    let subjects = copied_subjects(
+        c"from rdflib import Graph,URIRef,BNode,Literal
+graph=Graph()
+other=Graph(store=graph.store,identifier='urn:other')
+for round in range(3):
+ for index in range(50):
+  graph.add((URIRef('urn:s%d'%index),URIRef('urn:p'),Literal(round)))
+  other.add((BNode('other%d'%index),URIRef('urn:p'),Literal(round)))",
+    );
+    let expected: Vec<String> = (0..50)
+        .flat_map(|index| std::iter::repeat_n(format!("<urn:s{index}>"), 3))
+        .collect();
+    assert_eq!(subjects, expected);
+}
+
+#[test]
+fn a_small_graph_in_a_large_store_still_groups_its_subjects() {
+    let mut subjects = copied_subjects(
+        c"from rdflib import Graph,URIRef,BNode,Literal
+graph=Graph()
+other=Graph(store=graph.store,identifier='urn:other')
+for index in range(500):
+ other.add((URIRef('urn:other%d'%index),URIRef('urn:p'),Literal(1)))
+for round in range(3):
+ for index in range(50):
+  graph.add((URIRef('urn:s%d'%index),URIRef('urn:p'),Literal(round)))",
+    );
+    assert_eq!(subjects.len(), 150);
+    subjects.dedup();
+    assert_eq!(subjects.len(), 50, "each subject's rows are together");
+}

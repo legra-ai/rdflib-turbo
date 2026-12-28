@@ -20,6 +20,9 @@ pub(super) struct ExactContext<'py> {
     pub key: String,
     /// The store's live row set, absent while the context holds no rows.
     pub live: Option<Bound<'py, PySet>>,
+    /// The store's subject index, over all its contexts: subjects in the order
+    /// they were first added.
+    pub subjects: Bound<'py, PyDict>,
 }
 impl<'py> ExactContext<'py> {
     /// A private copy of the live rows, as `Memory.triples` iterates.
@@ -81,7 +84,13 @@ pub(super) fn exact_context<'py>(
         .get_item(&key)?
         .map(|rows| rows.cast_into::<PySet>())
         .transpose()?;
-    Ok(Some(ExactContext { store, key, live }))
+    let subjects = store.getattr("_Memory__spo")?.cast_into::<PyDict>()?;
+    Ok(Some(ExactContext {
+        store,
+        key,
+        live,
+        subjects,
+    }))
 }
 
 /// Exact-term row reader for one copy. Each distinct IRI or blank-node
