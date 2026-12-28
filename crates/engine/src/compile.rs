@@ -103,6 +103,7 @@ pub struct CompiledShapes {
     pub(crate) extension_functions: Vec<NamedNode>,
     shapes_with_empty_targets: Vec<Term>,
     ignored_constraints: Vec<IgnoredConstraint>,
+    missing_property_shapes: Vec<MissingPropertyShape>,
 }
 
 /// A use of a constraint component that has no validator for that kind of
@@ -115,6 +116,28 @@ pub struct IgnoredConstraint {
     pub shape: Term,
     /// The constraint component.
     pub component: NamedNode,
+}
+
+/// A value of `sh:property` about which the shapes graph has no statement at
+/// all, such as a misspelled name or a term of a vocabulary that is not there.
+/// Other shapes can still be used, but validation fails for a node that needs
+/// this one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MissingPropertyShape {
+    /// The shape that refers to the property shape.
+    pub shape: Term,
+    /// The name of the property shape that is missing.
+    pub property: NamedNode,
+}
+
+/// Whether the graph has a statement about the node.
+fn is_described(graph: &(impl GraphRead + ?Sized), node: &Term) -> Result<bool> {
+    graph
+        .matching_quads(Some(node.as_ref()), None, None, None)
+        .next()
+        .transpose()
+        .map(|quad| quad.is_some())
 }
 
 fn order(value: Option<Term>, node: &Term) -> Result<BigDecimal> {
@@ -449,6 +472,12 @@ impl CompiledShapes {
     /// Constraints that validation ignores, each shape and component once.
     pub fn ignored_constraints(&self) -> &[IgnoredConstraint] {
         &self.ignored_constraints
+    }
+
+    /// Property shapes that a shape refers to, and that the shapes graph does
+    /// not describe. Validation fails for a node that needs one of them.
+    pub fn missing_property_shapes(&self) -> &[MissingPropertyShape] {
+        &self.missing_property_shapes
     }
 
     /// Shape identities discovered by the shared structural compiler.
@@ -834,6 +863,7 @@ impl CompiledShapes {
                 extension_targets,
             });
         }
+        let mut missing_property_shapes = Vec::new();
         for shape in &shapes {
             for constraint in &shape.constraints {
                 if let Constraint::MemberShape(target) = constraint
@@ -845,17 +875,32 @@ impl CompiledShapes {
                 }
             }
             for &p in &shape.properties {
-                if shapes[p].path.is_none() {
-                    return Err(Error::Invalid(format!(
-                        "sh:property points to {} without sh:path",
-                        shapes[p].node
-                    )));
+                let property = &shapes[p];
+                if property.path.is_some() {
+                    continue;
+                }
+                match &property.node {
+                    Term::NamedNode(name) if !is_described(&store, &property.node)? => {
+                        if !shape.deactivated {
+                            missing_property_shapes.push(MissingPropertyShape {
+                                shape: shape.node.clone(),
+                                property: name.clone(),
+                            });
+                        }
+                    }
+                    node => {
+                        return Err(Error::Invalid(format!(
+                            "sh:property points to {node} without sh:path"
+                        )));
+                    }
                 }
             }
         }
         let mut execution_order: Vec<_> = (0..shapes.len()).collect();
+
         execution_order.sort_by(|&a, &b| shapes[a].order.cmp(&shapes[b].order));
         let selected_frames = !advanced
+            && missing_property_shapes.is_empty()
             && shapes.iter().all(|shape| {
                 shape.rules.is_empty()
                     && shape.conditions.is_empty()
@@ -888,6 +933,7 @@ impl CompiledShapes {
             extension_requirement,
             extension_functions,
             ignored_constraints,
+            missing_property_shapes,
             options,
             read_requirements: if selected_frames {
                 ReadRequirements::SelectedFramesOnly

@@ -55,7 +55,7 @@ mod vocabulary;
 #[cfg(test)]
 mod structural_tests;
 
-pub use compile::{CompileOptions, CompiledShapes, IgnoredConstraint};
+pub use compile::{CompileOptions, CompiledShapes, IgnoredConstraint, MissingPropertyShape};
 pub use execute::{Options, RuleExpansion, ValidationOutcome, ValidationReport};
 pub use functions::evaluate_query;
 pub use graph::{

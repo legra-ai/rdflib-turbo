@@ -330,6 +330,19 @@ impl CompiledShapes {
     ) -> Result<()> {
         let shape = &self.shapes[index];
         for &property in &shape.properties {
+            // Compilation accepts a property shape without a path only if the
+            // shapes graph does not describe it at all.
+            if let Some(slot) = values.slots().next()
+                && self.shapes[property].path.is_none()
+            {
+                return Err(Error::Invalid(format!(
+                    "{} has sh:property {}, about which the shapes graph says nothing, so {} \
+                     cannot be checked. The name may be misspelled, or a vocabulary is missing.",
+                    shape.node,
+                    self.shapes[property].node,
+                    slot.term()
+                )));
+            }
             if !values.is_empty()
                 && evaluation.skip_recursive(
                     index,
