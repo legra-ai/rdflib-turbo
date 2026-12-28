@@ -2,7 +2,6 @@
 use rand::random;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
-use std::io::Write;
 use std::{fmt, str};
 
 /// An owned RDF [blank node](https://www.w3.org/TR/rdf11-concepts/#dfn-blank-node).
@@ -269,18 +268,48 @@ impl PartialEq<BlankNodeRef<'_>> for BlankNode {
 struct IdStr([u8; 32]);
 
 impl IdStr {
+    /// TURBO-PATCH: writes the digits of `{id:x}` without the formatting machinery.
     #[inline]
     fn new(id: u128) -> Self {
+        // Leading zeros are not written, but zero itself is.
+        let skipped = (id.leading_zeros() / 4).min(31);
+        let id = id << (4 * skipped);
         let mut str = [0; 32];
-        write!(&mut str[..], "{id:x}").unwrap();
+        for (digits, shift) in str.chunks_exact_mut(8).zip([96, 64, 32, 0]) {
+            digits.copy_from_slice(&hexadecimal((id >> shift) as u32));
+        }
+        if skipped > 0 {
+            str[32 - skipped as usize..].fill(0);
+        }
         Self(str)
     }
 
     #[inline]
     fn as_str(&self) -> &str {
-        let len = self.0.iter().position(|x| x == &0).unwrap_or(32);
+        // TURBO-PATCH: only the end is zero, so counting from there finds the length.
+        let [start, end] = [0, 16].map(|at| {
+            let mut half = [0; 16];
+            half.copy_from_slice(&self.0[at..at + 16]);
+            u128::from_be_bytes(half).trailing_zeros() as usize / 8
+        });
+        let len = if end < 16 { 32 - end } else { 16 - start };
         str::from_utf8(&self.0[..len]).unwrap()
     }
+}
+
+/// The eight hexadecimal digits of `value`, computed next to each other.
+#[inline]
+fn hexadecimal(value: u32) -> [u8; 8] {
+    // One digit in each byte, the first one in the highest byte.
+    let mut digits = u64::from(value);
+    digits = (digits | (digits << 16)) & 0x0000_ffff_0000_ffff;
+    digits = (digits | (digits << 8)) & 0x00ff_00ff_00ff_00ff;
+    digits = (digits | (digits << 4)) & 0x0f0f_0f0f_0f0f_0f0f;
+    // 10 to 15 reach the next half byte when 6 is added; no byte overflows.
+    let letters = ((digits + 0x0606_0606_0606_0606) >> 4) & 0x0101_0101_0101_0101;
+    let from_zero = 0x3030_3030_3030_3030;
+    let to_letters = letters * u64::from(b'a' - b'0' - 10);
+    (digits + from_zero + to_letters).to_be_bytes()
 }
 
 fn validate_blank_node_identifier(id: &str) -> Result<(), BlankNodeIdParseError> {
@@ -420,6 +449,37 @@ mod tests {
     fn as_str_full() {
         let b = BlankNode::new_from_unique_id(0x7777_6666_5555_4444_3333_2222_1111_0000);
         assert_eq!(b.as_str(), "77776666555544443333222211110000");
+    }
+
+    #[test]
+    fn as_str_is_the_formatted_number() {
+        let check = |id: u128| {
+            let node = BlankNode::new_from_unique_id(id);
+            let expected = format!("{id:x}");
+            assert_eq!(node.as_str(), expected);
+            let BlankNodeContent::Anonymous { str, .. } = &node.0 else {
+                unreachable!()
+            };
+            let mut bytes = [0; 32];
+            bytes[..expected.len()].copy_from_slice(expected.as_bytes());
+            assert_eq!(str.0, bytes);
+            assert_eq!(node.as_ref().unique_id(), Some(id));
+        };
+        // Every value of every digit, on its own and below other digits.
+        for shift in (0..128).step_by(4) {
+            for digit in 0..16 {
+                check(digit << shift);
+                check(u128::MAX ^ (digit << shift));
+            }
+        }
+        // Random numbers of every length, from no digit to all of them.
+        for _ in 0..20_000 {
+            let id = random::<u128>();
+            check(id);
+            for bits in 0..128 {
+                check(id >> bits);
+            }
+        }
     }
 
     #[test]
