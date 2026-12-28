@@ -1,6 +1,7 @@
 //! Store identities for the blank nodes of a document.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::hash::{BuildHasher, RandomState};
 
 use oxrdf::BlankNode;
@@ -13,6 +14,44 @@ pub(super) struct BlankNodes {
     keys: [RandomState; 2],
     /// Whether nodes that the document names keep that name.
     keep_labels: bool,
+    /// The last two nodes that got an identity from `keys`, the latest first.
+    ///
+    /// A list mentions each of its nodes three times in a row, and next to at
+    /// most one other node. An identity depends on the label and the keys only,
+    /// so remembering it changes no result.
+    recent: [Cell<Known>; 2],
+}
+
+/// A label and the number that its identity is made of.
+#[derive(Clone, Copy, Debug, Default)]
+struct Known {
+    label: ShortLabel,
+    id: u128,
+}
+
+/// A label that is cheap to copy and to compare. The empty one stands for none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ShortLabel {
+    /// The label, and zeros after it.
+    bytes: [u8; Self::LIMIT],
+    length: usize,
+}
+
+impl ShortLabel {
+    /// The codecs number the nodes that have no name, so their labels are short.
+    const LIMIT: usize = 24;
+
+    fn new(label: &str) -> Option<Self> {
+        let mut bytes = [0; Self::LIMIT];
+        bytes
+            .get_mut(..label.len())
+            .filter(|bytes| !bytes.is_empty())?
+            .copy_from_slice(label.as_bytes());
+        Some(Self {
+            bytes,
+            length: label.len(),
+        })
+    }
 }
 
 impl BlankNodes {
@@ -20,6 +59,7 @@ impl BlankNodes {
         Self {
             keys: [RandomState::new(), RandomState::new()],
             keep_labels,
+            recent: Default::default(),
         }
     }
 
@@ -35,12 +75,88 @@ impl BlankNodes {
         if self.keep_labels
             && let Some(name) = document_label()
         {
-            return BlankNode::new_unchecked(name);
+            return Self::named(&name);
         }
+        self.unnamed(label)
+    }
+
+    fn named(name: &str) -> BlankNode {
+        BlankNode::new_unchecked(name)
+    }
+
+    /// Kept apart, so that nodes with a name of their own do not pay for it.
+    #[inline(never)]
+    fn unnamed(&self, label: &str) -> BlankNode {
+        let Some(short) = ShortLabel::new(label) else {
+            return BlankNode::new_from_unique_id(self.hashed(label));
+        };
+        let [latest, earlier] = &self.recent;
+        let mut known = latest.get();
+        if known.label != short {
+            let other = earlier.replace(known);
+            known = if other.label == short {
+                other
+            } else {
+                Known {
+                    label: short,
+                    id: self.hashed(label),
+                }
+            };
+            latest.set(known);
+        }
+        BlankNode::new_from_unique_id(known.id)
+    }
+
+    fn hashed(&self, label: &str) -> u128 {
         let [high, low] = &self.keys;
         let id = (u128::from(high.hash_one(label)) << 64) | u128::from(low.hash_one(label));
         // The identifier is written in hexadecimal. Starting it with a letter,
         // as the store's own identifiers do, makes it a valid XML name too.
-        BlankNode::new_from_unique_id((id >> 4) | (0xa << 124))
+        (id >> 4) | (0xa << 124)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The identity as it is without remembering anything.
+    fn expected(nodes: &BlankNodes, label: &str) -> BlankNode {
+        BlankNode::new_from_unique_id(nodes.hashed(label))
+    }
+
+    #[test]
+    fn a_remembered_node_has_the_identity_of_its_label() {
+        let nodes = BlankNodes::new(false);
+        let long = "b".repeat(ShortLabel::LIMIT + 1);
+        let short = &long[1..];
+        // Every order in which these can follow each other: a prefix of another,
+        // none, one that ends in a zero byte, the longest that is remembered and
+        // one that is too long.
+        let labels = ["b1", "b12", "", "b1\0", short, &long];
+        for order in 0..6_usize.pow(6) {
+            for place in 0..6 {
+                let label = labels[order / 6_usize.pow(place) % 6];
+                assert_eq!(nodes.unnamed(label), expected(&nodes, label), "{label}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_of_the_document_is_not_remembered_for_an_unnamed_node() {
+        let nodes = BlankNodes::new(true);
+        let named = || nodes.identity("b1", || Some(Cow::Borrowed("b1")));
+        assert_eq!(named(), BlankNode::new_unchecked("b1"));
+        assert_eq!(nodes.unnamed("b1"), expected(&nodes, "b1"));
+        assert_eq!(named(), BlankNode::new_unchecked("b1"));
+        assert_ne!(named(), nodes.unnamed("b1"));
+    }
+
+    #[test]
+    fn documents_do_not_share_identities() {
+        let [one, other] = [BlankNodes::new(false), BlankNodes::new(false)];
+        for _ in 0..2 {
+            assert_ne!(one.unnamed("b1"), other.unnamed("b1"));
+        }
     }
 }
