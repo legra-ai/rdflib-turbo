@@ -1834,7 +1834,12 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     .collect::<Rc<[_]>>();
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
-                let (right, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
+                // Inside EXISTS a condition on the right doesn't see the outer row, as in RDFLib.
+                let mut hiding = self.clone();
+                if self.in_exists && self.initial_bindings.is_some() {
+                    hiding.returned = Some(Rc::default());
+                }
+                let (right, right_stats) = hiding.graph_pattern_evaluator(right, encoded_variables);
                 stat_children.push(right_stats);
                 let left = left?;
                 let right = right?;

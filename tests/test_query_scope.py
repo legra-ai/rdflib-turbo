@@ -76,7 +76,7 @@ def test_a_group_sees_its_own_variables_and_the_given_ones(factory, query, expec
         "SELECT ?v { :x :q ?v FILTER EXISTS { { SELECT ?w { :x :p ?w FILTER(?v > 1) } } } }",
         "SELECT ?v { :x :q ?v FILTER NOT EXISTS { { SELECT ?v { :x :p ?v } OFFSET 2 } } }",
         "SELECT * { :x :p ?v MINUS { :x :q ?v } }",
-        "SELECT * { { :x :q ?v } UNION { BIND(7 AS ?w) } FILTER(BOUND(?v)) }",
+        "SELECT * { { :x :q ?v } UNION { BIND(7 AS ?w) } FILTER(?v > 1) }",
     ],
 )
 @pytest.mark.parametrize("bindings", [{}, {"other": Literal(1)}, {"v": Literal(2)}])
@@ -260,6 +260,8 @@ EXISTS = [
     ("VALUES ?v { 2 } :x :q ?v", "2", ""),
     ("{ SELECT ?z { VALUES ?v { 2 } :x :p ?z } }", "2", ""),
     ("?s :q ?w MINUS { :x :p ?v }", "", ""),
+    ("?s :p ?z MINUS { ?s :p ?z FILTER(?v > 0) }", "123", ""),
+    ("?s :p ?z MINUS { ?t :q ?w FILTER(?v > 0) }", "123", ""),
     # RDFLib gives none without a given value: SPARQL 1.1, section 18.6, replaces the variable.
     ("{ FILTER(?v > 1) }", "23", "3"),
     ("{ SELECT ?v { FILTER(?v > 1) } }", "23", "3"),

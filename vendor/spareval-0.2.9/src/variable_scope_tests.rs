@@ -352,6 +352,49 @@ fn a_subquery_inside_exists_hides_the_outer_row_from_its_conditions() {
     }
 }
 
+/// As in RDFLib: the conditions of the right side of MINUS don't see the outer row, and a
+/// variable that only they name is not shared with the left side.
+#[test]
+fn a_minus_inside_exists_hides_the_outer_row_from_its_conditions() {
+    // `?v` is 1, 2 or 3 in the outer row.
+    for (group, expected) in [
+        (
+            "?s <urn:p> ?z MINUS { ?s <urn:p> ?z FILTER(BOUND(?v)) }",
+            "123",
+        ),
+        (
+            "?s <urn:p> ?z MINUS { ?s <urn:p> ?z FILTER(!BOUND(?v)) }",
+            "",
+        ),
+        (
+            "?s <urn:p> ?z MINUS { ?t <urn:q> ?w FILTER(?v > 0) }",
+            "123",
+        ),
+        (
+            "?s <urn:q> ?v MINUS { ?t <urn:q> ?w FILTER(?v > 0) }",
+            "123",
+        ),
+        (
+            "?s <urn:p> ?z MINUS { { ?s <urn:p> ?z FILTER(?v > 0) } }",
+            "123",
+        ),
+    ] {
+        for (word, expected) in [
+            ("EXISTS", expected.to_owned()),
+            (
+                "NOT EXISTS",
+                "123".replace(|value| expected.contains(value), ""),
+            ),
+        ] {
+            let query = format!("SELECT ?v {{ <urn:x> <urn:q> ?v FILTER {word} {{ {group} }} }}");
+            for evaluator in [nothing_given(), given("other", 1)] {
+                let found = rows(&evaluator, &query).concat().replace("v=", "");
+                assert_eq!(found, expected, "{query}");
+            }
+        }
+    }
+}
+
 #[test]
 fn groups_inside_exists_see_the_outer_row() {
     check(

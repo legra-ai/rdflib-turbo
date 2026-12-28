@@ -59,6 +59,7 @@ GUARDS = (
     "variable_scope_tests::a_filter_in_a_group_inside_exists_sees_the_outer_row",
     "variable_scope_tests::a_join_keeps_duplicates",
     "variable_scope_tests::a_subquery_inside_exists_hides_the_outer_row_from_its_conditions",
+    "variable_scope_tests::a_minus_inside_exists_hides_the_outer_row_from_its_conditions",
     "path_tests::a_substituted_variable_reaches_itself_like_a_term",
     "variable_scope_tests::groups_inside_exists_see_the_outer_row",
     "variable_scope_tests::a_labelled_blank_node_is_new_for_each_row",
