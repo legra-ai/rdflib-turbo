@@ -125,3 +125,67 @@ fn a_given_variable_needs_no_group() {
     assert!(parse("SELECT (COUNT(?o) AS ?g) WHERE { ?s ?p ?o }", &given).is_ok());
     assert!(parse("SELECT nothing", &given).is_err());
 }
+
+/// The given variables that `MINUS` does not count as shared.
+fn unshared(body: &str) -> String {
+    let given = ["g", "h"].map(Variable::new_unchecked);
+    let text = format!("SELECT ?n WHERE {{ {body} }}");
+    let mut query = parse(&text, &given).unwrap();
+    project_bindings(&mut query, &given);
+    let Query::Select { mut pattern, .. } = query else {
+        unreachable!()
+    };
+    loop {
+        pattern = match pattern {
+            GraphPattern::Minus { unshared, .. } => {
+                let names: Vec<_> = unshared.iter().map(Variable::to_string).collect();
+                return names.join(" ");
+            }
+            GraphPattern::Project { inner, .. } | GraphPattern::Filter { inner, .. } => *inner,
+            other => panic!("{other:?}"),
+        };
+    }
+}
+
+#[test]
+fn minus_shares_what_both_sides_have() {
+    let sub = "{ SELECT ?n WHERE { ?s ?p ?n } }";
+    for (expected, body) in [
+        ("", "?s ?p ?n MINUS { ?s ?q ?n }".to_owned()),
+        ("", "MINUS { ?s ?q ?n }".to_owned()),
+        ("?g ?h", format!("?s ?p ?n MINUS {sub}")),
+        ("?g ?h", format!("{sub} MINUS {{ ?s ?p ?n }}")),
+        (
+            "?g ?h",
+            format!("?s ?p ?n MINUS {{ {sub} FILTER (?n > $g) }}"),
+        ),
+        ("?g ?h", format!("?s ?p ?n MINUS {{ {sub} {sub} }}")),
+        (
+            "?g ?h",
+            format!("?s ?p ?n MINUS {{ {sub} MINUS {{ ?s ?p ?n }} }}"),
+        ),
+        ("?g ?h", format!("?s ?p ?n MINUS {{ GRAPH <urn:g> {sub} }}")),
+        ("", format!("?s ?p ?n MINUS {{ GRAPH ?x {sub} }}")),
+        (
+            "",
+            format!("?s ?p ?n MINUS {{ {sub} UNION {{ ?s ?p ?n }} }}"),
+        ),
+        (
+            "",
+            format!("?s ?p ?n MINUS {{ {sub} OPTIONAL {{ ?s <urn:p>+ ?n }} }}"),
+        ),
+        ("", format!("?s ?p ?n MINUS {{ {sub} VALUES ?n {{ 1 }} }}")),
+        ("?h", format!("?s ?p ?n MINUS {{ {sub} BIND (1 AS ?g) }}")),
+        (
+            "?h",
+            "?s ?p ?n MINUS { SELECT DISTINCT $g WHERE { ?s ?p $g } ORDER BY $g LIMIT 1 }"
+                .to_owned(),
+        ),
+        (
+            "?h",
+            "?s ?p ?n MINUS { SELECT REDUCED ?n $g WHERE { ?s ?p ?n } }".to_owned(),
+        ),
+    ] {
+        assert_eq!(unshared(&body), expected, "{body}");
+    }
+}

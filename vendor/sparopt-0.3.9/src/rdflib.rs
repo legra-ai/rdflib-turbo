@@ -60,7 +60,7 @@ pub(crate) fn lazy_eligible(pattern: &GraphPattern) -> bool {
                 && lazy_eligible(right)
                 && expression.as_ref().is_none_or(expression_eligible)
         }
-        GraphPattern::Union { left, right } | GraphPattern::Minus { left, right } => {
+        GraphPattern::Union { left, right } | GraphPattern::Minus { left, right, .. } => {
             lazy_eligible(left) && lazy_eligible(right)
         }
         #[cfg(feature = "sep-0006")]
@@ -159,7 +159,7 @@ fn graph_variables(pattern: &GraphPattern, output: &mut Variables, raw_exists: b
         }
         GraphPattern::Join { left, right }
         | GraphPattern::Union { left, right }
-        | GraphPattern::Minus { left, right } => {
+        | GraphPattern::Minus { left, right, .. } => {
             graph_variables(left, output, raw_exists);
             graph_variables(right, output, raw_exists);
         }

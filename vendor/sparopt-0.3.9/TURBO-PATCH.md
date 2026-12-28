@@ -35,3 +35,5 @@ The operands of `+` keep their order, as in sparopt 0.3.10. Upstream sorted them
 hash, which depends on the names of the variables. `?date + ?duration` could so become
 `?duration + ?date`, which is an error. Sorting `*`, `=`, `sameTerm`, `&&` and `||` changes
 neither the value nor the error, so those are still sorted.
+
+`GraphPattern::Minus` carries spargebra's list `unshared` through all optimizer passes.

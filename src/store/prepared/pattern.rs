@@ -172,6 +172,7 @@ impl Pattern {
                 left: Box::new(left.scoped(graph.clone())?),
                 right: Box::new(right.scoped(graph)?),
                 algorithm: MinusAlgorithm::default(),
+                unshared: Vec::new(),
             },
             Self::Project { inner, variables } => GraphPattern::Project {
                 inner: Box::new(inner.scoped(graph)?),

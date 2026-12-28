@@ -60,9 +60,47 @@ def test_a_rule_only_finds_its_focus_node(where):
     assert names(inferred.subjects(None, URIRef("http://e/Busy"))) == ["a"]
 
 
+def inferred(construct):
+    shapes = f"""{PREFIXES} :S a sh:NodeShape ; sh:targetClass :T ;
+        sh:rule [ a sh:SPARQLRule ; sh:prefixes <http://e/> ; sh:construct "{construct}" ] ."""
+    graph = pyshacl_turbo.shacl_rules(
+        Graph().parse(data=DATA, format="turtle"),
+        shacl_graph=Graph().parse(data=shapes, format="turtle"),
+        advanced=True,
+    )
+    found = graph.subject_objects(URIRef("http://e/found"))
+    return sorted((str(s)[-1], str(o).rpartition("/")[2]) for s, o in found)
+
+
+def test_a_rule_counts_for_its_focus_node_only():
+    query = "SELECT (COUNT(?x) AS ?n) WHERE { $this :p ?x }"
+    assert inferred(f"CONSTRUCT {{ $this :found ?n }} WHERE {{ {{ {query} }} }}") == [
+        ("a", "3"),
+        ("b", "1"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT ?s WHERE { ?s a :T FILTER (?s != $this) }",
+        "SELECT ?s WHERE { ?s :p ?x } GROUP BY ?s HAVING (COUNT(?x) > 0 && ?s != $this)",
+    ],
+)
+def test_a_rule_finds_the_other_nodes(query):
+    assert inferred(f"CONSTRUCT {{ $this :found ?s }} WHERE {{ {{ {query} }} }}") == [
+        ("a", "b"),
+        ("b", "a"),
+    ]
+
+
 @pytest.mark.parametrize(
     "where",
     [
+        "?this a :T FILTER NOT EXISTS { { SELECT ?this (MAX(?n) AS ?m) WHERE { ?this :p ?n }"
+        " GROUP BY ?this } FILTER (?m <= $max) }",
+        "?this a :T FILTER NOT EXISTS { SELECT ?this WHERE { ?this :p ?n } GROUP BY ?this"
+        " HAVING (MAX(?n) <= $max) }",
         "{ SELECT ?this WHERE { ?this :p ?n FILTER (?n > $max) } }",
         "{ SELECT ?this (COUNT(?x) AS ?n) WHERE { ?this :p ?x } GROUP BY ?this"
         " HAVING (COUNT(?x) > $max) }",
@@ -85,6 +123,7 @@ def test_a_target_type_finds_its_focus_nodes(where):
     "query",
     [
         'sh:select "SELECT ?n WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $node :p ?x } } }"',
+        'sh:select "SELECT ?n WHERE { { SELECT (?x AS ?n) WHERE { $node :p ?x } ORDER BY DESC(?x) } }"',
         'sh:select "SELECT (MAX(?m) AS ?n) WHERE { { SELECT ?m WHERE { $node :p ?m } } }"',
     ],
 )
@@ -105,3 +144,78 @@ def test_an_argument_that_is_left_out_is_an_ordinary_variable(arguments, expecte
         :S a sh:NodeShape ; sh:targetClass :T ; sh:sparql [ sh:prefixes <http://e/> ;
             sh:select "SELECT $this WHERE {{ $this a :T FILTER (:has({arguments})) }}" ] ."""
     assert validate(shapes) == expected
+
+
+@pytest.mark.parametrize(
+    "ask",
+    [
+        "ASK { { SELECT ?x WHERE { $node :p ?x FILTER (?x > $min) } } }",
+        "ASK { { SELECT $node WHERE { $node :p ?x } GROUP BY $node HAVING (COUNT(?x) > $min) } }",
+        "ASK { $node a :T FILTER NOT EXISTS { SELECT (COUNT(?x) AS ?n) WHERE { $node :p ?x }"
+        " HAVING (COUNT(?x) <= $min) } }",
+    ],
+)
+def test_an_ask_function_uses_its_arguments(ask):
+    shapes = f""":more a sh:SPARQLFunction ; sh:prefixes <http://e/> ; sh:returnType xsd:boolean ;
+            sh:parameter [ sh:path :node ; sh:order 1 ] , [ sh:path :min ; sh:order 2 ] ;
+            sh:ask "{ask}" .
+        :S a sh:NodeShape ; sh:targetClass :T ; sh:sparql [ sh:prefixes <http://e/> ;
+            sh:select "SELECT $this WHERE {{ $this a :T FILTER (:more($this, 2)) }}" ] ."""
+    assert validate(shapes) == ["a"]
+
+
+# MINUS removes a row only if both sides share a variable. A subquery shares what it returns, and a
+# side with a pattern of its own has all the given values.
+@pytest.mark.parametrize(
+    ("where", "expected"),
+    [
+        ("$given :p ?x MINUS { SELECT ?y WHERE { $given :p ?y } }", ["a", "b"]),
+        ("$given :p ?x MINUS { SELECT ?y WHERE { ?s :p ?y } }", ["a", "b"]),
+        ("$given :p ?x MINUS { { SELECT ?y WHERE { ?s :p ?y } } }", ["a", "b"]),
+        ("$given :p ?x MINUS { SELECT DISTINCT ?y WHERE { ?s :p ?y } LIMIT 1 }", ["a", "b"]),
+        ("$given :p ?x MINUS { SELECT ?y WHERE { { SELECT ?y WHERE { ?s :p ?y } } } }", ["a", "b"]),
+        ("{ SELECT ?x WHERE { ?s :p ?x } } MINUS { $given :p ?y }", ["a", "b"]),
+        ("$given :p ?x MINUS { SELECT ?x WHERE { $given :p ?x FILTER (?x < 2) } }", ["a"]),
+        ("$given :p ?x MINUS { SELECT (COUNT(?y) AS ?x) WHERE { $given :p ?y } }", ["a"]),
+        ("$given :p ?x MINUS { SELECT $given WHERE { $given :p 3 } }", ["b"]),
+        ("$given :p ?x MINUS { $given :p 3 }", ["b"]),
+        ("$given :p ?x MINUS { ?s :p ?y }", []),
+        ("$given :p ?x MINUS { ?s :p ?y { SELECT ?z WHERE { ?t :p ?z } } }", []),
+        ("$given :p ?x OPTIONAL { SELECT ?y WHERE { ?s :q ?y } }", ["a", "b"]),
+    ],
+)
+def test_minus_shares_what_a_subquery_returns(where, expected):
+    construct = f"CONSTRUCT {{ $this :found 1 }} WHERE {{ {where.replace('$given', '$this')} }}"
+    assert [node for node, _ in inferred(construct)] == expected
+    shapes = f""":holds a sh:SPARQLFunction ; sh:prefixes <http://e/> ; sh:returnType xsd:boolean ;
+            sh:parameter [ sh:path :given ] ; sh:ask "ASK {{ {where} }}" .
+        :S a sh:NodeShape ; sh:targetClass :T ; sh:sparql [ sh:prefixes <http://e/> ;
+            sh:select "SELECT $this WHERE {{ $this a :T FILTER (:holds($this)) }}" ] ."""
+    assert validate(shapes) == expected
+
+
+@pytest.mark.parametrize(
+    ("where", "expected"),
+    [
+        ("?this :p ?x MINUS { SELECT ?y WHERE { ?s :p ?y FILTER (?y > $max) } }", ["a", "b"]),
+        ("?this :p ?x MINUS { SELECT ?y WHERE { ?s :p ?y } }", ["a", "b"]),
+        ("?this :p $max MINUS { SELECT ?y WHERE { ?s :p ?y } }", ["a"]),
+        ("?this :p ?x MINUS { SELECT ?this WHERE { ?this :p ?y FILTER (?y > $max) } }", ["b"]),
+        ("?this :p ?x MINUS { SELECT $max WHERE { ?s :p $max } }", []),
+        ("?this :p ?x MINUS { ?s :p $max }", []),
+    ],
+)
+def test_minus_in_a_target_type(where, expected):
+    shapes = f""":Rest a sh:SPARQLTargetType ; rdfs:subClassOf sh:Target ;
+            sh:prefixes <http://e/> ; sh:parameter [ sh:path :max ] ;
+            sh:select "SELECT ?this WHERE {{ {where} }}" .
+        :S a sh:NodeShape ; sh:target [ a :Rest ; :max 2 ] ; sh:nodeKind sh:Literal ."""
+    assert sorted(set(validate(shapes))) == expected
+
+
+def test_minus_in_a_function_does_not_invent_a_violation():
+    shapes = """:holds a sh:SPARQLFunction ; sh:prefixes <http://e/> ; sh:returnType xsd:boolean ;
+            sh:parameter [ sh:path :given ] ;
+            sh:ask "ASK { $given :p ?x MINUS { SELECT ?y WHERE { ?s :p ?y } } }" .
+        :S a sh:NodeShape ; sh:targetClass :T ; sh:expression [ :holds ( sh:this ) ] ."""
+    assert validate(shapes) == []

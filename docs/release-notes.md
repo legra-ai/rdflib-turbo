@@ -70,21 +70,23 @@ Without `GROUP BY`, a node without values counts as 0. So `HAVING (COUNT(?x) < $
 Two more features had the same fault, and violations could be missed there too:
 
 - A SPARQL target type with a parameter in `HAVING` found no focus nodes, so whole shapes were not checked.
-- A SPARQL rule with `$this` in the `HAVING` of a subquery that also returns `$this` added nothing, so inferred statements were missing. A subquery that does not return `$this` is not corrected yet.
+- A SPARQL rule with `$this` in the `HAVING` of a subquery that also returns `$this` added nothing, so inferred statements were missing.
 
-**SHACL rules could also add wrong statements, and target types could check nothing. Run your rules and validate again if they contain a subquery that uses such a variable without returning it.** The variable had no value in the subquery, and there was no error:
+**SHACL rules, target types and functions in SPARQL could also give wrong answers without an error, if a subquery uses `$this`, a parameter or an argument without returning it. Run such rules again and validate again.** It also happened without counting. The variable had no value in the subquery:
 
-| Subquery | Before | Now |
+| Feature | Wrong | Missing |
 | --- | --- | --- |
-| In a SPARQL rule, with `$this` | It looked at all nodes, so the rule could add a statement to a node to which it does not apply | It looks at the focus node |
-| In a SPARQL target type, with a parameter | No focus nodes were found, so the shape was not checked | The parameter has its value |
-| In a SPARQL function, with an argument | The function could return a wrong value or none | The argument has its value |
+| Rule, with `$this` in the subquery | Statements for nodes to which the rule does not apply, and wrong values: a count was the count over all nodes | No statements, for example after `FILTER (?s != $this)` |
+| Target type, with a parameter in the subquery | Too many focus nodes, for example with `NOT EXISTS` | No focus nodes, so the whole shape was not checked |
+| Function, with an argument in the subquery | A wrong value, such as `true` for every node | No value, or `false` |
 
-For example, this rule marked every node as soon as one node had more than two values:
+**`MINUS` with a subquery removed too much in rules, target types and functions. Rules added too few statements, target types found too few focus nodes, and functions gave a wrong value, so that `sh:expression` could report violations that do not exist.** All results were lost as soon as the subquery found something, also if the two sides have no variable in common. Every earlier version has this fault. An example is `$this ex:p ?x MINUS { SELECT ?y WHERE { $this ex:q ?y } }`. Now such a `MINUS` removes nothing, as SPARQL says. Constraints refuse `MINUS`, as before.
+
+Now the variable has its value in every subquery. For example, this rule gave every node the number of values of all nodes together:
 
 ```sparql
-CONSTRUCT { $this a ex:Busy }
-WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $this ex:p ?x } } FILTER (?n > 2) }
+CONSTRUCT { $this ex:count ?n }
+WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $this ex:p ?x } } }
 ```
 
 ## Corrections in writing graphs

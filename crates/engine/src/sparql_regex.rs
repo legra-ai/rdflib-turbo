@@ -199,7 +199,7 @@ impl RegexFunctions {
             G::Bgp { .. } | G::Path { .. } | G::Values { .. } => (),
             G::Join { left, right }
             | G::Union { left, right }
-            | G::Minus { left, right }
+            | G::Minus { left, right, .. }
             | G::Lateral { left, right } => {
                 self.pattern(left);
                 self.pattern(right);
