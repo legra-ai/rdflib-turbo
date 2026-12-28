@@ -47,13 +47,12 @@ check of the codecs.
    before parsing. The codecs sit behind that choice.
 7. **ADR 0086 holds.** Triple terms nest 32 deep at most, and deeper ones raise
    `TripleTermNestingError`.
-8. **N3 input is the exception.** No codec reads N3 yet. `crates/rdf-io/src/n3.rs`
-   calls `oxttl`'s N3 parser and is its only user, so a codec can replace it.
-   N3 output is Turtle. `tests/test_n3_behaviour.py` records what N3 input gives
-   today, including where it differs from RDFLib: a `Graph` refuses a
-   formula that has statements, because it would lose them, and variables are
-   refused. The new parser's changes will show
-   there.
+8. **N3 input came last.** `rdf-n3-codec` reads it since 0.2.50. N3 output is
+   Turtle. `parse` refuses the N3 statements that RDF does not allow, and
+   `parse_generalized` hands over those that the store can hold: literal
+   subjects, and literal and blank node predicates.
+   `tests/test_n3_behaviour.py` records what N3 input gives. ADR 0094 decides on
+   formulas and variables.
 9. **No syntax gets slower.** Each syntax moves on its own, after CPU and
    instruction counts for parsing into the store and for writing are no worse
    than the previous release. A syntax that is slower, or that fails a
@@ -86,5 +85,5 @@ check of the codecs.
 - `VERSION` lines in N-Triples 1.2 are accepted.
 - The text of parser errors changes. It names the line and byte.
 - While the move was under way, the wheel held two parsers per syntax. It now
-  holds the codecs and oxttl's N3 parser. The fork's `document-io` feature
-  compiles its other parsers and its serializers for tests only.
+  holds the codecs. The fork's `document-io` feature compiles its parsers and
+  serializers for tests only.

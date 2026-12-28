@@ -16,4 +16,5 @@ The codecs are asynchronous. A document in memory is always ready, so the
 calling thread polls them to completion: there is no runtime, no thread switch
 and no Python lock involved.
 
-`n3.rs` is the only user of Oxigraph's N3 parser, until a codec reads N3.
+N3 allows statements that RDF does not. `parse` refuses them;
+`parse_generalized` hands over those that the store can hold.

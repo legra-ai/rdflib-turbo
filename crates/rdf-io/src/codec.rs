@@ -3,6 +3,7 @@
 mod blank_nodes;
 mod jsonld;
 mod line;
+mod n3;
 mod ready;
 mod statements;
 mod turtle;
@@ -12,6 +13,7 @@ mod xml_literal;
 
 pub(crate) use jsonld::{JsonLdDocument, JsonLdOutput};
 pub(crate) use line::{LineDocument, LineOutput};
+pub(crate) use n3::N3Document;
 pub(crate) use statements::Statements;
 pub(crate) use turtle::{TurtleDocument, TurtleOutput};
 pub(crate) use xml::{XmlDocument, XmlOutput};

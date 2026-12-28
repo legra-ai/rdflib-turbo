@@ -73,7 +73,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "shlex",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1180,6 +1180,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rdf-n3-codec"
+version = "0.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "021fc417a078f78fda44b60d8489f068df230fa78dc0f24bc1c6d13a7e360dd6"
+dependencies = [
+ "iri-namespace",
+ "iri-rfc3987",
+ "memchr",
+ "memory-budget",
+ "rdf-structural-model",
+ "rdf-winnow",
+ "tokio",
+]
+
+[[package]]
 name = "rdf-reasoning"
 version = "2.23.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1658,7 +1673,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -1766,9 +1781,9 @@ dependencies = [
  "memchr",
  "oxigraph",
  "oxrdf",
- "oxttl",
  "rdf-jsonld-codec",
  "rdf-line-codec",
+ "rdf-n3-codec",
  "rdf-structural-model",
  "rdf-turtle-codec",
  "rdf-xml-codec",
