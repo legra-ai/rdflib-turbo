@@ -48,8 +48,8 @@ graphs and did not change.
    operations, serializers, comparison and pickling are RDFLib's own. Documents
    in other formats are still read by our codecs, and then added.
    `LOAD` follows ADR 0095, as on a native graph.
-   Three things in SPARQL are ours (`_formula_sparql.py`). `SERVICE` raises for
-   now: RDFLib can join its answers to the wrong rows, and never asks a `SILENT`
+   Three things in SPARQL are ours (`_formula_sparql.py`). `SERVICE` follows ADR
+   0096: RDFLib can join its answers to the wrong rows, and never asks a `SILENT`
    service. An unknown graph in `FROM` or `USING` is empty, as on a native graph.
    And updates change what they change on a native graph. RDFLib empties all
    graphs for `CLEAR DEFAULT`, and deletes and inserts for each solution in

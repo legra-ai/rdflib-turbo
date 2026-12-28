@@ -1277,6 +1277,7 @@ dependencies = [
  "datalog-structural-model",
  "oxigraph",
  "oxilangtag",
+ "oxiri",
  "oxrdf",
  "pyo3",
  "pyshacl-turbo-engine",

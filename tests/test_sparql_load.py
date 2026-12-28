@@ -13,7 +13,8 @@ from rdflib.graph import Dataset as ReferenceDataset
 from rdflib.graph import Graph as ReferenceGraph
 from rdflib.plugins import sparql
 from rdflib_turbo import Dataset, Graph, Store, StoreDataset
-from rdflib_turbo._load import LoadError, LoadingUpdate
+from rdflib_turbo._load import LoadError
+from rdflib_turbo._update import SteppedUpdate
 
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 DEFAULT = URIRef("urn:x-rdflib:default")
@@ -260,7 +261,7 @@ def test_the_word_load_in_a_literal_loads_nothing(make):
 
 
 def test_updates_without_load_are_not_parsed_twice():
-    assert LoadingUpdate.of("INSERT DATA { <urn:s> <urn:p> 1 }", "{}", (None, False)) is None
+    assert SteppedUpdate.of(None, "INSERT DATA { <urn:s> <urn:p> 1 }", "{}", (None, False)) is None
 
 
 @pytest.mark.parametrize("address", ["", "a b.ttl", "a{b}"])

@@ -317,8 +317,7 @@ This is **not a complete drop-in RDFLib replacement**: unsupported RDFLib APIs
 raise explicit errors (see below). Dataset and Graph provide inference/SHACL integration over the native
 Store, which also supplies persistence, SPARQL Update and explicit transactions.
 Dataset and StoreDataset name the same RDFLib Dataset facade. Arbitrary RDFLib
-storage plugins, initial query bindings, custom functions and remote SERVICE
-execution are not provided. RDFLib conversions
+storage plugins, initial query bindings and custom functions are not provided. RDFLib conversions
 copy data and explicitly preserve caller blank-node identifiers. Query results are
 eagerly materialized. Performance results apply to their recorded versions and
 workloads; complete conformance is not claimed.
@@ -524,9 +523,10 @@ its store. `graph.store`, identifiers, namespaces and statements stay. From then
   RDFLib loses statements when an update inserts what it also deletes, for example to swap
   two values. In a `Dataset` it also empties named graphs for `CLEAR DEFAULT`, ignores
   `WITH`, and accepts literals as subjects.
-- `LOAD` in an update works as in every other graph (see
-  [Queries and updates from others](#queries-and-updates-from-others)). `SERVICE` raises
-  `RuntimeError`, also with `SILENT`.
+- `LOAD` and `SERVICE` work as in every other graph (see
+  [Queries and updates from others](#queries-and-updates-from-others)). An endpoint never
+  gets a formula or a variable. `SERVICE` first copies the statements, and if another thread
+  changes the graph while an endpoint answers, it asks again, at most five times.
 - Different from RDFLib: `FROM` and `USING` never open an address. They choose graphs of the
   `Dataset`, as in every other `Dataset`, and a graph that it does not have is empty.
 - **The graph is slower from then on, also after the formula is removed.** It has the speed
@@ -604,7 +604,8 @@ Intentional differences from RDFLib:
 | `DELETE WHERE { ... }`, `DELETE DATA { ... }` and `CLEAR DEFAULT` on a `Dataset`, without `GRAPH` | Also delete from the named graphs, with and without `default_union` | Delete only from the default graph, as SPARQL says. To delete a statement everywhere, run `DELETE { GRAPH ?g { ... } } WHERE { GRAPH ?g { ... } } ; DELETE WHERE { ... }`, and `CLEAR ALL` to empty all graphs |
 | `ADD`, `COPY` and `MOVE DEFAULT TO <graph>` on a `Dataset` | Raise `ValueError`; `COPY` and `MOVE` empty the target first | Copy or move the statements of the default graph itself, also with `default_union` |
 | `LOAD <address>` in an update | Keeps the statements before an error, also with `SILENT`. After an RDF/XML document it keeps statements of its attempt to read it as Turtle | Reads the same formats, addresses and files, and adds the whole document or nothing. An error undoes the whole update |
-| `SERVICE <endpoint> { ... }` in a query | Asks the endpoint, once for each row found before it. With `SILENT`, a prefixed name or a variable as the endpoint, it asks nothing and gives no rows | Not supported: raises `RuntimeError`. **`SERVICE SILENT` gives no error:** the endpoint is never asked, and the rows come without its data, as if it had failed |
+| `SERVICE <endpoint> { ... }` | Asks the endpoint once for each row found before it, and joins on the variables of that row only. With `SILENT`, a prefixed name or a variable as the endpoint, it asks nothing and gives no rows | Asks once for every 100 different rows and joins on all shared variables, as SPARQL says. Prefixed names work. `SILENT` asks too, and keeps the rows without the endpoint's data if that fails, with a warning in the log. A variable raises `NotImplementedError`, also with `SILENT` |
+| `SERVICE` in an update | Asks when the operation runs, inside the update | Asks before the update begins. Raises `NotImplementedError` if the rows for the endpoint depend on an earlier operation of the same update |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
 | A relative path against a base without a path, as in `@base <urn:x> . <y> ...` | Refused in Turtle; RDF/XML keeps `y` | Raises `ValueError` in both |
 | An RDF/XML language tag that repeats a variant, as in `sl-rozaj-rozaj` | Read | Raises `ValueError`: the tag is not valid |
@@ -828,21 +829,30 @@ Copyright 2026 DataRoad Inc, Delaware, USA, trading as Legra.
 
 ## Queries and updates from others
 
-An update can contain `LOAD <address>`. As in RDFLib, it reads web addresses **and
-local files** with the rights of your process. If others may write the updates that
-you run, restrict what `LOAD` can reach. The means from
+As in RDFLib, SPARQL can reach further than your data, with the rights of your process:
+
+- `LOAD <address>` in an update reads web addresses **and local files**.
+- `SERVICE <address>` in a query or an update sends requests to any `http` or `https`
+  address, also inside your network. The requests contain values from your graph.
+
+If others may write the queries or updates that you run, restrict this. The means from
 [RDFLib's security documentation](https://rdflib.readthedocs.io/en/stable/security_considerations/)
 work here too:
 
 - `rdflib.plugins.sparql.SPARQL_LOAD_GRAPHS = False` turns loading off. `LOAD <address>`
   then only copies the graph with that name, if the dataset has one, to the default graph.
+  It has no effect on `SERVICE`.
 - An opener that you install with `urllib.request.install_opener` handles all web
   requests, and can refuse them. It has no say over local files.
 - An audit hook (`sys.addaudithook`) sees `open` for every file and `urllib.Request`
   for every web request, and refuses it by raising an error.
 
-`LOAD SILENT` hides such a refusal, but reads nothing either. `parse` of a document can
+`SILENT` hides such a refusal, but reads nothing either. `parse` of a document can
 also cause requests, for instance for the contexts of JSON-LD.
+
+Neither `LOAD` nor `SERVICE` has a time limit of its own, as in RDFLib. Set one with
+`socket.setdefaulttimeout`. In a transaction that you opened, other writers wait until
+the answer is there; otherwise nobody waits.
 
 ## Development
 

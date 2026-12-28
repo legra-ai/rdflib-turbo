@@ -41,7 +41,10 @@ use std::{io, thread};
 
 // TURBO-PATCH: interned RDF 1.2 triple terms use the binary term encoding as
 // their dictionary key, so the encoder is also built for memory-only stores.
-#[cfg(any(all(not(target_family = "wasm"), feature = "rocksdb"), feature = "rdf-12"))]
+#[cfg(any(
+    all(not(target_family = "wasm"), feature = "rocksdb"),
+    feature = "rdf-12"
+))]
 #[cfg_attr(not(feature = "rocksdb"), allow(dead_code))]
 pub(crate) mod binary_encoder;
 mod error;
@@ -220,11 +223,13 @@ impl Storage {
     }
 }
 
+#[derive(Clone)]
 #[must_use]
 pub struct StorageReader<'a> {
     kind: StorageReaderKind<'a>,
 }
 
+#[derive(Clone)]
 enum StorageReaderKind<'a> {
     #[cfg(all(not(target_family = "wasm"), feature = "rocksdb"))]
     RocksDb(RocksDbStorageReader<'a>),

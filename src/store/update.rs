@@ -9,6 +9,7 @@ use spargebra::term::GraphName;
 
 use super::operations::{invalid, runtime};
 use super::pattern;
+use super::service::refuse_operations;
 use crate::{Result, error};
 
 /// Where an update reads and writes without GRAPH, WITH or USING.
@@ -88,6 +89,7 @@ fn prepare_update(
     scope: UpdateScope,
 ) -> Result<PreparedSparqlUpdate> {
     let mut update = parse_update(source, bindings.is_some())?;
+    refuse_operations(update.operations())?;
     if let Some(bindings) = bindings {
         update = update.with_initial_bindings(super::bindings::decode(&bindings)?);
     }

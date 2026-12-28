@@ -4,10 +4,10 @@ use crate::model::{GeneralizedQuadRef, GraphNameRef, NamedOrBlankNodeRef, Quad, 
 #[cfg(not(feature = "exact-term-storage"))]
 use crate::storage::binary_encoder::TYPE_STAR_TRIPLE;
 use crate::storage::binary_encoder::{
-    QuadEncoding, WRITTEN_TERM_MAX_SIZE, decode_term, encode_term,
-    encode_term_pair, encode_term_quad, encode_term_triple, write_gosp_quad, write_gpos_quad,
-    write_gspo_quad, write_osp_quad, write_ospg_quad, write_pos_quad, write_posg_quad,
-    write_spo_quad, write_spog_quad, write_term,
+    QuadEncoding, WRITTEN_TERM_MAX_SIZE, decode_term, encode_term, encode_term_pair,
+    encode_term_quad, encode_term_triple, write_gosp_quad, write_gpos_quad, write_gspo_quad,
+    write_osp_quad, write_ospg_quad, write_pos_quad, write_posg_quad, write_spo_quad,
+    write_spog_quad, write_term,
 };
 pub use crate::storage::error::{CorruptionError, StorageError};
 use crate::storage::numeric_encoder::{
@@ -364,6 +364,7 @@ impl RocksDbStorage {
     }
 }
 
+#[derive(Clone)]
 #[must_use]
 pub struct RocksDbStorageReader<'a> {
     reader: Reader<'a>,
@@ -786,11 +787,10 @@ impl<'a> RocksDbStorageReader<'a> {
             )? {
                 return Err(CorruptionError::new("Quad in gspo and not in ospg").into());
             }
-            if !self
-                .storage
-                .db
-                .contains_key(&self.storage.graphs_cf, &encode_term(&gspo.graph_name.into()))?
-            {
+            if !self.storage.db.contains_key(
+                &self.storage.graphs_cf,
+                &encode_term(&gspo.graph_name.into()),
+            )? {
                 return Err(
                     CorruptionError::new("Quad graph name in gspo and not in graphs").into(),
                 );

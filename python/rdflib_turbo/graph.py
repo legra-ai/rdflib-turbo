@@ -30,7 +30,6 @@ from ._formulas import (
 )
 from ._ignored import log_ignored
 from ._inference import GraphInference, _change_rows
-from ._load import LoadingUpdate
 from ._namespaces import NamespaceBindings, stage_namespaces
 from ._native import FormulaDocumentError, NativeStore
 from ._operations import _encode, _term
@@ -58,6 +57,8 @@ from ._reads import (
     union_rows,
 )
 from ._serialization import DatasetSerialization, GraphSerialization
+from ._service import Services, prepared_text
+from ._update import SteppedUpdate
 from ._validation import GraphValidation
 from .store import Store, Transaction
 
@@ -241,6 +242,11 @@ class RDFLibStore(ReferenceStore):
     ):
         try:
             self.backend._require_conformance(conformance)
+            union = queryGraph == "__UNION__"
+            graph = None if union else "" if queryGraph is None else self._graph(queryGraph)
+            bindings = json.dumps(
+                {str(Variable(name)): _encode(term) for name, term in initBindings.items()}
+            )
             prepared = False
             if type(query) is not str:
                 from rdflib.plugins.sparql.sparql import Query
@@ -251,24 +257,26 @@ class RDFLibStore(ReferenceStore):
 
                 if kwargs:
                     raise TypeError(f"Unsupported native query options: {sorted(kwargs)}")
-                source = snapshot(query, dataset_context=_dataset_context)
+                text = prepared_text(query)
+                services = text and Services.of(self.backend, text, (bindings, graph, union))
+                if not services:
+                    source = snapshot(query, dataset_context=_dataset_context)
             else:
                 source = self._query_source(query, initNs, kwargs)
-            bindings = json.dumps(
-                {str(Variable(name)): _encode(term) for name, term in initBindings.items()}
-            )
+                services = Services.of(self.backend, source, (bindings, graph, union))
+            if services:
+                services.ask()
         except BaseException:
             if isinstance(self.backend, Transaction):
                 self.backend._native.rollback()
             raise
-        if prepared:
-            union = queryGraph == "__UNION__"
-            graph = None if union else "" if queryGraph is None else self._graph(queryGraph)
+        if services:
+            kind, payload = services.native.query()
+        elif prepared:
             kind, payload = self.backend._native.query_prepared(source, graph, union, bindings)
-        elif queryGraph == "__UNION__":
+        elif union:
             kind, payload = self.backend._native.query(source, True, bindings)
         else:
-            graph = "" if queryGraph is None else self._graph(queryGraph)
             kind, payload = self.backend._native.query_graph(source, graph, bindings)
         result = Result(kind)
         result.conformance = self.backend.conformance
@@ -309,11 +317,11 @@ class RDFLibStore(ReferenceStore):
                 None if _dataset_context or queryGraph == "__UNION__" else self._graph(queryGraph)
             )
             scope = graph, queryGraph == "__UNION__"
-            loading = LoadingUpdate.of(source, bindings, scope)
-            if loading is not None:
+            steps = SteppedUpdate.of(self.backend, source, bindings, scope)
+            if steps is not None:
                 if _owner is None:
-                    raise NotImplementedError("LOAD needs the graph: use Graph.update()")
-                loading.run(_owner, Graph)
+                    raise NotImplementedError("LOAD and SERVICE need the graph: use Graph.update()")
+                steps.run(_owner, Graph)
                 return
         except BaseException:
             if isinstance(self.backend, Transaction):

@@ -1,0 +1,68 @@
+# ADR 0096: Ask the endpoints of `SERVICE` before the engine runs
+
+Status: Accepted
+
+## Context
+
+RDFLib 7.6.0 evaluates `SERVICE <endpoint> { P }` once for each solution found before
+it. It finds the pattern again with a regular expression, puts the values of the
+solution in a `VALUES` clause and joins on nothing else. With `SILENT`, a prefixed name
+or a variable it sends no request and drops every solution. `SERVICE` raised an error
+here, and `SERVICE SILENT` gave the solutions as if the endpoint had failed.
+
+Our engine has a handler for `SERVICE`. It gets the pattern without the solutions to
+join, so that it would fetch everything the endpoint has. The handler would also run
+Python, and wait for a server, on the thread that evaluates a query or owns a
+transaction.
+
+## Decision
+
+1. **Python sends the requests, before the engine evaluates the statement.** The native
+   side says what to ask, Python asks with `urllib`, and the answers become a table
+   that the engine's handler reads. An opener or audit hook of the program sees every
+   request. No lock of the interpreter is held while a server answers.
+2. **The endpoint gets the text of the query.** The parser keeps it, with the prefixes
+   and the base that it uses. Nothing is written back from the algebra.
+3. **Only solutions that can join are asked for.** For each `SERVICE` we take the part
+   of the statement whose solutions its own must join, evaluate it, and send its
+   distinct values of the variables that both sides always bind, 100 at a time, in a
+   `VALUES` clause after the pattern. If there is no such part, one request asks for
+   everything. If the part has no solutions, there is no request.
+4. **Batches never change the answer.** `VALUES` joins with the finished solutions of
+   the pattern, so `LIMIT`, aggregates and subqueries inside it see all their data. For
+   more than 100 values, a pattern with `LIMIT`, `OFFSET`, `RAND`, `NOW`, `BNODE`,
+   `SAMPLE` or another part that may differ from one evaluation to the next goes in one
+   request without values.
+5. **We join the answers ourselves, on all shared variables.** An endpoint that ignores
+   `VALUES` therefore gives the same result, and one that refuses it an error. An
+   answer that leaves out a variable of the `VALUES` clause is an error.
+6. **`SILENT` asks too.** If anything fails, the solutions stay, without data of the
+   endpoint, as SPARQL says, and a warning goes to the log `rdflib_turbo`.
+7. **A variable as endpoint raises `NotImplementedError`**, also with `SILENT`.
+8. **A query reads one snapshot.** The solutions that we send and the result come from
+   the same state of the graph, whoever writes meanwhile.
+9. **An update asks before its transaction opens.** In the transaction we check that
+   the endpoints got every value that the graph would now give them, and ask again if
+   not, at most five times. If a `SERVICE` depends on what an earlier operation of the
+   same request may change, the update raises `NotImplementedError` and changes nothing.
+   Inside a transaction of the caller we ask in it, and it stays open meanwhile.
+10. **Graphs with N3 formulas (ADR 0094) get the same answers.** The native side reads a
+    copy of the facts, in which formulas and variables are blank nodes, and so never go to
+    an endpoint. RDFLib's evaluation then gets each table in the place of its `SERVICE`.
+    `Memory` has no snapshots: if the graph changed meanwhile, we ask again, at most five
+    times.
+11. **Statements without `SERVICE` pay one text search**, as with `LOAD` (ADR 0095).
+
+The low-level `Store` and `Transaction` raise `NotImplementedError` for `SERVICE`, also
+with `SILENT`. They sent no requests before either, but hid that with `SILENT`.
+
+## Consequences
+
+- Whoever may run queries can make the process contact other servers. The README says
+  how to restrict this.
+- Values of the graph go to the endpoint, as with RDFLib. Blank nodes do not: a node of
+  ours is never a node of the endpoint.
+- Answers are read as SPARQL JSON and held in memory.
+- The part of a statement before a `SERVICE` is evaluated twice: for the values, and for
+  the result.
+- On a graph with formulas each `SERVICE` statement copies the whole graph.

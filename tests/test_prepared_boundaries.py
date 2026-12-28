@@ -64,10 +64,6 @@ def test_unsupported_raw_exists_is_rejected_before_mutation(body, message):
     [
         ('SELECT ?s WHERE {?s <urn:p> ?v FILTER(STR(?s)="urn:a")}', "expression: Builtin_STR"),
         ("SELECT ?n WHERE {?s <urn:p> ?v BIND(?v+1 AS ?n)}", "expression: AdditiveExpression"),
-        (
-            "SELECT ?s WHERE {SERVICE <urn:never-contact> {?s <urn:p> ?v}}",
-            "graph algebra: ServiceGraphPattern",
-        ),
     ],
 )
 def test_unsupported_prepared_operators_fail_without_fallback(source, message):
@@ -89,6 +85,13 @@ def test_unknown_prepared_form_fails_explicitly():
     prepared = prepareQuery("ASK {}")
     prepared.algebra = CompValue("UnknownQuery", p=prepared.algebra.p)
     with pytest.raises(NotImplementedError, match="query form: UnknownQuery"):
+        Graph().query(prepared)
+
+
+def test_an_unknown_prepared_pattern_fails_explicitly():
+    prepared = prepareQuery("SELECT ?s WHERE {?s ?p ?o}")
+    prepared.algebra.p.p = CompValue("UnknownPattern")
+    with pytest.raises(NotImplementedError, match="graph algebra: UnknownPattern"):
         Graph().query(prepared)
 
 

@@ -38,13 +38,14 @@ class Facts:
             self.graph.bind(prefix, namespace)
         self._terms = {name: term for term, name in self._names.items()}
 
-    def _name(self, term):
+    def name_of(self, term):
+        """The term of the copy for a term of the source."""
         if isinstance(term, (QuotedGraph, Variable)):
             return self._names.setdefault(term, BNode())
         return term
 
     def _copy(self, source, target):
-        target.addN((*map(self._name, triple), target) for triple in source)
+        target.addN((*map(self.name_of, triple), target) for triple in source)
 
     def write_back(self):
         """Add to the source what validation in place added to the copy."""

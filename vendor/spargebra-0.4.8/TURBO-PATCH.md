@@ -38,3 +38,8 @@ may search all graphs (`with_default_graph_as_union` in oxigraph).
 
 `LOAD` accepts a relative address when the request has no base, and keeps it as it is.
 rdflib-turbo then resolves it against the working directory, as RDFLib does.
+
+`parse_query_with_services` and `parse_update_with_services` also return the text of
+each `SERVICE` part with the prefixes it uses, and name the part in the algebra after
+its place in the text. The printed algebra is no substitute for that text: joins of
+filtered groups lose their braces. `Expression::walk` is public.

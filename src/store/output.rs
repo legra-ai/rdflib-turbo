@@ -22,6 +22,7 @@ pub(super) fn prepare_query(
         parser
     };
     let parsed = parser.parse_query(source).map_err(invalid)?;
+    super::service::refuse_query(&parsed)?;
     let kind = if matches!(parsed, spargebra::Query::Describe { .. }) {
         "DESCRIBE"
     } else {

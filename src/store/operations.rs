@@ -1,6 +1,8 @@
 use oxigraph::model::Dataset;
+use oxigraph::sparql::PreparedSparqlQuery;
 use oxigraph::store::Transaction;
 use pyshacl_turbo_engine::{CompiledShapes, Options};
+use std::ops::Range;
 use std::sync::Arc;
 use turbo_rdf_io::{Declarations, DocumentParser, RdfSyntax};
 
@@ -10,6 +12,7 @@ use crate::{Error, Result};
 
 use super::output::{dump, prepare_query, query_output};
 use super::pattern::{self, Pattern};
+use super::service::{self, ServiceUpdate};
 use super::typed::{self, QuadInput, TermTuple};
 use super::update::{UpdateScope, execute_update};
 
@@ -66,6 +69,10 @@ pub(super) enum Operation {
     UpdateGraph(String, String, Option<String>),
     UpdateUnion(String, Option<String>),
     UpdatePart(super::update::Part),
+    ServiceRows(PreparedSparqlQuery),
+    ServiceQuery(PreparedSparqlQuery, &'static str),
+    ServicesAreCurrent(Box<ServiceUpdate>),
+    ServiceUpdate(Box<ServiceUpdate>, Range<usize>),
     Infer(String, Option<String>, crate::inference::InferenceRequest),
     InferGraph {
         mode: String,
@@ -104,6 +111,7 @@ pub(super) enum Reply {
     GraphNt(super::output::GraphNtOutput),
     Canonical(Box<crate::canonical::CanonicalForm>),
     Query(String, String),
+    Rows(Vec<Vec<oxigraph::model::Term>>),
     Inference(crate::inference::InferenceOutcome),
 }
 
@@ -131,6 +139,7 @@ impl Operation {
             | Self::UpdateGraph(..)
             | Self::UpdateUnion(..)
             | Self::UpdatePart(_)
+            | Self::ServiceUpdate(..)
             | Self::Infer(..)
             | Self::InferGraph { .. } => true,
             Self::ExpandRules { .. }
@@ -148,6 +157,9 @@ impl Operation {
             | Self::Len
             | Self::Query(..)
             | Self::QueryPrepared(..)
+            | Self::ServiceRows(_)
+            | Self::ServiceQuery(..)
+            | Self::ServicesAreCurrent(_)
             | Self::Dump(_)
             | Self::DumpGraphNt(_)
             | Self::CanonicalForm(..) => false,
@@ -418,6 +430,18 @@ impl Operation {
                 let graph = UpdateScope::Graph(pattern::graph(&graph)?);
                 execute_update(transaction, source, bindings, graph)?;
                 Ok(Reply::Done)
+            }
+            Self::ServiceRows(query) => {
+                service::rows(query.on_transaction(transaction).execute()?).map(Reply::Rows)
+            }
+            Self::ServiceQuery(query, kind) => {
+                let (kind, output) =
+                    query_output(query.on_transaction(transaction).execute()?, kind)?;
+                Ok(Reply::Query(kind, output))
+            }
+            Self::ServicesAreCurrent(update) => update.is_current(transaction).map(Reply::Bool),
+            Self::ServiceUpdate(update, range) => {
+                update.execute(transaction, range).map(|()| Reply::Done)
             }
             Self::UpdatePart(part) => part.execute(transaction).map(|()| Reply::Done),
             Self::Query(source, union, bindings) => {
