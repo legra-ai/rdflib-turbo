@@ -6071,17 +6071,19 @@ fn transitive_closure<T: Clone + Eq + Hash, E, NI: Iterator<Item = Result<T, E>>
     mut next: impl FnMut(T) -> NI,
 ) -> impl Iterator<Item = Result<T, E>> {
     let mut errors = Vec::new();
-    let mut todo = start
-        .into_iter()
-        .filter_map(|e| match e {
-            Ok(e) => Some(e),
-            Err(e) => {
-                errors.push(e);
-                None
+    let mut todo = Vec::new();
+    let mut all = FxHashSet::default();
+    // A node that is reached in several ways is kept once.
+    for e in start {
+        match e {
+            Ok(e) => {
+                if all.insert(e.clone()) {
+                    todo.push(e)
+                }
             }
-        })
-        .collect::<Vec<_>>();
-    let mut all = todo.iter().cloned().collect::<FxHashSet<_>>();
+            Err(e) => errors.push(e),
+        }
+    }
     while let Some(e) = todo.pop() {
         for e in next(e) {
             match e {
@@ -6102,14 +6104,23 @@ fn look_in_transitive_closure<T: Clone + Eq + Hash, E, NI: Iterator<Item = Resul
     mut next: impl FnMut(T) -> NI,
     target: &T,
 ) -> Result<bool, E> {
-    let mut todo = start.into_iter().collect::<Result<Vec<_>, _>>()?;
-    let mut all = todo.iter().cloned().collect::<FxHashSet<_>>();
-    while let Some(e) = todo.pop() {
+    let mut todo = Vec::new();
+    let mut all = FxHashSet::default();
+    for e in start {
+        let e = e?;
         if e == *target {
             return Ok(true);
         }
+        if all.insert(e.clone()) {
+            todo.push(e);
+        }
+    }
+    while let Some(e) = todo.pop() {
         for e in next(e) {
             let e = e?;
+            if e == *target {
+                return Ok(true);
+            }
             if all.insert(e.clone()) {
                 todo.push(e);
             }

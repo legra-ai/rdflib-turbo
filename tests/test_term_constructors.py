@@ -120,3 +120,16 @@ def test_hashes_and_langmatches_accept_a_tagged_text():
     assert value('LANGMATCHES("en-US"@en, "EN"@en)') == Literal(True)
     assert value('LANGMATCHES("nl"@en, "en")') == Literal(False)
     assert value('LANGMATCHES(""@en, "*")') == Literal(False)
+
+
+@pytest.mark.parametrize("label", ["urn:x:a", "a b", "a>", "", "é", "1.", "a"])
+def test_a_node_made_from_any_label_can_be_saved_and_read(label):
+    graph = Graph().parse(data="<urn:a> <urn:p> 1 . <urn:b> <urn:p> 2 .", format="turtle")
+    where = f'{{ ?s <urn:p> ?o BIND(BNODE("{label}") AS ?b) }}'
+    built = graph.query(f"CONSTRUCT {{ ?b <urn:q> ?o }} WHERE {where}").graph
+    graph.update(f"INSERT {{ ?b <urn:q> ?o }} WHERE {where}")
+    assert (len(built), len(graph)) == (2, 4)
+    for format in ("nt", "turtle", "xml", "json-ld"):
+        for source in (built, graph):
+            text = source.serialize(format=format)
+            assert len(Graph().parse(data=text, format=format)) == len(source), format

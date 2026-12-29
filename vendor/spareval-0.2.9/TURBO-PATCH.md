@@ -284,7 +284,9 @@ substituted variable, such as `$this` in SHACL.
 `:p|:q` gives a row for each side that matches, and `!:p` and a sequence one for each way, also
 between two known ends (18.4 makes `|` a Union, and RDFLib counts the same). Upstream, 0.5.14
 too, removes equal rows after `|` and answers only yes or no between known ends.
-`closed_rows_in_graph` counts them. `*`, `+` and `?` still give each end once.
+`closed_rows_in_graph` makes them one at a time, so ASK and EXISTS stop at the first. `*`, `+`
+and `?` still give each end once; they keep a node once however often it is reached, and stop as
+soon as they reach a known end.
 
 # Blank node labels and the cast to xsd:string
 

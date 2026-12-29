@@ -19,6 +19,21 @@ Validate again if your shapes have the patterns of 5, 6 or 7.
 
 ## Corrections in SPARQL
 
+**Some property paths gave too few rows, so counts and sums over them could be too low, and averages wrong.** This was so in every version since 0.2.1. If two nodes were connected in several ways, you could get one row instead of a row for each way:
+
+| Path | Example | Too few rows |
+|---|---|---|
+| With `\|` | `?s (:q\|:r) ?o`, `?s (:p\|^:p) ?o` | always possible |
+| With `!` | `:a !:z :b` | only between two known ends, also if one comes from `VALUES`, `initBindings` or another pattern |
+| Only `/`, `^`, `*`, `+` or `?` | `?s :p/:q ?o` | never |
+
+Now there is a row for each way, as in RDFLib and SPARQL 1.1 (section 18.4). `*`, `+` and `?` still give each end once. Queries that worked around this don't change if they use `DISTINCT`.
+
+Check these again:
+
+- `COUNT`, `SUM`, `AVG` and `GROUP_CONCAT` over a path with `|` or `!`, also inside a longer path such as `:p/(:q|:r)`. With `DISTINCT` inside the brackets they were right.
+- SHACL shapes whose SPARQL has such a path and counts or sums: they could miss a violation, for example with `HAVING (COUNT(?o) > 1)`, or report one that isn't there, for example with `HAVING (COUNT(?o) < 2)`. Validate again. `sh:path` itself was right.
+
 **SPARQL queries and SHACL shapes that compare booleans gave wrong results in earlier versions.** `true > false` was an error, so `FILTER(?v > false)` found nothing, and SHACL constraints with such a filter reported no violation. `sh:minInclusive`, `sh:maxExclusive`, `sh:lessThan` and the like reported violations that did not exist. `false` is now smaller than `true`, as in SPARQL 1.1 and RDFLib. Validate again if your shapes compare booleans.
 
 **`ORDER BY`, `MIN` and `MAX` could depend on the order of the data for dates.** Since 0.2.58, `2020-01-02` and `2020-01-02Z` counted as equal, also for `dateTime` and `time`. Now the one without a time zone comes first. RDFLib does the same, but for `xsd:date` it keeps the order of the data.

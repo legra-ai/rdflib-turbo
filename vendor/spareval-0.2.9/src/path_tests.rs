@@ -1,8 +1,10 @@
 //! Paths of length zero: SPARQL 1.1, sections 9.1 and 18.4.
 
 use crate::variable_scope_tests::{given, rows};
-use crate::{QueryEvaluator, QueryResults};
-use oxrdf::{Dataset, NamedNode, Quad, Variable};
+use crate::{InternalQuad, QueryEvaluator, QueryResults, QueryableDataset};
+use oxrdf::{Dataset, GraphName, NamedNode, Quad, Term, Variable};
+use std::cell::Cell;
+use std::rc::Rc;
 
 fn count(query: &str) -> usize {
     rows(&QueryEvaluator::new(), query).len()
@@ -184,7 +186,7 @@ fn ways_data(graphs: &[&str]) -> Dataset {
         ] {
             let [s, p, o] = [&triple[..1], &triple[2..3], &triple[4..]].map(node);
             data.insert(&if graph.is_empty() {
-                Quad::new(s, p, o, oxrdf::GraphName::DefaultGraph)
+                Quad::new(s, p, o, GraphName::DefaultGraph)
             } else {
                 Quad::new(s, p, o, node(graph))
             });
@@ -236,6 +238,90 @@ fn a_path_gives_its_rows_in_each_named_graph() {
             }
             let graph = format!("GRAPH <urn:g> {{ <urn:{start}> {path} <urn:{end}> }}");
             assert_eq!(rows_in(&data, &graph), *number, "{graph}");
+        }
+    }
+}
+
+/// Counts the quads that the evaluator takes from the data.
+struct Counted<'a> {
+    data: &'a Dataset,
+    taken: Rc<Cell<usize>>,
+}
+
+impl<'a> QueryableDataset<'a> for Counted<'a> {
+    type InternalTerm = <&'a Dataset as QueryableDataset<'a>>::InternalTerm;
+    type Error = <&'a Dataset as QueryableDataset<'a>>::Error;
+
+    fn internal_quads_for_pattern(
+        &self,
+        subject: Option<&Self::InternalTerm>,
+        predicate: Option<&Self::InternalTerm>,
+        object: Option<&Self::InternalTerm>,
+        graph_name: Option<Option<&Self::InternalTerm>>,
+    ) -> impl Iterator<Item = Result<InternalQuad<Self::InternalTerm>, Self::Error>> + use<'a> {
+        let taken = Rc::clone(&self.taken);
+        self.data
+            .internal_quads_for_pattern(subject, predicate, object, graph_name)
+            .inspect(move |_| taken.set(taken.get() + 1))
+    }
+
+    fn internalize_term(&self, term: Term) -> Result<Self::InternalTerm, Self::Error> {
+        self.data.internalize_term(term)
+    }
+
+    fn externalize_term(&self, term: Self::InternalTerm) -> Result<Term, Self::Error> {
+        self.data.externalize_term(term)
+    }
+}
+
+/// `a` reaches `b` through 1,000 nodes, by `q` and by `r`.
+#[test]
+fn a_question_for_one_row_stops_at_the_first_way() {
+    let node = |name: String| NamedNode::new_unchecked(format!("urn:{name}"));
+    let mut data = Dataset::new();
+    for number in 0..1000 {
+        let middle = format!("m{number}");
+        for (s, p, o) in [
+            ("a", "p", &*middle),
+            (&middle, "q", "b"),
+            (&middle, "r", "b"),
+        ] {
+            let [s, p, o] = [s, p, o].map(|name| node(name.to_owned()));
+            data.insert(&Quad::new(s, p, o, GraphName::DefaultGraph));
+        }
+    }
+    for path in [
+        "(<urn:p>/<urn:q>)|(<urn:p>/<urn:r>)",
+        "(<urn:p>/(<urn:q>|<urn:r>))|<urn:z>",
+        "(<urn:p>/!<urn:z>)|<urn:z>",
+        "(<urn:p>/(<urn:q>|<urn:r>))+",
+        "(<urn:p>/(<urn:q>|<urn:r>))*",
+        "(<urn:p>/(<urn:q>|<urn:r>))?",
+    ] {
+        let path = format!("<urn:a> {path} <urn:b>");
+        for query in [
+            format!("ASK {{ {path} }}"),
+            format!("SELECT * {{ {path} }} LIMIT 1"),
+            format!("SELECT * {{ FILTER EXISTS {{ {path} }} }}"),
+            format!("SELECT * {{ FILTER NOT EXISTS {{ {path} }} }}"),
+        ] {
+            for evaluator in [QueryEvaluator::new(), given("unused", 7)] {
+                let taken = Rc::new(Cell::new(0));
+                let counted = Counted {
+                    data: &data,
+                    taken: Rc::clone(&taken),
+                };
+                let parsed = spargebra::SparqlParser::new().parse_query(&query).unwrap();
+                match evaluator.prepare(&parsed).execute(counted).unwrap() {
+                    QueryResults::Boolean(found) => assert!(found, "{query}"),
+                    QueryResults::Solutions(rows) => {
+                        let expected = usize::from(!query.contains("NOT"));
+                        assert_eq!(rows.map(Result::unwrap).count(), expected, "{query}");
+                    }
+                    QueryResults::Graph(_) => panic!("expected no graph"),
+                }
+                assert!(taken.get() < 10, "{query} took {} quads", taken.get());
+            }
         }
     }
 }
