@@ -169,6 +169,8 @@ ex:ann a ex:Person .
 
 The wrong types also made `sh:class` accept things, so violations were missed. In the same way a cut-off list of `owl:hasKey` made different things the same, and a cut-off `owl:propertyChainAxiom` gave the conclusions of a shorter chain. A list is complete when every cell has `rdf:first` and `rdf:rest`, with `rdf:nil` after the last one. pySHACL still gives `ex:ann a ex:Parent` here, because owlrl uses the members that it finds, although OWL 2 RL needs the whole list.
 
+Every earlier release of rdflib-turbo has these mistakes with lists, and a graph that was saved with wrong conclusions keeps them.
+
 What to do: load the whole list, usually by loading the missing import, and infer again from the original data. The conclusions that hold for each member by itself stay, such as the superclasses of `ex:Parent`. If a closure now stops with `List contains a recursive rdf:rest reference: <...>`, repair the list with that name; a loop in a list that no OWL axiom uses stops nothing.
 
 **Some `xsd:anyURI` texts are reported as in owlrl again.** Since 0.2.68 every text was accepted. Closures with `owlrl` or `both` again report one that starts with `:` or with a `%` without two hexadecimal digits, and one with a host in broken square brackets, such as `:a`, `%zz` and `http://[`. `?x` stays valid. SHACL and the rest of rdflib-turbo don't change.
