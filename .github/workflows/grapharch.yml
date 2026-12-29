@@ -10,13 +10,16 @@ on:
   workflow_run:
     workflows: [Tests and wheels]
     types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
   actions: read
 
+# A run that waits is replaced by a newer one. A run that has nothing to publish
+# gets a group of its own, so that it cannot replace one that has.
 concurrency:
-  group: documentation-${{ github.ref }}
+  group: documentation-${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && github.run_id || github.ref }}
   cancel-in-progress: false
 
 defaults:
