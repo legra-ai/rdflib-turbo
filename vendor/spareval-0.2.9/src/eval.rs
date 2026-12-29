@@ -1605,7 +1605,12 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 left,
                 right,
                 algorithm,
+                unshared,
             } => {
+                let unshared = unshared
+                    .iter()
+                    .map(|v| encode_variable(encoded_variables, v))
+                    .collect::<Rc<[_]>>();
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
                 let (right, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
@@ -1617,6 +1622,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     MinusAlgorithm::HashBuildRightProbeLeft { keys } => {
                         if keys.is_empty() {
                             Rc::new(move |from| {
+                                let unshared = Rc::clone(&unshared);
                                 let right: Vec<_> =
                                     right(from.clone()).filter_map(Result::ok).collect();
                                 if right.is_empty() {
@@ -1628,6 +1634,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                             are_compatible_and_not_disjointed(
                                                 left_tuple,
                                                 right_tuple,
+                                                &unshared,
                                             )
                                         })
                                     } else {
@@ -1641,6 +1648,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                 .map(|v| encode_variable(encoded_variables, v))
                                 .collect::<Vec<_>>();
                             Rc::new(move |from| {
+                                let unshared = Rc::clone(&unshared);
                                 let mut right_values = InternalTupleSet::new(keys.clone());
                                 right_values.extend(right(from.clone()).filter_map(Result::ok));
                                 if right_values.is_empty() {
@@ -1652,6 +1660,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                             are_compatible_and_not_disjointed(
                                                 left_tuple,
                                                 right_tuple,
+                                                &unshared,
                                             )
                                         })
                                     } else {
@@ -4023,14 +4032,15 @@ fn put_pattern_value<'a, D: QueryableDataset<'a>>(
 pub fn are_compatible_and_not_disjointed<T: Clone + Eq>(
     a: &InternalTuple<T>,
     b: &InternalTuple<T>,
+    unshared: &[usize],
 ) -> bool {
     let mut found_intersection = false;
-    for (a_value, b_value) in a.iter().zip(b.iter()) {
+    for (position, (a_value, b_value)) in a.iter().zip(b.iter()).enumerate() {
         if let (Some(a_value), Some(b_value)) = (a_value, b_value) {
             if a_value != b_value {
                 return false;
             }
-            found_intersection = true;
+            found_intersection |= !unshared.contains(&position);
         }
     }
     found_intersection

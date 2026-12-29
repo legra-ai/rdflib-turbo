@@ -698,6 +698,8 @@ pub enum GraphPattern {
         left: Box<Self>,
         right: Box<Self>,
         algorithm: MinusAlgorithm,
+        /// Variables that do not count as shared, although both sides have a value.
+        unshared: Vec<Variable>,
     },
     /// A table used to provide inline values
     Values {
@@ -848,7 +850,12 @@ impl GraphPattern {
         }
     }
 
-    pub fn minus(left: Self, right: Self, algorithm: MinusAlgorithm) -> Self {
+    pub fn minus(
+        left: Self,
+        right: Self,
+        algorithm: MinusAlgorithm,
+        unshared: Vec<Variable>,
+    ) -> Self {
         if left.is_empty() {
             return Self::empty();
         }
@@ -859,6 +866,7 @@ impl GraphPattern {
             left: Box::new(left),
             right: Box::new(right),
             algorithm,
+            unshared,
         }
     }
 
@@ -1313,7 +1321,11 @@ impl GraphPattern {
                 expression: Expression::from_sparql_algebra(mode, expression, graph_name),
                 variable: variable.clone(),
             },
-            AlGraphPattern::Minus { left, right } => Self::Minus {
+            AlGraphPattern::Minus {
+                left,
+                right,
+                unshared,
+            } => Self::Minus {
                 left: Box::new(Self::from_sparql_algebra(
                     mode,
                     left,
@@ -1327,6 +1339,7 @@ impl GraphPattern {
                     blank_nodes,
                 )),
                 algorithm: MinusAlgorithm::default(),
+                unshared: unshared.clone(),
             },
             AlGraphPattern::Values {
                 variables,
@@ -1646,9 +1659,15 @@ impl From<&GraphPattern> for AlGraphPattern {
                 expression: expression.into(),
                 variable: variable.clone(),
             },
-            GraphPattern::Minus { left, right, .. } => Self::Minus {
+            GraphPattern::Minus {
+                left,
+                right,
+                unshared,
+                ..
+            } => Self::Minus {
                 left: Box::new(left.as_ref().into()),
                 right: Box::new(right.as_ref().into()),
+                unshared: unshared.clone(),
             },
             GraphPattern::Values {
                 variables,

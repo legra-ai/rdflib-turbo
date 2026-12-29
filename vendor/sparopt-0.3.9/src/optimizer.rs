@@ -172,10 +172,12 @@ impl Optimizer {
                 left,
                 right,
                 algorithm,
+                unshared,
             } => GraphPattern::minus(
                 Self::normalize_pattern(*left, input_types),
                 Self::normalize_pattern(*right, input_types),
                 algorithm,
+                unshared,
             ),
             GraphPattern::Values {
                 variables,
@@ -457,10 +459,12 @@ impl Optimizer {
                 left,
                 right,
                 algorithm,
+                unshared,
             } => GraphPattern::minus(
                 Self::push_filters(*left, filters, input_types),
                 Self::push_filters(*right, Vec::new(), input_types),
                 algorithm,
+                unshared,
             ),
             GraphPattern::Extend {
                 inner,
@@ -777,7 +781,12 @@ impl Optimizer {
                     },
                 )
             }
-            GraphPattern::Minus { left, right, .. } => {
+            GraphPattern::Minus {
+                left,
+                right,
+                unshared,
+                ..
+            } => {
                 let left = Self::reorder_joins(*left, input_types);
                 let left_types = infer_graph_pattern_types(&left, input_types.clone());
                 let right = Self::reorder_joins(*right, input_types);
@@ -788,6 +797,7 @@ impl Optimizer {
                     MinusAlgorithm::HashBuildRightProbeLeft {
                         keys: join_key_variables(&left_types, &right_types, input_types),
                     },
+                    unshared,
                 )
             }
             GraphPattern::Extend {

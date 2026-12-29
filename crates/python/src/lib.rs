@@ -16,6 +16,8 @@ mod regex_policy;
 mod regex_policy_tests;
 mod selected_report;
 mod shape_terms;
+mod shape_warnings;
+pub use shape_warnings::log_shape_warnings;
 mod terms;
 
 use std::sync::Arc;
@@ -377,7 +379,9 @@ impl PyCompiledShapes {
                 )?),
             })
         });
-        policy.finish(result)
+        let shapes: Self = policy.finish(result)?;
+        log_shape_warnings(py, &shapes.inner);
+        Ok(shapes)
     }
 
     #[new]
@@ -422,7 +426,9 @@ impl PyCompiledShapes {
                 )?),
             })
         });
-        policy.finish(result)
+        let shapes: Self = policy.finish(result)?;
+        log_shape_warnings(py, &shapes.inner);
+        Ok(shapes)
     }
 
     /// This program limited to `use_shapes`, compiled from its retained source.

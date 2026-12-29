@@ -108,7 +108,9 @@ impl SharedShapes {
                 )?),
             })
         });
-        policy.finish_with(result, error)
+        let shapes: Self = policy.finish_with(result, error)?;
+        shacl_bindings::log_shape_warnings(py, &shapes.inner);
+        Ok(shapes)
     }
 
     pub(crate) fn expand(

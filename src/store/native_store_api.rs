@@ -107,7 +107,9 @@ impl NativeStore {
                 self.policy()?.request().clone(),
             ))
         });
-        policy.finish_with(result, error)
+        let shapes = policy.finish_with(result, error)?;
+        shacl_bindings::log_shape_warnings(py, &shapes.shared_program());
+        Ok(shapes)
     }
 
     pub(super) fn insert_terms(

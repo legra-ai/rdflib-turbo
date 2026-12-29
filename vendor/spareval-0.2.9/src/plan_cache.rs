@@ -91,6 +91,53 @@ mod tests {
         assert!(Arc::ptr_eq(&unbound, &cache.prepare(&pattern, vec![])));
     }
 
+    /// The variables that MINUS does not count as shared.
+    fn unshared(plan: &GraphPattern) -> &[Variable] {
+        match plan {
+            GraphPattern::Minus { unshared, .. } => unshared,
+            GraphPattern::Project { inner, .. }
+            | GraphPattern::Filter { inner, .. }
+            | GraphPattern::Extend { inner, .. } => unshared(inner),
+            GraphPattern::Join { left, .. } => unshared(left),
+            other => panic!("no MINUS in {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_plan_keeps_what_minus_does_not_share_and_is_not_reused_without_it() {
+        let mut cache = PlanCache::new(4);
+        let this = Variable::new("this").unwrap();
+        for text in [
+            "SELECT ?s WHERE { ?s <urn:p> ?this MINUS { ?t <urn:q> ?this } }",
+            "SELECT ?s WHERE { ?s <urn:p> ?this ; <urn:r> ?x MINUS { ?s <urn:q> ?this } FILTER (?x > 1) }",
+        ] {
+            let shared = pattern(text);
+            let mut other = shared.clone();
+            fn mark(pattern: &mut ParsedPattern, variable: &Variable) {
+                match pattern {
+                    ParsedPattern::Minus { unshared, .. } => unshared.push(variable.clone()),
+                    ParsedPattern::Project { inner, .. } | ParsedPattern::Filter { inner, .. } => {
+                        mark(inner, variable);
+                    }
+                    other => panic!("no MINUS in {other:?}"),
+                }
+            }
+            mark(&mut other, &this);
+            let first = cache.prepare(&shared, vec![this.clone()]);
+            let second = cache.prepare(&other, vec![this.clone()]);
+            assert!(unshared(&first).is_empty(), "{text}");
+            assert_eq!(unshared(&second), [this.clone()], "{text}");
+            assert!(Arc::ptr_eq(
+                &first,
+                &cache.prepare(&shared, vec![this.clone()])
+            ));
+            assert!(Arc::ptr_eq(
+                &second,
+                &cache.prepare(&other, vec![this.clone()])
+            ));
+        }
+    }
+
     #[test]
     fn cache_is_bounded_and_evicts_least_recently_used_plans() {
         let mut cache = PlanCache::new(2);

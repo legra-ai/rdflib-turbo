@@ -70,7 +70,26 @@ Without `GROUP BY`, a node without values counts as 0. So `HAVING (COUNT(?x) < $
 Two more features had the same fault, and violations could be missed there too:
 
 - A SPARQL target type with a parameter in `HAVING` found no focus nodes, so whole shapes were not checked.
-- A SPARQL rule with `$this` in the `HAVING` of a subquery that also returns `$this` added nothing, so inferred statements were missing. A subquery that does not return `$this` is not corrected yet.
+- A SPARQL rule with `$this` in the `HAVING` of a subquery that also returns `$this` added nothing, so inferred statements were missing.
+
+**SHACL rules, target types and functions in SPARQL could also give wrong answers without an error, if a subquery uses `$this`, a parameter or an argument without returning it. Run such rules again and validate again.** It also happened without counting. The variable had no value in the subquery:
+
+| Feature | Wrong | Missing |
+| --- | --- | --- |
+| Rule, with `$this` in the subquery | Statements for nodes to which the rule does not apply, and wrong values: a count was the count over all nodes | No statements, for example after `FILTER (?s != $this)` |
+| Target type, with a parameter in the subquery | Too many focus nodes, for example with `NOT EXISTS` | No focus nodes, so the whole shape was not checked |
+| Function, with an argument in the subquery | A wrong value, such as `true` for every node | No value, or `false` |
+
+**`MINUS` with a subquery removed too much in rules, target types and functions. Rules added too few statements, target types found too few focus nodes, and functions gave a wrong value, so that `sh:expression` could report violations that do not exist.** All results were lost as soon as the subquery found something, also if the two sides have no variable in common. Every earlier version has this fault. An example is `$this ex:p ?x MINUS { SELECT ?y WHERE { $this ex:q ?y } }`. Now such a `MINUS` removes nothing, as SPARQL says. Constraints refuse `MINUS`, as before.
+
+**A target query that returned rows without a value for `?this` stopped the whole validation with a `ValueError`.** Now such a row is left out, and the other rows still give focus nodes. A target query that returns `?this` but can never give it a value, for example because of a misspelled name, finds no nodes. The log `rdflib_turbo.shacl` gets a warning that names the shape, and the rest is validated. A target query that does not return `?this` is still an error, because SHACL requires it.
+
+Now `$this`, a parameter of a target type and an argument of a function have their value in every subquery. Every other variable that a subquery does not return is still its own. For example, this rule gave every node the number of values of all nodes together:
+
+```sparql
+CONSTRUCT { $this ex:count ?n }
+WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $this ex:p ?x } } }
+```
 
 ## Corrections in writing graphs
 

@@ -628,7 +628,14 @@ pub enum GraphPattern {
         expression: Expression,
     },
     /// [Minus](https://www.w3.org/TR/sparql11-query/#defn_algMinus).
-    Minus { left: Box<Self>, right: Box<Self> },
+    Minus {
+        left: Box<Self>,
+        right: Box<Self>,
+        /// Variables that do not count as shared, although both sides have a value.
+        /// A caller that substitutes them names here what a side does not return.
+        /// The parser leaves it empty, and it has no SPARQL syntax.
+        unshared: Vec<Variable>,
+    },
     /// A table used to provide inline values
     Values {
         variables: Vec<Variable>,
@@ -733,7 +740,7 @@ impl fmt::Display for GraphPattern {
                 variable,
                 expression,
             } => write!(f, "{inner} BIND({expression} AS {variable})"),
-            Self::Minus { left, right } => write!(f, "{left} MINUS {{ {right} }}"),
+            Self::Minus { left, right, .. } => write!(f, "{left} MINUS {{ {right} }}"),
             Self::Service {
                 name,
                 inner,
@@ -894,7 +901,7 @@ impl GraphPattern {
                 inner.fmt_sse(f)?;
                 f.write_str(")")
             }
-            Self::Minus { left, right } => {
+            Self::Minus { left, right, .. } => {
                 f.write_str("(minus ")?;
                 left.fmt_sse(f)?;
                 f.write_str(" ")?;
@@ -1121,7 +1128,7 @@ impl GraphPattern {
                 }
             }
             Self::Join { left, right }
-            | Self::Minus { left, right }
+            | Self::Minus { left, right, .. }
             | Self::Union { left, right } => {
                 left.lookup_used_variables(callback);
                 right.lookup_used_variables(callback);

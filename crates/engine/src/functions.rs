@@ -9,7 +9,7 @@ use crate::model;
 use bigdecimal::BigDecimal;
 use oxigraph::model::*;
 use oxigraph::sparql::QueryResults;
-use spargebra::{Query, SparqlParser, algebra::GraphPattern};
+use spargebra::{Query, SparqlParser};
 
 use crate::graph::*;
 use crate::{Error, GraphRead, Result};
@@ -18,7 +18,9 @@ use crate::{Error, GraphRead, Result};
 #[path = "functions_tests.rs"]
 mod tests;
 
+mod given;
 mod query;
+pub(crate) use given::{can_bind, parse, project_bindings};
 pub(crate) use query::NativeQuery;
 #[cfg(test)]
 use query::{Checked, NativePrepared};
@@ -93,46 +95,10 @@ pub(crate) fn lower_parameters(
     Ok(parameters.into_iter().map(|(_, p)| p).collect())
 }
 
-/// Make externally supplied variables available through the query's projection.
-pub(crate) fn project_bindings(query: &mut Query, bindings: &[Variable]) {
-    fn extend(pattern: &mut GraphPattern, bindings: &[Variable]) {
-        match pattern {
-            GraphPattern::Project { variables, .. } => {
-                for v in bindings {
-                    if !variables.contains(v) {
-                        variables.push(v.clone());
-                    }
-                }
-            }
-            GraphPattern::Distinct { inner }
-            | GraphPattern::Reduced { inner }
-            | GraphPattern::Slice { inner, .. }
-            | GraphPattern::OrderBy { inner, .. } => extend(inner, bindings),
-            _ => {
-                let mut variables = Vec::new();
-                pattern.on_in_scope_variable(|v| variables.push(v.clone()));
-                for v in bindings {
-                    if !variables.contains(v) {
-                        variables.push(v.clone());
-                    }
-                }
-                *pattern = GraphPattern::Project {
-                    inner: Box::new(pattern.clone()),
-                    variables,
-                };
-            }
-        }
-    }
-    match query {
-        Query::Select { pattern, .. }
-        | Query::Ask { pattern, .. }
-        | Query::Construct { pattern, .. }
-        | Query::Describe { pattern, .. } => extend(pattern, bindings),
-    }
-}
-
 struct Function {
-    query: NativeQuery,
+    /// One query for each number of arguments, from the required ones up. A variable without
+    /// an argument is an ordinary one, also in a subquery.
+    queries: Vec<NativeQuery>,
     parameters: Vec<Parameter>,
     output: Option<Variable>,
 }
@@ -185,13 +151,16 @@ impl Functions {
             let Term::Literal(text) = query.text else {
                 unreachable!("Function query literal checked by reader")
             };
-            let mut query = SparqlParser::new()
-                .parse_query(&format!(
+            let given: Vec<_> = parameters.iter().map(|p| p.variable.clone()).collect();
+            let query = parse(
+                &format!(
                     "{}\n{}",
                     crate::sparql::prefixes(graph, query.prefixes, namespaces)?,
                     text.value()
-                ))
-                .map_err(|e| Error::Invalid(format!("SPARQL function parse error: {e}")))?;
+                ),
+                &given,
+            )
+            .map_err(|e| Error::Invalid(format!("SPARQL function parse error: {e}")))?;
             let output = match &query {
                 Query::Select { pattern, .. } if !is_ask => {
                     let mut first = None;
@@ -211,17 +180,18 @@ impl Functions {
                     )));
                 }
             };
-            project_bindings(
-                &mut query,
-                &parameters
-                    .iter()
-                    .map(|p| p.variable.clone())
-                    .collect::<Vec<_>>(),
-            );
+            let required = parameters.iter().rposition(|p| !p.optional);
+            let queries = (required.map_or(0, |last| last + 1)..=parameters.len())
+                .map(|count| {
+                    let mut query = query.clone();
+                    project_bindings(&mut query, &given[..count]);
+                    NativeQuery::new(query)
+                })
+                .collect();
             functions.insert(
                 name,
                 Function {
-                    query: NativeQuery::new(query),
+                    queries,
                     parameters,
                     output,
                 },
@@ -385,7 +355,8 @@ impl Functions {
                 "Wrong argument count for SHACL function {name}"
             )));
         }
-        let mut prepared = function.query.prepare(self);
+        let left_out = function.parameters.len() - args.len();
+        let mut prepared = function.queries[function.queries.len() - 1 - left_out].prepare(self);
         prepared.depth = depth;
         let mut query = prepared.on_queryable_dataset(data);
         for (p, arg) in function.parameters.iter().zip(args) {
