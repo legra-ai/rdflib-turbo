@@ -4,7 +4,6 @@ from functools import cache
 from threading import Condition, RLock, get_ident
 from types import SimpleNamespace
 
-from rdflib import Graph as RDFLibGraph
 from rdflib import URIRef
 from rdflib.namespace import NamespaceManager
 
@@ -287,5 +286,6 @@ class _StagedManager(NamespaceManager):
 def _initial_maps(names):
     """The two maps that RDFLib's manager gives an empty store for a named set."""
     # bounded: one entry for each of RDFLib's few namespace sets, each some 30 prefixes.
-    graph = RDFLibGraph(bind_namespaces=names)
-    return NamespaceBindings(graph.namespaces())._snapshot_maps()
+    bound = NamespaceBindings()
+    NamespaceManager(SimpleNamespace(store=bound), names)
+    return bound._snapshot_maps()
