@@ -36,6 +36,9 @@ pub(crate) struct Rule {
     pub order: BigDecimal,
     pub deactivated: bool,
     pub conditions: Vec<usize>,
+    /// Whether a condition refers to something that is no shape. The rule
+    /// cannot be applied then: such a condition would hold for every node.
+    pub unknown_condition: bool,
     pub queries: Vec<NativeQuery>,
     pub triple: Option<[NodeExpression; 3]>,
 }
@@ -322,9 +325,52 @@ fn lower_rule(
                     .ok_or_else(|| Error::Invalid("Unknown condition shape".into()))
             })
             .collect::<Result<_>>()?,
+        unknown_condition: false,
         queries,
         triple,
     })
+}
+
+/// Mark each rule condition and filter that refers to something that is no shape.
+///
+/// A shape is, by section 2.1 of SHACL, an instance of `sh:NodeShape` or
+/// `sh:PropertyShape`, or it has a target or a constraint, or another shape
+/// refers to it. pySHACL overlooks shapes that have only a constraint.
+fn mark_unknown_shapes(
+    store: &(impl GraphRead + ?Sized),
+    shapes: &mut [Shape],
+    constrained: &[bool],
+    advanced: bool,
+) -> Result<()> {
+    // Only the advanced features have rules and node expressions.
+    if !advanced {
+        return Ok(());
+    }
+    let mut declared = shape_nodes(store, false, false)?;
+    for kind in ["NodeShape", "PropertyShape"] {
+        declared.extend(instances(store, &iri(SH, kind).into())?);
+    }
+    let unknown: Vec<_> = shapes
+        .iter()
+        .zip(constrained)
+        .map(|(shape, constrained)| {
+            (!constrained && !declared.contains(&shape.node)).then(|| shape.node.clone())
+        })
+        .collect();
+    for shape in shapes {
+        for rule in &mut shape.rules {
+            rule.unknown_condition = rule.conditions.iter().any(|&c| unknown[c].is_some());
+            for expression in rule.triple.iter_mut().flatten() {
+                expression.mark_unknown_filters(&unknown);
+            }
+        }
+        for constraint in &mut shape.constraints {
+            if let Constraint::NodeExpression { expression, .. } = constraint {
+                expression.mark_unknown_filters(&unknown);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The `sh:target` declarations of `shape` that are not plain SPARQL targets.
@@ -688,6 +734,8 @@ impl CompiledShapes {
         let mut shapes_with_empty_targets = Vec::new();
         let mut ignored_constraints = Vec::new();
         let mut javascript_constraints = Vec::new();
+        // Shapes by their own constraints, in the order of `shapes`.
+        let mut constrained = Vec::new();
         for node in nodes {
             let declaration = crate::structural::read_shape(
                 &store,
@@ -718,6 +766,11 @@ impl CompiledShapes {
                     shape.path_node,
                 ),
             };
+            constrained.push(
+                !declaration.components.is_empty()
+                    || !declaration.property_shapes.is_empty()
+                    || !values(&store, &declaration.id, "js")?.is_empty(),
+            );
             // ADR 0078 remains the default; conditional execution is selected
             // explicitly and does not change rule-condition compilation.
             let deactivated = crate::structural::lower_deactivation(declaration.deactivated)?;
@@ -857,6 +910,7 @@ impl CompiledShapes {
                 extension_targets,
             });
         }
+        mark_unknown_shapes(&store, &mut shapes, &constrained, advanced)?;
         let mut missing_property_shapes = Vec::new();
         for shape in &shapes {
             for constraint in &shape.constraints {

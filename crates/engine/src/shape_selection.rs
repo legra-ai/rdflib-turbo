@@ -55,9 +55,7 @@ pub(crate) fn discover(
         for shape in nodes.clone() {
             for rule in values(store, &shape, "rule")? {
                 for condition in values(store, &rule, "condition")? {
-                    if condition == Term::from(iri(RDF, "nil"))
-                        || !objects(store, &condition, &iri(RDF, "first"))?.is_empty()
-                    {
+                    if !objects(store, &condition, &iri(RDF, "first"))?.is_empty() {
                         nodes.extend(rdf_list(store, &condition)?);
                     } else {
                         nodes.insert(condition);

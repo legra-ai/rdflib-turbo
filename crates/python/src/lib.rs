@@ -45,6 +45,7 @@ pyo3::create_exception!(_native, ValidationFailure, PyValueError);
 pyo3::create_exception!(_native, ShapeLoadFailure, PyValueError);
 pyo3::create_exception!(_native, ConstraintLoadFailure, PyValueError);
 pyo3::create_exception!(_native, ReportableRuntimeFailure, PyRuntimeError);
+pyo3::create_exception!(_native, RuleLoadFailure, ReportableRuntimeFailure);
 
 fn error(error: Error) -> PyErr {
     match error {
@@ -56,6 +57,7 @@ fn error(error: Error) -> PyErr {
         Error::Unsupported(_) => PyNotImplementedError::new_err(error.to_string()),
         Error::Invalid(_) => PyValueError::new_err(error.to_string()),
         Error::Runtime(_) => ReportableRuntimeFailure::new_err(error.to_string()),
+        Error::RuleLoad { .. } => RuleLoadFailure::new_err(error.to_string()),
         _ => PyRuntimeError::new_err(error.to_string()),
     }
 }
@@ -774,5 +776,6 @@ pub fn register(
         "ReportableRuntimeFailure",
         module.py().get_type::<ReportableRuntimeFailure>(),
     )?;
+    module.add("RuleLoadFailure", module.py().get_type::<RuleLoadFailure>())?;
     Ok(())
 }

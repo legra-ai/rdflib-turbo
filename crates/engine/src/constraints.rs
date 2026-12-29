@@ -428,8 +428,7 @@ pub(crate) fn shape_references(
             for target in values(store, &node, name)? {
                 if ["and", "or", "xone"].contains(&name)
                     || (name == "condition"
-                        && (target == Term::from(iri(RDF, "nil"))
-                            || !objects(store, &target, &iri(RDF, "first"))?.is_empty()))
+                        && !objects(store, &target, &iri(RDF, "first"))?.is_empty())
                 {
                     result.extend(rdf_list(store, &target)?);
                 } else {

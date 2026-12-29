@@ -21,6 +21,7 @@ pub(crate) fn error(error: Error) -> PyErr {
         Error::Unsupported(_) => PyNotImplementedError::new_err(error.to_string()),
         Error::Invalid(_) => PyValueError::new_err(error.to_string()),
         Error::Runtime(_) => shacl_bindings::ReportableRuntimeFailure::new_err(error.to_string()),
+        Error::RuleLoad { .. } => shacl_bindings::RuleLoadFailure::new_err(error.to_string()),
         _ => PyRuntimeError::new_err(error.to_string()),
     }
 }

@@ -106,6 +106,12 @@ pub enum Error {
     Runtime(String),
     #[error("{0}")]
     RuleCardinality(String),
+    /// A rule that cannot be applied, found when its turn came.
+    #[error("{message}\nFor reference, see {link}")]
+    RuleLoad {
+        message: &'static str,
+        link: &'static str,
+    },
     /// A host extension callback failed; the host retains its own error.
     #[error("SHACL extension callback failed")]
     Extension,
