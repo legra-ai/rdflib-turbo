@@ -9,7 +9,7 @@ DELETE { GRAPH ?g { ?s ?p ?o } }
 WHERE { GRAPH ?g { ?s ?p ?o } { BIND(<urn:my-graph> AS ?g) } }
 ```
 
-This deleted the statements of all named graphs. Now it deletes only those of `<urn:my-graph>`, and nothing if there is no such graph, as in RDFLib. The same goes for `{ SELECT ?g { BIND(<urn:my-graph> AS ?g) } }`, for `INSERT`, and with `WITH` or `USING`. Other variables had the same fault: a nested group that gives `?s` another value than the rows around it did not leave out those rows. The fault was in every version tried from 0.2.1 to 0.2.66.
+This deleted the statements of all named graphs. Now it deletes only those of `<urn:my-graph>`, and nothing if there is no such graph, as in RDFLib. The same goes for `{ SELECT ?g { BIND(<urn:my-graph> AS ?g) } }`, for `INSERT`, and with `WITH` or `USING`. Other variables had the same fault: a nested group that gives `?s` another value than the rows around it did not leave out those rows. The fault was in every version tried from 0.2.1 to 0.2.69.
 
 If you can't upgrade yet, choose the graph in one of these ways, which work in earlier versions too:
 
@@ -26,7 +26,26 @@ SELECT * { ?s :p ?x { BIND(:zz AS ?s) } }
 
 This returned every row with `:p`, although `?s` was never `:zz`. RDFLib 7.6 still returns them all. Now there are none. With `SELECT ?g ?s { GRAPH ?g { ?s ?p ?o } { BIND(<urn:my-graph> AS ?g) } }` you get the rows of `<urn:my-graph>` instead of those of all named graphs. By SPARQL 1.1 (section 18.5) two rows join only if they have the same value for every variable they share. RDFLib's updates follow that already and leave the other graphs alone. `sh:sparql` constraints in SHACL shapes gave the right result already.
 
-With `initBindings` the standard says nothing, so RDFLib decides. If a nested `BIND` gives another value than `initBindings`, a query keeps the row and the given value, as before, and an update changes nothing.
+**An update with such a group inside `OPTIONAL` or `MINUS` can now change more.** Rows that the group matched by mistake no longer count as a match. For example, this update deletes the statements for which the `OPTIONAL` finds nothing:
+
+```sparql
+DELETE { ?y :p ?x }
+WHERE { ?y :p ?x
+        OPTIONAL { ?y :p ?x { ?y :q ?w BIND(?y AS ?x) } BIND(1 AS ?hit) }
+        FILTER(!BOUND(?hit)) }
+```
+
+It used to delete nothing if every `?y` has a `:q`. Now it deletes every `?y :p ?x` where `?x` is not `?y`, as SPARQL 1.1 says. RDFLib 7.6 still deletes nothing here, because it loses the value of `?y` in the `BIND`.
+
+**Not repaired yet: a nested group that uses a variable from outside its braces.** For example:
+
+```sparql
+DELETE { ?y :p ?x } WHERE { ?y :p ?x { BIND(COALESCE(?y, :zz) AS ?x) } }
+```
+
+This still deletes every `:p`, as in earlier versions, where RDFLib deletes nothing. By the standard `?y` has no value inside the braces, but rdflib-turbo sees the outer one there. Such a group, also with `FILTER` or `EXISTS`, therefore works as before: an update can change too much, or too little inside `MINUS`, and a query can return the wrong rows. If you mean the outer `?y`, write it without the inner braces and with a new name: `?y :p ?x BIND(COALESCE(?y, :zz) AS ?v) FILTER(sameTerm(?x, ?v))`. A variable that has a value from `initBindings` is no problem: `{ BIND(?target AS ?g) }` works with `initBindings={"target": ...}`.
+
+With `initBindings` the standard says nothing, so RDFLib decides. If a nested `BIND` gives another value than `initBindings`, a query keeps the row and the given value, as before, and an update changes nothing. One exception: inside `OPTIONAL`, if the group also uses variables without an initial value, an update keeps the row too, as before.
 
 ## Functions registered with RDFLib are called
 

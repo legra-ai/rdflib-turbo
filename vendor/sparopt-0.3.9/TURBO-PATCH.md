@@ -37,3 +37,11 @@ hash, which depends on the names of the variables. `?date + ?duration` could so 
 neither the value nor the error, so those are still sorted.
 
 `GraphPattern::Minus` carries spargebra's list `unshared` through all optimizer passes.
+
+`JoinAlgorithm::RdfLibLazy` carries `unsafe_variables`. These are the variables that an
+expression of the two sides uses although not every row of its input has a value for them, and the
+hidden names of a subquery or EXISTS that also occur outside it. `rdflib_names.rs` finds them once,
+on the algebra, where the braces of GRAPH are still known. In doubt a variable is unsafe, and then
+the join works as before. A prepared plan has no braces and no view of the whole query, so there
+more variables are unsafe. Its
+`optional_variables` are the variables that the expressions of a join inside OPTIONAL use.

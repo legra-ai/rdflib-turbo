@@ -427,21 +427,36 @@ impl<T: Clone> InternalTuple<T> {
     }
 }
 
-impl<T: Eq> InternalTuple<T> {
-    /// Whether every variable that has a value in both rows has the same term in both.
-    /// Variables with a value in `ignored` do not count.
-    fn agrees_with(&self, other: &Self, ignored: &Self) -> bool {
-        self.inner
-            .iter()
-            .zip(&other.inner)
-            .enumerate()
-            .all(|(index, (own, other))| {
-                own.is_none() || other.is_none() || own == other || ignored.contains(index)
-            })
-    }
-}
-
 impl<T: Clone + Eq> InternalTuple<T> {
+    /// Joins this row of the right side with the `left` row that it started with, unless it has
+    /// another value for a variable. Another value than in `globals` only counts if
+    /// `compares_globals`: an update of RDFLib leaves such a row out, a query keeps it.
+    fn join_with_left(
+        mut self,
+        left: &Self,
+        globals: &Self,
+        compares_globals: bool,
+    ) -> Option<Self> {
+        if compares_globals
+            && self
+                .inner
+                .iter()
+                .zip(&globals.inner)
+                .any(|(own, global)| own.is_some() && global.is_some() && own != global)
+        {
+            return None;
+        }
+        for (index, value) in left.inner.iter().enumerate() {
+            let Some(value) = value else { continue };
+            match self.get(index) {
+                Some(own) if own == value => {}
+                Some(_) if !globals.contains(index) => return None,
+                _ => self.set(index, value.clone()),
+            }
+        }
+        Some(self)
+    }
+
     fn combine_with_rdflib(&self, other: &Self, globals: &Self) -> Option<Self> {
         // FrozenBindings.compatible iterates only the left explicit domain;
         // lookup on the right may read initBindings without extending its domain.
@@ -1506,34 +1521,47 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 let left = left?;
                 let right = right?;
 
-                if matches!(algorithm, JoinAlgorithm::RdfLibLazy) {
-                    let globals = self.encode_bindings(encoded_variables, [])?;
-                    // BIND in a query may replace an initial value, as in RDFLib. In an update of
-                    // RDFLib such a row changes nothing.
-                    let ignored = Rc::new(if self.is_update {
-                        InternalTuple::with_capacity(0)
-                    } else {
-                        globals.clone()
-                    });
+                if let JoinAlgorithm::RdfLibLazy {
+                    unsafe_variables,
+                    optional_variables,
+                } = algorithm
+                {
+                    let globals = Rc::new(self.encode_bindings(encoded_variables, [])?);
+                    let are_initial = |variables: &[Variable]| {
+                        variables.iter().all(|variable| {
+                            self.initial_bindings
+                                .as_ref()
+                                .is_some_and(|initial| initial.contains_key(variable))
+                        })
+                    };
+                    let compares_globals = self.is_update && are_initial(optional_variables);
+                    // The values of the right side are only certain to be those of SPARQL if it
+                    // uses no variable that has a value because of the left row alone.
+                    let compares = are_initial(unsafe_variables);
                     return Ok(Rc::new(move |from| {
                         let right = Rc::clone(&right);
-                        let globals = globals.clone();
-                        let ignored = Rc::clone(&ignored);
+                        let globals = Rc::clone(&globals);
                         Box::new(left(from).flat_map(
                             move |row| -> InternalTuplesIterator<'a, D::InternalTerm> {
                                 match row {
                                     Ok(left) => {
                                         let mut context = left.clone();
                                         context.overwrite_from(&globals);
-                                        let ignored = Rc::clone(&ignored);
-                                        Box::new(right(context.clone()).filter_map(move |row| {
+                                        let globals = Rc::clone(&globals);
+                                        Box::new(right(context).filter_map(move |row| {
                                             row.map(|mut row| {
-                                                // BIND and a subquery can give another value than
-                                                // the row has. Such rows are not compatible.
-                                                row.agrees_with(&context, &ignored).then(|| {
+                                                if compares {
+                                                    // BIND and a subquery can give another value
+                                                    // than the left row has.
+                                                    row.join_with_left(
+                                                        &left,
+                                                        &globals,
+                                                        compares_globals,
+                                                    )
+                                                } else {
                                                     row.overwrite_from(&left);
-                                                    row
-                                                })
+                                                    Some(row)
+                                                }
                                             })
                                             .transpose()
                                         }))
@@ -1546,7 +1574,9 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 }
 
                 match algorithm {
-                    JoinAlgorithm::RdfLibLazy => unreachable!("correlated join handled above"),
+                    JoinAlgorithm::RdfLibLazy { .. } => {
+                        unreachable!("correlated join handled above")
+                    }
                     JoinAlgorithm::RdfLibIndependent => {
                         let globals = self.encode_bindings(encoded_variables, [])?;
                         Rc::new(move |from| {
@@ -5953,7 +5983,7 @@ fn eval_node_label(node: &GraphPattern) -> String {
         }
         GraphPattern::Join { algorithm, .. } => match algorithm {
             JoinAlgorithm::RdfLibIndependent => "Join(RdfLibIndependent)".to_owned(),
-            JoinAlgorithm::RdfLibLazy => "Join(RdfLibLazy)".to_owned(),
+            JoinAlgorithm::RdfLibLazy { .. } => "Join(RdfLibLazy)".to_owned(),
             JoinAlgorithm::HashBuildLeftProbeRight { keys } => format!(
                 "Join(HashBuildLeftProbeRight, keys = {})",
                 format_list(keys)

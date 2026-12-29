@@ -139,9 +139,17 @@ and a subquery can still return another value. Such a row is not compatible, so 
 it out (SPARQL 1.1, 18.5). Before, the left value replaced it, and an update changed every named
 graph where `GRAPH ?g` stood beside `{ BIND(<urn:g> AS ?g) }`. RDFLib's updates compare too;
 its queries return such rows. Where BIND contradicts an initial value, SPARQL has no rule, so a
-query keeps the row, as RDFLib's do, and an update (`for_update`) leaves it out. A value that
-only one side has is filled in, and exact terms are compared. OPTIONAL is unchanged: it keeps the left row and its values, as RDFLib does.
-`join_tests.rs` checks this.
+query keeps the row, as RDFLib's do, and an update (`for_update`) leaves it out. Inside OPTIONAL
+an update only does so if all `optional_variables` of the join have an initial value: RDFLib loses
+the others there, so its BIND gives no value. A value that
+only one side has is filled in, and exact terms are compared. OPTIONAL is unchanged: it keeps
+the left row and its values, as RDFLib does. `join_tests.rs` checks this.
+
+The right side sees the left values also where SPARQL gives a variable no value, so its own
+values can be wrong. `?y :p ?x { BIND(?y AS ?x) }` has another `?x` than SPARQL, and leaving that
+row out would be a new fault: inside MINUS an update would then change more. So the join only
+compares if every name in `JoinAlgorithm::RdfLibLazy::unsafe_variables` has an initial value.
+Otherwise it puts the left values back as before. See `rdflib_names.rs` in sparopt.
 
 # RDFLib update context
 

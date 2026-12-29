@@ -150,3 +150,105 @@ def test_an_error_after_such_a_row_is_raised():
             dataset,
             f"SELECT * {{ {OLD} {{ BIND(<urn:zz> AS ?g) SERVICE <urn:no> {{ ?x ?y ?z }} }} }}",
         )
+
+
+# Around the group under test. In "minus", "optional" and "zero" a row that the group loses makes
+# the update change more, not less.
+AROUND = {
+    "plain": "?y :p ?x {group}",
+    "minus": "?y :p ?x MINUS {{ ?y :p ?x {group} }}",
+    "optional": "?y :p ?x OPTIONAL {{ ?y :p ?x {group} BIND(1 AS ?hit) }} FILTER(!BOUND(?hit))",
+    "count": "?y :p ?x {{ SELECT ?y (COUNT(?x) AS ?n) {{ ?y :p ?x {group} }} GROUP BY ?y }}",
+    "zero": "?y :p ?x {{ SELECT (COUNT(*) AS ?n) {{ ?y :p ?x {group} }} }} FILTER(?n = 0)",
+}
+# The statements `?y :p ?x` that each form changes, in the order of AROUND. These are the answers of
+# SPARQL 1.1, and with ?given those of RDFLib.
+CERTAIN = {
+    "{ BIND(:b AS ?x) }": ("ab", "bc cc", "bc cc", "ab", ""),
+    "{ ?y :q ?w BIND(?y AS ?x) }": ("cc", "ab bc", "ab bc", "cc", ""),
+    "{ SELECT ?x { ?own :q ?w BIND(?own AS ?x) } }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ ?y :q ?w BIND(:b AS ?x) FILTER(BOUND(?y)) }": ("ab", "bc cc", "bc cc", "ab", ""),
+    "{ ?y :q ?w BIND(:b AS ?x) FILTER EXISTS { ?y :q ?z } }": ("ab", "bc cc", "bc cc", "ab", ""),
+    "{ { ?y :q ?w } UNION { ?y :p ?w } BIND(?y AS ?x) }": ("cc", "ab bc", "ab bc", "cc", ""),
+    "{ VALUES ?y { :b :a } BIND(?y AS ?x) }": ("", "ab bc cc", "ab bc cc", "", "ab bc cc"),
+    "{ GRAPH ?y { ?u :q ?w } BIND(?y AS ?x) }": ("", "ab bc cc", "ab bc cc", "", "ab bc cc"),
+    "{ BIND(?given AS ?x) }": ("ab", "bc cc", "bc cc", "ab", ""),
+    "{ SELECT ?x { BIND(?given AS ?x) } }": ("ab", "bc cc", "bc cc", "ab", ""),
+    "{ BIND(IRI(STR(?given)) AS ?x) }": ("ab", "bc cc", "bc cc", "ab", ""),
+}
+# These groups use a variable that has no certain value there, only outside. The join does not
+# compare the values then, so they change what they always changed. That is not always right, but
+# comparing would make an update delete too much inside MINUS.
+FROM_OUTSIDE = {
+    "{ BIND(?y AS ?x) }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ BIND(COALESCE(?y, :zz) AS ?x) }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ BIND(?y AS ?x) ?y :q ?w }": ("ab bc cc", "", "ab bc", "ab bc cc", ""),
+    "{ { BIND(?y AS ?x) } { ?y :q ?w } }": ("ab bc cc", "", "ab bc", "ab bc cc", ""),
+    "{ SELECT ?x { ?y :q ?w BIND(?y AS ?x) } }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ BIND(:b AS ?x) FILTER(!BOUND(?y)) }": ("", "ab bc cc", "ab bc cc", "", "ab bc cc"),
+    "{ BIND(:b AS ?x) FILTER EXISTS { ?y :q ?z } }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ BIND(:b AS ?x) FILTER NOT EXISTS { ?y :q ?z } }": (
+        "",
+        "ab bc cc",
+        "ab bc cc",
+        "",
+        "ab bc cc",
+    ),
+    "{ BIND(IF(EXISTS { ?y :q ?z }, :b, :c) AS ?x) }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ OPTIONAL { ?y :q ?w } BIND(?y AS ?x) }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ { ?y :q ?w } UNION { ?v :q ?w } BIND(?y AS ?x) }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ VALUES ?y { UNDEF :a } BIND(?y AS ?x) }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ ?s :q ?o { BIND(?y AS ?x) } }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ GRAPH ?y { ?u :q ?w BIND(?y AS ?x) } }": ("ab bc", "cc", "cc", "ab bc", ""),
+}
+
+
+def chain(dataset):
+    default = dataset.default_graph
+    for s, p, o in ("apb", "bpc", "cpc", "aqb", "bqb", "cqa"):
+        default.add((URIRef(E + s), URIRef(E + p), URIRef(E + o)))
+    for name in "ab":
+        dataset.graph(URIRef(E + name)).add((URIRef(E + "u"), URIRef(E + "q"), URIRef(E + "w")))
+    return dataset
+
+
+def changed(empty, change, where, given):
+    """The statements that an update deletes or inserts, as the last letters of ?y and ?x."""
+    dataset = chain(empty)
+    before = {row[:3] for row in dataset.quads()}
+    dataset.update(f"PREFIX : <urn:> {change} WHERE {{ {where} }}", initBindings=given)
+    after = {row[:3] for row in dataset.quads()}
+    return " ".join(sorted(f"{s[-1]}{o[-1]}" for s, _, o in before ^ after))
+
+
+@pytest.mark.parametrize("on_disk", [False, True])
+@pytest.mark.parametrize("change", ["DELETE { ?y :p ?x }", "INSERT { ?y :new ?x }"])
+@pytest.mark.parametrize("around", range(len(AROUND)))
+@pytest.mark.parametrize("group", [*CERTAIN, *FROM_OUTSIDE])
+def test_a_nested_group_inside_a_negation(tmp_path, group, around, change, on_disk):
+    where = list(AROUND.values())[around].format(group=group)
+    given = {"given": URIRef("urn:b")} if "?given" in group else {}
+    dataset = Dataset(store=Store(tmp_path) if on_disk else Store())
+    expected = {**CERTAIN, **FROM_OUTSIDE}[group][around]
+    assert changed(dataset, change, where, given) == expected
+
+
+@pytest.mark.parametrize("change", ["DELETE { ?y :p ?x }", "INSERT { ?y :new ?x }"])
+@pytest.mark.parametrize("name", ["x", "y"])
+@pytest.mark.parametrize("around", ["plain", "minus", "zero"])
+@pytest.mark.parametrize("group", CERTAIN)
+def test_a_nested_group_with_an_initial_value_for_the_outer_row(group, around, name, change):
+    where = AROUND[around].format(group=group)
+    given = {name: URIRef("urn:b"), "given": URIRef("urn:b")}
+    expected = changed(rdflib.graph.Dataset(), change, where, given)
+    assert changed(Dataset(), change, where, given) == expected
+
+
+@pytest.mark.parametrize("group", ["{ ?y :q ?w BIND(?y AS ?z) }", "{ BIND(:b AS ?z) }"])
+def test_a_group_in_optional_that_contradicts_an_initial_value(group):
+    # RDFLib forgets ?y inside OPTIONAL, so its first BIND gives no value and contradicts nothing.
+    where = AROUND["optional"].format(group=group)
+    given = {"z": URIRef("urn:g1")}
+    expected = changed(rdflib.graph.Dataset(), "DELETE { ?y :p ?x }", where, given)
+    assert expected == ("ab bc cc" if ":b" in group else "")
+    assert changed(Dataset(), "DELETE { ?y :p ?x }", where, given) == expected

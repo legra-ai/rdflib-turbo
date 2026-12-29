@@ -87,6 +87,11 @@ fn a_nested_group_with_another_value_gives_no_row() {
             Some(("n", "y")),
             vec!["g1 b y", "g2 c y"],
         ),
+        // A variable of the outer row is not certain to have a value inside, so the join does not
+        // compare, unless the variable has an initial value.
+        ("{ BIND(?s AS ?g) }", None, vec!["g1 b -", "g2 c -"]),
+        ("{ BIND(?to AS ?g) }", None, vec!["g1 b -", "g2 c -"]),
+        ("{ BIND(?to AS ?g) }", Some(("to", "g1")), vec!["g1 b -"]),
         (
             "OPTIONAL { BIND(:zz AS ?g) }",
             None,

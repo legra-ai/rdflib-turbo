@@ -1129,7 +1129,7 @@ fn estimate_join_cost(
     input_types: &VariableTypes,
 ) -> usize {
     match algorithm {
-        JoinAlgorithm::RdfLibLazy => {
+        JoinAlgorithm::RdfLibLazy { .. } => {
             let left_types = infer_graph_pattern_types(left, input_types.clone());
             estimate_lateral_cost(left, &left_types, right, input_types)
         }
