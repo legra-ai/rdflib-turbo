@@ -165,13 +165,15 @@ impl Component {
         }))
     }
 
+    /// The constraints of one use of this component, or `None` when it has no
+    /// validator for this kind of shape.
     pub fn lower(
         &self,
         graph: &(impl GraphRead + ?Sized),
         application: model::CustomConstraint<Term>,
         path: Option<&Path>,
         namespaces: &[(String, String)],
-    ) -> Result<Vec<Constraint>> {
+    ) -> Result<Option<Vec<Constraint>>> {
         let mut combinations = vec![Vec::new()];
         for parameter in &self.parameters {
             let values = &application
@@ -205,17 +207,23 @@ impl Component {
         }
         if self.host_evaluated(graph, path.is_some())? {
             // An extension host evaluates this component (ADR 0009 amendment).
-            return Ok(Vec::new());
+            return Ok(Some(Vec::new()));
         }
         let Some((validator, ask)) = self.selected_validator(path.is_some()) else {
-            return Err(Error::Unsupported(format!(
-                "No applicable validator for {}",
-                self.node
-            )));
+            // SHACL 1.0, section 6.2.3: "a SHACL-SPARQL processor ignores the constraint".
+            return Ok(None);
         };
         // Resolve only the active validator role. Unused validator resources
         // may be incomplete metadata and must not activate query parsing.
-        let declaration = crate::structural::validator(graph, validator, ask)?;
+        let mut declaration = crate::structural::validator(graph, validator, ask)?;
+        if declaration.messages.is_empty() {
+            let component = self.node.clone().into();
+            // No syntax rule covers these, so another term than a literal is skipped.
+            declaration.messages = values(graph, &component, "message")?;
+            declaration
+                .messages
+                .retain(|message| matches!(message, Term::Literal(_)));
+        }
         let deactivated = boolean(graph, validator, "deactivated")?;
         combinations
             .iter()
@@ -231,7 +239,8 @@ impl Component {
                 )
                 .map(|query| Constraint::Sparql(Box::new(query)))
             })
-            .collect()
+            .collect::<Result<_>>()
+            .map(Some)
     }
 
     /// The validator a shape applies: its role validator, else `sh:validator`

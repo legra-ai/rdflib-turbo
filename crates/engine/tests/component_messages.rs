@@ -1,8 +1,11 @@
-//! Result messages of SPARQL constraint components, as pySHACL 0.40.2 with
-//! RDFLib 7.6.0 writes them for the same shapes and data.
+//! Result messages of SPARQL constraints and constraint components.
+//!
+//! Without a message of the component or the query, they are as pySHACL 0.40.2 with RDFLib 7.6.0
+//! writes them. pySHACL loses those two; they follow the order of SHACL 1.0, section 5.3.2: the
+//! variable `message`, then the constraint or validator, then the component.
 use pyshacl_turbo_engine::RdfSyntax;
 use pyshacl_turbo_engine::oxigraph::model::Term;
-use pyshacl_turbo_engine::{CompiledShapes, IndexedShapesSource, Options, parse_dataset};
+use pyshacl_turbo_engine::{CompiledShapes, Error, IndexedShapesSource, Options, parse_dataset};
 
 /// Result messages of the one result for `ex:a`, whose `ex:v` is `"x"`.
 fn messages(shape: &str, validator: &str) -> Vec<String> {
@@ -81,4 +84,163 @@ fn a_node_shape_message_names_the_focus_node_as_the_value() {
         ),
         [r#""http://example.org/a {$path}""#]
     );
+}
+
+#[test]
+fn a_component_gives_its_message_when_the_validator_has_none() {
+    let component = "sh:message 'component {$value} is not {?min}'@en, 'onderdeel {$min}'@nl";
+    assert_eq!(
+        messages("sh:path ex:v", &format!("{component} ; {ASK} ]")),
+        [r#""component x is not 1"@en"#, r#""onderdeel 1"@nl"#]
+    );
+    assert_eq!(
+        messages(
+            "a sh:NodeShape",
+            &format!("sh:message 'component {{$this}}' ; {SELECT} ]")
+        ),
+        [r#""component http://example.org/a""#]
+    );
+}
+
+#[test]
+fn a_validator_message_replaces_the_one_of_the_component() {
+    assert_eq!(
+        messages(
+            "sh:path ex:v",
+            &format!("sh:message 'component', 'onderdeel'@nl ; {ASK} sh:message 'validator' ]")
+        ),
+        [r#""validator""#]
+    );
+}
+
+#[test]
+fn a_component_message_joins_the_shape_message_like_a_validator_message() {
+    assert_eq!(
+        messages(
+            "sh:path ex:v ; sh:message 'shape {$value}'",
+            &format!("sh:message 'component {{$value}}' ; {ASK} ]")
+        ),
+        [r#""component x""#, r#""shape {$value}""#]
+    );
+}
+
+/// The messages of an `sh:sparql` constraint whose query is `select`.
+fn constraint_messages(select: &str, message: &str) -> Vec<String> {
+    messages(
+        &format!("a sh:NodeShape ; sh:sparql [ sh:select '{select}' ; {message} ]"),
+        "sh:validator [ a sh:SPARQLAskValidator ; sh:ask 'ASK {}' ]",
+    )
+}
+
+#[test]
+fn a_message_of_the_query_replaces_the_declared_one() {
+    let query = "SELECT $this (\"van {?value} {$this}\"@nl AS ?message) ?value \
+        WHERE { $this <http://example.org/v> ?value }";
+    for declared in ["", "sh:message 'declared'"] {
+        assert_eq!(
+            constraint_messages(query, declared),
+            [r#""van x http://example.org/a"@nl"#]
+        );
+    }
+    let validator = r#"sh:message 'component' ; sh:nodeValidator [ a sh:SPARQLSelectValidator ;
+        sh:message 'validator' ;
+        sh:select 'SELECT $this ("query {$min}" AS ?message) WHERE { }' ]"#;
+    assert_eq!(messages("a sh:NodeShape", validator), [r#""query 1""#]);
+}
+
+#[test]
+fn a_query_without_a_usable_message_keeps_the_declared_one() {
+    for unusable in ["?absent", "?message", "<http://example.org/iri>", "7"] {
+        let query = if unusable == "?message" {
+            "SELECT $this ?message WHERE { }".to_owned()
+        } else {
+            format!("SELECT $this ({unusable} AS ?message) WHERE {{ }}")
+        };
+        assert_eq!(
+            constraint_messages(&query, "sh:message 'declared'"),
+            [r#""declared""#],
+            "{unusable}"
+        );
+    }
+}
+
+#[test]
+fn a_parameter_with_the_name_message_is_no_message_of_the_query() {
+    let validator = "sh:parameter [ sh:path ex:message ] ;
+        sh:validator [ a sh:SPARQLAskValidator ; sh:ask 'ASK { FILTER ($value = $min) }' ;
+            sh:message 'declared {$message}' ]";
+    assert_eq!(
+        messages("sh:path ex:v ; ex:message 'parameter'", validator),
+        [r#""declared parameter""#]
+    );
+}
+
+#[test]
+fn a_query_that_cannot_be_parsed_is_a_failure() {
+    // SHACL 1.0, section 5.2.1: "MUST produce a failure if the resulting query string cannot be
+    // parsed into a valid SPARQL 1.1 query", which includes an unknown prefix.
+    for shape in [
+        "ex:S sh:targetNode ex:a ; sh:sparql [ sh:select 'SELECT $this WHERE { $this ?p' ] .",
+        "ex:S sh:targetNode ex:a ; sh:sparql [ sh:select 'SELECT $this { $this no:p 1 }' ] .",
+        "ex:S sh:targetNode ex:a ; ex:min 1 .
+         ex:C a sh:ConstraintComponent ; sh:parameter [ sh:path ex:min ] ;
+            sh:validator [ a sh:SPARQLAskValidator ; sh:ask 'ASK { FILTER ($value = ) }' ] .",
+    ] {
+        let shapes = format!(
+            "@prefix ex: <http://example.org/> . @prefix sh: <http://www.w3.org/ns/shacl#> . {shape}"
+        );
+        let shapes = IndexedShapesSource::parse_graph(&shapes, RdfSyntax::Turtle, None).unwrap();
+        let error = CompiledShapes::compile(shapes, false).err().unwrap();
+        assert!(
+            matches!(&error, Error::ValidationFailure(text) if text.contains("SPARQL parse error")),
+            "{shape}: {error}"
+        );
+    }
+}
+
+/// SHACL 1.0, section 6.2.3: without a suitable validator, the constraint is ignored.
+#[test]
+fn a_component_without_a_suitable_validator_is_ignored() {
+    let property_only = SELECT.replace("sh:nodeValidator", "sh:propertyValidator");
+    assert!(messages("a sh:NodeShape", &format!("{property_only} ]")).is_empty());
+    let node_only = format!("{SELECT} ]");
+    assert!(messages("sh:path ex:v", &node_only).is_empty());
+    assert_eq!(messages("a sh:NodeShape", &node_only).len(), 1);
+}
+
+/// The report cannot show an ignored constraint, so the compiled shapes name it, once.
+#[test]
+fn an_ignored_constraint_is_named_once_for_each_shape_and_component() {
+    let ignored = |shape: &str| {
+        let shapes = format!(
+            "@prefix ex: <http://example.org/> . @prefix sh: <http://www.w3.org/ns/shacl#> .
+             ex:S sh:targetNode ex:a ; {shape} .
+             ex:C a sh:ConstraintComponent ; sh:parameter [ sh:path ex:min ] ; {SELECT} ] ."
+        );
+        let shapes = IndexedShapesSource::parse_graph(&shapes, RdfSyntax::Turtle, None).unwrap();
+        CompiledShapes::compile(shapes, false)
+            .unwrap()
+            .ignored_constraints()
+            .iter()
+            .map(|ignored| (ignored.shape.to_string(), ignored.component.to_string()))
+            .collect::<Vec<_>>()
+    };
+    let expected = (
+        "<http://example.org/S>".to_owned(),
+        "<http://example.org/C>".to_owned(),
+    );
+    assert_eq!(ignored("sh:path ex:v ; ex:min 1, 2"), [expected]);
+    assert!(ignored("a sh:NodeShape ; ex:min 1").is_empty());
+    assert!(ignored("sh:path ex:v ; ex:min 1 ; sh:deactivated true").is_empty());
+}
+
+/// SHACL 1.0 has no syntax rule for the messages of a component, so another value than a
+/// literal does not stop the validation.
+#[test]
+fn a_component_message_that_is_no_literal_is_skipped() {
+    let generic = messages("sh:path ex:v", &format!("{ASK} ]"));
+    assert_eq!(generic.len(), 1);
+    let component = |message| messages("sh:path ex:v", &format!("{ASK} ] ; sh:message {message}"));
+    assert_eq!(component("ex:notliteral"), generic);
+    assert_eq!(component("ex:notliteral, 'text'"), ["\"text\""]);
 }

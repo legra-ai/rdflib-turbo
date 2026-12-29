@@ -275,7 +275,8 @@ fn custom_component_bindings_keep_distinct_terms_through_model_lowering() {
     let path = crate::path::Path::Predicate(iri("urn:example:", "p"));
     let compiled = components[0]
         .lower(&source, application, Some(&path), &[])
-        .unwrap();
+        .unwrap()
+        .expect("a suitable validator");
     let owner =
         CompiledShapes::compile(shape_graph("ex:P a sh:PropertyShape; sh:path ex:p."), false)
             .unwrap();
@@ -422,7 +423,7 @@ fn unused_validator_queries_are_resolved_only_when_their_role_is_active() {
         ex:S sh:targetNode ex:s; <urn:parameter/expected> true."#,
     );
     assert!(
-        matches!(CompiledShapes::compile(source, false), Err(crate::Error::Invalid(message)) if message.contains("SPARQL parse error"))
+        matches!(CompiledShapes::compile(source, false), Err(crate::Error::ValidationFailure(message)) if message.contains("SPARQL parse error"))
     );
 }
 
