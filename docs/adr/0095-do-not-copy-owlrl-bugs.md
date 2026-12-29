@@ -52,6 +52,13 @@ to 100,000 the axioms cover rdf:_1 to the largest number. When the largest numbe
 is above that, they cover only the numbers that occur in the graph. RDF Semantics
 allows both.
 
+Above the limit there is no error and no warning, and the closure costs nothing extra.
+Just below it, a graph with only rdf:_100000 is the worst case for one statement. On an
+Apple silicon Mac, `both` takes about 19 seconds of processor time and 610 MiB of
+memory at its peak, and `rdfs` 3.5 seconds and 370 MiB. owlrl describes nothing for
+that graph. For a graph that uses every number up to 100,000, owlrl 7.6.2 takes 471
+seconds and 1.3 GiB with `both`.
+
 ## Evidence
 
 The expected answers for lexical validity come from the standards: a table with

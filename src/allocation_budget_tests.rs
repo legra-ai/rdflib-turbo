@@ -2,7 +2,6 @@
 use std::collections::HashSet;
 use std::sync::atomic::Ordering::Relaxed;
 
-use oxigraph::model::vocab::{rdf, rdfs, xsd};
 use oxigraph::model::*;
 use pyo3::prelude::*;
 
@@ -108,23 +107,9 @@ fn inference_heap_budget() {
         let first = physical_quads();
         data.infer(py, "owlrl", None, false, false, None).unwrap();
         let second = physical_quads();
-        assert!(
-            first.is_subset(&second),
-            "Repeated OWL-RL must not remove facts"
-        );
-        // bounded: the pinned original's second call adds one datatype row per fixture integer.
-        let expected_added = (0..1000)
-            .map(|index| {
-                GeneralizedQuad::new(
-                    Literal::new_typed_literal(index.to_string(), xsd::INTEGER),
-                    rdf::TYPE,
-                    rdfs::DATATYPE,
-                    GraphName::DefaultGraph,
-                )
-            })
-            .collect::<HashSet<_>>();
-        let added = second.difference(&first).cloned().collect::<HashSet<_>>();
-        assert_eq!(added, expected_added);
+        // owlrl declares each integer as rdfs:Datatype here, because after the first
+        // closure it is owl:sameAs itself (ADR 0095).
+        assert_eq!(first, second, "A second closure must not change the data");
     });
 }
 

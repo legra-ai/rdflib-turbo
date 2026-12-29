@@ -125,9 +125,9 @@ pySHACL 0.40.2 gives the same results in filters, except that it takes `NaN` for
 | invalid literals such as `"1_0"^^xsd:integer` | accepted | reported |
 | `owl:complementOf` | the message names the class as the element | names the element |
 | `xsd:NMTOKEN` | a subclass of `xsd:Name` | of `xsd:token` |
-| container axioms | stop at the first gap in `rdf:_1`, `rdf:_2`, ... | reach the largest number |
+| container axioms | stop at the first gap in `rdf:_1`, `rdf:_2`, ... | reach the largest number, up to 100,000 |
 
-A graph can therefore get an error that it did not have, or lose a wrong one. `inf`, `-inf` and `nan` stay valid as `xsd:double` and `xsd:float`, because RDFLib writes `INF` and `NaN` that way. ADR 0095 has all differences.
+A graph can therefore get an error that it did not have, or lose a wrong one. `inf`, `-inf` and `nan` stay valid as `xsd:double` and `xsd:float`, because RDFLib writes `INF` and `NaN` that way. When a graph uses a container number above 100,000, the container axioms describe only the numbers that it uses. ADR 0095 has all differences.
 
 ## Corrections in writing graphs
 
