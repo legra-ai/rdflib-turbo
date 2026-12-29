@@ -27,7 +27,7 @@ Validate again if your shapes have the patterns of 5, 6 or 7.
 | With `!` | `:a !:z :b` | only between two known ends, also if one comes from `VALUES`, `initBindings` or another pattern |
 | Only `/`, `^`, `*`, `+` or `?` | `?s :p/:q ?o` | never |
 
-Now there is a row for each way, as in RDFLib and SPARQL 1.1 (section 18.4). `*`, `+` and `?` still give each end once. Queries that worked around this don't change if they use `DISTINCT`.
+Now there is a row for each way, as in RDFLib. SPARQL 1.1 (section 18.4) wants this for `|` and `/`; for `!` it doesn't say how many rows there are, so we follow RDFLib. `*`, `+` and `?` still give each end once. Queries that worked around this don't change if they use `DISTINCT`.
 
 Check these again:
 

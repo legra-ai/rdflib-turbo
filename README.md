@@ -634,6 +634,8 @@ Intentional differences from RDFLib:
 | SPARQL `GROUP BY` without a match | One empty row | No row, as the W3C tests want |
 | SPARQL `GROUP BY` of a missing value, and `sameTerm` of an expression with an error, such as `1/0` | Python's `None`, which `COUNT` then counts; false | No value |
 | SPARQL `VALUES` before an `OPTIONAL` without a match, as in `VALUES ?s { :a :absent } OPTIONAL { ?s :p ?o }` | Can lose the row of `:absent` | Keeps the row |
+| SPARQL paths with `!`, if several triples connect the same two nodes, as in `:a !:z :b` | One row for each triple | The same. SPARQL 1.1 section 18.4 doesn't say how many rows there are, and `inference-engine` gives one for each pair of nodes. Write `DISTINCT` for a count that is the same everywhere |
+| SPARQL paths with `^` inside `!`, as in `!^:p` and `!(:p\|^:q)` | Raises an exception | Works, as the W3C tests want |
 | SPARQL paths from a term that is not in the graph, through a second open end: `:absent :p?/:q? ?z`, or `:absent :p* ?z . ?y :p* ?z` | One row, with `:absent` for `?z` and `?y` | No row. In both, a path of length zero starts at a variable, and SPARQL 1.1 section 18.4 then takes only the nodes of the graph. `:absent :p* ?z` gives `:absent` in both |
 | SPARQL `STRDT` of a number, date, IRI or text with a language, and `STRLANG("a", "")` | A literal | No value, as the W3C tests want |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |

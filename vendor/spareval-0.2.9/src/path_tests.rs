@@ -154,7 +154,7 @@ fn a_substituted_variable_reaches_itself_like_a_term() {
 }
 
 /// How many ways each path has from `a` to `b`, from `b` to itself and from `b` to `a`.
-/// The numbers are those of RDFLib 7.6.0.
+/// The numbers are those of RDFLib 7.6.0, which raises an exception for a `^` inside `!`.
 const WAYS: &[(&str, [usize; 3])] = &[
     ("<urn:p>", [1, 1, 0]),
     ("<urn:q>|<urn:r>", [2, 0, 0]),
@@ -169,6 +169,9 @@ const WAYS: &[(&str, [usize; 3])] = &[
     ("!<urn:z>", [3, 1, 0]),
     ("!<urn:q>", [2, 1, 0]),
     ("!(<urn:p>|<urn:q>)", [1, 0, 0]),
+    ("!^<urn:p>", [0, 0, 2]),
+    ("!(<urn:p>|^<urn:p>)", [2, 0, 2]),
+    ("!(<urn:z>|^<urn:z>)", [3, 2, 3]),
     ("<urn:p>+/<urn:q>?", [3, 1, 0]),
     // These paths give each end once (18.4).
     ("(<urn:q>|<urn:r>)*", [1, 1, 0]),

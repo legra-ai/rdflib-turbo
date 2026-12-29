@@ -43,6 +43,14 @@ def rows(graph, query, **options):
     )
 
 
+@pytest.mark.parametrize(("path", "number"), [("!^:p", 5), ("!(:p|^:p)", 10), ("!(:z|^:z)", 18)])
+def test_a_negated_path_in_both_directions(path, number):
+    """RDFLib raises an exception; the W3C tests nps_inverse and nps_direct_and_inverse have it."""
+    graph = TurboGraph().parse(data=DATA, format="turtle")
+    namespaces = {"": "urn:x:"}
+    assert len(rows(graph, f"SELECT * {{ ?s {path} ?e }}", initNs=namespaces)) == number
+
+
 @pytest.mark.parametrize("path", PATHS)
 def test_paths_give_the_rows_of_rdflib(path):
     ours, original = (kind().parse(data=DATA, format="turtle") for kind in (TurboGraph, Graph))
