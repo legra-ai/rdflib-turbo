@@ -61,6 +61,10 @@ statement[2]
 
 For SHACL validation of a `Dataset` with formulas you need the next version of pyshacl-turbo. owlrl-turbo refuses graphs with formulas or variables with a clear error. The README lists the details and the remaining differences.
 
+## The text of XML literals
+
+**RDF/XML with `rdf:parseType="Literal"` now gives the text that RDFLib gives, with a few exceptions.** Until now each literal declared all namespaces of the document, also those it did not use. It now is exclusive canonical XML, and declares only those that its elements and attributes use. If you compare new graphs with files written by earlier versions, such literals differ. The README lists where RDFLib's text is still different. All W3C tests for RDF/XML now pass, 1.1 and 1.2.
+
 ## More formats to read
 
 **`Graph().parse("https://…")` now reads what a web server sends as `text/turtle`, `application/n-triples`, `application/n-quads`, `application/trig` or `text/n3`.** Every earlier version raised `NotImplementedError` for these, and also for `format="text/turtle"` and the other media types, although RDFLib reads them all. If the server sends another type, such as `text/plain`, the extension of the address decides, as in RDFLib.
