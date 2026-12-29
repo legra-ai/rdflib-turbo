@@ -1243,8 +1243,10 @@ impl GraphPattern {
                         query: mode.names,
                         has_graph_groups: true,
                     };
+                    let (compared_variables, unsafe_variables) = safety.comparison(left, right);
                     JoinAlgorithm::RdfLibLazy {
-                        unsafe_variables: safety.unsafe_variables(left, right),
+                        compared_variables,
+                        unsafe_variables,
                         optional_variables: if mode.in_optional {
                             expression_variables(left, right)
                         } else {
@@ -1760,6 +1762,10 @@ pub enum JoinAlgorithm {
     /// `unsafe_variables` has an initial value, and never if that is `None`. Otherwise its
     /// values may be wrong.
     RdfLibLazy {
+        /// The variables that have a value in every row of the left side itself. The left row can
+        /// have more: inside OPTIONAL or MINUS also the values of the row outside. SPARQL joins
+        /// those later, so another value for them is no reason to leave a row out here.
+        compared_variables: Vec<Variable>,
         unsafe_variables: Option<Vec<Variable>>,
         /// Inside OPTIONAL, the variables that the expressions of both sides use. RDFLib has no
         /// value for such a variable if the row before OPTIONAL has it. Its BIND then gives no
@@ -1776,12 +1782,14 @@ impl JoinAlgorithm {
     /// A lazy join of two sides of a prepared plan. Such a plan does not show where the braces
     /// of `GRAPH` were, nor the names in the rest of the query, so more variables are unsafe.
     pub fn prepared_rdflib_lazy(left: &GraphPattern, right: &GraphPattern) -> Self {
+        let (compared_variables, unsafe_variables) = Safety {
+            query: None,
+            has_graph_groups: false,
+        }
+        .comparison(&left.into(), &right.into());
         Self::RdfLibLazy {
-            unsafe_variables: Safety {
-                query: None,
-                has_graph_groups: false,
-            }
-            .unsafe_variables(&left.into(), &right.into()),
+            compared_variables,
+            unsafe_variables,
             // Only an update uses these, and an update cannot be prepared.
             optional_variables: Vec::new(), // bounded: empty.
         }

@@ -151,6 +151,13 @@ row out would be a new fault: inside MINUS an update would then change more. So 
 compares if every name in `JoinAlgorithm::RdfLibLazy::unsafe_variables` has an initial value.
 Otherwise, and if that list is `None`, it puts the left values back as before. See `rdflib_names.rs` in sparopt.
 
+Inside OPTIONAL or MINUS the left row also has the values of the row outside, which SPARQL joins
+later. So a join only compares `compared_variables`: those that its own left side has in every row.
+
+An initial value counts as shared in MINUS, also if the query does not use it, as in RDFLib. If
+such a comparison inside MINUS, OPTIONAL or EXISTS gives the right side of an outer MINUS more
+rows, an initial value that not both sides use is no longer shared: `given_in_minus.rs` in sparopt.
+
 # RDFLib update context
 
 DELETE/INSERT preparation uses the same explicit RDFLib algebra lowering as

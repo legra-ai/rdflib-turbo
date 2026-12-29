@@ -62,7 +62,7 @@
   {
     "name": "supplied_lazy",
     "snapshot": "{\"form\":\"select\",\"base\":null,\"pattern\":{\"kind\":\"project\",\"inner\":{\"kind\":\"join\",\"left\":{\"kind\":\"values\",\"variables\":[\"s\"],\"rows\":[[{\"term\":{\"type\":\"uri\",\"value\":\"urn:a\"}}]]},\"right\":{\"kind\":\"project\",\"inner\":{\"kind\":\"extend\",\"inner\":{\"kind\":\"bgp\",\"triples\":[]},\"variable\":\"s\",\"expression\":{\"kind\":\"atom\",\"value\":{\"term\":{\"type\":\"uri\",\"value\":\"urn:b\"}}}},\"variables\":[\"s\"]},\"lazy\":true},\"variables\":[\"s\"]},\"template\":[],\"describe\":[],\"dataset\":[]}",
-    "count": 1
+    "count": 0
   },
   {
     "name": "supplied_independent",

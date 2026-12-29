@@ -160,18 +160,20 @@ impl Names {
 }
 
 impl Safety<'_> {
-    /// The variables that a lazy join of these two sides uses without being certain that they
-    /// have a value there. The comparison is only right if each of them has an initial value.
-    /// `None` if it is never right.
-    pub fn unsafe_variables(
+    /// The variables that a lazy join of these two sides can compare, because the left side
+    /// itself has a value for them in every row. Then those that it uses without being certain
+    /// that they have a value there: the comparison is only right if each of these has an
+    /// initial value. `None` if it is never right.
+    pub fn comparison(
         &self,
         left: &GraphPattern,
         right: &GraphPattern,
-    ) -> Option<Vec<Variable>> {
+    ) -> (Vec<Variable>, Option<Vec<Variable>>) {
         let mut found = Unsafe::default();
-        self.check(left, &mut found);
+        let compared = self.check(left, &mut found).into_iter().collect();
         self.check(right, &mut found);
-        (!found.always).then(|| found.variables.into_iter().collect())
+        let unsafe_variables = (!found.always).then(|| found.variables.into_iter().collect());
+        (compared, unsafe_variables)
     }
 
     /// Adds the unsafe variables of this pattern to `found`, and returns the variables that have

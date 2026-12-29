@@ -429,11 +429,12 @@ impl<T: Clone> InternalTuple<T> {
 
 impl<T: Clone + Eq> InternalTuple<T> {
     /// Joins this row of the right side with the `left` row that it started with, unless it has
-    /// another value for a variable. Another value than in `globals` only counts if
-    /// `compares_globals`: an update of RDFLib leaves such a row out, a query keeps it.
+    /// another value for one of the `compared` variables. Another value than in `globals` only
+    /// counts if `compares_globals`: an update of RDFLib leaves such a row out, a query keeps it.
     fn join_with_left(
         mut self,
         left: &Self,
+        compared: &[usize],
         globals: &Self,
         compares_globals: bool,
     ) -> Option<Self> {
@@ -450,7 +451,7 @@ impl<T: Clone + Eq> InternalTuple<T> {
             let Some(value) = value else { continue };
             match self.get(index) {
                 Some(own) if own == value => {}
-                Some(_) if !globals.contains(index) => return None,
+                Some(_) if compared.contains(&index) && !globals.contains(index) => return None,
                 _ => self.set(index, value.clone()),
             }
         }
@@ -1522,10 +1523,15 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 let right = right?;
 
                 if let JoinAlgorithm::RdfLibLazy {
+                    compared_variables,
                     unsafe_variables,
                     optional_variables,
                 } = algorithm
                 {
+                    let compared = compared_variables
+                        .iter()
+                        .map(|variable| encode_variable(encoded_variables, variable))
+                        .collect::<Rc<[_]>>(); // bounded: the variables of one query.
                     let globals = Rc::new(self.encode_bindings(encoded_variables, [])?);
                     let are_initial = |variables: &[Variable]| {
                         variables.iter().all(|variable| {
@@ -1543,6 +1549,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     return Ok(Rc::new(move |from| {
                         let right = Rc::clone(&right);
                         let globals = Rc::clone(&globals);
+                        let compared = Rc::clone(&compared);
                         Box::new(left(from).flat_map(
                             move |row| -> InternalTuplesIterator<'a, D::InternalTerm> {
                                 match row {
@@ -1550,6 +1557,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                         let mut context = left.clone();
                                         context.overwrite_from(&globals);
                                         let globals = Rc::clone(&globals);
+                                        let compared = Rc::clone(&compared);
                                         Box::new(right(context).filter_map(move |row| {
                                             row.map(|mut row| {
                                                 if compares {
@@ -1557,6 +1565,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                                     // than the left row has.
                                                     row.join_with_left(
                                                         &left,
+                                                        &compared,
                                                         &globals,
                                                         compares_globals,
                                                     )
@@ -1722,8 +1731,15 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 algorithm,
                 unshared,
             } => {
+                let unshared_initial_values = self
+                    .initial_bindings
+                    .as_ref()
+                    .map_or_else(Vec::new, |initial| {
+                        GraphPattern::unshared_initial_values(left, right, initial.keys())
+                    });
                 let unshared = unshared
                     .iter()
+                    .chain(&unshared_initial_values)
                     .map(|v| encode_variable(encoded_variables, v))
                     .collect::<Rc<[_]>>();
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);

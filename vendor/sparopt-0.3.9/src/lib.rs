@@ -7,6 +7,7 @@
 pub use crate::optimizer::Optimizer;
 
 pub mod algebra;
+mod given_in_minus;
 mod optimizer;
 mod rdflib;
 mod rdflib_names;

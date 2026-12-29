@@ -142,3 +142,57 @@ fn an_error_of_the_nested_group_is_not_dropped() {
     );
     assert!(error.is_err());
 }
+
+#[test]
+fn a_value_from_outside_an_optional_or_minus_is_not_compared_in_it() {
+    // Only the joins of the inner pattern itself count there: the value of ?n outside joins later.
+    let outer = "GRAPH :g1 { ?s :p ?s } BIND(:x AS ?n)";
+    let other = "{ BIND(:zz AS ?n) }";
+    let inner = format!("GRAPH :g1 {{ ?s :p ?s }} {other}");
+    for (pattern, expected) in [
+        // MINUS removes the row of the OPTIONAL, so ?g stays without a value.
+        (
+            format!("{outer} OPTIONAL {{ GRAPH ?g {{ ?s :p ?s }} MINUS {{ {inner} }} }}"),
+            "- b x",
+        ),
+        // The inner OPTIONAL has a match, so its row has ?n = :zz and does not join.
+        (
+            format!("{outer} OPTIONAL {{ GRAPH ?g {{ ?s :p ?s }} OPTIONAL {{ {inner} }} }}"),
+            "g1 b x",
+        ),
+        // The inner MINUS leaves nothing over that the outer one can remove.
+        (
+            format!("{outer} MINUS {{ ?s :p ?s MINUS {{ {inner} }} }}"),
+            "- b x",
+        ),
+    ] {
+        for given in [&[][..], &[("other", "x")]] {
+            assert_eq!(rows(&pattern, given).unwrap(), [expected], "{pattern}");
+        }
+    }
+}
+
+#[test]
+fn an_unused_initial_value_does_not_make_minus_remove_more_after_a_comparison() {
+    let given = &[("unused", "x")][..];
+    let nested = "MINUS { ?z :p ?s { BIND(:zz AS ?s) } }";
+    for (pattern, expected) in [
+        // The inner MINUS removes nothing, so its left side is still there. It shares no
+        // variable with the outer row.
+        (
+            format!("?s :p ?s MINUS {{ GRAPH :g1 {{ ?o :p ?o }} {nested} }}"),
+            1,
+        ),
+        (
+            format!("?s :p ?s MINUS {{ GRAPH :g1 {{ ?s :p ?s }} {nested} }}"),
+            1,
+        ),
+        // RDFLib shares every initial value in an ordinary MINUS.
+        ("?s :p ?s MINUS { GRAPH :g1 { ?o :p ?o } }".to_owned(), 0),
+    ] {
+        assert_eq!(rows(&pattern, given).unwrap().len(), expected, "{pattern}");
+    }
+    let both =
+        format!("?s :p ?s MINUS {{ GRAPH :g1 {{ ?o :p ?o }} BIND(?unused AS ?n) {nested} }}");
+    assert_eq!(rows(&both, given).unwrap().len(), 1, "{both}");
+}
