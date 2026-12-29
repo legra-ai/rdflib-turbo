@@ -279,6 +279,13 @@ its value from a join must be in the graph. In EXISTS the values of the outer ro
 ends too (18.6): `src/outer_row.rs` hands them to the paths. So is the value of a
 substituted variable, such as `$this` in SHACL.
 
+# Rows of a path
+
+`:p|:q` gives a row for each side that matches, and `!:p` and a sequence one for each way, also
+between two known ends (18.4 makes `|` a Union, and RDFLib counts the same). Upstream, 0.5.14
+too, removes equal rows after `|` and answers only yes or no between known ends.
+`closed_rows_in_graph` counts them. `*`, `+` and `?` still give each end once.
+
 # Blank node labels and the cast to xsd:string
 
 BNODE("label") gives a new node in each row, and the same one for a label within a row

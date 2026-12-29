@@ -1359,16 +1359,16 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     };
                     match (input_subject, input_object, input_graph_name) {
                         (Some(input_subject), Some(input_object), Some(input_graph_name)) => {
-                            match path_eval.eval_closed_in_graph(
-                                &path,
-                                &input_subject,
-                                &input_object,
-                                input_graph_name.as_ref(),
-                            ) {
-                                Ok(true) => Box::new(once(Ok(from))),
-                                Ok(false) => Box::new(empty()),
-                                Err(e) => Box::new(once(Err(e))),
-                            }
+                            Box::new(
+                                path_eval
+                                    .closed_rows_in_graph(
+                                        &path,
+                                        &input_subject,
+                                        &input_object,
+                                        input_graph_name.as_ref(),
+                                    )
+                                    .map(move |row| row.map(|()| from.clone())),
+                            )
                         }
                         (Some(input_subject), None, Some(input_graph_name)) => {
                             let object_selector = object_selector.clone();
@@ -4593,6 +4593,60 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
         })
     }
 
+    /// One row for each way from `start` to `end`, as with an open end.
+    fn closed_rows_in_graph(
+        &self,
+        path: &PropertyPath<D::InternalTerm>,
+        start: &D::InternalTerm,
+        end: &D::InternalTerm,
+        graph_name: Option<&D::InternalTerm>,
+    ) -> Box<dyn Iterator<Item = Result<(), QueryEvaluationError>> + 'a> {
+        match path {
+            PropertyPath::Reverse(p) => self.closed_rows_in_graph(p, end, start, graph_name),
+            PropertyPath::Sequence(a, b) => {
+                let eval = self.clone();
+                let b = Rc::clone(b);
+                let end = end.clone();
+                let graph_name2 = graph_name.cloned();
+                Box::new(
+                    self.eval_from_in_graph(a, start, graph_name)
+                        .flat_map_ok(move |middle| {
+                            eval.closed_rows_in_graph(&b, &middle, &end, graph_name2.as_ref())
+                        }),
+                )
+            }
+            PropertyPath::Alternative(a, b) => {
+                let eval = self.clone();
+                let (start, end) = (start.clone(), end.clone());
+                let graph_name = graph_name.cloned();
+                Box::new([Rc::clone(a), Rc::clone(b)].into_iter().flat_map(move |p| {
+                    eval.closed_rows_in_graph(&p, &start, &end, graph_name.as_ref())
+                }))
+            }
+            PropertyPath::NegatedPropertySet(ps) => {
+                let ps = Rc::clone(ps);
+                Box::new(
+                    self.dataset
+                        .internal_quads_for_pattern(Some(start), None, Some(end), Some(graph_name))
+                        .filter_map(move |t| match t {
+                            Ok(t) => (!ps.contains(&t.predicate)).then_some(Ok(())),
+                            Err(e) => Some(Err(e)),
+                        }),
+                )
+            }
+            PropertyPath::Path(_)
+            | PropertyPath::ZeroOrMore(_)
+            | PropertyPath::OneOrMore(_)
+            | PropertyPath::ZeroOrOne(_) => {
+                match self.eval_closed_in_graph(path, start, end, graph_name) {
+                    Ok(true) => Box::new(once(Ok(()))),
+                    Ok(false) => Box::new(empty()),
+                    Err(e) => Box::new(once(Err(e))),
+                }
+            }
+        }
+    }
+
     fn eval_closed_in_unknown_graph(
         &self,
         path: &PropertyPath<D::InternalTerm>,
@@ -4612,16 +4666,15 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                 let end = end.clone();
                 Box::new(self.eval_from_in_unknown_graph(a, start).flat_map_ok(
                     move |(middle, graph_name)| {
-                        eval.eval_closed_in_graph(&b, &middle, &end, graph_name.as_ref())
-                            .map(|is_found| is_found.then_some(graph_name))
-                            .transpose()
+                        eval.closed_rows_in_graph(&b, &middle, &end, graph_name.as_ref())
+                            .map(move |row| row.map(|()| graph_name.clone()))
                     },
                 ))
             }
-            PropertyPath::Alternative(a, b) => Box::new(hash_deduplicate(
+            PropertyPath::Alternative(a, b) => Box::new(
                 self.eval_closed_in_unknown_graph(a, start, end)
                     .chain(self.eval_closed_in_unknown_graph(b, start, end)),
-            )),
+            ),
             PropertyPath::ZeroOrMore(p) => {
                 let eval = self.clone();
                 let start2 = start.clone();
@@ -4717,10 +4770,10 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                         }),
                 )
             }
-            PropertyPath::Alternative(a, b) => Box::new(hash_deduplicate(
+            PropertyPath::Alternative(a, b) => Box::new(
                 self.eval_from_in_graph(a, start, graph_name)
                     .chain(self.eval_from_in_graph(b, start, graph_name)),
-            )),
+            ),
             PropertyPath::ZeroOrMore(p) => {
                 self.run_if_term_reaches_itself_in_graph(start, graph_name, || {
                     let eval = self.clone();
@@ -4797,10 +4850,10 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                     },
                 ))
             }
-            PropertyPath::Alternative(a, b) => Box::new(hash_deduplicate(
+            PropertyPath::Alternative(a, b) => Box::new(
                 self.eval_from_in_unknown_graph(a, start)
                     .chain(self.eval_from_in_unknown_graph(b, start)),
-            )),
+            ),
             PropertyPath::ZeroOrMore(p) => {
                 let start2 = start.clone();
                 let eval = self.clone();
@@ -4883,10 +4936,10 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                         }),
                 )
             }
-            PropertyPath::Alternative(a, b) => Box::new(hash_deduplicate(
+            PropertyPath::Alternative(a, b) => Box::new(
                 self.eval_to_in_graph(a, end, graph_name)
                     .chain(self.eval_to_in_graph(b, end, graph_name)),
-            )),
+            ),
             PropertyPath::ZeroOrMore(p) => {
                 self.run_if_term_reaches_itself_in_graph(end, graph_name, || {
                     let eval = self.clone();
@@ -4962,10 +5015,10 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                     },
                 ))
             }
-            PropertyPath::Alternative(a, b) => Box::new(hash_deduplicate(
+            PropertyPath::Alternative(a, b) => Box::new(
                 self.eval_to_in_unknown_graph(a, end)
                     .chain(self.eval_to_in_unknown_graph(b, end)),
-            )),
+            ),
             PropertyPath::ZeroOrMore(p) => {
                 let end2 = end.clone();
                 let eval = self.clone();
@@ -5055,10 +5108,10 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                     },
                 ))
             }
-            PropertyPath::Alternative(a, b) => Box::new(hash_deduplicate(
+            PropertyPath::Alternative(a, b) => Box::new(
                 self.eval_open_in_graph(a, graph_name)
                     .chain(self.eval_open_in_graph(b, graph_name)),
-            )),
+            ),
             PropertyPath::ZeroOrMore(p) => {
                 let eval = self.clone();
                 let p = Rc::clone(p);
@@ -5141,10 +5194,10 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                     },
                 ))
             }
-            PropertyPath::Alternative(a, b) => Box::new(hash_deduplicate(
+            PropertyPath::Alternative(a, b) => Box::new(
                 self.eval_open_in_unknown_graph(a)
                     .chain(self.eval_open_in_unknown_graph(b)),
-            )),
+            ),
             PropertyPath::ZeroOrMore(p) => {
                 let eval = self.clone();
                 let p = Rc::clone(p);
