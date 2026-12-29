@@ -73,7 +73,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "shlex",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -431,9 +431,9 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.98"
+version = "0.1.100"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b05289dbd538230b1c78aa355930df784789df564fd70042b6ad101b70075176"
+checksum = "195ded1daa834be35f1ba5df2f354b6dd0a72c1d2aee8443ce0c51ad54f1ae86"
 dependencies = [
  "blake3",
  "datalog-structural-model",
@@ -466,9 +466,9 @@ dependencies = [
 
 [[package]]
 name = "iri-rfc3987"
-version = "0.3.32"
+version = "0.3.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "454d0da4e914d357fbff2bf0bcaf4614e1a84ca921a39726a046a9e638fc0c89"
+checksum = "035660e921d90457b9afa28fd3e3aad6a97e22bb4e7ab6a3d701a27f5fd58d46"
 dependencies = [
  "borrow-or-share",
  "ref-cast",
@@ -571,9 +571,9 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "memory-budget"
-version = "0.1.41"
+version = "0.1.42"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4824d97c3ff697142c33285069d119f988a2228904b623e7a7fc55b8fb0d17e"
+checksum = "0187794d6657daed32bc65ee316bd5e0db1b1f63fe14f3b8003e3325c39bbe9c"
 dependencies = [
  "rhusky",
 ]
@@ -1153,9 +1153,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-jsonld-codec"
-version = "0.0.54"
+version = "0.0.56"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "139c2c06abbc812d51c6e241cc88a1bb6d5dbf0e26a419a8465a73b9a8c8794c"
+checksum = "c351ab5c250c7357a77885a5ae0f98965ebf48fa12eef87d92e7642bcd9a1293"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -1189,9 +1189,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-n3-codec"
-version = "0.0.17"
+version = "0.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5cc2947cd29f1df3ff6d88777244897eddeb5d2aff28c2834cbd54a27ebb3ac4"
+checksum = "b70a18bbc4251e569f2aced9b6ca6d74bcf74eb74d2415e383321c42d0a8d4a0"
 dependencies = [
  "iri-namespace",
  "iri-rfc3987",
@@ -1219,9 +1219,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-structural-model"
-version = "0.7.48"
+version = "0.7.51"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4fc257b3bd52899e624c4b3de3da8a3272258a082f243ee216075f5f28be75d"
+checksum = "3e4d6945c55d31a377ace7cf648e85fb667f0ac8d0691ded22bea2528eeed058"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -1232,9 +1232,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-turtle-codec"
-version = "0.0.63"
+version = "0.0.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "494682a39ddf16bcffa96dc1e9ace1fc1e83fc72b39afb9383fd9ffa2d2b7997"
+checksum = "8edcb7642fe170c5d904c158c03386ad85fafc24671ea65e536f787ccb933a23"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
@@ -1261,9 +1261,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-xml-codec"
-version = "0.0.55"
+version = "0.0.57"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "28a9bb3d1f7756722bc3c2667a54daa1dc6f00b3732355d864e76e9b50110378"
+checksum = "96114d95d1681755b51f9f6cb47355ac4cdabd53c10d0a41b38c19c4f5341df4"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
@@ -1681,7 +1681,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -1993,9 +1993,9 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "xml-input"
-version = "0.0.4"
+version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e92556972e5193d90f717c6a7f7b9476c2516b7bda620df108ae68447d722a14"
+checksum = "cf3305bd7e4886a7922ac23d8f15da6f35537785c365b5c31541f14502369883"
 dependencies = [
  "encoding_rs",
  "iri-namespace",
