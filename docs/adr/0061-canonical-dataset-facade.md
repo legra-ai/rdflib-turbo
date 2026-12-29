@@ -33,7 +33,7 @@ back or build an intermediate indexed additions store for this writeback path.
 Caller Store and persistent capture restrictions remain explicit.
 
 Public infer_delta deliberately requests an independent additions Dataset. Its
-materialization, namespace preparation and revision check must finish before
+materialization and namespace preparation (ADR 0064) must finish before
 accepting the caller's native inference transaction. A decoding, callback,
 metadata or materialization failure aborts pending inference. A committed private
 OWL capture cannot implement this public acceptance contract.

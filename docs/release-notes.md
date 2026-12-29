@@ -38,6 +38,8 @@ All earlier versions of pyshacl-turbo with rdflib-turbo have this fault. A liter
 
 **Threads can read the prefixes of a graph while others read or bind them.** `RuntimeError: Namespace bindings are busy during mutation or publication` came when several threads were the first to query, serialize or read the prefixes of a new graph, or bound prefixes at the same time. `dictionary changed size during iteration` came when one thread read the prefixes while another bound one. Now they wait for each other for a moment. `bind` during the commit of a transaction still raises the first error.
 
+**Prefixes that another thread binds no longer stop a `parse`, inference, a transaction or a validation.** These raised `Namespace bindings changed during transaction preparation` or `Graph namespaces changed while processing validation output`, even if the other thread only read the prefixes of a new graph for the first time, or committed a transaction. Now all prefixes stay. If both bind the same prefix to different namespaces, the result is that of RDFLib for two binds after each other: the second one gets a number. A validation report uses the prefixes of its start.
+
 ## N3 formulas in a Dataset have changed
 
 A `Dataset` that reads an N3 formula (`{ ... }`) now gives what RDFLib gives. The

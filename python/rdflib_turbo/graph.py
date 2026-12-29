@@ -639,9 +639,7 @@ class Graph(
         with place.transaction() as graph:
             yield graph
         FormulaCopy(self.store).store(store)
-        prepared = owner.prepare_replacement(store._namespaces)
-        owner.reserve_replacement(prepared, revision)
-        owner.publish_replacement(prepared)
+        owner.take(store._namespaces, revision)
 
     @contextmanager
     def transaction(self):
@@ -661,8 +659,7 @@ class Graph(
                 yield Graph(
                     store=store, identifier=self.identifier, base=self.base, bind_namespaces="none"
                 )
-                prepared = owner.prepare_replacement(store._namespaces)
-                owner.reserve_replacement(prepared, revision)
+                prepared = owner.reserve(store._namespaces, revision)
                 reserved = True
             owner.publish_replacement(prepared)
             reserved = False
@@ -829,8 +826,7 @@ class StoreDataset(
             # The caller's pending writer applies cleanup, but removals are not
             # public output: consume their identities without restoring RDF terms.
             changes.discard_removals()
-            prepared = namespaces.prepare_replacement(staged)
-            namespaces.reserve_replacement(prepared, revision)
+            prepared = namespaces.reserve(staged, revision)
             reserved = True
             changes.accept()
             namespaces.publish_replacement(prepared)
@@ -987,8 +983,7 @@ class StoreDataset(
                     default_union=self.default_union,
                     default_graph_base=self.default_graph.base,
                 )
-                prepared = owner.prepare_replacement(store._namespaces)
-                owner.reserve_replacement(prepared, revision)
+                prepared = owner.reserve(store._namespaces, revision)
                 reserved = True
             owner.publish_replacement(prepared)
             reserved = False

@@ -2,9 +2,11 @@
 
 import sys
 from threading import Barrier, Event, Thread
+from time import sleep
 
 import pytest
 from rdflib import BNode, Literal, URIRef
+from rdflib import Graph as ReferenceGraph
 from rdflib_turbo import Graph, StoreDataset
 from rdflib_turbo._namespaces import NamespaceBindings
 
@@ -404,3 +406,90 @@ def test_a_thread_does_not_wait_for_its_own_commit():
         dict(graph.namespaces())
     namespaces.cancel_replacement(prepared)
     assert "owl" in dict(graph.namespaces())
+
+
+@pytest.mark.parametrize("factory", (Graph, StoreDataset))
+def test_a_commit_keeps_the_prefixes_that_others_bound(factory):
+    """The prefixes of the transaction come second, as in two binds after each other."""
+    graph, reference = factory(), ReferenceGraph()
+    dict(graph.namespaces())
+    for name in ("old", "moved", "same"):
+        graph.bind(name, f"urn:{name}:")
+        reference.bind(name, f"urn:{name}:")
+
+    def other(target):
+        target.bind("taken", "urn:other:")
+        target.bind("others", "urn:others:")
+        target.bind("here", "urn:shared:")
+
+    def own(target):
+        target.bind("taken", "urn:own:")  # Gets a number.
+        target.bind("moved", "urn:new:", replace=True)
+        target.store.bind("moved", URIRef("urn:new:"))  # Changes nothing.
+        target.bind("there", "urn:shared:")  # Takes the place of `here`.
+        target.bind("owns", "urn:owns:")
+
+    with graph.transaction() as transaction:
+        own(transaction)
+        other(graph)
+        transaction.add((URIRef("urn:s"), URIRef("urn:p"), Literal(1)))
+    other(reference)
+    own(reference)
+    assert dict(graph.namespaces()) == dict(reference.namespaces())
+    assert dict(graph.namespaces())["taken1"] == URIRef("urn:own:")
+    assert (URIRef("urn:s"), URIRef("urn:p"), Literal(1)) in graph
+    with graph.transaction() as transaction:  # Nothing is left over from the first one.
+        transaction.bind("later", "urn:later:")
+        graph.bind("again", "urn:again:")
+    reference.bind("again", "urn:again:"), reference.bind("later", "urn:later:")
+    assert dict(graph.namespaces()) == dict(reference.namespaces())
+
+
+@pytest.mark.parametrize("factory", (Graph, StoreDataset))
+def test_an_error_keeps_the_prefixes_of_others_only(factory):
+    graph = factory()
+    with pytest.raises(ZeroDivisionError):
+        with graph.transaction() as transaction:
+            transaction.bind("own", "urn:own:")
+            transaction.add((URIRef("urn:s"), URIRef("urn:p"), Literal(1)))
+            graph.bind("other", "urn:other:")
+            1 / 0
+    assert len(graph) == 0
+    names = dict(graph.namespaces())
+    assert names["other"] == URIRef("urn:other:") and "own" not in names
+
+
+def bind_other(graph):
+    """Bind a prefix, which fails while another thread commits (ADR 0064)."""
+    for _ in range(10_000):
+        try:
+            return graph.bind("other", "urn:other:")
+        except RuntimeError as cause:
+            assert "busy" in str(cause)
+            sleep(0)
+    raise AssertionError("The commit did not end")
+
+
+@pytest.mark.parametrize("factory", (Graph, StoreDataset))
+@pytest.mark.parametrize(
+    "data", ("", "<urn:own:a> <urn:own:b> { <urn:own:c> <urn:own:d> <urn:own:e> } . ")
+)
+def test_threads_can_read_and_bind_during_a_parse(factory, data, quick_switches):
+    """With and without a formula: that has its own way to take the prefixes."""
+    initial = dict(factory().namespaces())
+    for number in range(30):
+        graph = factory()
+        document = f"@prefix own{number}: <urn:own:> . {data} own{number}:s own{number}:p 1 ."
+        errors = in_threads(
+            lambda: graph.parse(data=document, format="n3" if data else "turtle"),
+            lambda: dict(graph.namespaces()),
+            lambda: graph.serialize(format="turtle"),
+            lambda: bind_other(graph),
+        )
+        assert errors == []
+        assert (URIRef("urn:own:s"), URIRef("urn:own:p"), Literal(1)) in graph
+        assert dict(graph.namespaces()) == {
+            **initial,
+            f"own{number}": URIRef("urn:own:"),
+            "other": URIRef("urn:other:"),
+        }

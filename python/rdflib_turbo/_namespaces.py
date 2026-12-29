@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from functools import cache
 from threading import Condition, get_ident
+from types import SimpleNamespace
 
 from rdflib import Graph as RDFLibGraph
 from rdflib import URIRef
@@ -23,6 +24,10 @@ class NamespaceBindings:
         self._changing = False
         self._publication = None
         self._publisher = None
+        # bounded: at most one entry for each binding. For a prefix that was bound here:
+        # whether it may replace the other prefix of its namespace, and whether it replaced
+        # the namespace of its prefix.
+        self._changes = {}
         if isinstance(source, NamespaceBindings):
             self._namespaces, self._prefixes = source._snapshot_maps()
         else:
@@ -57,17 +62,22 @@ class NamespaceBindings:
             if bound_prefix is None:
                 bound_prefix = self._prefixes.get(bound_namespace)
             if override:
+                _, replaced = self._changes.get(prefix, (True, False))
                 if bound_prefix is not None:
                     del self._namespaces[bound_prefix]
+                    self._changes.pop(bound_prefix, None)
                 if bound_namespace is not None:
-                    del self._prefixes[bound_namespace]
+                    self._prefixes.pop(bound_namespace, None)
                 self._prefixes[namespace] = prefix
                 self._namespaces[prefix] = namespace
+                replaced = replaced or bound_namespace not in (None, namespace)
+                self._changes[prefix] = True, replaced
             else:
                 key = bound_namespace if bound_namespace is not None else namespace
                 value = bound_prefix if bound_prefix is not None else prefix
                 self._prefixes[key] = value
                 self._namespaces[value] = key
+                self._changes.setdefault(value, (False, False))
         finally:
             self._end_change()
 
@@ -78,6 +88,7 @@ class NamespaceBindings:
             self.revision += 1
             self._namespaces.update(initial._namespaces)
             self._prefixes.update(initial._prefixes)
+            self._changes.update(dict.fromkeys(initial._namespaces, (True, False)))
         finally:
             self._end_change()
 
@@ -97,11 +108,10 @@ class NamespaceBindings:
         self._guard.release()
 
     @contextmanager
-    def initializing(self):
-        """Keep other threads out while RDFLib's manager binds its initial set.
+    def settled(self):
+        """Keep other threads out of several steps, after a commit that is going on.
 
-        The first read of a graph's prefixes does that, so it waits for a commit instead of
-        failing. A finalizer that runs inside the commit cannot wait for its own thread.
+        A finalizer that runs inside the commit cannot wait for its own thread.
         """
         with self._guard:
             while self._publication is not None and self._publisher != get_ident():
@@ -118,8 +128,42 @@ class NamespaceBindings:
             revision = self.revision + 1
         finally:
             self._end_change()
-        namespaces, prefixes = source._snapshot_maps()
-        return revision, namespaces, prefixes
+        with source._guard:
+            namespaces, prefixes = source._snapshot_maps()
+            changes = {**self._changes, **source._changes}
+        changes = {prefix: how for prefix, how in changes.items() if prefix in namespaces}
+        return revision, namespaces, prefixes, changes
+
+    def reserve(self, source, revision):
+        """Reserve the bindings of `source`, a copy that was made at `revision`.
+
+        If another thread has bound prefixes since then, those stay, and the changes in
+        `source` come after them, as if they were bound now.
+        """
+        with self._guard:
+            if self.revision != revision:
+                source = self._merged(source)
+            prepared = self.prepare_replacement(source)
+            self.reserve_replacement(prepared, self.revision)
+            return prepared
+
+    def take(self, source, revision):
+        """Take the bindings of `source`, a copy that was made at `revision`."""
+        with self.settled():
+            self.publish_replacement(self.reserve(source, revision))
+
+    def _merged(self, source):
+        merged = self.copy()
+        # RDFLib's rules for two binds after each other: a taken prefix gets a number.
+        manager = NamespaceManager(SimpleNamespace(store=merged), "none")
+        with source._guard:
+            changes = [
+                (source._namespaces[prefix], prefix, *how)
+                for prefix, how in source._changes.items()
+            ]
+        for namespace, prefix, override, replace in changes:
+            manager.bind(prefix, namespace, override=override, replace=replace)
+        return merged
 
     def reserve_replacement(self, prepared, expected_revision):
         self._begin_change()
@@ -137,7 +181,7 @@ class NamespaceBindings:
         # All allocations and revision arithmetic precede native commit. These
         # independent maps cannot be changed through an escaped transaction view.
         with self._guard:
-            self.revision, self._namespaces, self._prefixes = prepared
+            self.revision, self._namespaces, self._prefixes, self._changes = prepared
             self._end_publication()
 
     def cancel_replacement(self, prepared):
