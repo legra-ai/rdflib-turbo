@@ -64,6 +64,8 @@ fn a_join_whose_variables_all_have_a_value_is_safe() {
         "SELECT ?x { ?own :q ?w BIND(?own AS ?x) }",
         "SELECT ?x (COUNT(?own) AS ?n) { ?own :q ?w BIND(?own AS ?x) } GROUP BY ?x HAVING(COUNT(?own) > 1)",
         "SELECT ?x { ?own :q ?x } ORDER BY ?own",
+        "SELECT ?x (COUNT(*) AS ?n) { ?w :q ?x } GROUP BY ?x HAVING(COUNT(*) > 1)",
+        "?y :q ?w FILTER(?y - 1 < 2 * ?w && ?y <= 3 && ?w >= 1 && !sameTerm(?y, ?w))",
         "?y :q ?w MINUS { ?w :r ?v } BIND(:b AS ?x)",
         "?y :q ?w MINUS { ?y :r ?v } BIND(?y AS ?x)",
     ] {
@@ -196,5 +198,37 @@ fn a_join_in_optional_knows_the_variables_of_its_expressions() {
         };
         let names = found.iter().map(|name| name.as_str()).collect::<Vec<_>>();
         assert_eq!(names.join(" "), expected, "{query}");
+    }
+}
+
+#[test]
+fn a_prepared_plan_can_hold_joins_and_limits_inside_the_group() {
+    let plan = |query: &str| {
+        let Query::Select { pattern, .. } = SparqlParser::new()
+            .parse_query(&format!("PREFIX : <urn:> {query}"))
+            .unwrap()
+        else {
+            panic!("SELECT")
+        };
+        GraphPattern::from(&pattern)
+    };
+    let left = plan("SELECT * { ?y :p ?x }");
+    for (right, expected) in [
+        (
+            "SELECT * { { ?y :q ?w } { ?w :r ?v } BIND(?v AS ?x) }",
+            vec![],
+        ),
+        ("SELECT DISTINCT * { ?y :q ?w BIND(?y AS ?x) }", vec![]),
+        ("SELECT * { ?w :q ?v BIND(?y AS ?x) } LIMIT 1", vec!["y"]),
+    ] {
+        let JoinAlgorithm::RdfLibLazy {
+            unsafe_variables, ..
+        } = JoinAlgorithm::prepared_rdflib_lazy(&left, &plan(right))
+        else {
+            panic!("lazy join")
+        };
+        let found = unsafe_variables.unwrap();
+        let names = found.iter().map(|name| name.as_str()).collect::<Vec<_>>();
+        assert_eq!(names, expected, "{right}");
     }
 }

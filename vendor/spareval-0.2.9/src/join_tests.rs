@@ -1,8 +1,9 @@
 //! Joins in the order of RDFLib, where the right side starts with the values of the left row.
 use crate::{QueryEvaluationError, QueryEvaluator, QueryResults, QuerySolutionIter};
 use oxrdf::{Dataset, GraphName, NamedNode, Quad, Term, Variable};
-use spargebra::SparqlParser;
 use spargebra::algebra::GraphPattern;
+use spargebra::term::{GraphNamePattern, QuadPattern};
+use spargebra::{Query, SparqlParser};
 use std::iter::once;
 use std::sync::Arc;
 
@@ -100,6 +101,36 @@ fn a_nested_group_with_another_value_gives_no_row() {
     ] {
         let found = rows(&format!("{named} {group}"), given.as_slice()).unwrap();
         assert_eq!(found, expected, "{group} {given:?}");
+    }
+    // An update also leaves out a row that contradicts an initial value.
+    let query = SparqlParser::new()
+        .with_rdflib_query_context()
+        .parse_query("SELECT * { ?s <urn:p> ?o { BIND(<urn:b> AS ?to) } }")
+        .unwrap();
+    let Query::Select { pattern, .. } = query else {
+        panic!("expected a SELECT")
+    };
+    let data = once(Quad::new(
+        iri("a"),
+        iri("p"),
+        iri("a"),
+        GraphName::DefaultGraph,
+    ));
+    let data = data.collect::<Dataset>();
+    for (value, changes) in [("b", 1), ("c", 0)] {
+        let evaluator = QueryEvaluator::new()
+            .with_initial_bindings([(Variable::new("to").unwrap(), Term::from(iri(value)))]);
+        let insert = vec![QuadPattern {
+            subject: iri("a").into(),
+            predicate: iri("q").into(),
+            object: iri("a").into(),
+            graph_name: GraphNamePattern::DefaultGraph,
+        }];
+        let found = evaluator
+            .prepare_delete_insert(Vec::new(), insert, None, None, &pattern)
+            .execute(&data)
+            .unwrap();
+        assert_eq!(found.count(), changes, "{value}");
     }
 }
 
