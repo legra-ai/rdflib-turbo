@@ -153,6 +153,9 @@ jobs:
         with:
           toolchain: 1.99.1
       - run: uv run --no-project python scripts/test_dependabot_policy.py
+      - run: uv run --no-project python scripts/test_coverage_sources.py
+      - run: uv run --no-project python scripts/check_coverage_sources.py
+      - run: uv run --no-project python scripts/test_wheel_hashes.py
       - run: uv run --no-project python scripts/test_model_crate_versions.py
       - run: uv run --no-project python scripts/test_dev_tools.py
       - name: Check the recorded SPARQL answers with RDFLib alone
@@ -292,12 +295,28 @@ jobs:
               uv build --wheel --python "$python" --out-dir dist -C 'maturin.build-args=--locked --target ${{ matrix.target }} --compatibility pypi' source-build || exit 1
             done
           fi
+      - name: Print the hash of the wheel before its tests
+        if: github.event_name == 'pull_request'
+        run: uv run --no-project python scripts/wheel_hashes.py untested "$RUNNER_TEMP/wheel-hashes.txt"
+      - name: Give reviewers the wheel before its tests
+        # A release takes artifacts named release-*, which exist only after the tests.
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: untested-wheel-${{ matrix.target }}
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
       - run: uv --project tools/packaging run --locked --only-group packaging twine check --strict dist/*
       - name: Audit the original wheel against Python 3.11's stable ABI
         if: needs.prepare.outputs.stable-abi == 'true'
         run: uv --project tools/packaging run --locked --only-group packaging abi3audit --strict --summary dist/*.whl
       - name: Test the installed wheel without source-tree imports
         run: uv run --no-project python scripts/test_wheel.py --python-versions ${{ matrix.python-versions }} --shacl-wheel "$SHACL_WHEEL" --owlrl-wheel "$OWLRL_WHEEL" --yaml-authority "$YAML_AUTHORITY"
+      - name: Check that the tested wheel is the one that reviewers can have
+        if: github.event_name == 'pull_request'
+        run: uv run --no-project python scripts/wheel_hashes.py tested "$RUNNER_TEMP/wheel-hashes.txt"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
