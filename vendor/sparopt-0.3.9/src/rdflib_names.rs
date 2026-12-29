@@ -26,6 +26,14 @@ pub(crate) fn expression_variables(left: &GraphPattern, right: &GraphPattern) ->
     names.in_expressions.into_iter().collect()
 }
 
+/// What makes the comparison of a join unreliable.
+#[derive(Default)]
+struct Unsafe {
+    variables: Variables, // bounded: the variables of one query.
+    /// Whether a part of the join sees every value of the outer row, whatever its name.
+    always: bool,
+}
+
 /// Finds the unsafe variables of a join.
 pub(crate) struct Safety<'a> {
     /// The names of the whole query, if it is known.
@@ -154,16 +162,21 @@ impl Names {
 impl Safety<'_> {
     /// The variables that a lazy join of these two sides uses without being certain that they
     /// have a value there. The comparison is only right if each of them has an initial value.
-    pub fn unsafe_variables(&self, left: &GraphPattern, right: &GraphPattern) -> Vec<Variable> {
-        let mut found = Variables::new(); // bounded: the variables of one query.
+    /// `None` if it is never right.
+    pub fn unsafe_variables(
+        &self,
+        left: &GraphPattern,
+        right: &GraphPattern,
+    ) -> Option<Vec<Variable>> {
+        let mut found = Unsafe::default();
         self.check(left, &mut found);
         self.check(right, &mut found);
-        found.into_iter().collect()
+        (!found.always).then(|| found.variables.into_iter().collect())
     }
 
     /// Adds the unsafe variables of this pattern to `found`, and returns the variables that have
     /// a value in each of its rows.
-    fn check(&self, pattern: &GraphPattern, found: &mut Variables) -> Variables {
+    fn check(&self, pattern: &GraphPattern, found: &mut Unsafe) -> Variables {
         match pattern {
             GraphPattern::Bgp { .. } | GraphPattern::Path { .. } => {
                 let mut certain = Variables::new(); // bounded: the variables of one pattern.
@@ -189,7 +202,7 @@ impl Safety<'_> {
             #[cfg(feature = "sep-0006")]
             GraphPattern::Lateral { left, right } => {
                 // The right side is meant to see the left values, so its names are all in doubt.
-                found.extend(Names::of(right).counts.into_keys());
+                found.variables.extend(Names::of(right).counts.into_keys());
                 self.check(left, found)
             }
             GraphPattern::Union { left, right } => {
@@ -198,8 +211,16 @@ impl Safety<'_> {
                 left.intersection(&right).cloned().collect()
             }
             GraphPattern::Minus { left, right, .. } => {
-                self.check(right, found);
-                self.check(left, found)
+                let certain = self.check(left, found);
+                // MINUS removes nothing if the sides share no variable with a value. But both
+                // sides see the outer row, so there they always share its variables.
+                if self.check(right, found).is_disjoint(&certain) {
+                    found.always = true;
+                }
+                // MINUS compares the variables that both sides have, so also those that only the
+                // outer row has a value for.
+                self.check_hidden(&Names::of(right), |name| certain.contains(name), found);
+                certain
             }
             GraphPattern::LeftJoin {
                 left,
@@ -253,7 +274,7 @@ impl Safety<'_> {
                 silent,
             } => {
                 if let NamedNodePattern::Variable(variable) = name {
-                    found.insert(variable.clone());
+                    found.variables.insert(variable.clone());
                 }
                 let certain = self.check(inner, found);
                 if *silent { Variables::new() } else { certain }
@@ -308,16 +329,11 @@ impl Safety<'_> {
         }
     }
 
-    fn check_expression(
-        &self,
-        expression: &Expression,
-        certain: &Variables,
-        found: &mut Variables,
-    ) {
+    fn check_expression(&self, expression: &Expression, certain: &Variables, found: &mut Unsafe) {
         parts(expression, &mut |part| match part {
             Part::Variable(variable) => {
                 if !certain.contains(variable) {
-                    found.insert(variable.clone());
+                    found.variables.insert(variable.clone());
                 }
             }
             Part::Exists(pattern) => {
@@ -326,19 +342,19 @@ impl Safety<'_> {
         });
     }
 
-    /// Names that only occur inside a subquery or EXISTS cannot get a value from outside.
+    /// Names that only occur inside a subquery, EXISTS or MINUS cannot get a value from outside.
     fn check_hidden(
         &self,
         inside: &Names,
         is_visible: impl Fn(&Variable) -> bool,
-        found: &mut Variables,
+        found: &mut Unsafe,
     ) {
         for (name, count) in &inside.counts {
             let only_inside = self
                 .query
                 .is_some_and(|query| query.counts.get(name) == Some(count));
             if !only_inside && !is_visible(name) {
-                found.insert(name.clone());
+                found.variables.insert(name.clone());
             }
         }
     }

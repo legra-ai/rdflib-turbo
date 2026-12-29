@@ -1537,7 +1537,9 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     let compares_globals = self.is_update && are_initial(optional_variables);
                     // The values of the right side are only certain to be those of SPARQL if it
                     // uses no variable that has a value because of the left row alone.
-                    let compares = are_initial(unsafe_variables);
+                    let compares = unsafe_variables
+                        .as_ref()
+                        .is_some_and(|variables| are_initial(variables));
                     return Ok(Rc::new(move |from| {
                         let right = Rc::clone(&right);
                         let globals = Rc::clone(&globals);

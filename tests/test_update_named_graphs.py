@@ -201,6 +201,104 @@ FROM_OUTSIDE = {
     "{ ?s :q ?o { BIND(?y AS ?x) } }": ("ab bc cc", "", "", "ab bc cc", ""),
     "{ GRAPH ?y { ?u :q ?w BIND(?y AS ?x) } }": ("ab bc", "cc", "cc", "ab bc", ""),
 }
+# MINUS in the group. Its sides surely share a variable with a value, so the answers are those of
+# SPARQL 1.1.
+MINUS_CERTAIN = {
+    "{ ?y :q ?w MINUS { ?y :p :c } BIND(:b AS ?x) }": ("ab", "bc cc", "bc cc", "ab", ""),
+    "{ ?y :q ?w OPTIONAL { ?y :p ?z MINUS { ?y :p :c } } BIND(:b AS ?x) }": (
+        "ab",
+        "bc cc",
+        "bc cc",
+        "ab",
+        "",
+    ),
+    "{ { ?y :q :b MINUS { ?y :p :c } } UNION { ?y :q :a } BIND(:b AS ?x) }": (
+        "ab",
+        "bc cc",
+        "bc cc",
+        "ab",
+        "",
+    ),
+    "{ SELECT ?x { ?own :q ?w MINUS { ?own :p :c } BIND(:b AS ?x) } }": (
+        "ab",
+        "bc cc",
+        "bc cc",
+        "ab",
+        "",
+    ),
+    "{ ?y :q ?w MINUS { ?y :p :b } MINUS { ?y :k ?z } BIND(:b AS ?x) }": (
+        "",
+        "ab bc cc",
+        "ab bc cc",
+        "",
+        "ab bc cc",
+    ),
+    "{ ?y :q ?w MINUS { ?y :p ?u MINUS { ?y :q :b } } BIND(:b AS ?x) }": (
+        "ab",
+        "bc cc",
+        "bc cc",
+        "ab",
+        "",
+    ),
+}
+# The sides of this MINUS may share nothing, or only a variable of the outer row. Both sides see the
+# outer row, so MINUS removes rows that it should keep. These groups change what they always changed.
+MINUS_FROM_OUTSIDE = {
+    "{ ?y :q ?w MINUS { ?v :p :c } BIND(:b AS ?x) }": ("", "ab bc cc", "ab bc cc", "", "ab bc cc"),
+    "{ ?v :q ?w MINUS { ?y :p :c } BIND(:b AS ?x) }": ("ab", "bc cc", "bc cc", "ab", ""),
+    "{ ?v :q ?w OPTIONAL { ?v :p ?y FILTER(?y = :b) } MINUS { ?y :q ?z } BIND(:b AS ?x) }": (
+        "",
+        "ab bc cc",
+        "ab bc cc",
+        "",
+        "ab bc cc",
+    ),
+    "{ ?y :q ?w MINUS { VALUES (?y ?z) { (UNDEF :a) (:c :a) } } BIND(:b AS ?x) }": (
+        "",
+        "ab bc cc",
+        "ab bc cc",
+        "",
+        "ab bc cc",
+    ),
+    "{ ?v :q ?w OPTIONAL { ?v :p ?y FILTER(?y = :b) } MINUS { VALUES (?y ?z) { (UNDEF :a) (:b :a) } } BIND(:b AS ?x) }": (
+        "",
+        "ab bc cc",
+        "ab bc cc",
+        "",
+        "ab bc cc",
+    ),
+    "{ ?v :q ?w MINUS { ?z :p :c } BIND(:b AS ?x) }": ("", "ab bc cc", "ab bc cc", "", "ab bc cc"),
+    "{ ?v :q ?w MINUS { ?x :q ?z } BIND(:b AS ?x) }": ("", "ab bc cc", "ab bc cc", "", "ab bc cc"),
+    "{ ?v :q ?w OPTIONAL { ?v :p ?z MINUS { ?y :p :c } } BIND(:b AS ?x) }": (
+        "ab bc cc",
+        "",
+        "",
+        "ab bc cc",
+        "",
+    ),
+    "{ { ?v :q :b MINUS { ?y :p ?z } } UNION { ?v :k :a } BIND(:b AS ?x) }": (
+        "",
+        "ab bc cc",
+        "ab bc cc",
+        "",
+        "ab bc cc",
+    ),
+    "{ SELECT ?x { ?own :q ?w MINUS { ?y :p ?z } BIND(:b AS ?x) } }": (
+        "",
+        "ab bc cc",
+        "ab bc cc",
+        "",
+        "ab bc cc",
+    ),
+    "{ ?v :q ?w MINUS { ?v :p :b } MINUS { ?y :p ?z } BIND(:b AS ?x) }": (
+        "",
+        "ab bc cc",
+        "ab bc cc",
+        "",
+        "ab bc cc",
+    ),
+}
+CHANGES = {**CERTAIN, **FROM_OUTSIDE, **MINUS_CERTAIN, **MINUS_FROM_OUTSIDE}
 
 
 def chain(dataset):
@@ -224,12 +322,12 @@ def changed(empty, change, where, given):
 @pytest.mark.parametrize("on_disk", [False, True])
 @pytest.mark.parametrize("change", ["DELETE { ?y :p ?x }", "INSERT { ?y :new ?x }"])
 @pytest.mark.parametrize("around", range(len(AROUND)))
-@pytest.mark.parametrize("group", [*CERTAIN, *FROM_OUTSIDE])
+@pytest.mark.parametrize("group", CHANGES)
 def test_a_nested_group_inside_a_negation(tmp_path, group, around, change, on_disk):
     where = list(AROUND.values())[around].format(group=group)
     given = {"given": URIRef("urn:b")} if "?given" in group else {}
     dataset = Dataset(store=Store(tmp_path) if on_disk else Store())
-    expected = {**CERTAIN, **FROM_OUTSIDE}[group][around]
+    expected = CHANGES[group][around]
     assert changed(dataset, change, where, given) == expected
 
 
@@ -252,3 +350,20 @@ def test_a_group_in_optional_that_contradicts_an_initial_value(group):
     expected = changed(rdflib.graph.Dataset(), "DELETE { ?y :p ?x }", where, given)
     assert expected == ("ab bc cc" if ":b" in group else "")
     assert changed(Dataset(), "DELETE { ?y :p ?x }", where, given) == expected
+
+
+def test_a_minus_in_the_group_that_sees_a_variable_of_the_outer_row():
+    # MINUS wrongly removes the one right row, as it sees the outer ?x on both sides. So the join
+    # must keep the other row, or the count is 0 and the update inserts everywhere.
+    group = "GRAPH ?g { ?y :p ?w BIND(:g2 AS ?g) } MINUS { ?x :q ?z }"
+    where = (
+        "GRAPH ?g { ?y :p ?x } "
+        f"{{ SELECT (COUNT(*) AS ?n) {{ GRAPH ?g {{ ?y :p ?x }} {{ {group} }} }} }} FILTER(?n = 0)"
+    )
+    for dataset in (rdflib.graph.Dataset(), Dataset()):
+        dataset.default_graph.add((URIRef(E + "a"), URIRef(E + "q"), URIRef(E + "b")))
+        for name, value in (("g1", "c"), ("g2", "a")):
+            graph = dataset.graph(URIRef(E + name))
+            graph.add((URIRef(E + "c"), URIRef(E + "p"), URIRef(E + value)))
+        dataset.update(f"PREFIX : <urn:> INSERT {{ ?y :new ?x }} WHERE {{ {where} }}")
+        assert len(list(dataset.quads())) == 3

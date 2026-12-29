@@ -1757,9 +1757,10 @@ pub enum JoinAlgorithm {
     /// Evaluate the original right pattern in each left solution's context,
     /// then merge the original left values over the right output.
     /// A right row with another value than the left row is left out, but only if every one of
-    /// `unsafe_variables` has an initial value. Otherwise its values may be wrong.
+    /// `unsafe_variables` has an initial value, and never if that is `None`. Otherwise its
+    /// values may be wrong.
     RdfLibLazy {
-        unsafe_variables: Vec<Variable>,
+        unsafe_variables: Option<Vec<Variable>>,
         /// Inside OPTIONAL, the variables that the expressions of both sides use. RDFLib has no
         /// value for such a variable if the row before OPTIONAL has it. Its BIND then gives no
         /// value either, and so none that contradicts an initial value. An update therefore only

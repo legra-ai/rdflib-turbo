@@ -1,7 +1,8 @@
 use crate::algebra::{GraphPattern, JoinAlgorithm};
 use spargebra::{Query, SparqlParser};
 
-/// The unsafe variables of the lazy join of `outer` and the group `nested`.
+/// The unsafe variables of the lazy join of `outer` and the group `nested`, or `never` if it never
+/// compares.
 fn unsafe_variables(outer: &str, nested: &str) -> String {
     let query = format!("PREFIX : <urn:> SELECT * {{ {outer} {{ {nested} }} }}");
     let Query::Select { pattern, .. } = SparqlParser::new()
@@ -24,6 +25,9 @@ fn unsafe_variables(outer: &str, nested: &str) -> String {
     else {
         panic!("no lazy join: {query}")
     };
+    let Some(unsafe_variables) = unsafe_variables else {
+        return "never".to_owned();
+    };
     // A prepared plan knows less, so it never calls more variables safe.
     let JoinAlgorithm::RdfLibLazy {
         unsafe_variables: prepared,
@@ -32,6 +36,7 @@ fn unsafe_variables(outer: &str, nested: &str) -> String {
     else {
         panic!("lazy join")
     };
+    let prepared = prepared.unwrap();
     assert!(
         unsafe_variables.iter().all(|name| prepared.contains(name)),
         "{query}"
@@ -60,6 +65,7 @@ fn a_join_whose_variables_all_have_a_value_is_safe() {
         "SELECT ?x (COUNT(?own) AS ?n) { ?own :q ?w BIND(?own AS ?x) } GROUP BY ?x HAVING(COUNT(?own) > 1)",
         "SELECT ?x { ?own :q ?x } ORDER BY ?own",
         "?y :q ?w MINUS { ?w :r ?v } BIND(:b AS ?x)",
+        "?y :q ?w MINUS { ?y :r ?v } BIND(?y AS ?x)",
     ] {
         assert_eq!(unsafe_variables(outer, nested), "", "{nested}");
     }
@@ -100,6 +106,12 @@ fn a_variable_that_only_the_outer_row_is_sure_to_have_is_unsafe() {
             "?w :q ?v MINUS { ?w :r ?u FILTER(?u = ?y) } BIND(:b AS ?x)",
             "y",
         ),
+        // MINUS compares every variable that both sides have, so also an outer ?y.
+        ("?w :q ?v MINUS { ?w :r ?y } BIND(:b AS ?x)", "y"),
+        (
+            "?w :q ?v OPTIONAL { ?y :r ?w } MINUS { ?y :r ?w } BIND(:b AS ?x)",
+            "y",
+        ),
         ("SERVICE ?y { ?w :q ?v } BIND(:b AS ?x)", "y"),
         ("SERVICE SILENT :s { ?w :q ?v } BIND(?w AS ?x)", "w"),
     ] {
@@ -110,6 +122,25 @@ fn a_variable_that_only_the_outer_row_is_sure_to_have_is_unsafe() {
         } else {
             assert_eq!(found, expected, "{nested}");
         }
+    }
+}
+
+#[test]
+fn a_minus_whose_sides_may_share_nothing_is_never_safe() {
+    // Both sides see the outer row, so MINUS always finds a shared variable. SPARQL removes
+    // nothing if there is none.
+    for nested in [
+        "?v :q ?w MINUS { ?z :r ?u } BIND(:b AS ?x)",
+        "?v :q ?w MINUS { ?y :r ?u } BIND(:b AS ?x)",
+        "?v :q ?w OPTIONAL { ?v :r ?z } MINUS { ?z :r ?u } BIND(:b AS ?x)",
+        "?v :q ?w MINUS { VALUES (?v ?z) { (UNDEF :a) } } BIND(:b AS ?x)",
+        "?v :q ?w OPTIONAL { ?v :r ?t MINUS { ?z :r ?u } } BIND(:b AS ?x)",
+        "{ ?v :q ?w MINUS { ?z :r ?u } } UNION { ?v :r ?w } BIND(:b AS ?x)",
+        "SELECT ?x { ?v :q ?w MINUS { ?z :r ?u } BIND(:b AS ?x) }",
+        "?v :q ?w MINUS { ?v :r ?u } MINUS { ?z :r ?t } BIND(:b AS ?x)",
+        "?v :q ?w MINUS { ?v :r ?u MINUS { ?z :r ?t } } BIND(:b AS ?x)",
+    ] {
+        assert_eq!(unsafe_variables("?y :p ?x .", nested), "never", "{nested}");
     }
 }
 

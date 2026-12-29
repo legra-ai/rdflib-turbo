@@ -149,7 +149,7 @@ The right side sees the left values also where SPARQL gives a variable no value,
 values can be wrong. `?y :p ?x { BIND(?y AS ?x) }` has another `?x` than SPARQL, and leaving that
 row out would be a new fault: inside MINUS an update would then change more. So the join only
 compares if every name in `JoinAlgorithm::RdfLibLazy::unsafe_variables` has an initial value.
-Otherwise it puts the left values back as before. See `rdflib_names.rs` in sparopt.
+Otherwise, and if that list is `None`, it puts the left values back as before. See `rdflib_names.rs` in sparopt.
 
 # RDFLib update context
 
