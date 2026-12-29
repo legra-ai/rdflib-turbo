@@ -1,5 +1,7 @@
 //! Target queries that can never find a focus node.
-use pyshacl_turbo_engine::{CompiledShapes, Error, IndexedShapesSource, RdfSyntax};
+use pyshacl_turbo_engine::{
+    CompiledShapes, DeclarationKind, Error, IndexedShapesSource, RdfSyntax,
+};
 
 fn shapes_with_empty_targets(select: &str, more: &str) -> Result<Vec<String>, Error> {
     let shapes = format!(
@@ -49,6 +51,9 @@ fn a_deactivated_shape_is_not_reported() {
 fn a_query_that_does_not_return_this_is_refused() {
     assert!(matches!(
         shapes_with_empty_targets("SELECT ?x { ?x ?p ?o }", ""),
-        Err(Error::Invalid(_))
+        Err(Error::Malformed {
+            kind: DeclarationKind::Shape,
+            ..
+        })
     ));
 }
