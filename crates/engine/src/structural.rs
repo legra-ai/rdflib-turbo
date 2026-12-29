@@ -356,9 +356,9 @@ fn rule(
     };
     let mut conditions = Vec::new();
     for value in values(graph, node, "condition")? {
-        if value == Term::from(iri(RDF, "nil"))
-            || !objects(graph, &value, &iri(RDF, "first"))?.is_empty()
-        {
+        // The empty list is no condition and no shape, so it stays and stops
+        // the rule, as in pySHACL.
+        if !objects(graph, &value, &iri(RDF, "first"))?.is_empty() {
             conditions.extend(rdf_list(graph, &value)?);
         } else {
             conditions.push(value);

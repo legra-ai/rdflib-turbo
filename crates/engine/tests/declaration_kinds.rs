@@ -6,6 +6,7 @@ use pyshacl_turbo_engine::{
 fn kind(declaration: &str) -> DeclarationKind {
     let shapes = format!(
         "@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://e/> .
+         ex:NoSelect a sh:SPARQLTargetType .
          ex:S a sh:NodeShape ; {declaration} ."
     );
     let source = IndexedShapesSource::parse_graph(&shapes, RdfSyntax::Turtle, None).unwrap();
@@ -27,15 +28,17 @@ fn an_error_names_the_kind_of_declaration() {
         (Shape, "sh:xone ex:notalist"),
         (Shape, "sh:deactivated 1"),
         (Shape, "sh:targetClass 1"),
+        (Shape, "sh:property [ sh:path [ ex:q ex:v ] ]"),
         (Constraint, "sh:datatype ex:A, ex:B"),
         (Constraint, "sh:in (1), (2)"),
         (Constraint, "sh:sparql [ sh:select 1 ]"),
         (Constraint, "sh:closed 1"),
+        (Constraint, "sh:target [ a ex:NoSelect ]"),
         (Rule, "sh:rule [ a sh:SPARQLRule ]"),
         (RuleType, "sh:rule 1"),
         (General, "sh:property 1"),
         (General, "sh:languageIn ( 1 )"),
-        (General, "sh:property [ sh:path [ ex:q ex:v ] ]"),
+        (General, "sh:property [ sh:path ( ex:p ) ]"),
     ] {
         assert_eq!(kind(declaration), expected, "{declaration}");
     }

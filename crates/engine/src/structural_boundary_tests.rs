@@ -121,7 +121,7 @@ fn structural_shape_load_errors_retain_reference_message_and_link() {
 }
 
 #[test]
-fn literal_path_retains_typed_error_without_reclassifying_other_path_errors() {
+fn a_literal_as_path_and_a_path_without_a_form_have_different_errors() {
     let literal = Literal::new_simple_literal("bad").into();
     let error = crate::path::Path::read(&graph(""), &literal).err().unwrap();
     assert!(matches!(
@@ -134,6 +134,9 @@ fn literal_path_retains_typed_error_without_reclassifying_other_path_errors() {
     let blank = BlankNode::new("missing").unwrap().into();
     assert!(matches!(
         crate::path::Path::read(&graph(""), &blank),
-        Err(Error::Invalid(_))
+        Err(Error::Malformed {
+            kind: crate::DeclarationKind::Shape,
+            ..
+        })
     ));
 }

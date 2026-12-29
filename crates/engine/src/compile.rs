@@ -37,6 +37,9 @@ pub(crate) struct Rule {
     pub order: BigDecimal,
     pub deactivated: bool,
     pub conditions: Vec<usize>,
+    /// Whether a condition refers to something that is no shape. The rule
+    /// cannot be applied then: such a condition would hold for every node.
+    pub unknown_condition: bool,
     pub queries: Vec<NativeQuery>,
     pub triple: Option<[NodeExpression; 3]>,
 }
@@ -249,7 +252,8 @@ fn lower_target(
             bindings: Vec::new(),
         },
         model::Target::Custom(target) => {
-            let definition = crate::structural::target_type(graph, &target.target_type)?;
+            let definition = crate::structural::target_type(graph, &target.target_type)
+                .declared_in(DeclarationKind::Constraint)?;
             let mut bindings = Vec::new();
             for parameter in crate::functions::lower_parameters(definition.parameters)? {
                 let values = &target
@@ -323,6 +327,7 @@ fn lower_rule(
                     .ok_or_else(|| Error::Invalid("Unknown condition shape".into()))
             })
             .collect::<Result<_>>()?,
+        unknown_condition: false,
         queries,
         triple,
     })
@@ -385,7 +390,7 @@ fn extension_functions(
 }
 
 /// Every shape of the graph: by type, target, rule or incoming shape reference.
-fn shape_nodes(
+pub(crate) fn shape_nodes(
     store: &(impl GraphRead + ?Sized),
     advanced: bool,
     conditional_shapes: bool,
@@ -877,6 +882,10 @@ impl CompiledShapes {
                 severity: NamedNode::new_unchecked(declaration.severity.as_iri()),
                 extension_targets,
             });
+        }
+        // Only the advanced features have rules and node expressions.
+        if advanced {
+            crate::known_shapes::mark_unknown_shapes(&store, &mut shapes, &components)?;
         }
         let mut missing_property_shapes = Vec::new();
         for shape in &shapes {

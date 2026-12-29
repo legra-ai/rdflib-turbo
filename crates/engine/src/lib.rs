@@ -29,6 +29,7 @@ mod graph_write;
 mod html_fragment;
 #[cfg(feature = "shacl12-inference")]
 mod inference_rules;
+mod known_shapes;
 mod logical_order;
 mod python_values;
 #[cfg(feature = "shacl12-inference")]
@@ -117,6 +118,12 @@ pub enum Error {
     Runtime(String),
     #[error("{0}")]
     RuleCardinality(String),
+    /// A rule that cannot be applied, found when its turn came.
+    #[error("{message}\nFor reference, see {link}")]
+    RuleLoad {
+        message: &'static str,
+        link: &'static str,
+    },
     /// A host extension callback failed; the host retains its own error.
     #[error("SHACL extension callback failed")]
     Extension,

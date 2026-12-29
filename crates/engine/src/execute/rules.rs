@@ -73,6 +73,16 @@ impl CompiledShapes {
                     let view = UnionGraph::new(&*data);
                     let focus =
                         self.selected_focus_nodes(shape, &view, &options, &mut evaluation)?;
+                    // Without selected focus nodes the rule is wrong even if it
+                    // has no node to apply to, as in pySHACL.
+                    if rule.unknown_condition
+                        && (options.focus_nodes.is_empty() || !focus.is_empty())
+                    {
+                        return Err(Error::RuleLoad {
+                            message: "A SHACL Rule Condition must be an existing well-formed SHACL Shape.",
+                            link: "https://www.w3.org/TR/shacl-af/#condition",
+                        });
+                    }
                     let functions = self.evaluation_functions(&evaluation);
                     evaluation.functions = functions.clone();
                     let mut additions = HashSet::new();

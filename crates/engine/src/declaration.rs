@@ -7,15 +7,16 @@ use crate::{Error, Result};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DeclarationKind {
-    /// A shape, its targets, or a list of shapes.
+    /// A shape, its targets, a path without a known form, or a list of shapes.
     Shape,
-    /// A constraint, a constraint component or a function.
+    /// A constraint, a constraint component, a type of target or a function.
     Constraint,
     /// The body of a rule.
     Rule,
     /// A value of `sh:rule` that is not of a known type of rule.
     RuleType,
-    /// A declaration for which no more specific kind exists, such as a path.
+    /// A declaration for which no more specific kind exists, such as a path
+    /// with too few members.
     General,
 }
 

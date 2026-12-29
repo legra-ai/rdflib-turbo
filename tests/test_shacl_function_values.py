@@ -21,10 +21,10 @@ needs_javascript = pytest.mark.skipif(not HAS_ENGINE, reason="pyduktape2 is not 
 
 @pytest.fixture(autouse=True)
 def rdflib_reads_literals_as_usual():
-    """RDFS inference in pySHACL leaves other rules for literals behind in the whole process.
+    """An inference of owlrl that stops with an error leaves other rules for literals behind.
 
-    With those pySHACL takes 1e-07 and inf for no numbers, so its answers here would depend on
-    the tests that ran before.
+    They hold in the whole process. With those pySHACL takes 1e-07 and inf for no numbers,
+    so its answers here would depend on the tests that ran before.
     """
     saved = dict(term._toPythonMapping)
     use_RDFLib_lexical_conversions()

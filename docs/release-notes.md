@@ -67,6 +67,23 @@ For SHACL validation of a `Dataset` with formulas you need the next version of p
 
 RDF in TriX, HexTuples and RDF Patch can now be read too, with RDFLib's own parsers, and so can formats for which you register a parser yourself. An unknown format raises RDFLib's `PluginException` instead of `NotImplementedError`, and `publicID` no longer decides the format.
 
+## SHACL rules that added wrong facts
+
+**A misspelled name in `sh:condition` or `sh:filterShape` made a rule add facts about every node, without an error.** If you use one of them, run your rules again. The same happened with an empty node `[]`, an empty list, or a name about which the shapes graph gives only a label.
+
+| In the shapes graph | Before | Now |
+| --- | --- | --- |
+| `sh:condition :Adlut`, with no shape of that name | the rule applied to all its target nodes | an error, as in pySHACL: "A SHACL Rule Condition must be an existing well-formed SHACL Shape." |
+| `sh:filterShape :Adlut`, in a rule or in `sh:expression` | the filter kept every node | an error with the name of the missing shape; pySHACL stops with a `KeyError` |
+
+A shape without a type that has a constraint or only a parameter, such as `[ sh:nodeKind sh:IRI ]` or `[ sh:closed false ]`, still works as a condition. pySHACL 0.40.2 refuses it, although it is a shape by section 2.1 of SHACL.
+
+## Errors about a wrong shapes graph
+
+**An error from SHACL validation in a worker process now reaches its caller.** With `ProcessPoolExecutor` it became a `PicklingError`, and with `multiprocessing.Pool` a `MaybeEncodingError`, so `except ValueError` did not catch it.
+
+An error also tells which kind of declaration is wrong: a shape, a constraint, a rule or something else. The next version of pyshacl-turbo uses that to raise the classes of pySHACL, such as `ShapeLoadError`. The new classes are subclasses of the ones from before, so your `except ValueError` keeps working.
+
 ## Violations that SHACL validation missed
 
 **Earlier versions could miss violations, without an error, in SHACL constraints in SPARQL that count or aggregate. Validate again if you use such constraints.** A parameter of a constraint component, `$currentShape` and `$shapesGraph` had no value after the grouping: in `HAVING`, in an expression of the `SELECT`, in `ORDER BY` and outside a subquery that aggregates. So this usual way to write "at most $max values" never gave a result:

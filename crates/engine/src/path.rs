@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use oxigraph::model::*;
 
+use crate::declaration::DeclarationKind;
 use crate::graph::*;
 use crate::model::ShaclPath;
 use crate::{Error, GraphRead, Result};
@@ -97,9 +98,10 @@ impl Path {
             )
             .try_fold(0usize, |count, row| row.map(|_| count + 1))?;
         if operators.len() != 1 || subject_rows != 1 {
-            return Err(Error::Invalid(format!(
-                "Path {node} must have exactly one path form"
-            )));
+            return Err(Error::Malformed {
+                kind: DeclarationKind::Shape,
+                message: format!("Path {node} must have exactly one path form"),
+            });
         }
         let result = if sequence {
             ShaclPath::Sequence(Self::path_list(store, node, active)?)
