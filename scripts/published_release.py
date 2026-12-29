@@ -16,7 +16,17 @@ from typing import Any
 from release_packages import expected_names, registry_json
 
 # The jobs that a run for a published commit skips. All others stay required.
-SKIPPED = frozenset({"documentation", "native-coverage", "sdist", "verify", "wheels"})
+SKIPPED = frozenset(
+    {
+        "documentation",
+        "native-coverage",
+        "sdist",
+        "tested-wheels",
+        "verify",
+        "wheel-tests",
+        "wheels",
+    }
+)
 
 
 def github(path: str) -> Any:

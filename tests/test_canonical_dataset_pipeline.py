@@ -10,6 +10,10 @@ from rdflib import Dataset as RDFLibDataset
 from rdflib.compare import to_canonical_graph
 from rdflib_turbo import Dataset, StoreDataset
 
+from .reference_warnings import DEFAULT_CONTEXT
+
+pytestmark = DEFAULT_CONTEXT
+
 
 def run_pipeline(factory, reasoning, validation):
     source = factory(default_union=False)

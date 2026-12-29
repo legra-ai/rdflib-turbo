@@ -12,6 +12,9 @@ from rdflib_turbo import Dataset, Store
 
 from .corrected_owlrl import OWLRL_Semantics, RDFS_OWLRL_Semantics, RDFS_Semantics
 from .inference_observers import union_graph
+from .reference_warnings import DEFAULT_CONTEXT
+
+pytestmark = DEFAULT_CONTEXT
 
 CLASSES = {"rdfs": RDFS_Semantics, "owlrl": OWLRL_Semantics, "both": RDFS_OWLRL_Semantics}
 DOCUMENT = """

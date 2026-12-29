@@ -34,6 +34,12 @@ All earlier versions of pyshacl-turbo with rdflib-turbo have this fault. A liter
 
 **Prepared queries with functions, paths and aggregates work.** `graph.query(prepareQuery(...))` raised `NotImplementedError` or `TypeError` for paths, `STR`, `REGEX`, `IN`, `COUNT`, `GROUP BY` and other parts that the native engine cannot take from a prepared query yet. RDFLib's evaluator now runs these on our graph, with RDFLib's results and at about its speed. Pass the query as text to run it natively. A prepared query with `SERVICE` now raises `RuntimeError`, also from RDFLib's own graph classes on our store, which opened the address before. Prepared updates still raise `TypeError`.
 
+## Corrections for threads
+
+**Threads can read the prefixes of a graph while others read or bind them.** `RuntimeError: Namespace bindings are busy during mutation or publication` came when several threads were the first to query, serialize or read the prefixes of a new graph, or bound prefixes at the same time. `dictionary changed size during iteration` came when one thread read the prefixes while another bound one. Now they wait for each other for a moment. `bind` during the commit of a transaction still raises the first error.
+
+**Prefixes that another thread binds no longer stop a `parse`, inference, a transaction or a validation.** These raised `Namespace bindings changed during transaction preparation` or `Graph namespaces changed while processing validation output`, even if the other thread only read the prefixes of a new graph for the first time, or committed a transaction. One thread was enough: the first query of a new graph outside its open transaction made the commit fail. Now all prefixes stay. If both bind the same prefix to different namespaces, the result is that of RDFLib for the same calls after each other, with those of the transaction last: normally its prefix gets a number. A validation report uses the prefixes of its start.
+
 ## N3 formulas in a Dataset have changed
 
 A `Dataset` that reads an N3 formula (`{ ... }`) now gives what RDFLib gives. The
@@ -60,6 +66,10 @@ statement[2]
 **On such a graph SPARQL `LOAD` works, as in RDFLib. So an update can reach other servers and local files there: do not run updates from people you do not trust.** `SERVICE` raises an error on it, also with `SILENT`.
 
 For SHACL validation of a `Dataset` with formulas you need the next version of pyshacl-turbo. owlrl-turbo refuses graphs with formulas or variables with a clear error. The README lists the details and the remaining differences.
+
+## The text of XML literals
+
+**RDF/XML with `rdf:parseType="Literal"` now gives the text that RDFLib gives, with a few exceptions.** Until now each literal declared all namespaces of the document, also those it did not use. It now is exclusive canonical XML, and declares only those that its elements and attributes use. If you compare new graphs with files written by earlier versions, such literals differ. The README lists where RDFLib's text is still different. All W3C tests for RDF/XML now pass, 1.1 and 1.2.
 
 ## More formats to read
 

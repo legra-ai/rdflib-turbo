@@ -9,6 +9,9 @@ from rdflib.namespace import OWL, RDF, RDFS
 from rdflib_turbo import Graph, Store, StoreDataset
 
 from . import corrected_owlrl
+from .reference_warnings import DEFAULT_CONTEXT
+
+pytestmark = DEFAULT_CONTEXT
 
 EX = Namespace("urn:scoped-options:")
 

@@ -150,7 +150,9 @@ class ComparisonTests(unittest.TestCase):
         self.assertNotIn("release-wheel", job)
         self.assertNotIn("id-token:", job)
         self.assertIn(
-            "needs: [prepare, verify, sdist, wheels, native-coverage, documentation]", workflow
+            "needs: [prepare, verify, sdist, wheels, wheel-tests, tested-wheels, "
+            "native-coverage, documentation]",
+            workflow,
         )
 
     def test_only_explicit_comparison_dispatch_skips_default_graph(self):

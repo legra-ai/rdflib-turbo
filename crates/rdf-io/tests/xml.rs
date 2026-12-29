@@ -25,6 +25,31 @@ fn canonical(quads: &[Quad]) -> Dataset {
     dataset
 }
 
+/// The statements without the text of XML literals. Oxigraph declares every
+/// namespace of the document in them. The expected results of the W3C, and
+/// `tests/test_xml_literal_text.py`, check our text.
+fn without_xml_text(quads: Vec<Quad>) -> Vec<Quad> {
+    fn object(term: Term) -> Term {
+        match term {
+            Term::Literal(literal) if literal.datatype() == rdf::XML_LITERAL => {
+                Literal::new_typed_literal("", rdf::XML_LITERAL).into()
+            }
+            Term::Triple(mut triple) => {
+                triple.object = object(triple.object);
+                Term::Triple(triple)
+            }
+            term => term,
+        }
+    }
+    quads
+        .into_iter()
+        .map(|quad| Quad {
+            object: object(quad.object),
+            ..quad
+        })
+        .collect()
+}
+
 fn objects(body: &str) -> Vec<Term> {
     let text = format!("{START}{body}</rdf:RDF>");
     let (quads, _) = ours(RdfSyntax::RdfXml, &text, None, GraphName::DefaultGraph).unwrap();
@@ -51,6 +76,7 @@ fn the_w3c_files_read_as_oxigraph_reads_them() {
         );
         match (found, expected) {
             (Ok((found, _)), Ok((quads, _))) => {
+                let [found, quads] = [found, quads].map(without_xml_text);
                 if canonical(&found) != canonical(&quads) || found.len() != quads.len() {
                     different.push(format!("{path:?}\n  {found:?}\n  {quads:?}"));
                 }

@@ -188,7 +188,7 @@ def test_the_command_that_the_workflow_runs(skipped, status):
 def test_the_workflow_uses_this_and_nothing_else():
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     condition = "needs.prepare.outputs.published != 'true'"
-    assert {name for name, job in jobs.items() if job.get("if") == condition} == (
+    assert {name for name, job in jobs.items() if condition in job.get("if", "")} == (
         published_release.SKIPPED
     )
     assert set(jobs["test"]["needs"]) == published_release.SKIPPED | {"prepare"}

@@ -12,6 +12,10 @@ from rdflib import XSD, BNode, Literal, URIRef
 from rdflib.collection import Collection
 from rdflib_turbo import Dataset, Graph, TripleTerm
 
+from .reference_warnings import DEFAULT_CONTEXT
+
+pytestmark = DEFAULT_CONTEXT
+
 S, P = URIRef("urn:e:s"), URIRef("urn:e:p")
 SHORT_FORMS = ("turtle", "longturtle", "trig", "n3")
 FORMATS = (*SHORT_FORMS, "nt", "nquads", "xml", "pretty-xml")

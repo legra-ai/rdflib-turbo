@@ -60,6 +60,15 @@ UNDECLARED = {
         "@base <http://a.org/x> . @prefix : <urn:e:> . @base <http://b.org/z> . :s :p :o .",
         ["urn:e:"],
     ),
+    "a base after the first names": (
+        ":s :p :o . @base <http://a.org/x> . :s :p :o .",
+        ["http://doc.org/d#", "http://a.org/x#"],
+    ),
+    "declared after the first names": (
+        ":s :p :o . @prefix : <urn:e:> . :s :p :o .",
+        ["http://doc.org/d#", "urn:e:"],
+    ),
+    "relative base": ("@base <y/> . :s :p :o .", ["http://doc.org/y/#"]),
     # RDFLib gives http://a.org/x#f#s, which is no IRI.
     "base with a fragment": ("@base <http://a.org/x#f> . :s :p :o .", ["http://a.org/x#"]),
 }
@@ -74,6 +83,28 @@ def test_an_undeclared_empty_prefix_follows_the_base(container, name):
     rows = graph.quads() if container == "dataset" else graph
     expected = {tuple(URIRef(space + part) for part in "spo") for space in namespaces}
     assert {row[:3] for row in rows} == expected
+
+
+USED = {
+    "statement": ":s :p :o .",
+    "after another statement": "<urn:s> <urn:p> <urn:o> . <urn:s> <urn:p> :o .",
+    "list": "<urn:s> <urn:p> (1 :o) .",
+    "formula": "<urn:s> <urn:p> { <urn:s> <urn:p> :o } .",
+    "only the colon": "<urn:s> <urn:p> : .",
+    "datatype": '<urn:s> <urn:p> "1"^^:o .',
+}
+
+
+@pytest.mark.parametrize("in_document", [False, True])
+@pytest.mark.parametrize("base", ["http://a.org/x y", "http://[a.org/x", "http://a.org/%zz"])
+@pytest.mark.parametrize("name", USED)
+@pytest.mark.parametrize("container", CONTAINERS)
+def test_an_undeclared_empty_prefix_needs_a_base_that_is_an_iri(container, name, base, in_document):
+    graph = CONTAINERS[container]()
+    text = f"@base <{base}> . {USED[name]}" if in_document else USED[name]
+    with pytest.raises(ValueError):
+        graph.parse(data=text, format="n3", publicID="http://doc.org/d" if in_document else base)
+    assert len(graph) == 0
 
 
 FORMULA = "@prefix : <urn:e:> .\n:kept :p :o .\n:a :says { :x :y :z } .\n"

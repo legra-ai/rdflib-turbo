@@ -13,6 +13,10 @@ from types import ModuleType
 
 import pytest
 
+from .reference_warnings import DEFAULT_CONTEXT
+
+pytestmark = DEFAULT_CONTEXT
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
