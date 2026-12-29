@@ -40,6 +40,13 @@ are accepted for xsd:double and xsd:float. RDFLib writes the valid `INF`, `-INF`
 and `NaN` that way when it reads a file, and then nothing tells them apart. The
 lexical spaces themselves and `xsd-datatypes` don't have this exception.
 
+RDFLib replaces some texts when it creates a literal, and the original is gone: an
+invalid xsd:base64Binary such as `!` becomes the empty text, any unknown xsd:boolean
+becomes `false`, and `1_0` as xsd:integer becomes `10`. The new texts are valid, so
+nothing is reported for a graph that RDFLib has read. Dataset, Store and Graph keep
+the text of everything that they read themselves, and it is reported. RDFLib keeps
+most of these texts too with `rdflib.NORMALIZE_LITERALS = False`.
+
 Only validity changes. How values are compared and written stays the same, and
 xsd:decimal, xsd:double and xsd:float still raise the status flags of the caller's
 decimal context that owlrl's conversion raises. The caller's precision, rounding
