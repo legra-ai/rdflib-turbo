@@ -480,7 +480,14 @@ impl MemoryStorageTransaction<'_> {
     pub fn insert<'a>(&mut self, quad: impl Into<GeneralizedQuadRef<'a>>) {
         let quad = quad.into();
         let encoded: EncodedQuad = quad.into();
-        if let Some(node) = self.node_to_add(&encoded) {
+        let known = self
+            .storage
+            .content
+            .quad_set
+            .get(&encoded)
+            .map(|node| Arc::clone(&node));
+        let is_known = known.is_some();
+        if let Some(node) = known.and_then(|node| self.node_to_add(node, &encoded)) {
             let added = node.range.lock().add(self.transaction_id);
             if added {
                 self.record_count(&encoded.graph_name.into(), true);
@@ -524,7 +531,11 @@ impl MemoryStorageTransaction<'_> {
                     .last_quad_by_graph_name
                     .view(&encoded.graph_name.into(), |_, (node, _)| Weak::clone(node)),
             });
-            self.storage.content.add_node(Arc::clone(&node));
+            if is_known {
+                self.storage.content.add_respelled(Arc::clone(&node));
+            } else {
+                self.storage.content.quad_set.insert(Arc::clone(&node));
+            }
             *self.storage.content.last_quad.write().unwrap() = Some(Arc::downgrade(&node));
             self.storage
                 .content

@@ -67,6 +67,40 @@ impl<T: AsRef<str>> Language<T> {
                 && matches!(tag.get(range.len()), None | Some(b'-'))
     }
 
+    /// Whether the texts are the same. A sort asks this for each pair of texts, so the
+    /// usual lengths need no call: the first and the last bytes together are all bytes.
+    #[inline]
+    fn has_text_of(&self, other: &Self) -> bool {
+        let (left, right) = (self.as_str().as_bytes(), other.as_str().as_bytes());
+        left.len() == right.len()
+            && match left.len() {
+                2..=4 => {
+                    left.first_chunk::<2>() == right.first_chunk()
+                        && left.last_chunk::<2>() == right.last_chunk()
+                }
+                5..=8 => {
+                    left.first_chunk::<4>() == right.first_chunk()
+                        && left.last_chunk::<4>() == right.last_chunk()
+                }
+                _ => left == right,
+            }
+    }
+
+    /// The order of the texts in lower case. Only bytes that differ need folding.
+    #[inline(never)]
+    fn cmp_folded(&self, other: &Self) -> Ordering {
+        let (left, right) = (self.as_str().as_bytes(), other.as_str().as_bytes());
+        for (left, right) in left.iter().zip(right) {
+            if left != right {
+                let order = left.to_ascii_lowercase().cmp(&right.to_ascii_lowercase());
+                if order.is_ne() {
+                    return order;
+                }
+            }
+        }
+        left.len().cmp(&right.len())
+    }
+
     /// The bytes in lower case, eight at a time and filled up with zeros.
     #[inline]
     fn folded_words(&self) -> impl Iterator<Item = u64> + '_ {
@@ -78,10 +112,6 @@ impl<T: AsRef<str>> Language<T> {
         })
     }
 
-    #[inline]
-    fn folded(&self) -> impl Iterator<Item = u8> + '_ {
-        self.as_str().bytes().map(|byte| byte.to_ascii_lowercase())
-    }
 }
 
 impl Language<String> {
@@ -129,7 +159,12 @@ impl<T: AsRef<str>> PartialOrd for Language<T> {
 impl<T: AsRef<str>> Ord for Language<T> {
     #[inline]
     fn cmp(&self, other: &Self) -> Ordering {
-        self.folded().cmp(other.folded())
+        // The tags that meet in a sort are mostly the same.
+        if self.has_text_of(other) {
+            Ordering::Equal
+        } else {
+            self.cmp_folded(other)
+        }
     }
 }
 
@@ -220,6 +255,61 @@ mod tests {
             let (left, right) = (Language::new(left), Language::new(right));
             assert_ne!(left, right);
             assert_ne!(left.cmp(&right), Ordering::Equal);
+        }
+    }
+
+    /// Tags of 1 to 12 bytes of a small alphabet, so that many are equal or a prefix.
+    fn random_tags(count: usize) -> Vec<String> {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = |limit: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % limit
+        };
+        (0..count)
+            .map(|_| {
+                let length = if next(2) == 0 { 2 } else { 1 + next(12) };
+                (0..length)
+                    .map(|_| char::from(b"aAbBzZ-19"[next(9) as usize]))
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn tags_have_the_total_order_of_their_lower_case() {
+        let tags = random_tags(2_000);
+        for (left, right) in tags.iter().zip(tags.iter().skip(1)).chain(
+            tags[..300]
+                .iter()
+                .flat_map(|left| tags[..300].iter().map(move |right| (left, right))),
+        ) {
+            let expected = left
+                .to_ascii_lowercase()
+                .cmp(&right.to_ascii_lowercase());
+            let (left, right) = (Language::new(left), Language::new(right));
+            assert_eq!(left.cmp(&right), expected, "{left} {right}");
+            assert_eq!(right.cmp(&left), expected.reverse(), "{left} {right}");
+            assert_eq!(left == right, expected.is_eq(), "{left} {right}");
+        }
+        let some = &tags[..80];
+        for (a, b, c) in some.iter().flat_map(|a| {
+            some.iter()
+                .flat_map(move |b| some.iter().map(move |c| (a, b, c)))
+        }) {
+            let (a, b, c) = (Language::new(a), Language::new(b), Language::new(c));
+            assert!(a > b || b > c || a <= c, "{a} {b} {c}");
+        }
+    }
+
+    #[test]
+    fn spellings_of_one_tag_stay_together_in_a_sort() {
+        let mut tags: Vec<_> = random_tags(2_000).into_iter().map(Language::new).collect();
+        tags.sort();
+        let mut seen = std::collections::HashSet::new();
+        for run in tags.chunk_by(|left, right| left == right) {
+            assert!(seen.insert(run[0].as_str().to_ascii_lowercase()));
         }
     }
 

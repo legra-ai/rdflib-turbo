@@ -47,6 +47,20 @@ impl Capitals {
         self == Self::NONE
     }
 
+    /// The places of the capitals, from the first.
+    #[inline]
+    fn places(self) -> impl Iterator<Item = usize> {
+        let mut bytes = [0; 8];
+        bytes[..Self::BYTES].copy_from_slice(&self.0);
+        let mut bits = u64::from_le_bytes(bytes);
+        std::iter::from_fn(move || {
+            let place = bits.trailing_zeros();
+            // Takes the lowest bit away; without one, there is no place.
+            bits &= bits.checked_sub(1)?;
+            Some(place as usize)
+        })
+    }
+
     /// `text`, an ASCII tag in lower case, with these capitals.
     fn write(self, text: &str) -> String {
         text.chars()
@@ -63,36 +77,45 @@ impl Capitals {
     }
 }
 
-/// A language tag of at most 15 bytes, inside the encoded term, as it was written.
+/// A language tag of at most 15 bytes, inside the encoded term: in lower case, so that
+/// equality and hashes are those of the text, and the capitals beside it.
 #[derive(Debug, Clone, Copy)]
-pub struct SmallLanguage(SmallString);
+pub struct SmallLanguage {
+    lower_case: SmallString,
+    capitals: Capitals,
+}
 
 impl SmallLanguage {
     /// A tag in lower case, as storage keys have it.
     #[inline]
-    pub fn from_lower_case(text: SmallString) -> Self {
-        Self(text)
+    pub fn from_lower_case(lower_case: SmallString) -> Self {
+        Self {
+            lower_case,
+            capitals: Capitals::NONE,
+        }
     }
 
     /// The tag as it was written, for output.
     #[inline]
     pub fn text(self) -> SmallString {
-        self.0
+        if self.capitals.is_none() {
+            self.lower_case
+        } else {
+            self.respelled()
+        }
+    }
+
+    /// Not inline, so that the usual tag without capitals is only copied: ORDER BY reads
+    /// both terms again for each comparison.
+    #[inline(never)]
+    fn respelled(self) -> SmallString {
+        self.lower_case.with_capitals(self.capitals.places())
     }
 
     /// The tag in lower case, for storage keys.
     #[inline]
     pub fn lower_case(self) -> SmallString {
-        self.0.to_ascii_lowercase()
-    }
-
-    fn capitals(self) -> Capitals {
-        Capitals::of(self.0.as_str())
-    }
-
-    #[cfg(any(feature = "rdf-12", feature = "rocksdb"))]
-    fn with_capitals(self, capitals: Capitals) -> Self {
-        SmallString::try_from(capitals.write(self.0.as_str()).as_str()).map_or(self, Self)
+        self.lower_case
     }
 }
 
@@ -101,14 +124,21 @@ impl TryFrom<Language<&str>> for SmallLanguage {
 
     #[inline]
     fn try_from(language: Language<&str>) -> Result<Self, BadSmallStringError> {
-        SmallString::try_from(language.text()).map(Self)
+        let text = SmallString::try_from(language.text())?;
+        Ok(match text.lowered() {
+            None => Self::from_lower_case(text),
+            Some(lower_case) => Self {
+                lower_case,
+                capitals: Capitals::of(language.text()),
+            },
+        })
     }
 }
 
 impl PartialEq for SmallLanguage {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        self.lower_case() == other.lower_case()
+        self.lower_case == other.lower_case
     }
 }
 
@@ -117,7 +147,7 @@ impl Eq for SmallLanguage {}
 impl Hash for SmallLanguage {
     #[inline]
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.lower_case().hash(state)
+        self.lower_case.hash(state)
     }
 }
 
@@ -259,7 +289,7 @@ impl EncodedTerm {
         match self {
             Self::SmallSmallLangStringLiteral { language, .. }
             | Self::BigSmallLangStringLiteral { language, .. } => {
-                Some(Spelling::Language(language.capitals()))
+                Some(Spelling::Language(language.capitals))
             }
             Self::SmallBigLangStringLiteral { language_id, .. }
             | Self::BigBigLangStringLiteral { language_id, .. } => {
@@ -270,7 +300,7 @@ impl EncodedTerm {
             | Self::LtrBigSmallDirLangStringLiteral { language, .. }
             | Self::RtlSmallSmallDirLangStringLiteral { language, .. }
             | Self::RtlBigSmallDirLangStringLiteral { language, .. } => {
-                Some(Spelling::Language(language.capitals()))
+                Some(Spelling::Language(language.capitals))
             }
             #[cfg(feature = "rdf-12")]
             Self::LtrSmallBigDirLangStringLiteral { language_id, .. }
@@ -321,7 +351,7 @@ impl EncodedTerm {
         match self {
             Self::SmallSmallLangStringLiteral { language, .. }
             | Self::BigSmallLangStringLiteral { language, .. } => {
-                *language = language.with_capitals(Capitals(take(input)?));
+                language.capitals = Capitals(take(input)?);
             }
             Self::SmallBigLangStringLiteral { language_id, .. }
             | Self::BigBigLangStringLiteral { language_id, .. } => {
@@ -332,7 +362,7 @@ impl EncodedTerm {
             | Self::LtrBigSmallDirLangStringLiteral { language, .. }
             | Self::RtlSmallSmallDirLangStringLiteral { language, .. }
             | Self::RtlBigSmallDirLangStringLiteral { language, .. } => {
-                *language = language.with_capitals(Capitals(take(input)?));
+                language.capitals = Capitals(take(input)?);
             }
             #[cfg(feature = "rdf-12")]
             Self::LtrSmallBigDirLangStringLiteral { language_id, .. }

@@ -38,6 +38,45 @@ fn spellings_are_equal_and_come_back() {
 }
 
 #[test]
+fn short_tags_are_equal_and_hashed_without_case() {
+    use std::hash::{BuildHasher, RandomState};
+    let state = RandomState::new();
+    let small = |tag: &'static str| SmallLanguage::try_from(Language::new(tag)).unwrap();
+    // Up to the longest tag that fits, with every byte in use.
+    for (tag, other) in [
+        ("en", "EN"),
+        ("en-GB", "EN-gb"),
+        ("zh-Hant-TW", "zh-hant-tw"),
+        ("sr-Latn-RS-1994", "SR-LATN-rs-1994"),
+    ] {
+        assert_eq!(small(tag), small(other));
+        assert_eq!(state.hash_one(small(tag)), state.hash_one(small(other)));
+        assert_eq!(small(tag).text().as_str(), tag);
+    }
+    for (tag, other) in [("en", "de"), ("en", "en-gb"), ("a1", "aQ"), ("a-", "aM")] {
+        assert_ne!(small(tag), small(other));
+    }
+}
+
+#[test]
+fn every_byte_is_lowered_as_the_standard_library_does() {
+    for character in (0..=0x17f).filter_map(char::from_u32) {
+        for text in [
+            character.to_string(),
+            format!("a{character}Z"),
+            format!("0123456789abc{character}"),
+        ] {
+            let lower = text.to_ascii_lowercase();
+            let lowered = SmallString::try_from(text.as_str()).unwrap().lowered();
+            assert_eq!(
+                lowered.as_ref().map(SmallString::as_str),
+                (lower != text).then_some(lower.as_str())
+            );
+        }
+    }
+}
+
+#[test]
 fn a_damaged_spelling_is_an_error() {
     let written = quad("x", "en-GB").written_spelling();
     let mut read = quad("x", "en-gb");

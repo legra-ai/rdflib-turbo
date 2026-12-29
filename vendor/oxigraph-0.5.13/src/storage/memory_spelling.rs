@@ -53,22 +53,9 @@ impl Content {
                 .sum::<usize>()
     }
 
-    /// Adds the first node of a statement or of another spelling of it.
-    ///
-    /// Inline, with one insertion for both cases: this runs for each new statement.
-    #[inline]
-    pub(super) fn add_node(&self, node: Arc<QuadListNode>) {
-        let spelled = node.quad.has_language().then(|| Arc::clone(&node));
-        if !self.quad_set.insert(node)
-            && let Some(node) = spelled
-        {
-            self.add_respelled(node);
-        }
-    }
-
     /// The set keeps the node that it has, so another spelling goes beside it.
     #[cold]
-    fn add_respelled(&self, node: Arc<QuadListNode>) {
+    pub(super) fn add_respelled(&self, node: Arc<QuadListNode>) {
         self.respelled
             .entry(node.quad.clone())
             .or_default()
@@ -89,10 +76,13 @@ impl MemoryStorageTransaction<'_> {
     /// The node that adding this statement uses again: the one that is there, whatever
     /// its spelling, or else an earlier one with this spelling.
     ///
-    /// Inline, with one lookup in the usual case: this runs for each statement.
+    /// `first` is the node of the set. Only a statement that was removed asks for more.
     #[inline]
-    pub(super) fn node_to_add(&self, quad: &EncodedQuad) -> Option<Arc<QuadListNode>> {
-        let first = Arc::clone(&*self.storage.content.quad_set.get(quad)?);
+    pub(super) fn node_to_add(
+        &self,
+        first: Arc<QuadListNode>,
+        quad: &EncodedQuad,
+    ) -> Option<Arc<QuadListNode>> {
         if !quad.has_language() || self.sees(&first) {
             return Some(first);
         }
