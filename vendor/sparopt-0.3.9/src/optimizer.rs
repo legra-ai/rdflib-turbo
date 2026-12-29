@@ -874,7 +874,10 @@ fn is_fit_for_for_loop_join(
             expression,
             ..
         } => {
-            if !is_fit_for_for_loop_join(left, global_input_types, entry_types) {
+            // The entry row reaches the right side too, where an OPTIONAL can depend on it.
+            if !is_fit_for_for_loop_join(left, global_input_types, entry_types)
+                || !is_fit_for_for_loop_join(right, global_input_types, entry_types)
+            {
                 return false;
             }
 

@@ -26,8 +26,15 @@ mod order_tests;
 mod plan_cache;
 mod service;
 mod source_identity;
+mod outer_row;
+mod row_labels;
 mod term_constructors;
 mod update;
+mod variable_scope;
+#[cfg(test)]
+mod path_tests;
+#[cfg(test)]
+mod variable_scope_tests;
 
 mod prepared_algebra;
 pub use crate::construct_projection::InferenceProjection;
@@ -474,6 +481,10 @@ impl QueryEvaluator {
             type Tuple = HashMap<&'a Variable, Term>;
             type Error = QueryEvaluationError;
 
+            fn row_labels(&mut self) -> row_labels::RowLabels {
+                row_labels::RowLabels::default()
+            }
+
             fn build_variable_lookup(
                 &mut self,
                 variable: &Variable,
@@ -660,9 +671,10 @@ impl QueryEvaluator {
         dataset: D,
         dataset_spec: QueryDatasetSpecification,
         base_iri: &Option<Iri<String>>,
+        substitutions: &HashMap<Variable, Term>,
         explain: bool,
     ) -> Result<SimpleEvaluator<'a, D>, QueryEvaluationError> {
-        Ok(SimpleEvaluator::new(
+        SimpleEvaluator::new(
             dataset,
             base_iri.clone().map(Arc::new),
             Rc::new(self.service_handler.clone()),
@@ -673,7 +685,8 @@ impl QueryEvaluator {
             self.run_stats,
             explain,
         )?
-        .with_initial_bindings(self.initial_bindings.clone()))
+        .with_initial_bindings(self.initial_bindings.clone())
+        .with_substitutions(substitutions)
     }
 }
 
@@ -860,7 +873,7 @@ impl PreparedQuery<'_> {
         let (results, inner) =
             match self
                 .evaluator
-                .simple_evaluator(dataset, self.dataset, base_iri, explain)
+                .simple_evaluator(dataset, self.dataset, base_iri, &self.substitutions, explain)
             {
                 Ok(evaluator) => evaluator.evaluate_construct_projected(
                     &pattern,
@@ -926,7 +939,7 @@ impl PreparedQuery<'_> {
                 let (results, explanation) =
                     match self
                         .evaluator
-                        .simple_evaluator(dataset, self.dataset, base_iri, explain)
+                        .simple_evaluator(dataset, self.dataset, base_iri, &self.substitutions, explain)
                     {
                         Ok(evaluator) => evaluator.evaluate_select(&pattern, self.substitutions),
                         Err(e) => (Err(e), Rc::new(EvalNodeWithStats::empty())),
@@ -945,7 +958,7 @@ impl PreparedQuery<'_> {
                 let (results, explanation) =
                     match self
                         .evaluator
-                        .simple_evaluator(dataset, self.dataset, base_iri, explain)
+                        .simple_evaluator(dataset, self.dataset, base_iri, &self.substitutions, explain)
                     {
                         Ok(evaluator) => evaluator.evaluate_ask(&pattern, self.substitutions),
                         Err(e) => (Err(e), Rc::new(EvalNodeWithStats::empty())),
@@ -967,7 +980,7 @@ impl PreparedQuery<'_> {
                 let (results, explanation) =
                     match self
                         .evaluator
-                        .simple_evaluator(dataset, self.dataset, base_iri, explain)
+                        .simple_evaluator(dataset, self.dataset, base_iri, &self.substitutions, explain)
                     {
                         Ok(evaluator) => {
                             evaluator.evaluate_construct(&pattern, template, self.substitutions)
@@ -988,7 +1001,7 @@ impl PreparedQuery<'_> {
                 let (results, explanation) =
                     match self
                         .evaluator
-                        .simple_evaluator(dataset, self.dataset, base_iri, explain)
+                        .simple_evaluator(dataset, self.dataset, base_iri, &self.substitutions, explain)
                     {
                         Ok(evaluator) => evaluator.evaluate_describe(&pattern, self.substitutions),
                         Err(e) => (Err(e), Rc::new(EvalNodeWithStats::empty())),
@@ -1112,7 +1125,7 @@ impl PreparedDeleteInsertUpdate<'_> {
         }
         let (solutions, _) = self
             .evaluator
-            .simple_evaluator(dataset, self.dataset, &self.base_iri, false)?
+            .simple_evaluator(dataset, self.dataset, &self.base_iri, &HashMap::new(), false)?
             .evaluate_select(&pattern, []);
         Ok(DeleteInsertIter::new(
             solutions?,

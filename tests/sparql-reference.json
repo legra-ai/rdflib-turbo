@@ -5773,5 +5773,23 @@
  },
  "GROUP_CONCAT(?x; SEPARATOR=\", \")": {
   "VALUES ?x { \"a\" 1 \"b\"@en }": "\"a, 1, b\"^^xsd:string"
+ },
+ "COUNT(?missing)": {
+  "{ SELECT ?missing { VALUES ?x { 1 } } GROUP BY ?missing }": "\"1\"^^xsd:integer"
+ },
+ "COUNT(?group)": {
+  "{ SELECT (1 AS ?group) { ?x ?y ?z } GROUP BY ?x }": "\"1\"^^xsd:integer"
+ },
+ "COUNT(?end)": {
+  "<urn:absent> <urn:p>?/<urn:q>? ?end": "\"1\"^^xsd:integer"
+ },
+ "sameTerm(1 + \"a\", 1)": {
+  "": "\"false\"^^xsd:boolean"
+ },
+ "COUNT(?having)": {
+  "{ SELECT (1 AS ?having) { VALUES (?x ?y) { (1 2) } } GROUP BY ?x HAVING(?y > 1) }": "\"1\"^^xsd:integer"
+ },
+ "COUNT(?left)": {
+  "VALUES ?left { 1 } OPTIONAL { VALUES ?left { 2 } }": "\"0\"^^xsd:integer"
  }
 }

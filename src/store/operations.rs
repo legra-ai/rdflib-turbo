@@ -336,7 +336,8 @@ impl Operation {
                 pattern::output(rows.into_iter()).map(Reply::Text)
             }
             Self::QueryPrepared(source, graph, union, bindings) => {
-                let bindings = super::bindings::InitialBindings::parse(bindings.as_deref())?;
+                let bindings =
+                    super::bindings::InitialBindings::parse(bindings.as_deref(), &source)?;
                 let (mut query, kind) = super::prepared::prepare(&source, union, bindings.names())?;
                 if let Some(graph) = graph
                     && query.dataset().is_default_dataset()
@@ -351,13 +352,14 @@ impl Operation {
                 Ok(Reply::Query(kind, output))
             }
             Self::QueryGraph(source, graph, bindings) => {
-                let (mut query, kind) = prepare_query(&source, false, bindings.is_some())?;
+                let bindings =
+                    super::bindings::InitialBindings::parse(bindings.as_deref(), &source)?;
+                let (mut query, kind) = prepare_query(&source, false, bindings)?;
                 if query.dataset().is_default_dataset() {
                     query
                         .dataset_mut()
                         .set_default_graph(vec![pattern::graph(&graph)?]);
                 }
-                let query = super::bindings::apply(query, bindings.as_deref())?;
                 let results = query.on_transaction(transaction).execute()?;
                 let (kind, output) = query_output(results, kind)?;
                 Ok(Reply::Query(kind, output))
@@ -418,8 +420,9 @@ impl Operation {
                 Ok(Reply::Done)
             }
             Self::Query(source, union, bindings) => {
-                let (query, kind) = prepare_query(&source, union, bindings.is_some())?;
-                let query = super::bindings::apply(query, bindings.as_deref())?;
+                let bindings =
+                    super::bindings::InitialBindings::parse(bindings.as_deref(), &source)?;
+                let (query, kind) = prepare_query(&source, union, bindings)?;
                 let results = query.on_transaction(transaction).execute()?;
                 let (kind, output) = query_output(results, kind)?;
                 Ok(Reply::Query(kind, output))
@@ -498,14 +501,18 @@ fn execute_update(
     bindings: Option<String>,
     scope: UpdateScope,
 ) -> Result<()> {
-    let evaluator = if bindings.is_some() {
-        SparqlEvaluator::new().with_rdflib_query_context()
+    let bindings = super::bindings::InitialBindings::parse(bindings.as_deref(), &source)?;
+    let evaluator = if bindings.use_rdflib_order() {
+        bindings.variables().fold(
+            SparqlEvaluator::new().with_rdflib_query_context(),
+            SparqlEvaluator::with_external_variable,
+        )
     } else {
         SparqlEvaluator::new()
     };
     let mut update = evaluator.parse_update(&source).map_err(invalid)?;
-    if let Some(bindings) = bindings {
-        update = update.with_initial_bindings(super::bindings::decode(&bindings)?);
+    if bindings.use_rdflib_order() {
+        update = update.with_initial_bindings(bindings.decode()?);
     }
     update = match scope {
         UpdateScope::Default => update,

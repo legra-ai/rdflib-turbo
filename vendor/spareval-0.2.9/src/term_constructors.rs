@@ -1,13 +1,13 @@
-//! IRI, BNODE, STRDT and STRLANG with the arguments that RDFLib accepts.
+//! IRI, STRDT and STRLANG with the arguments that RDFLib accepts.
 //!
 //! SPARQL 1.1 defines them for fewer types and has an error for the others. Section 17.6
 //! allows an implementation to return a value instead of such an error. Where a W3C test
 //! wants the error, there is one, although RDFLib returns a value.
 
-use md5::{Digest, Md5};
+use crate::dataset::ExpressionTerm;
 use oxiri::{Iri, IriRef};
 use oxrdf::vocab::xsd;
-use oxrdf::{BlankNode, Literal, NamedNode, Term};
+use oxrdf::{Literal, NamedNode, NamedNodeRef, Term};
 
 /// The text of a literal or IRI, or the label of a blank node.
 pub fn text(term: Term) -> String {
@@ -40,21 +40,45 @@ fn relative_iri(text: String) -> Option<NamedNode> {
         .then(|| NamedNode::new_unchecked(text))
 }
 
-/// The blank node of a literal: one for each term.
-pub fn blank_node(term: &Term) -> Option<BlankNode> {
-    let Term::Literal(literal) = term else {
-        return None;
+/// A cast to xsd:string writes the value and not the text of the literal: XPath and XQuery
+/// Functions 3.1, section 19.1, to which section 17.5 of SPARQL refers.
+pub fn value_text(term: ExpressionTerm) -> String {
+    let scientific = match &term {
+        ExpressionTerm::DoubleLiteral(value) => {
+            let value = f64::from(*value);
+            has_exponent(value).then(|| format!("{value:E}"))
+        }
+        ExpressionTerm::FloatLiteral(value) => {
+            let value = f32::from(*value);
+            has_exponent(value.into()).then(|| format!("{value:E}"))
+        }
+        _ => None,
     };
-    if literal.datatype() == xsd::STRING
-        && let Ok(node) = BlankNode::new(literal.value())
-    {
-        return Some(node);
+    match scientific {
+        Some(number) if number.contains('.') => number,
+        Some(number) => number.replace('E', ".0E"),
+        None => match term.into() {
+            Term::Literal(literal) if is_calendar(literal.datatype()) => in_utc(literal.value()),
+            term => text(term),
+        },
     }
-    let digest = Md5::new().chain_update(term.to_string()).finalize();
-    Some(BlankNode::new_unchecked(format!(
-        "literal{}",
-        hex::encode(digest)
-    )))
+}
+
+fn is_calendar(datatype: NamedNodeRef<'_>) -> bool {
+    [xsd::DATE_TIME, xsd::DATE, xsd::TIME, xsd::G_YEAR, xsd::G_YEAR_MONTH].contains(&datatype)
+        || [xsd::G_MONTH, xsd::G_MONTH_DAY, xsd::G_DAY].contains(&datatype)
+}
+
+/// XPath writes the time zone of UTC as Z.
+fn in_utc(text: &str) -> String {
+    text.strip_suffix("+00:00")
+        .or_else(|| text.strip_suffix("-00:00"))
+        .map_or_else(|| text.to_owned(), |date| format!("{date}Z"))
+}
+
+/// Is it too large or too small to be written as a decimal number?
+fn has_exponent(value: f64) -> bool {
+    value.is_finite() && value != 0.0 && !(0.000_001..1_000_000.0).contains(&value.abs())
 }
 
 /// Only a text without a language can get a datatype: W3C tests strdt01 and strdt03-rdf11.

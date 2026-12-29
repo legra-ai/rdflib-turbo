@@ -513,6 +513,30 @@ graphs and arbitrary RDFLib store plugins are unsupported. See the
 [scoped UPDATE contract](docs/adr/0051-scoped-native-graph-update.md) and
 [bounded read contract](docs/adr/0011-bounded-typed-scoped-reads.md).
 
+### Subqueries that use outer variables
+
+A subquery is evaluated on its own, also in `OPTIONAL` (SPARQL 1.1, section 12). RDFLib can give it
+values from outside. `SubqueryScopeWarning` names the variables of a query or update that can give
+other rows for this reason. These queries give RDFLib's rows:
+
+| RDFLib | Write |
+|---|---|
+| `?p :age ?a OPTIONAL { SELECT ?n { ?p :name ?n } }` | `?p :age ?a OPTIONAL { SELECT ?p ?n { ?p :name ?n } }` |
+| `?p :age ?a { SELECT (COUNT(?n) AS ?c) { ?p :name ?n } }` | `?p :age ?a OPTIONAL { SELECT ?p (COUNT(?n) AS ?k) { ?p :name ?n } GROUP BY ?p } BIND(COALESCE(?k, 0) AS ?c)` |
+| `?p :age ?a OPTIONAL { SELECT ?n { ?p :name ?n } ORDER BY ?n LIMIT 1 }` | `?p :age ?a OPTIONAL { SELECT ?p (MIN(?v) AS ?n) { ?p :name ?v } GROUP BY ?p }`, and `MAX` for `DESC(?n)` |
+| `?p :age ?a { SELECT ?q { ?q :age ?b FILTER NOT EXISTS { ?p :name ?n } } }` | `?p :age ?a { SELECT ?p ?a ?q { ?p :age ?a . ?q :age ?b FILTER NOT EXISTS { ?p :name ?n } } }` |
+| `?p :age ?a { SELECT (COUNT(?p) AS ?c) { ?q :name ?n } }` | `?p :age ?a OPTIONAL { SELECT ?p ?a (COUNT(?p) AS ?k) { ?p :age ?a . ?q :name ?n } GROUP BY ?p ?a } BIND(COALESCE(?k, 0) AS ?c)` |
+
+The last two are for a variable that has no value in the subquery itself, as with `EXISTS`, `MINUS`,
+`BOUND(?p)` or `COUNT(?p)`: repeat the outer pattern and return its variables. A count also needs
+`GROUP BY` for them, and `OPTIONAL` with `COALESCE` to keep a 0. `MIN` skips `NaN`, and
+of equal values, such as 1 and 1.0, it can take another one. For other limits, `LIMIT 3` for example,
+one query can't do it: run the subquery for each value.
+
+If you want the rows of the standard, give the variable another name in the subquery, or turn the
+warning off with `warnings.simplefilter("ignore", rdflib_turbo.SubqueryScopeWarning)`. Use
+`"error"` to find such queries.
+
 ### N3 formulas and variables
 
 A graph that gets its first N3 formula (a `QuotedGraph`) or `Variable`, from a document
@@ -604,6 +628,16 @@ Intentional differences from RDFLib:
 | SPARQL `AVG` over values that are not all numbers, such as 1, `"a"` and 3 | The average of the numbers: 2 | No value, as the W3C tests want. A missing value, as with `OPTIONAL`, is left out in both |
 | SPARQL `GROUP_CONCAT` or `COUNT` of an expression with an error, such as `1/?x` for 0 | Joins the message `divide by 0`, or counts the error | `GROUP_CONCAT` gives no value, `COUNT` leaves the error out |
 | SPARQL `MIN` and `MAX` of IRIs | A string with the text of the IRI | The IRI |
+| SPARQL subquery that uses a variable from outside, as in `?p :age ?a OPTIONAL { SELECT ?n { ?p :name ?n } ORDER BY ?n LIMIT 1 }` | Can give it the outer value: each person gets their own name | Is evaluated on its own (section 12): everyone gets the same name. `SubqueryScopeWarning` names the variable, see [below](#subqueries-that-use-outer-variables) |
+| SPARQL subquery as the first part of an `OPTIONAL`, as in `?x :p ?x OPTIONAL { { SELECT ?z { :a :r ?z } } ?x :q 1 }` | Forgets `?x`: a match of another `?x` counts too | Only a match of the same `?x` counts |
+| SPARQL subquery with `LIMIT`, `OFFSET` or `DISTINCT`, joined with other patterns | Can keep only one of several equal rows | Keeps them all |
+| SPARQL `GROUP BY` without a match | One empty row | No row, as the W3C tests want |
+| SPARQL `GROUP BY` of a missing value, and `sameTerm` of an expression with an error, such as `1/0` | Python's `None`, which `COUNT` then counts; false | No value |
+| SPARQL `VALUES` before an `OPTIONAL` without a match, as in `VALUES ?s { :a :absent } OPTIONAL { ?s :p ?o }` | Can lose the row of `:absent` | Keeps the row |
+| SPARQL path with `*` from a known term that lies on a cycle, as in `:a :p* ?o` with `:a :p :b . :b :p :a .` | Gives `:a` twice | Gives each end once, as SPARQL 1.1 section 18.4 says |
+| SPARQL paths with `!`, if several triples connect the same two nodes, as in `:a !:z :b` | One row for each triple | The same. SPARQL 1.1 section 18.4 doesn't say how many rows there are, and `inference-engine` gives one for each pair of nodes. Write `DISTINCT` for a count that is the same everywhere |
+| SPARQL paths with `^` inside `!`, as in `!^:p` and `!(:p\|^:q)` | Raises an exception | Works, as the W3C tests want |
+| SPARQL paths from a term that is not in the graph, through a second open end: `:absent :p?/:q? ?z`, or `:absent :p* ?z . ?y :p* ?z` | One row, with `:absent` for `?z` and `?y` | No row. In both, a path of length zero starts at a variable, and SPARQL 1.1 section 18.4 then takes only the nodes of the graph. `:absent :p* ?z` gives `:absent` in both |
 | SPARQL `STRDT` of a number, date, IRI or text with a language, and `STRLANG("a", "")` | A literal | No value, as the W3C tests want |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
 | `DELETE WHERE { ... }`, `DELETE DATA { ... }` and `CLEAR DEFAULT` on a `Dataset`, without `GRAPH` | Also delete from the named graphs, with and without `default_union` | Delete only from the default graph, as SPARQL says. To delete a statement everywhere, run `DELETE { GRAPH ?g { ... } } WHERE { GRAPH ?g { ... } } ; DELETE WHERE { ... }`, and `CLEAR ALL` to empty all graphs |
@@ -620,6 +654,11 @@ nothing for `IRI(12)`, `IRI("abc")` without a `BASE`, `BNODE(12)`, `STRDT("a", "
 `STRLANG("a", "nl"@en)` or `MD5("a"@en)`. SPARQL 1.1 allows such values in section 17.6. It
 also leaves open how `ORDER BY`, `MIN` and `MAX` sort values of different types: as in RDFLib
 they follow each other by the IRI of their datatype, and all numbers stand where `xsd:integer` does.
+
+A condition in a subquery of `EXISTS` sees only the variables that the subquery returns, as in
+RDFLib: `?s :r ?o FILTER EXISTS { SELECT ?v { ?s :r ?v FILTER(?s = :b) } }` finds nothing.
+Aggregates such as `COUNT(?s)` do see it. The standard isn't settled here: SPARQL 1.2 is still
+discussing it. Return `?s` too, and the condition sees it.
 
 JSON-LD differs from releases up to 0.2.37 where an object repeats a member. The
 last one counts, as in RDFLib. Those releases raised an error for a repeated

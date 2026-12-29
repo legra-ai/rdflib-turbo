@@ -70,41 +70,41 @@ fn rdflib_initial_bindings_cross_projections_and_allow_bind_replacement() {
     for (query, expected) in [
         (
             "SELECT ?o WHERE { ?s <urn:p> ?o }",
-            Some(Literal::from("A").into()),
+            vec![Literal::from("A").into()],
         ),
         (
             "SELECT ?o WHERE { { SELECT ?o WHERE { ?s <urn:p> ?o } } }",
-            Some(Literal::from("A").into()),
+            vec![Literal::from("A").into()],
         ),
-        ("SELECT (?s AS ?alias) WHERE {}", Some(node("a").into())),
-        ("SELECT ?s WHERE { VALUES ?s { <urn:b> } }", None),
+        ("SELECT (?s AS ?alias) WHERE {}", vec![node("a").into()]),
+        ("SELECT ?s WHERE { VALUES ?s { <urn:b> } }", vec![]),
         (
             "SELECT ?o WHERE { VALUES ?s {<urn:a>} {SELECT ?o WHERE {VALUES ?o {1 1}} LIMIT 2}}",
-            Some(Literal::from(1).into()),
+            vec![Literal::from(1).into(), Literal::from(1).into()],
         ),
         (
             "SELECT ?o WHERE { BIND(<urn:b> AS ?s) { SELECT DISTINCT ?o WHERE { ?s <urn:p> ?o } } }",
-            None,
+            vec![],
         ),
         (
             "SELECT ?s WHERE { BIND(<urn:b> AS ?s) }",
-            Some(node("b").into()),
+            vec![node("b").into()],
         ),
         (
             "SELECT ?s WHERE { { SELECT ?s WHERE { BIND(<urn:b> AS ?s) } } }",
-            Some(node("b").into()),
+            vec![node("b").into()],
         ),
         (
             "SELECT ?s WHERE { VALUES ?s { <urn:a> } { SELECT ?s WHERE { BIND(<urn:b> AS ?s) } } }",
-            Some(node("a").into()),
+            vec![node("a").into()],
         ),
         (
             "SELECT ?s WHERE { BIND(<urn:a> AS ?s) { SELECT ?s WHERE { BIND(<urn:b> AS ?s) } } }",
-            Some(node("a").into()),
+            vec![node("a").into()],
         ),
         (
             "SELECT ?s WHERE { VALUES ?s { <urn:a> } { SELECT ?s WHERE { VALUES ?s { <urn:b> } } } }",
-            None,
+            vec![],
         ),
     ] {
         let QueryResults::Solutions(solutions) = SparqlEvaluator::new()
@@ -121,7 +121,7 @@ fn rdflib_initial_bindings_cross_projections_and_allow_bind_replacement() {
         let values = solutions
             .map(|row| row.unwrap().get(0).unwrap().clone())
             .collect::<Vec<Term>>();
-        assert_eq!(values, expected.into_iter().collect::<Vec<_>>(), "{query}");
+        assert_eq!(values, expected, "{query}");
     }
 }
 
@@ -142,7 +142,7 @@ fn rdflib_initial_bindings_do_not_expand_strict_substitution_scope() {
 }
 
 #[test]
-fn empty_rdflib_initial_context_still_uses_correlated_join_semantics() {
+fn a_group_that_binds_another_value_does_not_join() {
     let store = Store::new().unwrap();
     let QueryResults::Solutions(mut solutions) = SparqlEvaluator::new()
         .parse_query(
@@ -156,10 +156,6 @@ fn empty_rdflib_initial_context_still_uses_correlated_join_semantics() {
     else {
         panic!("Expected SELECT")
     };
-    assert_eq!(
-        solutions.next().unwrap().unwrap().get(0),
-        Some(&node("a").into())
-    );
     assert!(solutions.next().is_none());
 }
 
@@ -219,23 +215,24 @@ fn rdflib_context_keeps_join_barriers_optional_scope_and_minus_domains() {
     for (query, expected) in [
         (
             "SELECT ?s WHERE { VALUES ?s { <urn:a> } { SELECT DISTINCT ?s WHERE { BIND(<urn:b> AS ?s) } } }",
-            None,
+            vec![],
         ),
         (
             "SELECT ?s WHERE { VALUES ?s { <urn:a> } { SELECT ?s WHERE { BIND(<urn:b> AS ?s) } LIMIT 1 } }",
-            None,
+            vec![],
         ),
         (
             "SELECT ?o WHERE { VALUES ?s { <urn:a> } OPTIONAL { { SELECT ?o WHERE { ?s <urn:p> ?o } } } }",
-            Some(Literal::from("A").into()),
+            // The subquery does not return ?s, so it is another variable.
+            vec![Literal::from("A").into(), Literal::from("B").into()],
         ),
         (
             "SELECT ?x WHERE { VALUES ?x {1} MINUS { VALUES ?y {2} } }",
-            None,
+            vec![],
         ),
         (
             "SELECT ?s WHERE { VALUES ?s { <urn:a> } MINUS { { SELECT ?x WHERE { BIND(1 AS ?x) } } } }",
-            Some(node("a").into()),
+            vec![node("a").into()],
         ),
     ] {
         let QueryResults::Solutions(solutions) = SparqlEvaluator::new()
@@ -248,9 +245,10 @@ fn rdflib_context_keeps_join_barriers_optional_scope_and_minus_domains() {
         else {
             panic!("Expected SELECT")
         };
-        let values = solutions
+        let mut values = solutions
             .map(|row| row.unwrap().get(0).unwrap().clone())
             .collect::<Vec<Term>>();
-        assert_eq!(values, expected.into_iter().collect::<Vec<_>>(), "{query}");
+        values.sort_by_key(ToString::to_string);
+        assert_eq!(values, expected, "{query}");
     }
 }

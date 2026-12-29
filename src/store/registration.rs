@@ -15,5 +15,8 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<super::prepared_changes::NativePreparedInferenceChanges>()?;
     module.add_class::<input_terms::NativeInputTerms>()?;
     module.add_class::<NativeTransaction>()?;
-    Ok(())
+    module.add_function(wrap_pyfunction!(
+        super::subquery_scope::tied_variables,
+        module
+    )?)
 }

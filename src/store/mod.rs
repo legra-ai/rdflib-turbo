@@ -36,6 +36,7 @@ mod shacl;
 mod shacl_inference;
 mod shacl_read;
 mod shacl_rules;
+mod subquery_scope;
 mod term_output;
 mod transaction;
 mod typed;

@@ -167,6 +167,8 @@ impl SparqlParser {
             self.prefixes,
             self.custom_aggregate_functions,
         );
+        state.external_variables = self.external_variables;
+        state.rdflib_query_context = self.rdflib_query_context;
         #[cfg(feature = "standard-unicode-escaping")]
         let update = unescape_unicode_codepoints(update);
         let operations =
@@ -624,6 +626,8 @@ enum SelectionVariables {
 struct Selection {
     pub option: SelectionOption,
     pub variables: SelectionVariables,
+    /// Is it a SELECT clause, and not the pattern of ASK, CONSTRUCT or DESCRIBE?
+    pub written: bool,
 }
 
 fn build_select(
@@ -641,7 +645,8 @@ fn build_select(
     let mut with_aggregate = false;
 
     // GROUP BY
-    let aggregates = state.aggregates.pop().unwrap_or_default();
+    let mut aggregates = state.aggregates.pop().unwrap_or_default();
+    let mut having = having;
     if group.is_none() && !aggregates.is_empty() {
         group = Some((vec![], vec![]));
     }
@@ -653,6 +658,15 @@ fn build_select(
                 variable,
                 expression,
             };
+        }
+        if let Some(having) = &mut having {
+            // A variable that SHACL gives a value has it after grouping too, also in a
+            // group without rows. RDFLib takes a sample of one in `initBindings`.
+            let mut fixed = clauses.clone();
+            if !state.rdflib_query_context {
+                fixed.extend(state.external_variables.iter().cloned());
+            }
+            sample_ungrouped_variables(having, &fixed, &mut aggregates);
         }
         p = GraphPattern::Group {
             inner: Box::new(p),
@@ -683,6 +697,7 @@ fn build_select(
             p.on_in_scope_variable(|v| {
                 visible.insert(v.clone());
             });
+            let in_scope = visible.clone();
             visible.extend(state.external_variables.iter().cloned());
             for sel_item in sel_items {
                 let v = match sel_item {
@@ -694,7 +709,12 @@ fn build_select(
                         v
                     }
                     SelectionMember::Expression(expression, variable) => {
-                        if visible.contains(&variable) {
+                        // As in RDFLib, a SELECT may give a new value to a given variable.
+                        let given = state.rdflib_query_context
+                            && state.external_variables.contains(&variable)
+                            && !in_scope.contains(&variable)
+                            && !pv.contains(&variable);
+                        if visible.contains(&variable) && !given {
                             // We disallow to override an existing variable with an expression
                             return Err(
                                 "The SELECT overrides an existing variable using an expression",
@@ -711,6 +731,10 @@ fn build_select(
                             variable: variable.clone(),
                             expression,
                         };
+                        // The next expressions of the SELECT can use it (18.2.4.4).
+                        if with_aggregate {
+                            visible.insert(variable.clone());
+                        }
                         variable
                     }
                 };
@@ -722,7 +746,7 @@ fn build_select(
             true
         }
         SelectionVariables::Star => {
-            if with_aggregate {
+            if with_aggregate && select.written {
                 return Err("SELECT * is not authorized with GROUP BY");
             }
             // TODO: is it really useful to do a projection?
@@ -775,6 +799,69 @@ fn build_select(
         }
     }
     Ok(m)
+}
+
+/// Replaces each variable that is not in `keys` by a sample of its values
+/// (SPARQL 1.1, 18.2.4.1). `EXISTS` keeps its pattern.
+fn sample_ungrouped_variables(
+    expression: &mut Expression,
+    keys: &[Variable],
+    aggregates: &mut Vec<(Variable, AggregateExpression)>,
+) {
+    match expression {
+        Expression::NamedNode(_) | Expression::Literal(_) | Expression::Exists(_) => (),
+        Expression::Variable(name) | Expression::Bound(name) => {
+            if keys.contains(name) || aggregates.iter().any(|(known, _)| known == name) {
+                return;
+            }
+            let sample = AggregateExpression::FunctionCall {
+                name: AggregateFunction::Sample,
+                expr: Expression::Variable(name.clone()),
+                distinct: false,
+            };
+            *name = if let Some((known, _)) = aggregates.iter().find(|(_, a)| *a == sample) {
+                known.clone()
+            } else {
+                let new = variable();
+                aggregates.push((new.clone(), sample));
+                new
+            };
+        }
+        Expression::UnaryPlus(e) | Expression::UnaryMinus(e) | Expression::Not(e) => {
+            sample_ungrouped_variables(e, keys, aggregates);
+        }
+        Expression::Or(a, b)
+        | Expression::And(a, b)
+        | Expression::Equal(a, b)
+        | Expression::SameTerm(a, b)
+        | Expression::Greater(a, b)
+        | Expression::GreaterOrEqual(a, b)
+        | Expression::Less(a, b)
+        | Expression::LessOrEqual(a, b)
+        | Expression::Add(a, b)
+        | Expression::Subtract(a, b)
+        | Expression::Multiply(a, b)
+        | Expression::Divide(a, b) => {
+            sample_ungrouped_variables(a, keys, aggregates);
+            sample_ungrouped_variables(b, keys, aggregates);
+        }
+        Expression::In(a, list) => {
+            sample_ungrouped_variables(a, keys, aggregates);
+            for e in list {
+                sample_ungrouped_variables(e, keys, aggregates);
+            }
+        }
+        Expression::FunctionCall(_, list) | Expression::Coalesce(list) => {
+            for e in list {
+                sample_ungrouped_variables(e, keys, aggregates);
+            }
+        }
+        Expression::If(a, b, c) => {
+            for e in [a, b, c] {
+                sample_ungrouped_variables(e, keys, aggregates);
+            }
+        }
+    }
 }
 
 fn are_variables_bound(expression: &Expression, variables: &HashSet<Variable>) -> bool {
@@ -1137,7 +1224,8 @@ parser! {
         rule SelectClause() -> Selection = i("SELECT") _ Selection_init() o:SelectClause_option() _ v:SelectClause_variables() {
             Selection {
                 option: o,
-                variables: v
+                variables: v,
+                written: true,
             }
         }
         rule Selection_init() = {
@@ -1155,7 +1243,7 @@ parser! {
             "(" _ e:Expression() _ i("AS") _ v:Var() _ ")" _ { SelectionMember::Expression(e, v) }
 
         rule ConstructQuery() -> Query =
-            i("CONSTRUCT") _ c:ConstructTemplate() ConstructQuery_clear() _ d:DatasetClauses() _ w:WhereClause() _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
+            i("CONSTRUCT") _ Selection_init() c:ConstructTemplate() ConstructQuery_clear() _ d:DatasetClauses() _ w:WhereClause() _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
                 Ok(Query::Construct {
                     template: c,
                     dataset: d,
@@ -1163,7 +1251,7 @@ parser! {
                     base_iri: state.base_iri.clone()
                 })
             } /
-            i("CONSTRUCT") _ d:DatasetClauses() _ i("WHERE") _ "{" _ c:ConstructQuery_optional_triple_template() _ "}" _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
+            i("CONSTRUCT") _ Selection_init() d:DatasetClauses() _ i("WHERE") _ "{" _ c:ConstructQuery_optional_triple_template() _ "}" _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
                 Ok(Query::Construct {
                     template: c.clone(),
                     dataset: d,
@@ -1182,17 +1270,18 @@ parser! {
         rule ConstructQuery_optional_triple_template() -> Vec<TriplePattern> = TriplesTemplate() / { Vec::new() }
 
         rule DescribeQuery() -> Query =
-            i("DESCRIBE") _ "*" _ d:DatasetClauses() _ w:WhereClause()? _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
+            i("DESCRIBE") _ Selection_init() "*" _ d:DatasetClauses() _ w:WhereClause()? _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
                 Ok(Query::Describe {
                     dataset: d,
                     pattern: build_select(Selection::default(), w.unwrap_or_default(), g, h, o, l, v, state, None)?,
                     base_iri: state.base_iri.clone()
                 })
             } /
-            i("DESCRIBE") _ p:DescribeQuery_item()+ _ d:DatasetClauses() _ w:WhereClause()? _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
+            i("DESCRIBE") _ Selection_init() p:DescribeQuery_item()+ _ d:DatasetClauses() _ w:WhereClause()? _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
                 Ok(Query::Describe {
                     dataset: d,
                     pattern: build_select(Selection {
+                        written: false,
                         option: SelectionOption::Default,
                         variables: SelectionVariables::Explicit(p.into_iter().map(|var_or_iri| match var_or_iri {
                             NamedNodePattern::NamedNode(n) => SelectionMember::Expression(n.into(), variable()),
@@ -1204,7 +1293,7 @@ parser! {
             }
         rule DescribeQuery_item() -> NamedNodePattern = i:VarOrIri() _ { i }
 
-        rule AskQuery() -> Query = i("ASK") _ d:DatasetClauses() _ w:WhereClause() _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
+        rule AskQuery() -> Query = i("ASK") _ Selection_init() d:DatasetClauses() _ w:WhereClause() _ g:GroupClause()? _ h:HavingClause()? _ o:OrderClause()? _ l:LimitOffsetClauses()? _ v:ValuesClause() {?
             Ok(Query::Ask {
                 dataset: d,
                 pattern: build_select(Selection::default(), w, g, h, o, l, v, state, None)?,
@@ -1249,12 +1338,13 @@ parser! {
         rule GroupClause() -> (Vec<Variable>, Vec<(Expression,Variable)>) = i("GROUP") _ i("BY") _ c:GroupCondition_item()+ {
             let mut projections: Vec<(Expression,Variable)> = Vec::new();
             let clauses = c.into_iter().map(|(e, vo)| {
-                if let Expression::Variable(v) = e {
-                    v
-                } else {
-                    let v = vo.unwrap_or_else(variable);
-                    projections.push((e, v.clone()));
-                    v
+                match (e, vo) {
+                    (Expression::Variable(v), None) => v,
+                    (e, vo) => {
+                        let v = vo.unwrap_or_else(variable);
+                        projections.push((e, v.clone()));
+                        v
+                    }
                 }
             }).collect();
             (clauses, projections)
@@ -2476,8 +2566,8 @@ parser! {
             i:$(INTEGER_NEGATIVE()) { Literal::new_typed_literal(i, xsd::INTEGER) }
 
         rule BooleanLiteral() -> Literal =
-            "true" { Literal::new_typed_literal("true", xsd::BOOLEAN) } /
-            "false" { Literal::new_typed_literal("false", xsd::BOOLEAN) }
+            i("true") { Literal::new_typed_literal("true", xsd::BOOLEAN) } /
+            i("false") { Literal::new_typed_literal("false", xsd::BOOLEAN) }
 
         rule String() -> String = STRING_LITERAL_LONG1() / STRING_LITERAL_LONG2() / STRING_LITERAL1() / STRING_LITERAL2()
 

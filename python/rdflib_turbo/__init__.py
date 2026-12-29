@@ -121,6 +121,7 @@ if TYPE_CHECKING:
     from ._rdf12 import TripleTerm as TripleTerm
     from ._rdf12 import TripleTermNestingError as TripleTermNestingError
     from ._rdf12 import UnrepresentableTermError as UnrepresentableTermError
+    from ._scope_warning import SubqueryScopeWarning
     from .graph import Graph, StoreDataset
     from .graph import StoreDataset as Dataset
     from .store import Store, Transaction, ValidationError
@@ -181,6 +182,7 @@ __all__ = [
     "InferenceOutput",
     "Store",
     "StoreDataset",
+    "SubqueryScopeWarning",
     "Transaction",
     "ValidationError",
     "NORMALIZE_LITERALS",
@@ -213,6 +215,10 @@ def __getattr__(name: str) -> object:
         from . import _canonical
 
         return getattr(_canonical, name)
+    if name == "SubqueryScopeWarning":
+        from . import _scope_warning
+
+        return _scope_warning.SubqueryScopeWarning
     if name == "InferenceOutput":
         from . import _output
 
