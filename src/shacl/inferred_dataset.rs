@@ -38,6 +38,7 @@ impl SharedShapes {
                 NamedNode::new_unchecked("urn:pyshacl:inference").into(),
             );
             let outcome = source.expand(inference.mode.name(), inference.request)?;
+            source.separate_graphs();
             outcome.bind_namespace(&mut options.namespaces);
             let output = self.inner.validate_delta(&source, options)?;
             let report = Report::try_new(output.report)?.into_output();

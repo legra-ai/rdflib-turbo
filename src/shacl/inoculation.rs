@@ -67,6 +67,7 @@ impl InoculationScope {
         destination: GraphName,
     ) -> Result<BorrowedInference<'a, G>> {
         let mut overlay = BorrowedInference::new(source, destination);
+        overlay.separate_graphs();
         let mut failure = None;
         pyshacl_turbo_engine::inoculate_into(ontology, |quad| {
             if failure.is_none()
