@@ -1,6 +1,6 @@
 # ADR 0094: Keep N3 formulas in RDFLib's Memory store
 
-Status: Accepted; the owner chose the approach on 2026-12-27
+Status: Accepted
 
 Amends ADR 0093, point 8.
 
@@ -13,9 +13,9 @@ Until now a `Graph` refused such a document, and a `Dataset` kept the statements
 of a formula as an ordinary named graph, where they counted as facts.
 
 Teaching the native store about formulas would touch its indexes, its SPARQL
-engine and every algorithm on top, for documents that are rare. The owner chose
-RDFLib's own `Memory` store for them instead: such a graph may be slower, and no
-other graph may change.
+engine and every algorithm on top, for documents that are rare. RDFLib's own
+`Memory` store holds them instead: such a graph may be slower, and no other graph
+may change.
 
 A prototype was compared with RDFLib 7.6.0 on 66 operations: reading, SPARQL,
 updates, all serializers, set operations, copies, `Dataset` views and shared
@@ -46,14 +46,13 @@ graphs and did not change.
    store has the terms they give. An empty formula is a formula, and moves.
 6. **RDFLib's code runs on a moved graph.** SPARQL, SPARQL Update, set
    operations, serializers, comparison and pickling are RDFLib's own. Documents
-   in other formats are still read by our codecs, and then added.
-   `LOAD` opens addresses and files, as the owner decided on 2026-12-28.
-   Three things in SPARQL are ours (`_formula_sparql.py`). `SERVICE` raises for
-   now: RDFLib can join its answers to the wrong rows, and never asks a `SILENT`
-   service. An unknown graph in `FROM` or `USING` is empty, as on a native graph.
-   And updates change what they change on a native graph. RDFLib empties all
-   graphs for `CLEAR DEFAULT`, and deletes and inserts for each solution in
-   turn, so that swapping two values loses a statement.
+   in other formats are still read by our codecs, and then added. `LOAD` opens
+   addresses and files. Three things in SPARQL are ours (`_formula_sparql.py`).
+   `SERVICE` raises for now: RDFLib can join its answers to the wrong rows, and
+   never asks a `SILENT` service. An unknown graph in `FROM` or `USING` is
+   empty, as on a native graph. And updates change what they change on a native
+   graph. RDFLib empties all graphs for `CLEAR DEFAULT`, and deletes and inserts
+   for each solution in turn, so that swapping two values loses a statement.
 7. **What RDFLib does not have raises `FormulaGraphError`**, a
    `NotImplementedError`: explicit transactions, inference, SHACL rules,
    canonicalization, and the methods of a `Store` that has moved. The native

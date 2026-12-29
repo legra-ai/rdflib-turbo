@@ -1,6 +1,6 @@
 # ADR 0076: Restricted standard numeric inference on shared typed clauses
 
-Status: Accepted for the explicitly authorized numeric production integration.
+Status: Accepted for the numeric production integration.
 
 Add owl2-rl-numeric-core, selecting exactly four published rdf-reasoning 2.6.0
 clauses: numeric/dt-eq, numeric/dt-diff, numeric/dt-type2 and numeric/dt-not-type.

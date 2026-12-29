@@ -5,10 +5,10 @@ Status: Accepted
 ## Evidence
 
 rdflib-turbo is a drop-in replacement for RDFLib, but programs had to write
-`import rdflib_turbo` to get the native graphs. The owner ruled on 2026-11-28
-that every turbo package is a drop-in by default and that the `-turbo` import
-names are opt-in. pyshacl-turbo did this for `import pyshacl` in its ADR 0049
-(PH-32). This record does the same for `import rdflib` (PH-37).
+`import rdflib_turbo` to get the native graphs. Every turbo package is a drop-in
+by default, and the `-turbo` import names are opt-in. pyshacl-turbo did this for
+`import pyshacl` in its ADR 0049 (PH-32). This record does the same for `import
+rdflib` (PH-37).
 
 rdflib-turbo is not a reimplementation of RDFLib. It extends it: terms,
 namespaces, parsers, serializers and the `Graph`/`Dataset` base classes are

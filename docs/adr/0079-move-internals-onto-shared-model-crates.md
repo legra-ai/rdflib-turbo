@@ -1,8 +1,7 @@
 # ADR 0079: Move the turbo internals onto the shared model crates
 
 Status: Superseded by ADR 0093, which moves parsing and serializing to our own
-codecs and keeps the other decisions. The owner approved this record on
-2026-11-28, including the recommended answer to each open question below
+codecs and keeps the other decisions
 
 ## Context
 
@@ -106,7 +105,7 @@ them. Each move is a separately shippable slice with the gates below.
 | Dataset and store | Patched oxrdf `Dataset` and oxigraph `Store`, journals, MVCC views | Not a shared crate. A `turbo-store` adapter module in this repository, initially over the Oxigraph fork | All of it: storage, transactions, journals, borrowed views |
 | Parsers and serializers | oxttl, oxrdfxml, oxjsonld through oxrdfio, plus the native N-Triples writer | Not a shared crate | All of it; output is produced from model terms through the adapter |
 | SPARQL evaluation | Patched spargebra, sparopt, spareval with exact builtins and cached plans | Not a shared crate | All of it, behind the same adapter |
-| SPARQL result formats | RDFLib Python `Result.serialize` | sparql-results, only if a measured native `serialize` wins (open question 4) | The RDFLib `Result` facade |
+| SPARQL result formats | RDFLib Python `Result.serialize` | sparql-results, only if a measured native `serialize` wins (decision 4) | The RDFLib `Result` facade |
 | RDFS and OWL-RL definitions | rdf-reasoning for RDFS and common property clauses; hand-written programs for the rest; a duplicate CONSTRUCT reasoner in `crates/engine` | rdf-reasoning presets and datalog-structural-model programs for every rule, including equality, lists, keys, datatypes and diagnostics | owlrl Python compatibility semantics (axiom options, `hasKey` correction, diagnostics namespaces) as ledgered profile choices |
 | RDFS and OWL-RL execution | Provider fixed-point scheduler, prepared CONSTRUCT lowering, tuned kernels | Provider scheduler first; inference-engine per profile once it meets the budgets | The kernels registered as accelerated implementations of named rules |
 | SHACL shape model | shacl-structural-model read, then parallel engine structures | shacl-structural-model types used directly by the compiler; engine keeps only compiled indexes, regexes and prepared queries | The compiler and pySHACL boolean/input quirks |
@@ -266,32 +265,31 @@ split by rule family or component.
   return futures. Mitigation: drive them with a single-threaded local executor
   on the detached native thread; no tokio runtime and no GIL is held.
 
-## Owner decisions
+## Decisions between alternatives
 
-The owner approved this record on 2026-11-28. Each question below is decided
-by its recommendation.
+Each item lists the alternatives and the one that applies.
 
 1. **Storage and SPARQL.** (a) Keep the Oxigraph fork behind `turbo-store`
    indefinitely; (b) also plan a store of our own now; (c) keep it and
-   revisit only when the fork blocks a requirement. Recommendation: (c).
+   revisit only when the fork blocks a requirement. Decision: (c).
 2. **Kernels versus shared executor.** (a) Require inference-engine for all
    execution; (b) definitions in rdf-reasoning, tuned kernels allowed with
-   differential tests; (c) leave rules where they are. Recommendation: (b).
+   differential tests; (c) leave rules where they are. Decision: (b).
 3. **SHACL-AF rules.** (a) Lower AF TripleRule and SPARQLRule into Datalog
    too; (b) keep pySHACL's rule semantics in the engine and lower only SHACL
-   1.2 inference rules. Recommendation: (b); pySHACL order and iteration are
+   1.2 inference rules. Decision: (b); pySHACL order and iteration are
    not a fixed point.
 4. **SPARQL result formats.** (a) Add native `Result.serialize` through
-   sparql-results; (b) leave results in RDFLib. Recommendation: (a) only if a
+   sparql-results; (b) leave results in RDFLib. Decision: (a) only if a
    paired benchmark shows a gain, after a synchronous writer exists, since
    sparql-results is tokio-based today.
 5. **owl-structural-model.** (a) Adopt it now for OWL-RL; (b) adopt it only
-   where an API exchanges OWL axioms. Recommendation: (b), as ADR 0049 says.
+   where an API exchanges OWL axioms. Decision: (b), as ADR 0049 says.
 6. **Performance budget.** (a) 5% median and RSS per slice as above; (b) no
-   regression at all; (c) a looser 10%. Recommendation: (a), with any loss
+   regression at all; (c) a looser 10%. Decision: (a), with any loss
    repaid before the next slice.
 7. **Order against RDF 1.2.** (a) Turn RDF 1.2 on before the bridge; (b)
-   after slice 2. Recommendation: (b).
+   after slice 2. Decision: (b).
 
 ## Consequences
 
