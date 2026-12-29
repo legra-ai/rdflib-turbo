@@ -22,7 +22,7 @@ fn failure_rolls_back(kernel: Kernel, input: &[(&str, &str, &str)], fault: Fault
         let mut pending = Pending::default();
         let error = match kernel {
             Kernel::Equality => same_as::apply(&source, &mut pending),
-            Kernel::Intersection => intersections::additions(&source, &mut pending),
+            Kernel::Intersection => intersections::additions(&source, &mut pending, 4300),
         }
         .expect_err("storage error was swallowed or retried");
         assert!(
@@ -176,9 +176,13 @@ fn intersection_reachability_candidate_and_membership_failures_abort() {
     let input = [
         ("C", "intersectionOf", "list"),
         ("list", "first", "Member"),
-        ("list", "rest", "nil"),
+        ("list", "rest", "cell"),
+        ("cell", "first", "Second"),
+        ("cell", "rest", "nil"),
         ("x", "type", "Member"),
+        ("x", "type", "Second"),
         ("y", "type", "Member"),
+        ("y", "type", "Second"),
     ];
     for (scan, after_results, partial) in [
         (Scan::new(None, Some("intersectionOf"), None), 0, false),
@@ -186,7 +190,9 @@ fn intersection_reachability_candidate_and_membership_failures_abort() {
         (Scan::new(Some("list"), Some("rest"), None), 0, false),
         (Scan::new(None, Some("type"), Some("Member")), 0, false),
         (Scan::new(None, Some("type"), Some("Member")), 1, true),
-        (Scan::new(Some("x"), Some("type"), Some("Member")), 0, false),
+        (Scan::new(Some("cell"), Some("first"), None), 0, false),
+        (Scan::new(Some("cell"), Some("rest"), None), 0, false),
+        (Scan::new(Some("x"), Some("type"), Some("Second")), 0, false),
         (Scan::new(Some("x"), Some("type"), Some("C")), 0, false),
     ] {
         failure_rolls_back(

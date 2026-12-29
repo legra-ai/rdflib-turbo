@@ -10,6 +10,13 @@ use crate::inference::backend::Graph;
 use crate::inference::diagnostic_datatypes::list_truthiness;
 use crate::{Error, Result};
 
+/// The error for a list with a loop.
+pub(super) fn recursive(head: &Term) -> Error {
+    Error::Invalid(format!(
+        "List contains a recursive rdf:rest reference: {head}"
+    ))
+}
+
 /// A cell with several rdf:rest values belongs to several lists. The search covers all
 /// of them, so the order of the statements doesn't decide whether there is a loop.
 pub(super) struct LoopSearch<'a, G> {
@@ -35,9 +42,7 @@ impl<'a, G: Graph> LoopSearch<'a, G> {
             Walk::Branches => Reached::default().loop_behind(self, head.clone())?,
         };
         if found {
-            return Err(Error::Invalid(format!(
-                "List contains a recursive rdf:rest reference: {head}"
-            )));
+            return Err(recursive(head));
         }
         Ok(())
     }

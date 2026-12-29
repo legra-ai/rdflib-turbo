@@ -83,12 +83,7 @@ fn pending_list_error_keeps_generalized_destination_and_rolls_back_prior_writes(
             !pending.is_empty(),
             "error must follow actual pending derivation"
         );
-        let error = traversal::chains(
-            &data,
-            &mut pending,
-            &crate::inference::diagnostics::rdf_list::ListWitnesses::new(4300),
-        )
-        .unwrap_err();
+        let error = traversal::chains(&data, &mut pending, 4300).unwrap_err();
         assert!(
             error
                 .to_string()

@@ -15,6 +15,13 @@ const HIDDEN_DELIMITERS: &[char] = &[
     '\u{ff1a}', '\u{ff1f}', '\u{ff20}',
 ];
 
+/// Marks a text that one search goes through, so that the tests can count the work.
+fn scan(text: &str) -> &str {
+    #[cfg(test)]
+    tests::SCANNED.with(|scanned| scanned.set(scanned.get() + text.len()));
+    text
+}
+
 /// Whether owlrl accepts the text, except that a leading `?` is right.
 pub(super) fn accepted(text: &str) -> bool {
     let (scheme, rest) = split_scheme(text);
@@ -35,15 +42,15 @@ pub(super) fn accepted(text: &str) -> bool {
 /// Whether there is a scheme, and the text after it. As `urlsplit` does, this leaves
 /// out control characters and spaces at the start, and tabs and line ends anywhere.
 fn split_scheme(text: &str) -> (bool, Cow<'_, str>) {
-    let text = text.trim_start_matches(|c| c <= ' ');
-    let text = if text.bytes().any(|byte| b"\t\r\n".contains(&byte)) {
+    let text = scan(text).trim_start_matches(|c| c <= ' ');
+    let text = if scan(text).bytes().any(|byte| b"\t\r\n".contains(&byte)) {
         // bounded: one scalar lexical value.
-        Cow::Owned(text.replace(['\t', '\r', '\n'], ""))
+        Cow::Owned(scan(text).replace(['\t', '\r', '\n'], ""))
     } else {
         Cow::Borrowed(text)
     };
-    let end = text.find(':').filter(|end| {
-        let scheme = &text.as_bytes()[..*end];
+    let end = scan(&text).find(':').filter(|end| {
+        let scheme = scan(&text[..*end]).as_bytes();
         scheme.first().is_some_and(u8::is_ascii_alphabetic)
             && scheme
                 .iter()
@@ -58,22 +65,22 @@ fn split_scheme(text: &str) -> (bool, Cow<'_, str>) {
 
 /// The part between `//` and the path, query or fragment.
 fn authority(text: &str) -> Option<&str> {
-    text.strip_prefix("//")?.split(['/', '?', '#']).next()
+    scan(text.strip_prefix("//")?).split(['/', '?', '#']).next()
 }
 
 fn host_is_valid(authority: &str) -> bool {
-    if !authority.is_ascii() && authority.contains(HIDDEN_DELIMITERS) {
+    if !scan(authority).is_ascii() && scan(authority).contains(HIDDEN_DELIMITERS) {
         return false;
     }
-    if !authority.contains(['[', ']']) {
+    if !scan(authority).contains(['[', ']']) {
         return true;
     }
-    let host = authority
+    let host = scan(authority)
         .rsplit_once('@')
         .map_or(authority, |(_, host)| host);
     // Brackets hold the whole host, and only a port can follow.
     host.strip_prefix('[')
-        .and_then(|host| host.split_once(']'))
+        .and_then(|host| scan(host).split_once(']'))
         .is_some_and(|(address, port)| {
             (port.is_empty() || port.starts_with(':')) && address_is_valid(address)
         })
@@ -81,18 +88,18 @@ fn host_is_valid(authority: &str) -> bool {
 
 fn address_is_valid(address: &str) -> bool {
     if let Some(future) = address.strip_prefix(['v', 'V']) {
-        return future.split_once('.').is_some_and(|(version, rest)| {
+        return scan(future).split_once('.').is_some_and(|(version, rest)| {
             !version.is_empty()
                 && !rest.is_empty()
-                && version.bytes().all(|byte| byte.is_ascii_hexdigit())
+                && scan(version).bytes().all(|byte| byte.is_ascii_hexdigit())
         });
     }
-    let (address, zone) = match address.split_once('%') {
+    let (address, zone) = match scan(address).split_once('%') {
         Some((address, zone)) => (address, Some(zone)),
         None => (address, None),
     };
-    zone.is_none_or(|zone| !zone.is_empty() && !zone.contains('%'))
-        && address.parse::<Ipv6Addr>().is_ok()
+    zone.is_none_or(|zone| !zone.is_empty() && !scan(zone).contains('%'))
+        && scan(address).parse::<Ipv6Addr>().is_ok()
 }
 
 #[cfg(test)]

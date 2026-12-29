@@ -1,8 +1,11 @@
 //! Stream full-Term indexed matches without retaining graph subjects or instances.
+
+use std::collections::HashSet;
+
 use oxigraph::model::*;
 
 use super::backend::Graph;
-use super::diagnostics::rdf_list::{ListWitnesses, RdfList};
+use super::diagnostics::rdf_list::{Cell, RdfList};
 use super::{OWL, Pending};
 use crate::Result;
 use crate::graph::{RDF, iri};
@@ -16,42 +19,53 @@ fn objects<'a>(
         .map(|q| q.map(|q| q.object))
 }
 
-/// The members of a complete list. A loop is an error, as in owlrl.
-fn list(data: &impl Graph, head: &Term, witnesses: &ListWitnesses) -> Result<Vec<Term>> {
-    RdfList::new(data, witnesses, head.clone())?.complete()
+/// One start of a property chain, and the property that the whole chain stands for.
+struct Chain<'a, G> {
+    data: &'a G,
+    list: &'a RdfList,
+    property: &'a Term,
+    start: &'a Term,
+    // The cells with the nodes that they were reached at, for a list with alternatives:
+    // these can lead to the same node in many ways. An ordinary list doesn't need it.
+    seen: Option<HashSet<(usize, Term)>>,
 }
 
-fn follow(
-    data: &impl Graph,
-    start: &Term,
-    node: &Term,
-    chain: &[Term],
-    property: &Term,
-    additions: &mut Pending,
-) -> Result<()> {
-    let Some((step, tail)) = chain.split_first() else {
-        return additions
-            .push(
-                data,
+impl<G: Graph> Chain<'_, G> {
+    /// Go on after a step of this cell has reached the node.
+    fn reached(&mut self, cell: &Cell, node: &Term, additions: &mut Pending) -> Result<()> {
+        if cell.ends() {
+            additions.push(
+                self.data,
                 GeneralizedQuad::new(
-                    start.clone(),
-                    property.clone(),
+                    self.start.clone(),
+                    self.property.clone(),
                     node.clone(),
                     GraphName::DefaultGraph,
                 ),
-            )
-            .map(|_| ());
-    };
-    for value in objects(data, node, step.as_ref()) {
-        follow(data, start, &value?, tail, property, additions)?;
+            )?;
+        }
+        let (data, list) = (self.data, self.list);
+        for index in list.next(cell) {
+            if let Some(seen) = &mut self.seen
+                && !seen.insert((index, node.clone()))
+            {
+                continue;
+            }
+            let next = &list.cells()[index];
+            for step in &next.values {
+                for value in objects(data, node, step.as_ref()) {
+                    self.reached(next, &value?, additions)?;
+                }
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(super) fn chains(
     data: &impl Graph,
     additions: &mut Pending,
-    witnesses: &ListWitnesses,
+    integer_limit: usize,
 ) -> Result<()> {
     for quad in data.quads(
         None,
@@ -60,13 +74,23 @@ pub(super) fn chains(
     ) {
         let quad = quad?;
         let property = quad.subject;
-        let chain = list(data, &quad.object, witnesses)?;
-        if chain.is_empty() {
+        let list = RdfList::read(data, &quad.object, integer_limit)?;
+        let Some(head) = list.complete() else {
             continue;
-        }
-        for quad in data.quads(None, Some(chain[0].as_ref()), None) {
-            let start = quad?.subject;
-            follow(data, &start, &start, &chain, &property, additions)?;
+        };
+        let alternatives = list.has_alternatives();
+        for step in &head.values {
+            for quad in data.quads(None, Some(step.as_ref()), None) {
+                let quad = quad?;
+                Chain {
+                    data,
+                    list: &list,
+                    property: &property,
+                    start: &quad.subject,
+                    seen: alternatives.then(HashSet::new),
+                }
+                .reached(head, &quad.object, additions)?;
+            }
         }
     }
     Ok(())
@@ -96,49 +120,59 @@ fn shared_key(data: &impl Graph, left: &Term, right: &Term, key: &Term) -> Resul
     Ok(false)
 }
 
-pub(super) fn keys(
-    data: &impl Graph,
-    additions: &mut Pending,
-    witnesses: &ListWitnesses,
-) -> Result<()> {
+pub(super) fn keys(data: &impl Graph, additions: &mut Pending, integer_limit: usize) -> Result<()> {
     for quad in data.quads(None, Some(iri(OWL, "hasKey").as_ref().into()), None) {
         let quad = quad?;
-        let keys = list(data, &quad.object, witnesses)?;
-        let Some(first) = keys.first() else {
+        let list = RdfList::read(data, &quad.object, integer_limit)?;
+        let Some(head) = list.complete() else {
             continue;
         };
-        let class = quad.subject;
-        for member in data.quads(
-            None,
-            Some(iri(RDF, "type").as_ref().into()),
-            Some(class.as_ref()),
-        ) {
-            let member = member?.subject;
-            for value in objects(data, &member, first.as_ref()) {
-                let value = value?;
-                for candidate in data.quads(None, Some(first.as_ref()), Some(value.as_ref())) {
-                    let candidate = candidate?.subject;
-                    if candidate == member || !has_type(data, &candidate, &class)? {
-                        continue;
-                    }
-                    let mut matches = true;
-                    for key in &keys[1..] {
-                        if !shared_key(data, &member, &candidate, key)? {
-                            matches = false;
-                            break;
+        for first in &head.values {
+            same_keys(data, additions, &quad.subject, &list, first)?;
+        }
+    }
+    Ok(())
+}
+
+/// Equate the instances of a class that share this first key and the keys after it.
+fn same_keys(
+    data: &impl Graph,
+    additions: &mut Pending,
+    class: &Term,
+    list: &RdfList,
+    first: &Term,
+) -> Result<()> {
+    for member in data.quads(
+        None,
+        Some(iri(RDF, "type").as_ref().into()),
+        Some(class.as_ref()),
+    ) {
+        let member = member?.subject;
+        for value in objects(data, &member, first.as_ref()) {
+            let value = value?;
+            for candidate in data.quads(None, Some(first.as_ref()), Some(value.as_ref())) {
+                let candidate = candidate?.subject;
+                if candidate == member || !has_type(data, &candidate, class)? {
+                    continue;
+                }
+                let same = list.accepts_rest(|cell| {
+                    for key in &cell.values {
+                        if shared_key(data, &member, &candidate, key)? {
+                            return Ok(true);
                         }
                     }
-                    if matches {
-                        additions.push(
-                            data,
-                            GeneralizedQuad::new(
-                                member.clone(),
-                                iri(OWL, "sameAs"),
-                                candidate,
-                                GraphName::DefaultGraph,
-                            ),
-                        )?;
-                    }
+                    Ok(false)
+                })?;
+                if same {
+                    additions.push(
+                        data,
+                        GeneralizedQuad::new(
+                            member.clone(),
+                            iri(OWL, "sameAs"),
+                            candidate,
+                            GraphName::DefaultGraph,
+                        ),
+                    )?;
                 }
             }
         }

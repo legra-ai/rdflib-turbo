@@ -1,4 +1,11 @@
+use std::cell::Cell;
+
 use super::accepted;
+
+thread_local! {
+    /// How much text the searches of this thread went through.
+    pub(super) static SCANNED: Cell<usize> = const { Cell::new(0) };
+}
 
 /// Texts that owlrl 7.6.2 accepts, and those that start with `?`.
 const VALID: &[&str] = &[
@@ -68,11 +75,24 @@ fn uri_references_are_judged_as_in_owlrl_except_for_a_leading_query() {
 }
 
 #[test]
-fn a_long_text_is_judged_in_linear_time() {
-    let started = std::time::Instant::now();
-    let long = "a".repeat(10 << 20);
-    assert!(accepted(&long));
-    assert!(accepted(&format!("urn:{long}")));
-    assert!(!accepted(&format!("//[{long}")));
-    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+fn a_text_of_double_length_takes_double_work() {
+    let work = |text: String| {
+        SCANNED.set(0);
+        accepted(&text);
+        SCANNED.get()
+    };
+    // Each part repeats what one of the searches looks for.
+    for start in [
+        "", "urn:", "//", "//[", "//[v1.", "//[::1%", "//@[::1]", ":", "\t",
+    ] {
+        for part in [
+            "a", ":", "@", "[", "]", "%", ".", "/", " ", "\t", "\u{e9}", "\u{ff0f}",
+        ] {
+            let [one, two] = [1000, 2000].map(|size| work(format!("{start}{}", part.repeat(size))));
+            assert!(
+                one >= 1000 && two <= 2 * one + 100,
+                "{start}{part}: {one}, {two}"
+            );
+        }
+    }
 }

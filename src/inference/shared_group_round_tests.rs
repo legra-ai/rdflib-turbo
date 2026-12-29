@@ -208,17 +208,9 @@ fn round(
     }
     apply_rules(view, &queries, &mut pending, owl)?;
     if owl {
-        intersections::additions(view, &mut pending)?;
-        traversal::chains(
-            view,
-            &mut pending,
-            &crate::inference::diagnostics::rdf_list::ListWitnesses::new(4300),
-        )?;
-        traversal::keys(
-            view,
-            &mut pending,
-            &crate::inference::diagnostics::rdf_list::ListWitnesses::new(4300),
-        )?;
+        intersections::additions(view, &mut pending, 4300)?;
+        traversal::chains(view, &mut pending, 4300)?;
+        traversal::keys(view, &mut pending, 4300)?;
     }
     Ok(pending.into_iter().collect())
 }

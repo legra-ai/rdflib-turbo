@@ -108,18 +108,8 @@ pub(super) fn frozen_closure(data: &mut GeneralizedDataset) {
         for quad in super::super::same_as_reference_tests::one_round(&transaction).unwrap() {
             pending.insert(quad);
         }
-        super::super::traversal::chains(
-            &transaction,
-            &mut pending,
-            &crate::inference::diagnostics::rdf_list::ListWitnesses::new(4300),
-        )
-        .unwrap();
-        super::super::traversal::keys(
-            &transaction,
-            &mut pending,
-            &crate::inference::diagnostics::rdf_list::ListWitnesses::new(4300),
-        )
-        .unwrap();
+        super::super::traversal::chains(&transaction, &mut pending, 4300).unwrap();
+        super::super::traversal::keys(&transaction, &mut pending, 4300).unwrap();
         if pending.is_empty() {
             break;
         }
