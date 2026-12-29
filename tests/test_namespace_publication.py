@@ -3,14 +3,14 @@
 import sys
 from io import BytesIO
 from itertools import product
-from linecache import getline
 from threading import Barrier, Event, Thread
 from time import sleep
 
 import pytest
-from rdflib import BNode, Literal, URIRef
+from rdflib import BNode, Literal, URIRef, plugin
 from rdflib import Graph as ReferenceGraph
 from rdflib.namespace import NamespaceManager
+from rdflib.parser import Parser
 from rdflib_turbo import Graph, StoreDataset
 from rdflib_turbo._namespaces import NamespaceBindings
 
@@ -531,9 +531,21 @@ def test_a_merge_repeats_the_prefixes_of_each_document():
     assert "ex11" not in names
 
 
+class ReadingParser(Parser):
+    """A parser of a user: it reads the document, and binds one prefix."""
+
+    def parse(self, source, sink, **_):
+        source.getByteStream().read()
+        sink.bind("ex", "urn:ex:")
+
+
 @pytest.mark.parametrize("factory", (Graph, StoreDataset))
-def test_a_parse_binds_the_initial_prefixes_only_for_the_first_use(factory):
+@pytest.mark.parametrize("format", ("turtle", "registered"))
+def test_a_parse_binds_the_initial_prefixes_only_for_the_first_use(factory, format, monkeypatch):
     """Another thread uses the graph while the document is read."""
+    registered = plugin.Plugin("registered", Parser, __name__, "ReadingParser")
+    monkeypatch.setitem(plugin._plugins, ("registered", Parser), registered)
+    monkeypatch.setattr(registered, "getClass", lambda: ReadingParser)
     owl = dict(ReferenceGraph().namespaces())["owl"]
     graph = factory()
     first = graph.default_graph if factory is StoreDataset else graph
@@ -543,10 +555,66 @@ def test_a_parse_binds_the_initial_prefixes_only_for_the_first_use(factory):
             first.bind("mine", owl)
             return super().read(*args)
 
-    graph.parse(Document(b"@prefix ex: <urn:ex:> ."), format="turtle")
+    graph.parse(Document(b"@prefix ex: <urn:ex:> ."), format=format)
     names = dict(first.namespaces())
     assert names["mine"] == owl and "owl" not in names
     assert names["ex"] == URIRef("urn:ex:") and "rdf" in names
+
+
+def test_a_new_graph_on_the_store_of_a_transaction_binds_the_initial_prefixes():
+    """As in RDFLib, also if the graph of the transaction has got them meanwhile."""
+    owl = dict(ReferenceGraph().namespaces())["owl"]
+    names = []
+    for kind in (ReferenceGraph, Graph):
+        graph = kind()
+        if kind is Graph:
+            with graph.transaction() as transaction:
+                Graph(store=transaction.store).namespace_manager
+                graph.bind("mine", owl)
+        else:
+            graph.bind("mine", owl)
+            ReferenceGraph(store=graph.store).namespace_manager
+        names.append(dict(graph.namespaces()))
+    assert names[0] == names[1] and names[0]["owl"] == owl
+
+
+def test_a_change_inside_a_change_fails():
+    """A signal handler or finalizer can ask for it. A read is allowed there."""
+    namespaces = NamespaceBindings([("before", URIRef("urn:before:"))])
+    with namespaces._guard:
+        with pytest.raises(RuntimeError, match="busy"):
+            namespaces.bind("inside", "urn:inside:")
+        assert namespaces.items() == (("before", URIRef("urn:before:")),)
+        assert namespaces._guard._is_owned()
+
+
+def test_a_lock_that_a_signal_leaves_held_is_given_back():
+    """CPython 3.14 can raise between taking the lock of a `with` and protecting it."""
+
+    class Interrupted:
+        def __init__(self, guard):
+            self.guard = guard
+            self._is_owned, self.release = guard._is_owned, guard.release
+
+        def __enter__(self):
+            self.guard.acquire()
+            raise KeyboardInterrupt
+
+        def __exit__(self, *_):
+            raise AssertionError("The `with` never started")
+
+    namespaces = NamespaceBindings()
+    guard = namespaces._guard
+    for call in (namespaces.items, namespaces.stage, lambda: namespaces.bind("a", "urn:a:")):
+        namespaces._guard = Interrupted(guard)
+        with pytest.raises(KeyboardInterrupt):
+            call()
+        assert not guard._is_owned()
+    with guard:  # A read inside a change leaves the lock to the change.
+        with pytest.raises(KeyboardInterrupt):
+            namespaces.items()
+        assert guard._is_owned()
+        guard.release()
 
 
 def test_equal_calls_share_one_record():
@@ -563,25 +631,22 @@ def test_equal_calls_share_one_record():
 def at_each_line(run, act):
     """Run it again and again, and `act` before the next line of the prefix table each time.
 
-    A signal handler or finalizer can do so. The way out of a `with` is left out: Python
-    lets neither in between the end of the block and the release of its lock.
+    A signal handler or finalizer can do so. The line of a `with` comes twice: before it takes
+    its lock, and at its end while it still has it. An interrupt at the second is like one that
+    CPython 3.14 lets in just after the lock is taken: the `with` does not give it back.
     """
     previous, place = sys.gettrace(), 0
     while True:
         place += 1
-        left, entered = place, set()
+        left = place
 
         def trace(frame, event, _):
             nonlocal left
-            code = frame.f_code
-            if not code.co_filename.endswith(("_namespaces.py", "_ownership.py", "graph.py")):
+            if not frame.f_code.co_filename.endswith(
+                ("_namespaces.py", "_ownership.py", "graph.py")
+            ):
                 return None
             if event == "line":
-                line = frame, frame.f_lineno
-                again = line in entered
-                entered.add(line)
-                if again and getline(code.co_filename, frame.f_lineno).lstrip().startswith("with "):
-                    return trace
                 left -= 1
                 if left == 0:
                     act()
@@ -596,7 +661,7 @@ def at_each_line(run, act):
         finally:
             sys.settrace(previous)
         if left > 0:
-            assert place > 50
+            assert place > 5
             return
         yield graph
 
@@ -616,7 +681,16 @@ def parse(graph):
     graph.parse(data="@prefix own: <urn:own:> .", format="turtle")
 
 
-@pytest.mark.parametrize("run", (commit, commit_and_merge, parse))
+def first_read(graph):
+    graph.namespace_manager
+
+
+def bind_and_read(graph):
+    graph.store.bind("own", URIRef("urn:own:"))
+    dict(graph.store.namespaces())
+
+
+@pytest.mark.parametrize("run", (commit, commit_and_merge, parse, first_read, bind_and_read))
 def test_an_interrupt_leaves_nothing_that_others_wait_for(run):
     def interrupt():
         raise KeyboardInterrupt

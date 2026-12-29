@@ -580,6 +580,7 @@ class Graph(
                     if target.__dict__["_Graph__namespace_manager"] is None:
                         graph.namespace_manager = None
                         graph._bind_namespaces = target._bind_namespaces
+                        graph._first_use_of = target
                     graph.parse(source, publicID, format, location, file, data, **args)
             except FormulaDocument as document:
                 document.add_to(target)

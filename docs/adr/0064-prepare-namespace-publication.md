@@ -43,6 +43,11 @@ The guard itself is the only mark of a change, and `with` releases it, so an int
 leaves nothing behind that other threads wait for. The caller of a commit releases its
 reservation, whatever happened, and only its own.
 
+CPython 3.14 has a gap there: a signal can raise after `with` has taken a lock and
+before it is sure to give it back. Then every other thread would wait forever. The
+outermost method knows that its thread did not have the guard before, so after an
+exception it gives back a guard that is still held.
+
 ## Prefixes that others bind meanwhile
 
 A transaction works on a copy of the prefixes. If the revision has not changed at

@@ -187,6 +187,24 @@ def test_import_rdflib_is_turbo_by_default():
     assert python(code, alias_env())[:2] == (0, "True True 1 True True")
 
 
+def test_prefixes_and_turtle_work_through_the_alias():
+    """The prefix table is built on RDFLib, whose names lead to our own graphs here."""
+    code = (
+        "import rdflib\n"
+        "for kind in rdflib.Graph, rdflib.Dataset:\n"
+        "    print(*sorted(prefix for prefix, _ in kind().namespaces()))\n"
+        "    graph = kind()\n"
+        "    graph.parse(data='@prefix own: <urn:own:> . own:s own:p 1 .', format='turtle')\n"
+        "    print(len(graph), dict(graph.namespaces())['own'], kind.__module__)"
+    )
+    expected = []
+    for kind in (rdflib.Graph, rdflib.Dataset):
+        expected.append(" ".join(sorted(prefix for prefix, _ in kind().namespaces())))
+        expected.append("1 urn:own: rdflib_turbo._alias")
+    status, output, error = python(code, alias_env())
+    assert (status, output.splitlines()) == (0, expected), error
+
+
 @pytest.mark.parametrize("switch", ["RDFLIB_TURBO_ALIAS", "TURBO_ALIAS"])
 def test_turning_the_alias_off_imports_the_plain_rdflib(switch):
     code = (
