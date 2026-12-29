@@ -9,7 +9,7 @@ use serde::Deserialize;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
-const ORIGINAL_PATTERN: &str = "?c owl:intersectionOf ?list . ?x a ?any FILTER NOT EXISTS { ?list rdf:rest*/rdf:first ?member FILTER NOT EXISTS { ?x a ?member } }";
+const ORIGINAL_PATTERN: &str = "?c owl:intersectionOf ?list . ?x a ?any FILTER EXISTS { ?list rdf:rest*/rdf:first ?one } FILTER NOT EXISTS { ?list rdf:rest*/rdf:first ?member FILTER NOT EXISTS { ?x a ?member } }";
 
 fn dataset(source: &str) -> GeneralizedDataset {
     RdfParser::from_format(RdfFormat::Turtle)
@@ -191,6 +191,23 @@ fn intersection_rewrite_preserves_empty_dangling_cyclic_and_branching_paths() {
             evaluate(&data, ORIGINAL_PATTERN).0,
             "changed property-path semantics for {structure}"
         );
+    }
+}
+
+#[test]
+fn an_intersection_without_members_has_no_instances() {
+    let prefix = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                  @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+                  <urn:x> a <urn:A> .\n";
+    for structure in [
+        "<urn:I> owl:intersectionOf <urn:missing> .",
+        "<urn:I> owl:intersectionOf rdf:nil .",
+        "<urn:I> owl:intersectionOf \"literal\" .",
+        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:rest rdf:nil .",
+        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:rest <urn:list> .",
+    ] {
+        let data = dataset(&format!("{prefix}{structure}"));
+        assert!(current(&data).0.is_empty(), "instances for {structure}");
     }
 }
 

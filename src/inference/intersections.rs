@@ -9,7 +9,7 @@ use crate::Result;
 use crate::graph::{RDF, iri};
 
 // This is rdf:rest*/rdf:first reachability, not strict RDF-list validation.
-// Empty, dangling, branching and cyclic paths retain their query semantics.
+// Dangling, branching and cyclic paths give the members that they reach.
 fn members(data: &impl Graph, head: &Term) -> Result<HashSet<Term>> {
     let first = iri(RDF, "first");
     let rest = iri(RDF, "rest");
@@ -36,10 +36,12 @@ pub(super) fn additions(data: &impl Graph, additions: &mut Pending) -> Result<()
     for intersection in data.quads(None, Some(iri(OWL, "intersectionOf").as_ref().into()), None) {
         let intersection = intersection?;
         let members = members(data, &intersection.object)?;
-        // Any required member is a valid indexed seed. An empty reachable set
-        // retains the original universal match over subjects with any type.
-        let seed = members.iter().next().map(Term::as_ref);
-        for candidate in data.quads(None, Some(rdf_type.as_ref().into()), seed) {
+        // Any required member is a valid indexed seed. Without one nothing follows:
+        // a missing list isn't an intersection that every typed subject satisfies.
+        let Some(seed) = members.iter().next() else {
+            continue;
+        };
+        for candidate in data.quads(None, Some(rdf_type.as_ref().into()), Some(seed.as_ref())) {
             let candidate = candidate?;
             let mut matches = true;
             for member in &members {
