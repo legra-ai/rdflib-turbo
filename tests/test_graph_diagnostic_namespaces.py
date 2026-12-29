@@ -9,6 +9,10 @@ from rdflib.compare import isomorphic
 from rdflib.namespace import OWL, RDF
 from rdflib_turbo import Graph, Store, StoreDataset
 
+from .reference_warnings import DEFAULT_CONTEXT
+
+pytestmark = DEFAULT_CONTEXT
+
 EX = Namespace("urn:diagnostic-namespaces:")
 ERR = Namespace("http://www.daml.org/2002/03/agents/agent-ont#")
 KINDS = ["default", "named", "blank", "dataset"]

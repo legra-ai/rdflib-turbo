@@ -10,6 +10,10 @@ from rdflib_turbo import Dataset, Graph
 from rdflib_turbo._serialization import permitted_format
 from rdflib_turbo.compare import isomorphic
 
+from .reference_warnings import DEFAULT_CONTEXT
+
+pytestmark = DEFAULT_CONTEXT
+
 FORMATS = ("turtle", "longturtle", "n3", "trig")
 PREFIX = "@prefix : <http://e/> . @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . "
 DOCUMENTS = {
