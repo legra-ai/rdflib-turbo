@@ -1102,12 +1102,6 @@ impl GraphPattern {
         }
     }
 
-    /// Calls `callback` on each variable that the pattern mentions, also in expressions and
-    /// subqueries.
-    pub fn on_used_variable<'a>(&'a self, mut callback: impl FnMut(&'a Variable)) {
-        self.lookup_used_variables(&mut callback)
-    }
-
     fn lookup_used_variables<'a>(&'a self, callback: &mut impl FnMut(&'a Variable)) {
         match self {
             Self::Bgp { patterns } => {

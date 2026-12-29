@@ -58,8 +58,3 @@ looks for `?v` after grouping, where it has no value, and so drops every group.
 
 `with_external_variable` works for updates too, and so does `with_rdflib_query_context`.
 In that context a SELECT may give the name of a given variable a new value.
-
-## Variables that a pattern uses
-
-`GraphPattern::on_used_variable` also reports the variables that a pattern does not return.
-The package needs them to warn of a subquery that hides a variable (`SubqueryScopeWarning`).

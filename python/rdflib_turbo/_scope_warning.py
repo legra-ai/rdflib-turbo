@@ -1,4 +1,4 @@
-"""The warning for a subquery that hides a variable which RDFLib does not hide."""
+"""The warning for a subquery that RDFLib gives values from outside."""
 
 import sys
 import warnings
@@ -6,7 +6,10 @@ from functools import lru_cache
 
 
 class SubqueryScopeWarning(UserWarning):
-    """A subquery uses a variable of the pattern around it, but does not return it."""
+    """A subquery can give other rows than in RDFLib, which gives it values from outside."""
+
+
+_REPAIRS = "https://github.com/legra-ai/rdflib-turbo#subqueries-that-use-outer-variables"
 
 
 @lru_cache(maxsize=256)
@@ -17,29 +20,28 @@ def _tied(source):
 
 
 def warn_of_hidden_variables(source, given=()):
-    """Warn if RDFLib can give this query or update other rows; `given` names are not hidden."""
+    """Warn if RDFLib can give this query or update other rows; subqueries see `given` names."""
     if (found := _tied(source)) is None:
         return
-    names, in_aggregate = found
+    names, returning_helps = found
     given = {str(name) for name in given}
     names = [f"?{name}" for name in names if name not in given]
     if not names:
         return
     names = " and ".join(names)
     message = (
-        f"This can give other rows than RDFLib: a subquery uses {names} but does not return it. "
-        f"RDFLib would tie {names} to the outer {names}; in SPARQL 1.1 (section 12) they are "
-        f"different variables. To use the outer value, return {names} from the subquery"
+        f"This can give other rows than RDFLib, which gives a subquery the outer value of {names}. "
+        "In SPARQL 1.1 (section 12) a subquery is evaluated on its own. "
     )
-    if in_aggregate:
-        message += (
-            f" and add {names} to GROUP BY; a row without matches then has no count instead of 0"
-        )
+    if returning_helps:
+        message += f"For RDFLib's rows, return {names} from the subquery. More: {_REPAIRS}"
+    else:
+        message += f"For RDFLib's rows, see {_REPAIRS}"
     # Point at the program, not at this package.
     level, frame = 1, sys._getframe()
     while frame and frame.f_globals.get("__name__", "").partition(".")[0] == __package__:
         level, frame = level + 1, frame.f_back
-    warnings.warn(f"{message}. Otherwise rename it.", SubqueryScopeWarning, stacklevel=level)
+    warnings.warn(message, SubqueryScopeWarning, stacklevel=level)
 
 
 def warn_of_prepared(query, given):
