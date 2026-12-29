@@ -85,31 +85,11 @@ def test_pending_graph_validation_acceptance_and_report_errors_are_atomic():
     assert DERIVED in graph
 
 
-def test_namespace_mutation_while_accepting_report_aborts_pending_writes():
+def test_namespace_mutation_while_accepting_report_keeps_pending_writes():
     graph = Graph()
-    with pytest.raises(RuntimeError, match="namespace"):
-        with graph.transaction() as transaction:
-            transaction.add((S, P, Literal(1)))
-            with transaction._validate_shared_shapes(
-                SharedShapes(
-                    SHAPES,
-                    True,
-                    [],
-                    _policy=_native_shacl._REGEX_POLICY,
-                    _comparison_policy=_native_shacl._VALUE_COMPARISON_POLICY,
-                ),
-                "{}",
-                True,
-            ):
-                transaction.bind("changed", URIRef("urn:changed:"))
-    assert len(graph) == 0
-
-
-def test_original_graph_namespace_mutation_aborts_implicit_validation():
-    graph = Graph()
-    graph.add((S, P, Literal(1)))
-    with pytest.raises(RuntimeError, match="namespace"):
-        with graph._validate_shared_shapes(
+    with graph.transaction() as transaction:
+        transaction.add((S, P, Literal(1)))
+        with transaction._validate_shared_shapes(
             SharedShapes(
                 SHAPES,
                 True,
@@ -120,9 +100,28 @@ def test_original_graph_namespace_mutation_aborts_implicit_validation():
             "{}",
             True,
         ):
-            graph.bind("changed", URIRef("urn:changed:"))
-    assert DERIVED not in graph
-    assert len(graph) == 1
+            transaction.bind("changed", URIRef("urn:changed:"))
+    assert (S, P, Literal(1)) in graph and DERIVED in graph
+    assert dict(graph.namespaces())["changed"] == URIRef("urn:changed:")
+
+
+def test_original_graph_namespace_mutation_during_implicit_validation_stays():
+    graph = Graph()
+    graph.add((S, P, Literal(1)))
+    with graph._validate_shared_shapes(
+        SharedShapes(
+            SHAPES,
+            True,
+            [],
+            _policy=_native_shacl._REGEX_POLICY,
+            _comparison_policy=_native_shacl._VALUE_COMPARISON_POLICY,
+        ),
+        "{}",
+        True,
+    ):
+        graph.bind("changed", URIRef("urn:changed:"))
+    assert DERIVED in graph
+    assert dict(graph.namespaces())["changed"] == URIRef("urn:changed:")
 
 
 def test_invalid_settings_abort_pending_graph_changes_even_when_caught():

@@ -2,7 +2,7 @@
 
 from contextlib import contextmanager
 from functools import cache
-from threading import Condition, get_ident
+from threading import Condition, RLock, get_ident
 from types import SimpleNamespace
 
 from rdflib import Graph as RDFLibGraph
@@ -20,10 +20,11 @@ class NamespaceBindings:
 
     def __init__(self, source=()):
         self.revision = 0
-        self._guard = Condition()
+        self._guard = RLock()
         self._changing = False
         self._publication = None
         self._publisher = None
+        self._published = None  # A Condition, once a thread has had to wait.
         # bounded: at most one entry for each binding. For a prefix that was bound here:
         # whether it may replace the other prefix of its namespace, and whether it replaced
         # the namespace of its prefix.
@@ -115,7 +116,8 @@ class NamespaceBindings:
         """
         with self._guard:
             while self._publication is not None and self._publisher != get_ident():
-                self._guard.wait()
+                self._published = self._published or Condition(self._guard)
+                self._published.wait()
             yield
 
     def _snapshot_maps(self):
@@ -130,8 +132,10 @@ class NamespaceBindings:
             self._end_change()
         with source._guard:
             namespaces, prefixes = source._snapshot_maps()
-            changes = {**self._changes, **source._changes}
-        changes = {prefix: how for prefix, how in changes.items() if prefix in namespaces}
+            changes = self._changes
+            if source._changes:
+                changes = {**changes, **source._changes}
+                changes = {name: how for name, how in changes.items() if name in namespaces}
         return revision, namespaces, prefixes, changes
 
     def reserve(self, source, revision):
@@ -192,7 +196,8 @@ class NamespaceBindings:
 
     def _end_publication(self):
         self._publication = self._publisher = None
-        self._guard.notify_all()
+        if self._published is not None:
+            self._published.notify_all()
 
 
 @cache
