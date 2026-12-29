@@ -578,6 +578,16 @@ def test_a_new_graph_on_the_store_of_a_transaction_binds_the_initial_prefixes():
     assert names[0] == names[1] and names[0]["owl"] == owl
 
 
+def test_the_second_of_two_first_readers_gets_the_manager_of_the_first():
+    """Both threads have seen that the graph has none. The first one is ready."""
+    graph = Graph()
+    namespaces = graph.store._namespaces
+    first = namespaces.manage(graph)
+    revision = namespaces.revision
+    assert namespaces.manage(graph) is first is graph.namespace_manager
+    assert namespaces.revision == revision
+
+
 def test_a_change_inside_a_change_fails():
     """A signal handler or finalizer can ask for it. A read is allowed there."""
     namespaces = NamespaceBindings([("before", URIRef("urn:before:"))])
