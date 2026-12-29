@@ -120,6 +120,13 @@ def test_queries_that_were_refused():
     assert graph.query("ASK { ?s ?p ?o } GROUP BY ?s HAVING(COUNT(*) > 6)").askAnswer
 
 
+def test_group_by_can_rename_a_variable():
+    query = "SELECT ?t (COUNT(*) AS ?n) { ?s :q ?v } GROUP BY (?v AS ?t)"
+    for graph in [Graph(), TurboGraph()]:
+        graph.parse(data=DATA, format="turtle")
+        assert rows(graph, query) == ["n=1 t=1", "n=1 t=2", "n=1 t=3"]
+
+
 def test_a_label_gives_a_new_blank_node_in_each_row():
     graph = TurboGraph().parse(data=DATA, format="turtle")
     query = 'SELECT (BNODE("a") AS ?x) (BNODE("a") AS ?y) (BNODE("b") AS ?z) { <urn:x> <urn:q> ?v }'
