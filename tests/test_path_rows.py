@@ -43,6 +43,14 @@ def rows(graph, query, **options):
     )
 
 
+def test_a_path_on_a_cycle_gives_each_end_once():
+    """RDFLib gives the known end twice."""
+    graph = TurboGraph().parse(data="<urn:a> <urn:p> <urn:b> . <urn:b> <urn:p> <urn:a> .")
+    for pattern in ("<urn:a> <urn:p>* ?x", "?x <urn:p>* <urn:a>", "<urn:a> <urn:p>+ ?x"):
+        found = [str(row.x) for row in graph.query(f"SELECT ?x {{ {pattern} }}")]
+        assert sorted(found) == ["urn:a", "urn:b"], pattern
+
+
 @pytest.mark.parametrize(("path", "number"), [("!^:p", 5), ("!(:p|^:p)", 10), ("!(:z|^:z)", 18)])
 def test_a_negated_path_in_both_directions(path, number):
     """RDFLib raises an exception; the W3C tests nps_inverse and nps_direct_and_inverse have it."""
