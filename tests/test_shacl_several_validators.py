@@ -1,4 +1,4 @@
-"""A component with several validators, as DASH has them (SHACL 1.0, section 6.2.3)."""
+"""A component with several validators, as in newer versions of DASH (SHACL 1.0, section 6.2.3)."""
 
 import pyshacl_turbo
 import pytest
@@ -6,7 +6,7 @@ from rdflib import Graph, Literal
 from rdflib.namespace import SH
 
 DATA = "@prefix ex: <http://example.org/> . ex:a ex:v 1 ."
-# DASH declares each of its validators in JavaScript and in SPARQL.
+# Newer versions of DASH declare many validators in JavaScript and in SPARQL.
 SHAPES = """
 @prefix ex: <http://example.org/> . @prefix sh: <http://www.w3.org/ns/shacl#> .
 ex:S sh:targetNode ex:a ; ex:min 1 ; {shape} .

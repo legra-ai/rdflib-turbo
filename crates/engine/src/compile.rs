@@ -913,7 +913,6 @@ impl CompiledShapes {
             }
         }
         let mut execution_order: Vec<_> = (0..shapes.len()).collect();
-
         execution_order.sort_by(|&a, &b| shapes[a].order.cmp(&shapes[b].order));
         let selected_frames = !advanced
             && missing_property_shapes.is_empty()
