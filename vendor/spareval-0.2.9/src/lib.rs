@@ -22,6 +22,9 @@ mod inference_construct_tests;
 mod model;
 #[cfg(test)]
 mod order_tests;
+mod outer_row;
+#[cfg(test)]
+mod path_tests;
 #[cfg(feature = "cached-query-plans")]
 mod plan_cache;
 mod service;
@@ -660,9 +663,10 @@ impl QueryEvaluator {
         dataset: D,
         dataset_spec: QueryDatasetSpecification,
         base_iri: &Option<Iri<String>>,
+        substitutions: &HashMap<Variable, Term>,
         explain: bool,
     ) -> Result<SimpleEvaluator<'a, D>, QueryEvaluationError> {
-        Ok(SimpleEvaluator::new(
+        SimpleEvaluator::new(
             dataset,
             base_iri.clone().map(Arc::new),
             Rc::new(self.service_handler.clone()),
@@ -673,7 +677,8 @@ impl QueryEvaluator {
             self.run_stats,
             explain,
         )?
-        .with_initial_bindings(self.initial_bindings.clone()))
+        .with_initial_bindings(self.initial_bindings.clone())
+        .with_substitutions(substitutions)
     }
 }
 
@@ -857,19 +862,21 @@ impl PreparedQuery<'_> {
         }
         let pattern = self.evaluator.prepare_pattern(pattern, &self.substitutions);
         let planning_duration = start_planning.elapsed();
-        let (results, inner) =
-            match self
-                .evaluator
-                .simple_evaluator(dataset, self.dataset, base_iri, explain)
-            {
-                Ok(evaluator) => evaluator.evaluate_construct_projected(
-                    &pattern,
-                    template,
-                    self.substitutions,
-                    projection,
-                ),
-                Err(error) => (Err(error), Rc::new(EvalNodeWithStats::empty())),
-            };
+        let (results, inner) = match self.evaluator.simple_evaluator(
+            dataset,
+            self.dataset,
+            base_iri,
+            &self.substitutions,
+            explain,
+        ) {
+            Ok(evaluator) => evaluator.evaluate_construct_projected(
+                &pattern,
+                template,
+                self.substitutions,
+                projection,
+            ),
+            Err(error) => (Err(error), Rc::new(EvalNodeWithStats::empty())),
+        };
         (
             results,
             QueryExplanation {
@@ -923,14 +930,16 @@ impl PreparedQuery<'_> {
             } => {
                 let pattern = self.evaluator.prepare_pattern(pattern, &self.substitutions);
                 let planning_duration = start_planning.elapsed();
-                let (results, explanation) =
-                    match self
-                        .evaluator
-                        .simple_evaluator(dataset, self.dataset, base_iri, explain)
-                    {
-                        Ok(evaluator) => evaluator.evaluate_select(&pattern, self.substitutions),
-                        Err(e) => (Err(e), Rc::new(EvalNodeWithStats::empty())),
-                    };
+                let (results, explanation) = match self.evaluator.simple_evaluator(
+                    dataset,
+                    self.dataset,
+                    base_iri,
+                    &self.substitutions,
+                    explain,
+                ) {
+                    Ok(evaluator) => evaluator.evaluate_select(&pattern, self.substitutions),
+                    Err(e) => (Err(e), Rc::new(EvalNodeWithStats::empty())),
+                };
                 (
                     results.map(QueryResults::Solutions),
                     explanation,
@@ -942,14 +951,16 @@ impl PreparedQuery<'_> {
             } => {
                 let pattern = self.evaluator.prepare_pattern(pattern, &self.substitutions);
                 let planning_duration = start_planning.elapsed();
-                let (results, explanation) =
-                    match self
-                        .evaluator
-                        .simple_evaluator(dataset, self.dataset, base_iri, explain)
-                    {
-                        Ok(evaluator) => evaluator.evaluate_ask(&pattern, self.substitutions),
-                        Err(e) => (Err(e), Rc::new(EvalNodeWithStats::empty())),
-                    };
+                let (results, explanation) = match self.evaluator.simple_evaluator(
+                    dataset,
+                    self.dataset,
+                    base_iri,
+                    &self.substitutions,
+                    explain,
+                ) {
+                    Ok(evaluator) => evaluator.evaluate_ask(&pattern, self.substitutions),
+                    Err(e) => (Err(e), Rc::new(EvalNodeWithStats::empty())),
+                };
                 (
                     results.map(QueryResults::Boolean),
                     explanation,
@@ -964,16 +975,18 @@ impl PreparedQuery<'_> {
             } => {
                 let pattern = self.evaluator.prepare_pattern(pattern, &self.substitutions);
                 let planning_duration = start_planning.elapsed();
-                let (results, explanation) =
-                    match self
-                        .evaluator
-                        .simple_evaluator(dataset, self.dataset, base_iri, explain)
-                    {
-                        Ok(evaluator) => {
-                            evaluator.evaluate_construct(&pattern, template, self.substitutions)
-                        }
-                        Err(e) => (Err(e), Rc::new(EvalNodeWithStats::empty())),
-                    };
+                let (results, explanation) = match self.evaluator.simple_evaluator(
+                    dataset,
+                    self.dataset,
+                    base_iri,
+                    &self.substitutions,
+                    explain,
+                ) {
+                    Ok(evaluator) => {
+                        evaluator.evaluate_construct(&pattern, template, self.substitutions)
+                    }
+                    Err(e) => (Err(e), Rc::new(EvalNodeWithStats::empty())),
+                };
                 (
                     results.map(QueryResults::Graph),
                     explanation,
@@ -985,14 +998,16 @@ impl PreparedQuery<'_> {
             } => {
                 let pattern = self.evaluator.prepare_pattern(pattern, &self.substitutions);
                 let planning_duration = start_planning.elapsed();
-                let (results, explanation) =
-                    match self
-                        .evaluator
-                        .simple_evaluator(dataset, self.dataset, base_iri, explain)
-                    {
-                        Ok(evaluator) => evaluator.evaluate_describe(&pattern, self.substitutions),
-                        Err(e) => (Err(e), Rc::new(EvalNodeWithStats::empty())),
-                    };
+                let (results, explanation) = match self.evaluator.simple_evaluator(
+                    dataset,
+                    self.dataset,
+                    base_iri,
+                    &self.substitutions,
+                    explain,
+                ) {
+                    Ok(evaluator) => evaluator.evaluate_describe(&pattern, self.substitutions),
+                    Err(e) => (Err(e), Rc::new(EvalNodeWithStats::empty())),
+                };
                 (
                     results.map(QueryResults::Graph),
                     explanation,
@@ -1112,7 +1127,13 @@ impl PreparedDeleteInsertUpdate<'_> {
         }
         let (solutions, _) = self
             .evaluator
-            .simple_evaluator(dataset, self.dataset, &self.base_iri, false)?
+            .simple_evaluator(
+                dataset,
+                self.dataset,
+                &self.base_iri,
+                &HashMap::new(),
+                false,
+            )?
             .evaluate_select(&pattern, []);
         Ok(DeleteInsertIter::new(
             solutions?,
@@ -1359,7 +1380,8 @@ mod tests {
                  { SELECT (NOW() AS ?m) {} } }",
             )
             .unwrap();
-        let Ok(QueryResults::Solutions(rows)) = QueryEvaluator::new().prepare(&query).execute(&data)
+        let Ok(QueryResults::Solutions(rows)) =
+            QueryEvaluator::new().prepare(&query).execute(&data)
         else {
             panic!("SELECT yields solutions");
         };

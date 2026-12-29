@@ -14,6 +14,16 @@ All earlier versions of pyshacl-turbo with rdflib-turbo have this fault. A liter
 
 ## Corrections in SPARQL
 
+**An update could delete data because of a path with `*` or `?`.** `:absent :p* ?z` found nothing if the graph doesn't have `:absent`. SPARQL 1.1 (section 18.4) and RDFLib give one row, with `:absent` itself, because a path of length zero needs no statement. So a condition that should never be true was always true. This update must delete nothing, but it deleted every statement of `:list`:
+
+```sparql
+DELETE { :list :entry ?e } WHERE { :list :entry ?e FILTER NOT EXISTS { :absent :p* ?z } }
+```
+
+The same happened with `MINUS`, and with `OPTIONAL` and `!BOUND`. Queries missed rows in the same way. All earlier versions of rdflib-turbo have this fault, with `:p*`, `:p?` and paths such as `(:p|:q)*` and `^:p*`, if one end is a term of the query, a value of `initBindings`, or in `EXISTS` a value of the row outside, and the graph doesn't have that node. Check data that you changed with such an update.
+
+In SHACL, `$this :p* ?value` in the SPARQL of a shape now finds a target node that is not in the data too. Validate again if your shapes do that.
+
 **SPARQL queries and SHACL shapes that compare booleans gave wrong results in earlier versions.** `true > false` was an error, so `FILTER(?v > false)` found nothing, and SHACL constraints with such a filter reported no violation. `sh:minInclusive`, `sh:maxExclusive`, `sh:lessThan` and the like reported violations that did not exist. `false` is now smaller than `true`, as in SPARQL 1.1 and RDFLib. Validate again if your shapes compare booleans.
 
 **SHACL shapes that add a duration to a date could miss violations.** In the SPARQL of a shape, `?end > ?start + "P1M"^^xsd:yearMonthDuration` could be an error for a valid date, `dateTime` or time, and then the data conformed. It depended on the names of the variables. Queries with `Graph.query` were not affected. Validate again if your shapes calculate with dates.
