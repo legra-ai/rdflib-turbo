@@ -164,14 +164,7 @@ impl ExtensionHost for PythonExtensions {
                 .bind(py)
                 .call_method1("call_function", (graph, name.as_str(), given))?
                 .extract()?;
-            Ok(optional(result)?.map(|value| {
-                // A function may give back a term of the data. That one stays as it is.
-                if arguments.contains(&Some(value.clone())) {
-                    value
-                } else {
-                    host_values::in_rdf_syntax(value)
-                }
-            }))
+            Ok(optional(result)?.map(|value| host_values::returned(value, arguments)))
         })
     }
 

@@ -12,8 +12,24 @@ use pyshacl_turbo_engine::oxigraph::model::*;
 /// Exponents up to here are written out: enough for each `float`, and never a huge text.
 const MAX_EXPONENT: i32 = 400;
 
+/// What a function returned for these arguments.
+///
+/// It may give back a term of the data, which has to stay the same term. The engine reads an
+/// infinite number or NaN in Python's spelling, so there the argument stays as it is. It can't
+/// read such a boolean or decimal, and the function may have made an equal one of its own: a
+/// filter would miss it.
+pub(crate) fn returned(term: Term, arguments: &[Option<Term>]) -> Term {
+    let readable = matches!(&term, Term::Literal(literal)
+        if [xsd::DOUBLE, xsd::FLOAT].contains(&literal.datatype()));
+    if readable && arguments.iter().flatten().any(|argument| *argument == term) {
+        term
+    } else {
+        in_rdf_syntax(term)
+    }
+}
+
 /// The same value as XML Schema writes it, if Python has a spelling of its own for it.
-pub(crate) fn in_rdf_syntax(term: Term) -> Term {
+pub(super) fn in_rdf_syntax(term: Term) -> Term {
     match term {
         Term::Literal(literal) => rewritten(&literal).unwrap_or(literal).into(),
         other => other,

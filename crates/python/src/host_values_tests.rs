@@ -1,7 +1,7 @@
 use pyshacl_turbo_engine::oxigraph::model::vocab::xsd;
 use pyshacl_turbo_engine::oxigraph::model::*;
 
-use crate::host_values::in_rdf_syntax;
+use crate::host_values::{in_rdf_syntax, returned};
 
 fn check(text: &str, datatype: NamedNodeRef<'_>, expected: &str) {
     assert_eq!(
@@ -69,4 +69,22 @@ fn other_values_stay_as_they_are() {
     }
     let name = Term::from(NamedNode::new_unchecked("urn:ex:True"));
     assert_eq!(in_rdf_syntax(name.clone()), name);
+}
+
+#[test]
+fn an_argument_given_back_stays_the_same_term_if_the_engine_can_read_it() {
+    for (text, datatype, expected) in [
+        ("inf", xsd::DOUBLE, "inf"),
+        ("nan", xsd::FLOAT, "nan"),
+        ("True", xsd::BOOLEAN, "true"),
+        ("1e-07", xsd::DECIMAL, "0.0000001"),
+        ("True", xsd::STRING, "True"),
+    ] {
+        let term = Term::from(Literal::new_typed_literal(text, datatype));
+        assert_eq!(
+            returned(term.clone(), &[None, Some(term)]),
+            Literal::new_typed_literal(expected, datatype).into(),
+            "{text}"
+        );
+    }
 }

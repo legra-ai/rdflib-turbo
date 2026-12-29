@@ -180,12 +180,27 @@ def test_a_rule_adds_the_value_as_rdf_writes_it(value, datatype, expected, expec
     assert (str(found), found.datatype) == (expected, expected_datatype)
 
 
-def test_a_term_of_the_data_stays_as_it_is():
-    """The function gives back its argument, which is no valid boolean."""
-    odd = as_python_writes(True, XSD.boolean)
+def values_of(function, argument):
     data = Graph()
     subject = Namespace("http://example.org/")
-    data.add((subject.a, subject.p, odd))
-    shapes = python(lambda _data, x: x, RULE)
-    _, report, _ = pyshacl_turbo.validate(data, shacl_graph=shapes, advanced=True)
-    assert [str(value) for value in report.objects(None, SH.value)] == ["True"]
+    data.add((subject.a, subject.p, argument))
+    _, report, _ = pyshacl_turbo.validate(data, shacl_graph=python(function, RULE), advanced=True)
+    return [str(value) for value in report.objects(None, SH.value)]
+
+
+def test_a_term_of_the_data_stays_as_it_is():
+    """RDFLib writes an infinite number as "inf"."""
+    infinite = as_python_writes(float("inf"), XSD.double)
+    assert values_of(lambda _data, x: x, infinite) == ["inf"]
+    assert values_of(lambda _data, x: infinite, Literal(1)) == ["INF"]
+
+
+@pytest.mark.parametrize(
+    ("value", "datatype", "expected"),
+    [(True, XSD.boolean, "true"), (1e-7, XSD.decimal, "0.0000001")],
+)
+def test_a_value_that_equals_the_argument_can_be_read(value, datatype, expected):
+    """Nobody can tell whether the function gives back its argument or an equal value."""
+    odd = as_python_writes(value, datatype)
+    assert values_of(lambda _data, x: x, odd) == [expected]
+    assert values_of(lambda _data, x: as_python_writes(value, datatype), odd) == [expected]
