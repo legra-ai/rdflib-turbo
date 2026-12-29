@@ -86,9 +86,14 @@ def test_source_uses_grapharch_repository_discovery_without_a_generic_profile(tm
     for license_file in ("LICENSE-MIT", "LICENSE-APACHE"):
         assert (output / license_file).read_bytes() == (ROOT / license_file).read_bytes()
     assert not (output / "grapharch.ttl").exists()
-    for workflow in ("grapharch.yml", "ci.yml"):
+    # The published website reads the list of repositories for its menu; the check in CI stays offline.
+    commands = {
+        "grapharch.yml": "grapharch build --strict",
+        "ci.yml": "grapharch build --offline --strict",
+    }
+    for workflow, command in commands.items():
         text = (ROOT / ".github/workflows" / workflow).read_text()
-        assert "grapharch build --offline --strict" in text
+        assert command in text
         assert "grapharch publication build-site" not in text
 
 

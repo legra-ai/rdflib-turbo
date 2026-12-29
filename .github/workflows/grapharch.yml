@@ -42,7 +42,9 @@ jobs:
         with:
           mode: install
       - name: Render and validate documentation
-        run: grapharch build --offline --strict "$RUNNER_TEMP/docs-source" --output "$RUNNER_TEMP/docs-build"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: grapharch build --strict "$RUNNER_TEMP/docs-source" --output "$RUNNER_TEMP/docs-build"
       - uses: actions/upload-artifact@v7
         with:
           name: documentation-site
