@@ -24,6 +24,8 @@ source revision explicitly; OWL-RL's own coverage job tests its current source.
 `native-coverage/` contains JSON/Markdown summaries, per-file counts, detailed
 LLVM exports, merged profiles and HTML. The [first baseline](native-coverage-baseline.json)
 records source hashes and tool versions. Every owned src/*.rs file must appear.
+A file without executable code has an entry with its hash in `native-coverage-sources.json`.
+`scripts/check_coverage_sources.py` checks the hashes in the commit hook and at the start of CI.
 Each report's denominator is checked against LLVM's complete empty-profile
 mapping of the same binaries. Loaded wheel bytes and actual Python-to-Rust
 execution are verified. Missing measurements fail rather than reuse old numbers.
