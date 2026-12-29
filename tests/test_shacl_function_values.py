@@ -5,7 +5,8 @@ import importlib.util
 import pyshacl
 import pyshacl_turbo
 import pytest
-from rdflib import XSD, Graph, Literal, Namespace
+from owlrl.DatatypeHandling import use_RDFLib_lexical_conversions
+from rdflib import XSD, Graph, Literal, Namespace, term
 
 SH = Namespace("http://www.w3.org/ns/shacl#")
 PREFIXES = """
@@ -16,6 +17,20 @@ PREFIXES = """
 F = "<http://example.org/f>"
 HAS_ENGINE = importlib.util.find_spec("pyduktape2") is not None
 needs_javascript = pytest.mark.skipif(not HAS_ENGINE, reason="pyduktape2 is not installed")
+
+
+@pytest.fixture(autouse=True)
+def rdflib_reads_literals_as_usual():
+    """RDFS inference in pySHACL leaves other rules for literals behind in the whole process.
+
+    With those pySHACL takes 1e-07 and inf for no numbers, so its answers here would depend on
+    the tests that ran before.
+    """
+    saved = dict(term._toPythonMapping)
+    use_RDFLib_lexical_conversions()
+    yield
+    term._toPythonMapping.clear()
+    term._toPythonMapping.update(saved)
 
 
 def components(package, shapes, **options):
