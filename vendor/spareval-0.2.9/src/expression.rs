@@ -1689,7 +1689,7 @@ pub fn try_build_string_cast<'a, C: ExpressionEvaluatorContext<'a>>(
 /// Can the expression return a term that its [`ExpressionTerm`] doesn't keep, such as
 /// `"01"^^xsd:integer`?
 ///
-/// If not, [`try_build_internal_expression_evaluator`] only turns the value into a term, so an
+/// If not, [`try_build_internal_expression_evaluator`] only turns the value into a term, so a
 /// caller can read the value directly. There is no wildcard: decide for each new expression and
 /// function, add it to `aggregate_term_tests.rs`, and choose `true` if it isn't clear.
 pub fn can_return_exact_term(
@@ -1697,7 +1697,13 @@ pub fn can_return_exact_term(
     is_custom_function: &mut dyn FnMut(&NamedNode) -> bool,
 ) -> bool {
     match expression {
-        Expression::NamedNode(_) | Expression::Literal(_) | Expression::Variable(_) => true,
+        Expression::NamedNode(_) => false,
+        // "01"^^xsd:integer comes back as 1, but 0, "" and "NaN"^^xsd:double as themselves.
+        Expression::Literal(literal) => {
+            let term = Term::from(literal.clone());
+            Term::from(ExpressionTerm::from(term.clone())) != term
+        }
+        Expression::Variable(_) => true,
         Expression::If(_, then, otherwise) => {
             can_return_exact_term(then, is_custom_function)
                 || can_return_exact_term(otherwise, is_custom_function)
