@@ -34,7 +34,8 @@ function targets() { return [TermFactory.namedNode("http://example.org/a")]; }
 function rule($this) {
   return [[$this, TermFactory.namedNode("http://example.org/made"), $this]];
 }
-function yes() { return true; }
+function yes($x) { return $x.lex == "1"; }
+function never($x) { return $x.lex != "1"; }
 """
 SCRIPT = '[ a sh:JSValidator ; sh:jsFunctionName "no" ; LIB ]'
 UNTYPED = '[ sh:jsFunctionName "no" ; LIB ]'
@@ -46,8 +47,9 @@ SELECT = (
 )
 NODE = "ex:S a sh:NodeShape ; sh:targetNode ex:a ; "
 PROPERTY = "ex:S a sh:PropertyShape ; sh:targetNode ex:a ; sh:path ex:p ; "
-FUNCTION = 'ex:f a sh:JSFunction ; sh:returnType xsd:boolean ; sh:jsFunctionName "yes" ; LIB . '
-CALL = "FILTER (<http://example.org/f>())"
+FUNCTION = 'ex:f a sh:JSFunction ; sh:returnType xsd:boolean ; sh:jsFunctionName "yes" ; LIB ; '
+FUNCTION += "sh:parameter [ sh:path ex:x ] . "
+CALL = "FILTER (<http://example.org/f>(?o))"
 JS = '[ a sh:JSConstraint ; sh:jsFunctionName "noThis" ; LIB ]'
 JS_RULE = '[ a sh:JSRule ; sh:jsFunctionName "rule" ; LIB ]'
 JS_TARGET = '[ a sh:JSTarget ; sh:jsFunctionName "targets" ; LIB ]'
@@ -94,11 +96,11 @@ SHAPES = {
     + "sh:rule [ a sh:SPARQLRule ; sh:construct "
     + f'"CONSTRUCT {{ $this <http://example.org/made> 1 }} WHERE {{ $this ?p ?o {CALL} }}" ] ; {MADE} .',
     "function in a function": FUNCTION
-    + "ex:g a sh:SPARQLFunction ; sh:returnType xsd:boolean ; "
+    + "ex:g a sh:SPARQLFunction ; sh:returnType xsd:boolean ; sh:parameter [ sh:path ex:o ] ; "
     + f'sh:ask "ASK {{ {CALL} }}" . '
     + NODE
     + 'sh:sparql [ sh:select "SELECT $this WHERE { $this ?p ?o '
-    + 'FILTER (<http://example.org/g>()) }" ] .',
+    + 'FILTER (<http://example.org/g>(?o)) }" ] .',
 }
 ROLES = {"validator": ASK, "nodeValidator": SELECT, "propertyValidator": SELECT}
 for role, query in ROLES.items():
@@ -198,6 +200,23 @@ def test_javascript_does_what_it_does_in_pyshacl(name, js, advanced, library):
     if expected is ...:
         expected = outcome(pyshacl, SHAPES[name], library, js=js, advanced=advanced)
     assert outcome(pyshacl_turbo, SHAPES[name], library, js=js, advanced=advanced) == expected
+
+
+@pytest.mark.skipif(not HAS_ENGINE, reason="pyduktape2 is not installed")
+@pytest.mark.parametrize("name", [name for name in SHAPES if name.startswith("function in")])
+def test_what_a_function_returns_decides(name, library):
+    """The function is called with 1, the value of ex:p."""
+    result = {
+        "function in a constraint": "SPARQL",
+        "function in a target": "NodeKind",
+        "function in a rule": "MaxCount",
+        "function in a function": "SPARQL",
+    }[name]
+    options = {"js": True, "advanced": True}
+    never = SHAPES[name].replace('"yes"', '"never"')
+    for package in (pyshacl, pyshacl_turbo):
+        assert outcome(package, SHAPES[name], library, **options) == sorted(["MinCount", result])
+        assert outcome(package, never, library, **options) == ["MinCount"]
 
 
 UNUSED = [name for name in SHAPES if name.startswith("unused") and "no language" not in name]

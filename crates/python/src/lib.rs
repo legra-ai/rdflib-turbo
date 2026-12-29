@@ -9,6 +9,9 @@ mod boolean_input;
 mod boolean_validation;
 mod canonical;
 mod extension_host;
+mod host_values;
+#[cfg(test)]
+mod host_values_tests;
 #[cfg(test)]
 mod provider_tests;
 mod regex_policy;

@@ -96,7 +96,7 @@ impl CompiledShapes {
                 Target::Sparql { query, bindings } => {
                     // Evaluate the original query, including LIMIT/OFFSET, then
                     // test its output; substituting ?this would change targets.
-                    self.visit_sparql_target(query, bindings, data, |target| {
+                    self.visit_sparql_target(query, bindings, data, evaluation, |target| {
                         found |= target == node;
                     })?;
                 }

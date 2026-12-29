@@ -107,7 +107,7 @@ impl CompiledShapes {
                     if !advanced {
                         continue;
                     }
-                    self.visit_sparql_target(query, bindings, data, |node| {
+                    self.visit_sparql_target(query, bindings, data, evaluation, |node| {
                         nodes.insert(node.clone());
                     })?;
                 }
@@ -123,9 +123,10 @@ impl CompiledShapes {
         query: &crate::functions::NativeQuery,
         bindings: &[(Variable, Term)],
         data: &(impl GraphRead + ?Sized),
+        evaluation: &Evaluation,
         mut visit: impl FnMut(&Term),
     ) -> Result<()> {
-        let functions = self.functions.clone();
+        let functions = self.evaluation_functions(evaluation);
         let mut evaluation = query.prepare(&functions).on_queryable_dataset(data);
         for (variable, value) in bindings {
             evaluation = evaluation.substitute_variable(variable.clone(), value.clone());

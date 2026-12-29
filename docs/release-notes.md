@@ -91,6 +91,17 @@ CONSTRUCT { $this ex:count ?n }
 WHERE { { SELECT (COUNT(?x) AS ?n) WHERE { $this ex:p ?x } } }
 ```
 
+**A function in JavaScript that returns `true` counted as false.** With `pyshacl_turbo.validate(..., advanced=True, js=True)`, a function with `sh:returnType xsd:boolean` gave `"True"^^xsd:boolean` to the query that called it, and that is no boolean in RDF. So `FILTER(ex:tooLong(?name))` found nothing and the data conformed. It is `true` now. Check that data again if your shapes call functions in JavaScript.
+
+| A function in JavaScript | Before | Now |
+| --- | --- | --- |
+| returns `true` or `false`, `sh:returnType xsd:boolean` | `"True"` or `"False"`, an error in a filter | `true` or `false` |
+| returns 0.0000001 as an `xsd:decimal` | `"1e-07"`, an error in a filter | `0.0000001` |
+
+pySHACL 0.40.2 gives the same results in filters, except that it takes `NaN` for true, and also an infinite number from a function without `sh:returnType` or with `xsd:decimal`. [SHACL-JS](https://www.w3.org/TR/shacl-js/#syntax-and-semantics-of-javascript-based-functions) gives such a function no result, because the number is no decimal. pySHACL reports the value itself as `"True"`, and for `sh:expression` with such a function it reports a violation although the function returned `true`.
+
+**Targets that call a function in JavaScript were empty.** The query of `sh:target`, or of a target type, could not call such a function, whatever it returned. The shape then had no focus nodes, so data that violates it passed without a warning. The rows of the query are the focus nodes now, and an error in the function stops validation. Check that data again if a target of your shapes calls a function in JavaScript.
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.
