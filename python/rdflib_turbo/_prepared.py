@@ -3,13 +3,26 @@
 import json
 
 from rdflib import BNode, Literal, Variable
+from rdflib.paths import Path
 
 from ._operations import _encode
+
+COMPARISONS = {"=", "!=", "<", ">", "<=", ">="}
+
+
+class UnsupportedPrepared(NotImplementedError):
+    """The native engine has no translation for a part of a prepared query.
+
+    Only `snapshot` raises this, so nothing has been evaluated yet, and no function of
+    the user has been called. RDFLib can then evaluate the query instead (ADR 0046).
+    """
 
 
 def atom(value):
     if isinstance(value, Variable):
         return {"variable": str(value)}
+    if isinstance(value, Path):
+        raise UnsupportedPrepared("Unsupported prepared property path")
     return {"term": _encode(value)}
 
 
@@ -46,6 +59,8 @@ def expression(value):
     if name == "TrueFilter":
         return node("atom", value=atom(Literal(True)))
     if name == "RelationalExpression":
+        if value.op not in COMPARISONS:
+            raise UnsupportedPrepared(f"Unsupported prepared operator: {value.op}")
         return node(
             "binary", operator=value.op, left=expression(value.expr), right=expression(value.other)
         )
@@ -65,7 +80,7 @@ def expression(value):
             operator={"UnaryNot": "!", "UnaryPlus": "+", "UnaryMinus": "-"}[name],
             inner=expression(value.expr),
         )
-    raise NotImplementedError(f"Unsupported prepared expression: {name}")
+    raise UnsupportedPrepared(f"Unsupported prepared expression: {name}")
 
 
 def empty():
@@ -205,11 +220,18 @@ def pattern(value):
         return result
     if name == "Graph":
         return node("graph", name=atom(value.term), inner=pattern(value.p))
-    raise NotImplementedError(f"Unsupported prepared graph algebra: {name}")
+    raise UnsupportedPrepared(f"Unsupported prepared graph algebra: {name}")
 
 
 def snapshot(query, *, dataset_context=False):
+    """The algebra for the native engine, or `UnsupportedPrepared`.
+
+    A SERVICE at any depth is a RuntimeError, as in the text of a query. RDFLib's own graph
+    classes catch a NotImplementedError of a store, and would then open the address.
+    """
     from rdflib.plugins.sparql.sparql import Query
+
+    from ._formula_sparql import asks_a_service
 
     if not isinstance(query, Query):
         raise TypeError("A prepared RDFLib Query is required")
@@ -223,6 +245,18 @@ def snapshot(query, *, dataset_context=False):
     if form is None:
         raise NotImplementedError(f"Unsupported prepared query form: {algebra.name}")
     clauses = algebra.datasetClause if dataset_context else None
+    try:
+        return _transport(query, form, clauses)
+    except (NotImplementedError, TypeError):
+        if asks_a_service(algebra):
+            raise RuntimeError("SPARQL SERVICE is not supported in a prepared query") from None
+        raise
+
+
+def _transport(query, form, clauses):
+    algebra = query.algebra
+    if form == "construct" and algebra.template is None:
+        raise UnsupportedPrepared("Unsupported prepared CONSTRUCT without a template")
     return json.dumps(
         {
             "form": form,

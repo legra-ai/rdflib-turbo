@@ -59,20 +59,10 @@ def test_unsupported_raw_exists_is_rejected_before_mutation(body, message):
     assert bool(graph.query("ASK {?s <urn:p> ?v}"))
 
 
-@pytest.mark.parametrize(
-    "source,message",
-    [
-        ('SELECT ?s WHERE {?s <urn:p> ?v FILTER(STR(?s)="urn:a")}', "expression: Builtin_STR"),
-        ("SELECT ?n WHERE {?s <urn:p> ?v BIND(?v+1 AS ?n)}", "expression: AdditiveExpression"),
-        (
-            "SELECT ?s WHERE {SERVICE <urn:never-contact> {?s <urn:p> ?v}}",
-            "graph algebra: ServiceGraphPattern",
-        ),
-    ],
-)
-def test_unsupported_prepared_operators_fail_without_fallback(source, message):
+def test_a_prepared_service_is_refused():
     graph = Graph().parse(data=DATA, format="turtle")
-    with pytest.raises(NotImplementedError, match=message):
+    source = "SELECT ?s WHERE {SERVICE <urn:never-contact> {?s <urn:p> ?v}}"
+    with pytest.raises(RuntimeError, match="SERVICE is not supported"):
         graph.query(prepareQuery(source))
     assert len(graph) == 3
 

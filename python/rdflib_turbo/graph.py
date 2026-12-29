@@ -1,7 +1,9 @@
 """RDFLib's Python facade over one exact-term native Store or transaction.
 
 RDFLib supplies terms, namespace management and parser/serializer boundaries.
-Its in-memory graph stores and Python SPARQL evaluators never execute here.
+Its in-memory stores never execute here. Its SPARQL evaluator does so only for prepared
+queries that the native engine cannot translate (ADR 0046), and on graphs with N3
+formulas (ADR 0094).
 """
 
 import json
@@ -44,6 +46,7 @@ from ._parsing import (
     bytes_encoding,
     given_bytes,
 )
+from ._prepared import UnsupportedPrepared, snapshot
 from ._reads import (
     _INPUT_TERMS,
     _TERM_FACTORIES,
@@ -235,6 +238,7 @@ class RDFLibStore(ReferenceStore):
         queryGraph,
         *,
         _dataset_context=False,
+        _source_graph=None,
         conformance=_UNSET,
         **kwargs,
     ):
@@ -246,20 +250,27 @@ class RDFLibStore(ReferenceStore):
 
                 prepared = isinstance(query, Query)
             if prepared:
-                from ._prepared import snapshot
-
                 if kwargs:
                     raise TypeError(f"Unsupported native query options: {sorted(kwargs)}")
-                source = snapshot(query, dataset_context=_dataset_context)
             else:
                 source = self._query_source(query, initNs, kwargs)
             bindings = json.dumps(
                 {str(Variable(name)): _encode(term) for name, term in initBindings.items()}
             )
+            if prepared:
+                source = snapshot(query, dataset_context=_dataset_context)
+        except UnsupportedPrepared:
+            # Nothing has been evaluated yet, so this is the only evaluation.
+            if _source_graph is None and not query.algebra.datasetClause:
+                # A graph class of RDFLib asks. It now evaluates the query itself.
+                raise
+            source = None
         except BaseException:
             if isinstance(self.backend, Transaction):
                 self.backend._native.rollback()
             raise
+        if source is None:
+            return self._query_in_rdflib(query, initBindings, queryGraph, _source_graph)
         if prepared:
             union = queryGraph == "__UNION__"
             graph = None if union else "" if queryGraph is None else self._graph(queryGraph)
@@ -284,6 +295,28 @@ class RDFLibStore(ReferenceStore):
             result.graph = Graph(conformance=result.conformance.requested).parse(
                 data=payload, format="nt"
             )
+        return result
+
+    def _query_in_rdflib(self, query, bindings, name, graph):
+        """Evaluate a prepared query, of which nothing has been evaluated yet, in RDFLib."""
+        from ._formula_sparql import evaluate_prepared
+
+        if graph is None:
+            # A graph class of RDFLib asks, and would open the addresses in FROM itself.
+            union = name == "__UNION__"
+            if union or name in (None, self.default_identifier):
+                graph = RDFLibDataset(store=self, default_union=union)
+            else:
+                graph = RDFLibGraph(self, name, bind_namespaces="none")
+        result = evaluate_prepared(graph, query, bindings)
+        result.conformance = self.backend.conformance
+        if result.graph is not None:
+            # A graph of ours, with RDFLib's statements and prefixes.
+            output = Graph(conformance=result.conformance.requested)
+            for prefix, namespace in result.graph.namespaces():
+                output.bind(prefix, namespace)
+            output += result.graph
+            result.graph = output
         return result
 
     def update(
@@ -401,6 +434,7 @@ class Graph(
             dict(self.namespaces()) if initNs is None else initNs,
             {} if initBindings is None else initBindings,
             self.identifier,
+            _source_graph=self,
             **kwargs,
         )
 
@@ -892,6 +926,7 @@ class StoreDataset(
             {} if initBindings is None else initBindings,
             "__UNION__" if self.default_union else DATASET_DEFAULT_GRAPH_ID,
             _dataset_context=True,
+            _source_graph=self,
             **kwargs,
         )
 
