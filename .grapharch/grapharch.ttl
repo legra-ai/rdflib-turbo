@@ -1,0 +1,5 @@
+@prefix artgov: <https://ekgf.org/ontology/artifact-governance#> .
+
+# Family "Turbo", described in https://github.com/legra-ai/.github/blob/main/.grapharch/families.ttl
+<https://github.com/legra-ai/rdflib-turbo> a artgov:Repository ;
+    artgov:inFamily <urn:uuid:4277bac9-a20a-47cc-8e96-c749440f122b> .

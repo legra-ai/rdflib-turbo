@@ -88,7 +88,7 @@ def test_source_uses_grapharch_repository_discovery_without_a_generic_profile(tm
     assert not (output / "grapharch.ttl").exists()
     for workflow in ("grapharch.yml", "ci.yml"):
         text = (ROOT / ".github/workflows" / workflow).read_text()
-        assert "grapharch build --offline --strict" in text
+        assert "grapharch build --strict" in text
         assert "grapharch publication build-site" not in text
 
 
