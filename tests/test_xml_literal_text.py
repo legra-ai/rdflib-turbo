@@ -95,6 +95,16 @@ DIFFERENT = [
         '<g:b xmlns:g="urn:e:"></g:b>',
         '<e:b xmlns:e="urn:e:"></e:b>',
     ),
+    (
+        '<e:b><g:c xmlns:g="urn:e:"/></e:b>',
+        '<e:b xmlns:e="urn:e:"><g:c></g:c></e:b>',
+        '<e:b xmlns:e="urn:e:"><g:c xmlns:g="urn:e:"></g:c></e:b>',
+    ),
+    (
+        '<c xmlns="urn:d:"><g:b xmlns:g="urn:d:"/></c>',
+        '<c xmlns="urn:d:"><g:b></g:b></c>',
+        '<c xmlns="urn:d:"><g:b xmlns:g="urn:d:"></g:b></c>',
+    ),
 ]
 
 
