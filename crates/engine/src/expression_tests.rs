@@ -123,6 +123,7 @@ fn empty_sets_and_filter_failures_do_not_invent_values() {
     let filter = NodeExpression::Filter {
         shape: 0,
         nodes: Box::new(NodeExpression::This),
+        unknown: None,
     };
     assert!(
         filter

@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use oxigraph::model::*;
 
+use crate::declaration::{DeclarationKind, DeclaredIn};
 use crate::graph::*;
 use crate::path::rdf_list;
 use crate::{Error, GraphRead, Result};
@@ -55,10 +56,10 @@ pub(crate) fn discover(
         for shape in nodes.clone() {
             for rule in values(store, &shape, "rule")? {
                 for condition in values(store, &rule, "condition")? {
-                    if condition == Term::from(iri(RDF, "nil"))
-                        || !objects(store, &condition, &iri(RDF, "first"))?.is_empty()
-                    {
-                        nodes.extend(rdf_list(store, &condition)?);
+                    if !objects(store, &condition, &iri(RDF, "first"))?.is_empty() {
+                        nodes.extend(
+                            rdf_list(store, &condition).declared_in(DeclarationKind::Rule)?,
+                        );
                     } else {
                         nodes.insert(condition);
                     }
@@ -86,7 +87,7 @@ pub(crate) fn add_contained(
         }
         for name in SHAPE_LISTS {
             for list in values(store, &node, name)? {
-                references.extend(rdf_list(store, &list)?);
+                references.extend(rdf_list(store, &list).declared_in(DeclarationKind::Shape)?);
             }
         }
         for shape in references {

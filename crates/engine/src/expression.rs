@@ -17,8 +17,16 @@ pub(crate) enum NodeExpression {
     Path(Path),
     Union(Vec<Self>),
     Intersection(Vec<Self>),
-    Filter { shape: usize, nodes: Box<Self> },
-    Function { name: NamedNode, args: Vec<Self> },
+    Filter {
+        shape: usize,
+        nodes: Box<Self>,
+        /// The name of the filter if it is no shape. It would keep every node.
+        unknown: Option<Term>,
+    },
+    Function {
+        name: NamedNode,
+        args: Vec<Self>,
+    },
 }
 
 impl NodeExpression {
@@ -159,6 +167,7 @@ impl NodeExpression {
                     .get(&shape)
                     .ok_or_else(|| Error::Invalid("Unknown filter shape".into()))?,
                 nodes: Box::new(Self::lower(*nodes, shapes)?),
+                unknown: None,
             },
             K::CustomList {
                 function: name,
@@ -208,7 +217,15 @@ impl NodeExpression {
                 }
                 result.unwrap_or_default()
             }
-            Self::Filter { shape, nodes } => {
+            Self::Filter {
+                unknown: Some(name),
+                ..
+            } => {
+                return Err(Error::Runtime(format!(
+                    "The sh:filterShape {name} is not a SHACL Shape in this SHACL Shapes file."
+                )));
+            }
+            Self::Filter { shape, nodes, .. } => {
                 let mut result = HashSet::new();
                 for node in nodes.evaluate(focus, data, functions, conforms)? {
                     if conforms(*shape, &node)? {
@@ -299,6 +316,41 @@ impl NodeExpression {
             }
         }
         Ok(result)
+    }
+
+    /// The index of the shape of each filter in this expression.
+    pub fn visit_filters(&self, visit: &mut impl FnMut(usize)) {
+        match self {
+            Self::This | Self::Constant(_) | Self::Path(_) => {}
+            Self::Union(parts) | Self::Intersection(parts) | Self::Function { args: parts, .. } => {
+                parts.iter().for_each(|part| part.visit_filters(visit))
+            }
+            Self::Filter { shape, nodes, .. } => {
+                visit(*shape);
+                nodes.visit_filters(visit);
+            }
+        }
+    }
+
+    /// Mark each filter that refers to something that is no shape. `names`
+    /// has the name of such a node at its index among the compiled shapes.
+    pub fn mark_unknown_filters(&mut self, names: &[Option<Term>]) {
+        match self {
+            Self::This | Self::Constant(_) | Self::Path(_) => {}
+            Self::Union(parts) | Self::Intersection(parts) | Self::Function { args: parts, .. } => {
+                for part in parts {
+                    part.mark_unknown_filters(names);
+                }
+            }
+            Self::Filter {
+                shape,
+                nodes,
+                unknown,
+            } => {
+                unknown.clone_from(&names[*shape]);
+                nodes.mark_unknown_filters(names);
+            }
+        }
     }
 
     /// Every function name this expression calls.

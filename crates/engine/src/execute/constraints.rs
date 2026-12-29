@@ -335,13 +335,16 @@ impl CompiledShapes {
             if let Some(slot) = values.slots().next()
                 && self.shapes[property].path.is_none()
             {
-                return Err(Error::Invalid(format!(
-                    "{} has sh:property {}, about which the shapes graph says nothing, so {} \
+                return Err(Error::Malformed {
+                    kind: crate::DeclarationKind::General,
+                    message: format!(
+                        "{} has sh:property {}, about which the shapes graph says nothing, so {} \
                      cannot be checked. The name may be misspelled, or a vocabulary is missing.",
-                    shape.node,
-                    self.shapes[property].node,
-                    slot.term()
-                )));
+                        shape.node,
+                        self.shapes[property].node,
+                        slot.term()
+                    ),
+                });
             }
             if !values.is_empty()
                 && evaluation.skip_recursive(

@@ -34,9 +34,7 @@ pub(super) fn read(
         if let Some(next) = &cursor
             && !seen.insert(next.clone())
         {
-            return Err(Error::Invalid(
-                "List contains a recursive rdf:rest reference".into(),
-            ));
+            return Err(Error::RecursiveList);
         }
     }
     Ok(values)

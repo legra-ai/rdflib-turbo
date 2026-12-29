@@ -6,6 +6,7 @@ use super::failure::SharedValidationFailure;
 use super::shared_shapes::SharedShapes;
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    shacl_bindings::register_exceptions(module)?;
     module.add_class::<SharedShapes>()?;
     module.add_class::<super::Inoculation>()?;
     module.add_class::<dataset_validation::PreparedDatasetValidation>()?;

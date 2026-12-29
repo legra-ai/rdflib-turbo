@@ -3,7 +3,7 @@ use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyTypeError, PyVal
 use pyo3::prelude::*;
 use pyshacl_turbo_engine::Error;
 
-pyo3::create_exception!(_native, SharedValidationFailure, PyValueError);
+pyo3::create_exception!(rdflib_turbo._native, SharedValidationFailure, PyValueError);
 
 pub(crate) fn error(error: Error) -> PyErr {
     match error {
@@ -19,8 +19,10 @@ pub(crate) fn error(error: Error) -> PyErr {
         }
         Error::TypeError(message) => PyTypeError::new_err(message),
         Error::Unsupported(_) => PyNotImplementedError::new_err(error.to_string()),
-        Error::Invalid(_) => PyValueError::new_err(error.to_string()),
+        Error::Invalid(_) | Error::RecursiveList => PyValueError::new_err(error.to_string()),
+        Error::Malformed { kind, message } => shacl_bindings::malformed(kind, message),
         Error::Runtime(_) => shacl_bindings::ReportableRuntimeFailure::new_err(error.to_string()),
+        Error::RuleLoad { .. } => shacl_bindings::RuleLoadFailure::new_err(error.to_string()),
         _ => PyRuntimeError::new_err(error.to_string()),
     }
 }

@@ -118,6 +118,9 @@ fn shacl_javascript_without_an_extension_host_is_refused_instead_of_ignored() {
     // sh:sparql is a SPARQL constraint whatever its type: without sh:select it is invalid.
     let shapes = "<urn:S> sh:targetNode <urn:b>; sh:sparql [ a sh:JSConstraint ].";
     for advanced in [false, true] {
-        assert!(matches!(program(shapes, advanced), Err(Error::Invalid(_))));
+        assert!(matches!(
+            program(shapes, advanced),
+            Err(Error::Malformed { .. })
+        ));
     }
 }

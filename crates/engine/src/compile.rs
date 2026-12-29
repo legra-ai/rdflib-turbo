@@ -7,6 +7,7 @@ use oxigraph::model::*;
 use spargebra::{Query, SparqlParser};
 
 use crate::constraints::{self, Constraint};
+use crate::declaration::{DeclarationKind, DeclaredIn};
 use crate::graph::*;
 use crate::model;
 use crate::path::Path;
@@ -36,6 +37,9 @@ pub(crate) struct Rule {
     pub order: BigDecimal,
     pub deactivated: bool,
     pub conditions: Vec<usize>,
+    /// Whether a condition refers to something that is no shape. The rule
+    /// cannot be applied then: such a condition would hold for every node.
+    pub unknown_condition: bool,
     pub queries: Vec<NativeQuery>,
     pub triple: Option<[NodeExpression; 3]>,
 }
@@ -248,7 +252,8 @@ fn lower_target(
             bindings: Vec::new(),
         },
         model::Target::Custom(target) => {
-            let definition = crate::structural::target_type(graph, &target.target_type)?;
+            let definition = crate::structural::target_type(graph, &target.target_type)
+                .declared_in(DeclarationKind::Constraint)?;
             let mut bindings = Vec::new();
             for parameter in crate::functions::lower_parameters(definition.parameters)? {
                 let values = &target
@@ -322,6 +327,7 @@ fn lower_rule(
                     .ok_or_else(|| Error::Invalid("Unknown condition shape".into()))
             })
             .collect::<Result<_>>()?,
+        unknown_condition: false,
         queries,
         triple,
     })
@@ -384,7 +390,7 @@ fn extension_functions(
 }
 
 /// Every shape of the graph: by type, target, rule or incoming shape reference.
-fn shape_nodes(
+pub(crate) fn shape_nodes(
     store: &(impl GraphRead + ?Sized),
     advanced: bool,
     conditional_shapes: bool,
@@ -634,6 +640,21 @@ impl CompiledShapes {
             &dyn crate::RegexLexicalResolver,
         )>,
     ) -> Result<Self> {
+        // Declarations with a more specific kind already have it.
+        Self::read_program(source, options, namespaces, non_ascii_decimal, regex)
+            .declared_in(DeclarationKind::Shape)
+    }
+
+    fn read_program(
+        source: IndexedShapesSource,
+        options: CompileOptions,
+        namespaces: &[(String, String)],
+        non_ascii_decimal: fn(char) -> Option<u8>,
+        regex: Option<(
+            std::sync::Arc<crate::RegexPolicy>,
+            &dyn crate::RegexLexicalResolver,
+        )>,
+    ) -> Result<Self> {
         let CompileOptions {
             advanced,
             numeric_booleans,
@@ -642,9 +663,10 @@ impl CompiledShapes {
         } = options;
         let digits = constraints::DecimalDigitPolicy::new(non_ascii_decimal);
         let store = crate::shapes_policy::ShapesPolicy::new(&source, numeric_booleans);
-        let components = crate::components::Component::discover(&store)?;
+        let components = crate::components::Component::discover(&store)
+            .declared_in(DeclarationKind::Constraint)?;
         let functions = if advanced {
-            Functions::compile(&store, namespaces)?
+            Functions::compile(&store, namespaces).declared_in(DeclarationKind::Constraint)?
         } else {
             Functions::default()
         };
@@ -674,7 +696,7 @@ impl CompiledShapes {
             for node in values(&store, shape, "path")? {
                 if let std::collections::hash_map::Entry::Vacant(entry) = paths.entry(node.clone())
                 {
-                    entry.insert(Path::read(&store, &node)?);
+                    entry.insert(Path::read(&store, &node).declared_in(DeclarationKind::General)?);
                 }
             }
         }
@@ -752,12 +774,10 @@ impl CompiledShapes {
             for component in declaration.components {
                 match component {
                     model::Component::Sparql(sparql) => {
-                        constraints.push(Constraint::Sparql(Box::new(crate::sparql::lower(
-                            &store,
-                            *sparql,
-                            path.as_ref(),
-                            namespaces,
-                        )?)))
+                        constraints.push(Constraint::Sparql(Box::new(
+                            crate::sparql::lower(&store, *sparql, path.as_ref(), namespaces)
+                                .declared_in(DeclarationKind::Constraint)?,
+                        )))
                     }
                     model::Component::Expression(expression) => {
                         constraints.push(Constraint::NodeExpression {
@@ -791,7 +811,10 @@ impl CompiledShapes {
                             extension_requirement =
                                 Some(format!("No applicable validator for {}", definition.node));
                         }
-                        match definition.lower(&store, application, path.as_ref(), namespaces)? {
+                        match definition
+                            .lower(&store, application, path.as_ref(), namespaces)
+                            .declared_in(DeclarationKind::Constraint)?
+                        {
                             Some(lowered) => constraints.extend(lowered),
                             None if deactivated => (),
                             None if needs_javascript => {
@@ -812,7 +835,9 @@ impl CompiledShapes {
                             core,
                             digits,
                             regex.as_ref().map(|(policy, lexical)| (policy, *lexical)),
-                        )? {
+                        )
+                        .declared_in(DeclarationKind::Constraint)?
+                        {
                             constraints.push(constraint);
                         }
                     }
@@ -826,7 +851,8 @@ impl CompiledShapes {
                 .rules
                 .into_iter()
                 .map(|rule| lower_rule(&store, rule, indices, namespaces))
-                .collect::<Result<Vec<_>>>()?;
+                .collect::<Result<Vec<_>>>()
+                .declared_in(DeclarationKind::Rule)?;
             rules.sort_by(|a, b| {
                 a.order
                     .cmp(&b.order)
@@ -857,6 +883,10 @@ impl CompiledShapes {
                 extension_targets,
             });
         }
+        // Only the advanced features have rules and node expressions.
+        if advanced {
+            crate::known_shapes::mark_unknown_shapes(&store, &mut shapes, &components)?;
+        }
         let mut missing_property_shapes = Vec::new();
         for shape in &shapes {
             for constraint in &shape.constraints {
@@ -883,15 +913,15 @@ impl CompiledShapes {
                         }
                     }
                     node => {
-                        return Err(Error::Invalid(format!(
-                            "sh:property points to {node} without sh:path"
-                        )));
+                        return Err(Error::Malformed {
+                            kind: DeclarationKind::General,
+                            message: format!("sh:property points to {node} without sh:path"),
+                        });
                     }
                 }
             }
         }
         let mut execution_order: Vec<_> = (0..shapes.len()).collect();
-
         execution_order.sort_by(|&a, &b| shapes[a].order.cmp(&shapes[b].order));
         let selected_frames = !advanced
             && missing_property_shapes.is_empty()

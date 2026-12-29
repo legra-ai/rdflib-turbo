@@ -8,6 +8,7 @@ pub use comparison::{
 mod boolean_input;
 mod boolean_validation;
 mod canonical;
+mod exceptions;
 mod extension_host;
 mod host_values;
 #[cfg(test)]
@@ -22,6 +23,11 @@ mod shape_terms;
 mod shape_warnings;
 pub use shape_warnings::log_shape_warnings;
 mod terms;
+pub use exceptions::{
+    ConstraintLoadFailure, MalformedConstraint, MalformedDeclaration, MalformedRule,
+    MalformedShape, ReportableRuntimeFailure, RuleLoadFailure, ShapeLoadFailure, UnknownRuleType,
+    ValidationFailure, malformed, register_exceptions,
+};
 
 use std::sync::Arc;
 
@@ -41,11 +47,6 @@ pub use regex_policy::{
 pub mod host_unicode;
 pub use host_unicode::decimal as python_decimal_digit;
 
-pyo3::create_exception!(_native, ValidationFailure, PyValueError);
-pyo3::create_exception!(_native, ShapeLoadFailure, PyValueError);
-pyo3::create_exception!(_native, ConstraintLoadFailure, PyValueError);
-pyo3::create_exception!(_native, ReportableRuntimeFailure, PyRuntimeError);
-
 fn error(error: Error) -> PyErr {
     match error {
         Error::Comparison(failure) => Python::attach(|py| comparison_error(py, failure)),
@@ -54,8 +55,10 @@ fn error(error: Error) -> PyErr {
         Error::ConstraintLoad { message, link } => ConstraintLoadFailure::new_err((message, link)),
         Error::TypeError(message) => PyTypeError::new_err(message),
         Error::Unsupported(_) => PyNotImplementedError::new_err(error.to_string()),
-        Error::Invalid(_) => PyValueError::new_err(error.to_string()),
+        Error::Invalid(_) | Error::RecursiveList => PyValueError::new_err(error.to_string()),
+        Error::Malformed { kind, message } => malformed(kind, message),
         Error::Runtime(_) => ReportableRuntimeFailure::new_err(error.to_string()),
+        Error::RuleLoad { .. } => RuleLoadFailure::new_err(error.to_string()),
         _ => PyRuntimeError::new_err(error.to_string()),
     }
 }
@@ -758,21 +761,5 @@ pub fn register(
     module.add_function(wrap_pyfunction!(additions, module)?)?;
     module.add_function(wrap_pyfunction!(inoculate, module)?)?;
     module.add_function(wrap_pyfunction!(query, module)?)?;
-    module.add(
-        "ConstraintLoadFailure",
-        module.py().get_type::<ConstraintLoadFailure>(),
-    )?;
-    module.add(
-        "ShapeLoadFailure",
-        module.py().get_type::<ShapeLoadFailure>(),
-    )?;
-    module.add(
-        "ValidationFailure",
-        module.py().get_type::<ValidationFailure>(),
-    )?;
-    module.add(
-        "ReportableRuntimeFailure",
-        module.py().get_type::<ReportableRuntimeFailure>(),
-    )?;
-    Ok(())
+    register_exceptions(module)
 }

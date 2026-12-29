@@ -1,8 +1,8 @@
 """A value of sh:property about which the shapes graph says nothing.
 
-DASH has one: dash:IncludedScript refers to a property shape of the vocabulary TOSH. Such a statement
-must not make all other shapes unusable. As in pySHACL, validation fails only if a node needs the
-shape with that statement.
+Newer versions of DASH have one: dash:IncludedScript refers to a property shape of the vocabulary
+TOSH. Such a statement must not make all other shapes unusable. As in pySHACL, validation fails only
+if a node needs the shape with that statement.
 """
 
 import logging

@@ -67,6 +67,28 @@ For SHACL validation of a `Dataset` with formulas you need the next version of p
 
 RDF in TriX, HexTuples and RDF Patch can now be read too, with RDFLib's own parsers, and so can formats for which you register a parser yourself. An unknown format raises RDFLib's `PluginException` instead of `NotImplementedError`, and `publicID` no longer decides the format.
 
+## SHACL rules that added wrong facts
+
+**A misspelled name in `sh:condition` or `sh:filterShape` made a rule add facts about every node, without an error.** If you use one of them, run your rules again. The same happened with an empty node `[]`, an empty list, or a name about which the shapes graph gives only a label.
+
+| In the shapes graph | Before | Now |
+| --- | --- | --- |
+| `sh:condition :Adlut`, with no shape of that name | the rule applied to all its target nodes | an error, as in pySHACL: "A SHACL Rule Condition must be an existing well-formed SHACL Shape." |
+| `sh:filterShape :Adlut`, in a rule or in `sh:expression` | the filter kept every node | an error with the name of the missing shape; pySHACL stops with a `KeyError` |
+
+A shape without a type that has a constraint or only a parameter, such as `[ sh:nodeKind sh:IRI ]` or `[ sh:closed false ]`, still works as a condition. pySHACL 0.40.2 refuses it, although it is a shape by section 2.1 of SHACL.
+
+Two differences are on purpose:
+
+- What makes a node a shape in the draft of SHACL 1.2 also counts, such as only `a sh:ShapeClass` or only `sh:targetWhere`. pySHACL 0.40.2 refuses these as a condition.
+- That draft also takes every name after `sh:condition` for a shape, so a misspelled name would be an empty shape that every node meets. Here it stays an error, as in pySHACL. The case `rule-condition-only-named` of shacl-conformance expects the draft's result.
+
+## Errors about a wrong shapes graph
+
+**An error from SHACL validation in a worker process now reaches its caller.** With `ProcessPoolExecutor` it became a `PicklingError`, and with `multiprocessing.Pool` a `MaybeEncodingError`, so `except ValueError` did not catch it.
+
+An error also tells which kind of declaration is wrong: a shape, a constraint, a rule or something else. The next version of pyshacl-turbo uses that to raise the classes of pySHACL, such as `ShapeLoadError`. The new classes are subclasses of the ones from before, so your `except ValueError` keeps working.
+
 ## Violations that SHACL validation missed
 
 **Earlier versions could miss violations, without an error, in SHACL constraints in SPARQL that count or aggregate. Validate again if you use such constraints.** A parameter of a constraint component, `$currentShape` and `$shapesGraph` had no value after the grouping: in `HAVING`, in an expression of the `SELECT`, in `ORDER BY` and outside a subquery that aggregates. So this usual way to write "at most $max values" never gave a result:
@@ -155,6 +177,8 @@ The same versions wrote `"1"^^xsd:boolean` as the integer `1` in Turtle, TriG an
 A component can also have a validator in SPARQL for one kind of shape and only one in JavaScript for the other. That constraint was lost without a message. With `js=False` it is now ignored with a warning in the log `rdflib_turbo.shacl`. With `js=True`, pyshacl-turbo 0.10.47 and older raises `NotImplementedError`, because it cannot run that validator.
 
 **A shape can refer to a property shape that is not in the shapes graph.** One `sh:property` with such a name, as newer versions of DASH have for a term of the TOSH vocabulary, used to make all shapes unusable with "without sh:path". Now the other shapes work. The log `rdflib_turbo.shacl` gets a warning that names the shape and the missing name, and validation still raises `ValueError` if a node has to be checked with that shape. A property shape that the graph does describe, but without `sh:path`, is refused as before.
+
+**An error in a shapes graph says which kind of declaration is wrong.** The next version of pyshacl-turbo uses this to raise the classes that pySHACL raises: `ShapeLoadError`, `ConstraintLoadError` or `RuleLoadError`. They are also a `ValueError`, or a `NotImplementedError` for an unknown type of rule, so an `except` that works now keeps working.
 
 Native exact-term RDF Dataset with parsing, serialization, SELECT/ASK/CONSTRUCT/DESCRIBE, atomic inference and explicit RDFLib conversion. Twenty-five platform wheels cover CPython 3.11 through 3.15, with a separate native wheel for each interpreter and platform.
 

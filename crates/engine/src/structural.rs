@@ -9,6 +9,7 @@ use oxigraph::model::*;
 
 use crate::components::Component as CustomComponent;
 use crate::constraints::named;
+use crate::declaration::{DeclarationKind, DeclaredIn};
 use crate::expression::NodeExpression;
 use crate::functions::Functions;
 use crate::graph::*;
@@ -93,7 +94,7 @@ pub(crate) fn read_shape(
         }
     };
     let mut shape = model::NodeShape::new(node.clone());
-    shape.targets = targets(graph, node, advanced)?;
+    shape.targets = targets(graph, node, advanced).declared_in(DeclarationKind::Shape)?;
     let class = Term::from(iri(RDFS, "Class"));
     let mut implicit = types.contains(&class)
         || types.contains(&iri("http://www.w3.org/2002/07/owl#", "Class").into());
@@ -123,27 +124,29 @@ pub(crate) fn read_shape(
             declaration: model::ClassDeclaration::RdfsClass,
         });
     }
-    shape.components = crate::constraints::read(graph, node, path_node.is_some(), digits)?;
+    shape.components = crate::constraints::read(graph, node, path_node.is_some(), digits)
+        .declared_in(DeclarationKind::Constraint)?;
     if advanced {
         for expression in values(graph, node, "expression")? {
             shape.components.push(model::Component::Expression(Box::new(
                 model::ExpressionConstraint {
-                    expression: NodeExpression::read(graph, &expression, functions)?,
+                    expression: NodeExpression::read(graph, &expression, functions)
+                        .declared_in(DeclarationKind::Constraint)?,
                     messages: values(graph, &expression, "message")?,
                 },
             )));
         }
     }
     for constraint in values(graph, node, "sparql")? {
-        shape
-            .components
-            .push(model::Component::Sparql(Box::new(sparql_constraint(
-                graph,
-                &constraint,
-            )?)));
+        shape.components.push(model::Component::Sparql(Box::new(
+            sparql_constraint(graph, &constraint).declared_in(DeclarationKind::Constraint)?,
+        )));
     }
     for component in custom_components {
-        if let Some(application) = component.read_application(graph, node)? {
+        if let Some(application) = component
+            .read_application(graph, node)
+            .declared_in(DeclarationKind::Constraint)?
+        {
             shape.components.push(model::Component::Custom(application));
         }
     }
@@ -155,16 +158,17 @@ pub(crate) fn read_shape(
         shape.rules = values(graph, node, "rule")?
             .into_iter()
             .map(|node| rule(graph, &node, functions))
-            .collect::<Result<_>>()?;
+            .collect::<Result<_>>()
+            .declared_in(DeclarationKind::Rule)?;
     }
-    shape.messages = messages(graph, node)?;
+    shape.messages = messages(graph, node).declared_in(DeclarationKind::Shape)?;
     shape.severity = match one(graph, node, "severity")? {
         Some(value) => model::Severity::from_iri(named_role(value, "sh:severity")?.as_str())
             .map_err(|e| Error::Invalid(e.to_string()))?,
         None => model::Severity::Violation,
     };
     shape.order = one(graph, node, "order")?;
-    shape.deactivated = deactivation(graph, node)?;
+    shape.deactivated = deactivation(graph, node).declared_in(DeclarationKind::Shape)?;
     Ok(match path_node {
         None => ShapeDeclaration::Node(Box::new(shape)),
         Some(path_node) => ShapeDeclaration::Property(Box::new(model::PropertyShape {
@@ -345,13 +349,16 @@ fn rule(
         // Applied by an extension host (compile.rs marks the rule).
         Vec::new()
     } else {
-        return Err(Error::Unsupported(format!("rule type on {node}")));
+        return Err(Error::Malformed {
+            kind: DeclarationKind::RuleType,
+            message: format!("Unsupported feature: rule type on {node}"),
+        });
     };
     let mut conditions = Vec::new();
     for value in values(graph, node, "condition")? {
-        if value == Term::from(iri(RDF, "nil"))
-            || !objects(graph, &value, &iri(RDF, "first"))?.is_empty()
-        {
+        // The empty list is no condition and no shape, so it stays and stops
+        // the rule, as in pySHACL.
+        if !objects(graph, &value, &iri(RDF, "first"))?.is_empty() {
             conditions.extend(rdf_list(graph, &value)?);
         } else {
             conditions.push(value);
