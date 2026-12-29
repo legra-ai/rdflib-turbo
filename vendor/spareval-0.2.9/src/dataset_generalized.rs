@@ -8,6 +8,10 @@ impl<'a> QueryableDataset<'a> for &'a GeneralizedDataset {
     type InternalTerm = TermCow<'a>;
     type Error = Infallible;
 
+    fn internal_term_text_size(&self, term: &TermCow<'a>) -> usize {
+        term.text_size()
+    }
+
     fn internal_quads_for_pattern(
         &self,
         subject: Option<&TermCow<'a>>,

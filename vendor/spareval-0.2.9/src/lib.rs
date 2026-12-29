@@ -27,6 +27,7 @@ mod plan_cache;
 mod service;
 mod source_identity;
 mod outer_row;
+mod remembered_rows;
 mod row_labels;
 mod term_constructors;
 mod update;

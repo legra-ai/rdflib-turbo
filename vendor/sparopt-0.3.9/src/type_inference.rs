@@ -1,4 +1,5 @@
 use crate::algebra::{Expression, GraphPattern};
+use crate::subquery_join::subquery_input;
 use oxrdf::Variable;
 use spargebra::algebra::Function;
 use spargebra::term::{GroundTerm, GroundTermPattern, NamedNodePattern};
@@ -92,7 +93,9 @@ pub fn infer_graph_pattern_types(
         }
         GraphPattern::Project { inner, variables } => {
             // Only the projected variables are given to the sub-query and the input bindings are kept
-            for (v, t) in infer_graph_pattern_types(inner, types.restricted_to(variables)).inner {
+            for (v, t) in
+                infer_graph_pattern_types(inner, subquery_input(&types, inner, variables)).inner
+            {
                 if variables.contains(&v) {
                     types.intersect_variable_with(v, t);
                 }
@@ -368,6 +371,26 @@ impl VariableTypes {
                 .map(|(v, t)| (v.clone(), *t))
                 .collect(),
         }
+    }
+
+    /// The types if every variable that `is_expected` accepts has a value.
+    pub fn expecting(&self, is_expected: impl Fn(&Variable) -> bool) -> Self {
+        Self {
+            inner: self
+                .iter()
+                .map(|(variable, variable_type)| {
+                    let mut variable_type = *variable_type;
+                    if variable_type != VariableType::UNDEF && is_expected(variable) {
+                        variable_type.undef = false;
+                    }
+                    (variable.clone(), variable_type)
+                })
+                .collect(),
+        }
+    }
+
+    pub fn remove(&mut self, variable: &Variable) {
+        self.inner.remove(variable);
     }
 
     pub fn intersect_with(&mut self, other: Self) {

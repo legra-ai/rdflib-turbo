@@ -49,7 +49,8 @@ Upstream evaluates those completely, however few rows they are joined with. The 
 outer value to the subquery, which must not change its rows:
 
 - A subquery gets only the values of the variables that it returns; a hidden variable with the
-  same name is another one. Its rows may not depend on `RAND()`, `UUID()`, `BNODE()` or a function
+  same name is another one. A variable that it calculates itself, with `AS` or an aggregate, is
+  compared afterwards. Its rows may not depend on `RAND()`, `UUID()`, `BNODE()` or a function
   of the user, which would run once for each outer row.
 - `DISTINCT` and `GROUP BY` need every outer variable that they use to have a value in all rows,
   and it has to be a key of the group. A row without the value would take the outer one and fall
@@ -57,8 +58,15 @@ outer value to the subquery, which must not change its rows:
   always evaluated completely.
 - In a group with `MINUS`, an outer variable that the right side uses has to have a value in
   every row of the left side, and the two sides have to share an outer variable anyway.
-- `Lateral` in such a group is checked with the types that its left side gives.
+- `Lateral` in such a group is checked with the types that its left side gives, and a join is fit
+  if both sides start from the same outer variable.
+- Outside a subquery too, a pattern that makes new values with `RAND()`, `UUID()`, `STRUUID()` or
+  `BNODE()` is evaluated once.
 
-The loop is chosen only if it reads less than one complete evaluation, so a subquery beside all
-subjects is still evaluated once. The size of `MINUS` now includes its right side.
+The loop is chosen unless it looks 100 times worse than one complete evaluation: beside all
+subjects it costs a few per cent more, and beside a few rows one complete evaluation costs as much
+as the data is large. `spareval` remembers the rows of each key, so keys that repeat cost nothing.
+Inside the loop the joins of the subquery are ordered again, with the key as known. A
+variable that `BIND` calculates counts as shared too, although it has no value if `BIND` fails. A
+`MINUS` counts for the rows of its left side only, where the number of rows matters. The size of `MINUS` now includes its right side.
 `spareval`'s `subquery_join_tests.rs` compares random queries with the plan without optimizations.

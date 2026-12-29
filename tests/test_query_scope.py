@@ -7,6 +7,7 @@ import pytest
 from pyshacl_turbo import validate
 from rdflib import BNode, Graph, Literal, URIRef
 from rdflib.plugins.sparql import prepareQuery
+from rdflib_turbo import Dataset as TurboDataset
 from rdflib_turbo import Graph as TurboGraph
 from rdflib_turbo import Store, StoreDataset
 
@@ -95,6 +96,44 @@ def test_an_update_uses_the_same_scope():
     assert not list(graph.objects(URIRef("urn:x"), URIRef("urn:r")))
     graph.update(update, initBindings={"v": Literal(2)})
     assert list(graph.objects(URIRef("urn:x"), URIRef("urn:r"))) == [Literal(3)]
+
+
+OLD = "GRAPH ?g { ?s ?p ?o }"
+NEW = "GRAPH ?g { ?s :new ?o }"
+
+
+@pytest.mark.parametrize("on_disk", [False, True])
+@pytest.mark.parametrize(
+    "group", ["{{ BIND({graph} AS ?g) }}", "{{ SELECT ?g {{ BIND({graph} AS ?g) }} }}"]
+)
+@pytest.mark.parametrize("change", ["DELETE", "INSERT", "DELETE INSERT"])
+@pytest.mark.parametrize("scope", ["", "WITH", "USING"])
+def test_an_update_changes_only_the_graph_that_the_nested_group_names(
+    tmp_path, scope, change, group, on_disk
+):
+    """Earlier versions changed every named graph (SPARQL 1.1, 18.5)."""
+    new = f"DELETE {{ {OLD} }}" if "DELETE" in change else ""
+    new += f" INSERT {{ {NEW} }}" if "INSERT" in change else ""
+    start = "WITH :other" if scope == "WITH" else ""
+    using = "USING NAMED :g1 USING NAMED :g2" if scope == "USING" else ""
+    default, one, two = ("a", "p", 1), ("b", "p", 2), ("c", "p", 3)
+    for graph in ("zz", "g1"):
+        store = Store(tmp_path / graph) if on_disk else Store()
+        dataset = TurboDataset(store=store)
+        dataset.update(
+            "PREFIX : <urn:> INSERT DATA { :a :p 1 GRAPH :g1 { :b :p 2 } GRAPH :g2 { :c :p 3 } }"
+        )
+        where = f"{{ {OLD} {group.format(graph=':' + graph)} }}"
+        dataset.update(f"PREFIX : <urn:> {start} {new} {using} WHERE {where}")
+        expected = {default, one, two}
+        if graph == "g1":
+            expected -= {one} if "DELETE" in change else set()
+            expected |= {("b", "new", 2)} if "INSERT" in change else set()
+        left = {
+            (str(s).removeprefix("urn:"), str(p).removeprefix("urn:"), o.toPython())
+            for s, p, o, _ in dataset.quads()
+        }
+        assert left == expected
 
 
 @pytest.mark.parametrize("path", [":p*", ":p?", "(:p|:q)*", "^:p*"])

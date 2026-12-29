@@ -36,6 +36,45 @@ fn given(entry_types: &VariableTypes) -> impl Iterator<Item = &Variable> {
         .map(|(variable, _)| variable)
 }
 
+/// The variables that a subquery calculates itself with `AS`, an aggregate or a last `BIND`.
+pub fn calculated_variables(inner: &GraphPattern) -> Vec<&Variable> {
+    match inner {
+        GraphPattern::Extend {
+            inner, variable, ..
+        } => {
+            let mut variables = calculated_variables(inner);
+            variables.push(variable);
+            variables
+        }
+        GraphPattern::Group {
+            inner, aggregates, ..
+        } => {
+            let mut variables = calculated_variables(inner);
+            variables.extend(aggregates.iter().map(|(variable, _)| variable));
+            variables
+        }
+        GraphPattern::Filter { inner, .. }
+        | GraphPattern::OrderBy { inner, .. }
+        | GraphPattern::Distinct { inner }
+        | GraphPattern::Reduced { inner } => calculated_variables(inner),
+        _ => Vec::new(),
+    }
+}
+
+/// What a subquery knows of the row outside: the variables that it returns, except those that it
+/// calculates. Their values are compared afterwards.
+pub fn subquery_input(
+    types: &VariableTypes,
+    inner: &GraphPattern,
+    variables: &[Variable],
+) -> VariableTypes {
+    let mut types = types.restricted_to(variables);
+    for variable in calculated_variables(inner) {
+        types.remove(variable);
+    }
+    types
+}
+
 /// `DISTINCT` of the rows that fit one outer row: the same as those of all distinct rows.
 pub fn is_distinct_fit(inner_types: &VariableTypes, entry_types: &VariableTypes) -> bool {
     given(entry_types).all(|variable| Use::of(variable, inner_types) != Use::Sometimes)
@@ -98,26 +137,42 @@ pub fn reads_all_rows(pattern: &GraphPattern) -> bool {
     ) || children(pattern).into_iter().any(reads_all_rows)
 }
 
-/// Whether evaluating a pattern again can give other values, as with `RAND()` and `UUID()`.
+/// Whether evaluating a pattern again can give other values, as with `RAND()`, `UUID()` or a
+/// function that is not ours.
 pub fn can_change(pattern: &GraphPattern) -> bool {
+    changes(pattern, true)
+}
+
+/// Whether a pattern makes new values: `RAND()`, `UUID()`, `STRUUID()` or `BNODE()`. A group makes
+/// them once for each of its own rows, however many rows of another group fit.
+pub fn makes_new_values(pattern: &GraphPattern) -> bool {
+    changes(pattern, false)
+}
+
+fn changes(pattern: &GraphPattern, with_unknown: bool) -> bool {
     let own = match pattern {
         GraphPattern::Filter { expression, .. }
         | GraphPattern::RdfLibFilter { expression, .. }
         | GraphPattern::Extend { expression, .. }
-        | GraphPattern::LeftJoin { expression, .. } => can_expression_change(expression),
+        | GraphPattern::LeftJoin { expression, .. } => expression_changes(expression, with_unknown),
         GraphPattern::Group { aggregates, .. } => {
             aggregates.iter().any(|(_, aggregate)| match aggregate {
                 AggregateExpression::CountSolutions { .. } => false,
-                AggregateExpression::FunctionCall { expr, .. } => can_expression_change(expr),
+                AggregateExpression::FunctionCall { expr, .. } => {
+                    expression_changes(expr, with_unknown)
+                }
             })
         }
-        GraphPattern::Service { .. } => true,
+        GraphPattern::Service { .. } => with_unknown,
         _ => false,
     };
-    own || children(pattern).into_iter().any(can_change)
+    own || children(pattern)
+        .into_iter()
+        .any(|child| changes(child, with_unknown))
 }
 
-fn can_expression_change(expression: &Expression) -> bool {
+fn expression_changes(expression: &Expression, with_unknown: bool) -> bool {
+    let changes_too = |part: &Expression| expression_changes(part, with_unknown);
     match expression {
         Expression::NamedNode(_)
         | Expression::Literal(_)
@@ -127,12 +182,12 @@ fn can_expression_change(expression: &Expression) -> bool {
             (match function {
                 Function::Rand | Function::Uuid | Function::StrUuid | Function::BNode => true,
                 // The casts. Any other function is not ours: we don't know what it does.
-                Function::Custom(name) => !is_cast(name.as_str()),
+                Function::Custom(name) => with_unknown && !is_constant(name.as_str()),
                 _ => false,
-            }) || arguments.iter().any(can_expression_change)
+            }) || arguments.iter().any(changes_too)
         }
         Expression::Or(inner) | Expression::And(inner) | Expression::Coalesce(inner) => {
-            inner.iter().any(can_expression_change)
+            inner.iter().any(changes_too)
         }
         Expression::Equal(a, b)
         | Expression::SameTerm(a, b)
@@ -143,22 +198,22 @@ fn can_expression_change(expression: &Expression) -> bool {
         | Expression::Add(a, b)
         | Expression::Subtract(a, b)
         | Expression::Multiply(a, b)
-        | Expression::Divide(a, b) => can_expression_change(a) || can_expression_change(b),
+        | Expression::Divide(a, b) => changes_too(a) || changes_too(b),
         Expression::UnaryPlus(inner) | Expression::UnaryMinus(inner) | Expression::Not(inner) => {
-            can_expression_change(inner)
+            changes_too(inner)
         }
-        Expression::If(a, b, c) => [a, b, c]
-            .into_iter()
-            .any(|part| can_expression_change(part)),
-        Expression::Exists(inner) => can_change(inner),
+        Expression::If(a, b, c) => changes_too(a) || changes_too(b) || changes_too(c),
+        Expression::Exists(inner) => changes(inner, with_unknown),
     }
 }
 
-fn is_cast(name: &str) -> bool {
-    xsd::STRING
-        .as_str()
-        .strip_suffix("string")
-        .is_some_and(|namespace| name.starts_with(namespace))
+/// The casts of XSD, and `REGEX` and `REPLACE` as the SHACL engine names them.
+fn is_constant(name: &str) -> bool {
+    name.starts_with("urn:pyshacl-turbo:internal:")
+        || xsd::STRING
+            .as_str()
+            .strip_suffix("string")
+            .is_some_and(|namespace| name.starts_with(namespace))
 }
 
 fn children(pattern: &GraphPattern) -> Vec<&GraphPattern> {

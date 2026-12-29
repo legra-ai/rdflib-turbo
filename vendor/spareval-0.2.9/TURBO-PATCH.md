@@ -286,3 +286,12 @@ BNODE("label") gives a new node in each row, and the same one for a label within
 expressions of a SELECT are evaluated. xsd:string writes the value as XPath does, so `1E0`
 becomes `1` and `1e7` becomes `1.0E7`; STR keeps the text. Oxigraph 0.5.14 has none of the
 changes to paths and labels. Keep `src/path_tests.rs` and `src/variable_scope_tests.rs`.
+
+A subquery in a loop join remembers its rows for each key (`remembered_rows.rs`). The key is all
+that it gets from the row outside: the terms, or no value, of the variables that it returns, except
+those that it calculates. The rows are kept once the subquery has given its last row without an
+error, so `ASK` and `LIMIT` can still stop early. All subqueries of one evaluation together keep at
+most 100,000 rows, a key counting as one row more, and 32 MiB; beyond that they are evaluated as
+before. After 4,096 different keys without one that came again, nothing more is kept for that
+subquery. A subquery with `RAND()`, `UUID()`, `STRUUID()`, `BNODE()`, `SERVICE` or a function of the
+user is not evaluated in a loop at all. See `subquery_join_tests.rs`.

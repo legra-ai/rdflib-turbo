@@ -1,5 +1,24 @@
 Functional alpha of rdflib-turbo.
 
+## Updates could delete or change too many statements
+
+**Check your data if you use `DELETE` or `INSERT` with `GRAPH ?g` and choose the graph in a nested group. Earlier versions changed every named graph, without a message.** For example:
+
+```sparql
+DELETE { GRAPH ?g { ?s ?p ?o } } WHERE { GRAPH ?g { ?s ?p ?o } { BIND(<urn:my-graph> AS ?g) } }
+```
+
+This deleted the statements of all named graphs. Now it deletes only those of `<urn:my-graph>`, and nothing if there is no such graph, as in RDFLib. The same goes for `{ SELECT ?g { BIND(<urn:my-graph> AS ?g) } }`, for `INSERT`, and with `WITH` or `USING`.
+
+If you can't upgrade yet, choose the graph in one of these ways, which work in earlier versions too:
+
+- `GRAPH ?g { ?s ?p ?o } VALUES ?g { <urn:my-graph> }`
+- `GRAPH ?g { ?s ?p ?o } FILTER(?g = <urn:my-graph>)`
+- `BIND(<urn:my-graph> AS ?g) GRAPH ?g { ?s ?p ?o }`, with the `BIND` first
+- `GRAPH ?g { ?s ?p ?o } { SELECT ?g { GRAPH ?g { <urn:a> ?q ?x } } }`, where the graph comes from the data
+
+Updates also had the other faults of queries that the next section lists.
+
 ## Check queries with groups, OPTIONAL or subqueries
 
 SPARQL queries now follow the standard in what a group can see. Some queries that relied on earlier versions give other rows. The examples use Ann with the age 20 and Bob with 10.

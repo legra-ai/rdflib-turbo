@@ -15,6 +15,7 @@ use crate::expression::{
 };
 use crate::model::{QuerySolutionIter, QueryTripleIter};
 use crate::outer_row::{OuterRow, OuterValues};
+use crate::remembered_rows::{Budget, RememberedRows};
 use crate::row_labels::RowLabels;
 use crate::service::ServiceHandlerRegistry;
 use crate::term_constructors;
@@ -47,6 +48,7 @@ use sparopt::algebra::{
     AggregateExpression, Expression, GraphPattern, JoinAlgorithm, LeftJoinAlgorithm,
     MinusAlgorithm, OrderExpression,
 };
+use sparopt::{calculated_variables, can_change, reads_all_rows};
 use std::cell::{Cell, OnceCell};
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -333,6 +335,10 @@ impl<'a, D: QueryableDataset<'a>> EvalDataset<'a, D> {
             .map_err(|e| QueryEvaluationError::Dataset(Box::new(e)))
     }
 
+    fn internal_term_text_size(&self, term: &D::InternalTerm) -> usize {
+        self.dataset.internal_term_text_size(term)
+    }
+
     fn externalize_term(&self, term: D::InternalTerm) -> Result<Term, QueryEvaluationError> {
         self.dataset
             .externalize_term(term)
@@ -545,6 +551,10 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     substitutions: Rc<[(Variable, D::InternalTerm)]>,
     /// The blank nodes of the labels in the current row, if this is part of a chain of BIND.
     row_labels: Option<RowLabels>,
+    /// Whether the pattern is evaluated for each row of a loop join.
+    in_loop: bool,
+    /// What the subqueries in loops can remember.
+    remembered: Rc<Budget>,
     explain: bool,
 }
 
@@ -575,6 +585,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             in_aggregate: false,
             substitutions: Rc::default(),
             row_labels: None,
+            in_loop: false,
+            remembered: Rc::default(),
             explain,
         })
     }
@@ -1034,6 +1046,111 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         )
     }
 
+    /// The variables of a subquery in a loop that reads more than it returns, if evaluating it
+    /// once for each key gives the same rows.
+    fn is_worth_remembering<'p>(&self, pattern: &'p GraphPattern) -> Option<&'p [Variable]> {
+        let returned = match pattern {
+            GraphPattern::Project { variables, .. } => variables,
+            GraphPattern::Distinct { inner } | GraphPattern::Reduced { inner } => {
+                let GraphPattern::Project { variables, .. } = &**inner else {
+                    return None;
+                };
+                variables
+            }
+            _ => return None,
+        };
+        let reads_more = match pattern {
+            GraphPattern::Project { inner, .. } => reads_all_rows(inner),
+            _ => true,
+        };
+        (self.in_loop
+            && reads_more
+            && self.initial_bindings.is_none()
+            && self.outer_row.is_none()
+            && !can_change(pattern))
+        .then_some(returned)
+    }
+
+    /// Gives a subquery only what it can see of the row outside, and remembers its rows for that.
+    fn remembering_rows(
+        &self,
+        pattern: &GraphPattern,
+        returned: &[Variable],
+        evaluator: InternalTupleEvaluator<'a, D::InternalTerm>,
+        encoded_variables: &mut Vec<Variable>,
+    ) -> InternalTupleEvaluator<'a, D::InternalTerm> {
+        let inner = match pattern {
+            GraphPattern::Distinct { inner } | GraphPattern::Reduced { inner } => inner,
+            _ => pattern,
+        };
+        let calculated = match inner {
+            GraphPattern::Project { inner, .. } => calculated_variables(inner),
+            _ => Vec::new(),
+        };
+        // Where a returned variable is, and whether the subquery gets its value.
+        let positions = returned
+            .iter()
+            .map(|variable| {
+                (
+                    encode_variable(encoded_variables, variable),
+                    !calculated.contains(&variable),
+                )
+            })
+            .collect::<Rc<[_]>>();
+        let memory = Rc::new(RememberedRows::new(Rc::clone(&self.remembered)));
+        let dataset = self.dataset.clone();
+        Rc::new(move |from| {
+            let key = positions
+                .iter()
+                .map(|(position, is_given)| {
+                    is_given.then(|| from.get(*position).cloned()).flatten()
+                })
+                .collect::<Vec<_>>();
+            let (evaluator, places) = (Rc::clone(&evaluator), Rc::clone(&positions));
+            let dataset = dataset.clone();
+            let rows = memory.rows(
+                key,
+                move |key| {
+                    let mut given = InternalTuple::with_capacity(places.len());
+                    for ((position, _), value) in places.iter().zip(key) {
+                        if let Some(value) = value {
+                            given.set(*position, value);
+                        }
+                    }
+                    Box::new(evaluator(given).map(move |row| {
+                        let row = row?;
+                        Ok(places
+                            .iter()
+                            .map(|(position, _)| row.get(*position).cloned())
+                            .collect())
+                    }))
+                },
+                move |row| {
+                    row.iter()
+                        .flatten()
+                        .map(|term| dataset.internal_term_text_size(term))
+                        .sum()
+                },
+            );
+            let positions = Rc::clone(&positions);
+            Box::new(rows.filter_map(move |row| {
+                let row = match row {
+                    Ok(row) => row,
+                    Err(error) => return Some(Err(error)),
+                };
+                let mut output = from.clone();
+                for ((position, _), value) in positions.iter().zip(row) {
+                    let Some(value) = value else { continue };
+                    if output.get(*position).is_some_and(|outer| *outer != value) {
+                        return None;
+                    }
+                    output.set(*position, value);
+                }
+                Some(Ok(output))
+            }))
+        })
+    }
+
     pub fn graph_pattern_evaluator(
         &self,
         pattern: &GraphPattern,
@@ -1043,8 +1160,19 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         Rc<EvalNodeWithStats>,
     ) {
         let mut stat_children = Vec::new();
-        let evaluator =
-            self.build_graph_pattern_evaluator(pattern, encoded_variables, &mut stat_children);
+        let returned = self.is_worth_remembering(pattern);
+        let evaluator = if let Some(returned) = returned {
+            let once = Self {
+                in_loop: false,
+                ..self.clone()
+            };
+            once.build_graph_pattern_evaluator(pattern, encoded_variables, &mut stat_children)
+                .map(|evaluator| {
+                    self.remembering_rows(pattern, returned, evaluator, encoded_variables)
+                })
+        } else {
+            self.build_graph_pattern_evaluator(pattern, encoded_variables, &mut stat_children)
+        };
         let stats = Rc::new(EvalNodeWithStats {
             // Formatting recurses per IN item, so only when explaining.
             label: if self.explain {
@@ -1819,6 +1947,10 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 stat_children.push(left_stats);
                 let left = left?;
 
+                let for_each_row = Self {
+                    in_loop: true,
+                    ..self.clone()
+                };
                 if let GraphPattern::LeftJoin {
                     left: nested_left,
                     right: nested_right,
@@ -1831,7 +1963,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         let right =
                             GraphPattern::filter(nested_right.as_ref().clone(), expression.clone());
                         let (right, right_stats) =
-                            self.graph_pattern_evaluator(&right, encoded_variables);
+                            for_each_row.graph_pattern_evaluator(&right, encoded_variables);
                         stat_children.push(right_stats);
                         let right = right?;
                         return Ok(Rc::new(move |from| {
@@ -1844,7 +1976,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         }));
                     }
                 }
-                let (right, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
+                let (right, right_stats) =
+                    for_each_row.graph_pattern_evaluator(right, encoded_variables);
                 stat_children.push(right_stats);
                 let right = right?;
                 Rc::new(move |from| {
@@ -2355,7 +2488,17 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         })
                         .collect::<Rc<[(usize, usize)]>>()
                 } else {
-                    mapping.clone()
+                    let calculated = if self.in_exists {
+                        Vec::new()
+                    } else {
+                        calculated_variables(inner)
+                    };
+                    variables
+                        .iter()
+                        .zip(mapping.iter())
+                        .filter(|(variable, _)| !calculated.contains(variable))
+                        .map(|(_, places)| *places)
+                        .collect()
                 };
                 Rc::new(move |from| {
                     let mapping = Rc::clone(&mapping);
@@ -3072,6 +3215,8 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             in_aggregate: self.in_aggregate,
             substitutions: Rc::clone(&self.substitutions),
             row_labels: self.row_labels.clone(),
+            in_loop: self.in_loop,
+            remembered: Rc::clone(&self.remembered),
             explain: self.explain,
         }
     }

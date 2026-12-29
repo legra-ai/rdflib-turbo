@@ -188,6 +188,136 @@ fn a_subquery_beside_all_rows_is_evaluated_once() {
     }
 }
 
+/// `many`, where all subjects also have a class, a next one and one of 20 colours.
+#[cfg(feature = "sep-0006")]
+fn many_with_a_class() -> Dataset {
+    let mut data = many();
+    data.extend((0..2000).flat_map(|number| {
+        let subject = format!("s{number}");
+        let class = Quad::new(
+            name(&subject),
+            oxrdf::vocab::rdf::TYPE.into_owned(),
+            name("All"),
+            GraphName::DefaultGraph,
+        );
+        [
+            class,
+            quad(&subject, "next", name(&format!("s{}", (number + 1) % 2000))),
+            quad(&subject, "colour", name(&format!("c{}", number * 7 % 20))),
+        ]
+    }));
+    data
+}
+
+#[cfg(feature = "sep-0006")]
+fn taken(data: &Dataset, query: &str) -> usize {
+    let parsed = spargebra::SparqlParser::new().parse_query(query).unwrap();
+    let taken = Rc::new(Cell::new(0));
+    let counted = Counted {
+        data,
+        taken: Rc::clone(&taken),
+    };
+    match QueryEvaluator::new()
+        .prepare(&parsed)
+        .execute(counted)
+        .unwrap()
+    {
+        QueryResults::Solutions(rows) => assert!(rows.map(Result::unwrap).count() > 0, "{query}"),
+        QueryResults::Boolean(found) => assert!(found, "{query}"),
+        QueryResults::Graph(_) => unreachable!(),
+    }
+    taken.get()
+}
+
+/// The forms of a review with 100,000 subjects, where one complete evaluation took 60 to 100 ms.
+#[cfg(feature = "sep-0006")]
+#[test]
+fn a_complete_evaluation_is_not_chosen_for_few_rows() {
+    let data = many_with_a_class();
+    let class = "SELECT ?s (COUNT(?x) AS ?k) { ?s a <urn:All> ; <urn:value> ?x } GROUP BY ?s";
+    let plain = "SELECT ?s ?x { ?s a <urn:All> ; <urn:value> ?x }";
+    let optional =
+        "SELECT ?s (COUNT(?z) AS ?k) { ?s a <urn:All> OPTIONAL { ?s <urn:value> ?z } } GROUP BY ?s";
+    let latest = "SELECT ?s (MAX(?v) AS ?x) { ?s <urn:value> ?v } GROUP BY ?s";
+    let few = "?s <urn:kind> <urn:rare> .";
+    let mut too_many = Vec::new();
+    let mut patterns = vec![
+        format!("{few} ?s <urn:value> ?x {{ {latest} }}"),
+        format!("{{ {latest} }} ?s <urn:value> ?x . {few}"),
+        format!("{few} ?s <urn:value> ?x OPTIONAL {{ {latest} }}"),
+        format!("{few} ?s <urn:value> ?x {{ {} }}", latest.replace("SELECT", "SELECT DISTINCT")),
+        format!("{{ SELECT ?s {{ ?s a <urn:All> }} LIMIT 20 }} OPTIONAL {{ {class} }}"),
+        format!("BIND(IRI(CONCAT(\"urn:s\", \"5\")) AS ?s) {{ {COUNT} }}"),
+        format!("BIND(IRI(CONCAT(\"urn:s\", \"5\")) AS ?s) OPTIONAL {{ {COUNT} }}"),
+        format!("?o <urn:kind> <urn:rare> BIND(IRI(CONCAT(\"urn:s\", \"5\")) AS ?s) {{ {COUNT} }}"),
+        format!("?o <urn:kind> <urn:rare> BIND(IRI(STR(?o)) AS ?s) {{ {COUNT} }} {{ {latest} }}"),
+        "BIND(IRI(CONCAT(\"urn:s\", \"5\")) AS ?s) { ?s <urn:value> ?x OPTIONAL { ?s <urn:kind> ?k } }"
+            .to_owned(),
+        format!("{few} MINUS {{ ?s <urn:absent> ?o }} {{ {COUNT} }}"),
+        format!("{few} MINUS {{ ?s <urn:absent> ?o }} OPTIONAL {{ {COUNT} }}"),
+        // In the loop, the class of ?o is no place to start.
+        format!("{few} {{ SELECT ?s (COUNT(?o) AS ?k) {{ ?o a <urn:All> . ?s <urn:next> ?o }} GROUP BY ?s }}"),
+    ];
+    for subquery in [class, plain, optional] {
+        patterns.extend([
+            format!("{few} {{ {subquery} }}"),
+            format!("{few} OPTIONAL {{ {subquery} }}"),
+            format!("VALUES ?s {{ <urn:s5> }} {{ {subquery} }}"),
+            format!("VALUES ?s {{ <urn:s5> }} OPTIONAL {{ {subquery} }}"),
+        ]);
+    }
+    for pattern in patterns {
+        let query = format!("SELECT * {{ {pattern} }}");
+        assert!(!same_rows(&data, &query).is_empty(), "{query}");
+        let taken = taken(&data, &query);
+        if taken > 250 {
+            too_many.push(format!("{taken} quads read: {query}"));
+        }
+    }
+    for query in [
+        format!("ASK {{ ?s <urn:next> ?o {{ {COUNT} }} }}"),
+        format!("SELECT * {{ ?s <urn:next> ?o {{ {COUNT} }} }} LIMIT 5"),
+        format!("SELECT * {{ ?s <urn:next> ?o OPTIONAL {{ {COUNT} }} }} LIMIT 5"),
+        format!("SELECT * {{ ?s a <urn:All> OPTIONAL {{ {class} }} }} LIMIT 5"),
+    ] {
+        let taken = taken(&data, &query);
+        if taken > 50 {
+            too_many.push(format!("{taken} quads read: {query}"));
+        }
+    }
+    assert!(too_many.is_empty(), "{too_many:#?}");
+}
+
+/// The colours outside repeat: 100 times each.
+#[cfg(feature = "sep-0006")]
+#[test]
+fn a_key_that_repeats_is_read_once() {
+    let mut data = many_with_a_class();
+    data.extend((0..20).map(|number| {
+        let colour = format!("c{number}");
+        quad(&colour, "name", Literal::from(number))
+    }));
+    let count = "SELECT ?c (COUNT(?t) AS ?k) { ?t <urn:colour> ?c } GROUP BY ?c";
+    let distinct = "SELECT DISTINCT ?c ?kind { ?t <urn:colour> ?c ; <urn:kind> ?kind }";
+    let named = "SELECT ?c (COUNT(?t) AS ?k) { ?t <urn:colour> ?c ; <urn:value> ?x . ?c <urn:name> ?n } GROUP BY ?c";
+    for outside in [
+        "?s <urn:colour> ?c",
+        "?s a <urn:All> ; <urn:colour> ?c",
+        "?s <urn:kind> <urn:usual> ; <urn:colour> ?c",
+    ] {
+        for subquery in [count, distinct, named] {
+            for query in [
+                format!("SELECT * {{ {outside} {{ {subquery} }} }}"),
+                format!("SELECT * {{ {outside} OPTIONAL {{ {subquery} }} }}"),
+            ] {
+                assert!(same_rows(&data, &query).len() >= 1980, "{query}");
+                let taken = taken(&data, &query);
+                assert!(taken <= 15_000, "{taken} quads read: {query}");
+            }
+        }
+    }
+}
+
 /// `a` has `p` 1 and 01, which are equal but not the same term, and `b` has no `q`.
 fn few() -> Dataset {
     let number = |text: &str| Literal::new_typed_literal(text, xsd::INTEGER);
@@ -301,6 +431,84 @@ fn a_random_value_of_a_subquery_is_made_once() {
     }
 }
 
+/// A group makes its values once for each of its own rows, not for each row that it fits.
+#[test]
+fn a_random_value_of_a_group_is_made_once() {
+    for value in ["UUID()", "STRUUID()", "RAND()", "BNODE()", "STR(UUID())"] {
+        for group in [
+            format!("?s <urn:p> 1 OPTIONAL {{ ?s <urn:k> ?k }} BIND({value} AS ?u)"),
+            format!("?s <urn:p> 1 MINUS {{ ?s <urn:q> 2 ; <urn:q> 3 }} BIND({value} AS ?u)"),
+            format!("?s <urn:p> 1 BIND({value} AS ?u)"),
+        ] {
+            for query in [
+                format!("SELECT DISTINCT ?u {{ VALUES ?s {{ <urn:a> <urn:a> }} {{ {group} }} }}"),
+                format!(
+                    "SELECT DISTINCT ?u {{ VALUES ?s {{ <urn:a> <urn:a> }} OPTIONAL {{ {group} }} }}"
+                ),
+            ] {
+                let (rows, _) = answer(&QueryEvaluator::new(), &few(), &query, None);
+                assert_eq!(rows.len(), 1, "{query}");
+            }
+        }
+    }
+}
+
+/// The graph is part of the key, and terms that are equal are two keys.
+#[test]
+fn a_key_is_the_graph_and_the_term() {
+    let mut data = many();
+    for (graph, count) in [("g1", 3), ("g2", 5)] {
+        data.extend((0..count).map(|number| Quad {
+            graph_name: name(graph).into(),
+            ..quad(&format!("s{number}"), "in", Literal::from(number))
+        }));
+    }
+    data.insert(&quad("one", "size", Literal::from(1)));
+    data.insert(&quad(
+        "two",
+        "size",
+        Literal::new_typed_literal("01", xsd::INTEGER),
+    ));
+    let per_graph = "SELECT ?g (COUNT(?s) AS ?n) { GRAPH ?g { ?s <urn:in> ?x } } GROUP BY ?g";
+    let query = format!("SELECT ?g ?n {{ GRAPH ?g {{ ?y <urn:in> ?z }} {{ {per_graph} }} }}");
+    assert_eq!(same_rows(&data, &query).len(), 8);
+    let per_size = "SELECT ?size (COUNT(?s) AS ?n) { ?s <urn:size> ?size } GROUP BY ?size";
+    let query = format!("SELECT * {{ VALUES ?size {{ 1 01 1 01 UNDEF }} {{ {per_size} }} }}");
+    assert_eq!(same_rows(&data, &query).len(), 6);
+}
+
+/// A function of the user in a subquery runs once for each row of the subquery.
+#[test]
+fn a_function_in_a_subquery_runs_as_often_as_alone() {
+    let data = many();
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&calls);
+    let evaluator = QueryEvaluator::new().with_custom_function(name("f"), move |arguments| {
+        counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        arguments.first().cloned()
+    });
+    for subquery in [
+        "SELECT ?s (COUNT(<urn:f>(?x)) AS ?n) { ?s <urn:value> ?x } GROUP BY ?s",
+        "SELECT ?s (<urn:f>(?x) AS ?n) { ?s <urn:value> ?x }",
+        "SELECT ?s (COUNT(*) AS ?n) { ?s <urn:value> ?x FILTER(<urn:f>(?x) != 0) } GROUP BY ?s",
+    ] {
+        for outside in [
+            "?s <urn:kind> <urn:rare>",
+            "?s <urn:kind> ?kind ; <urn:value> ?y",
+        ] {
+            for query in [
+                format!("SELECT * {{ {outside} {{ {subquery} }} }}"),
+                format!("SELECT * {{ {outside} OPTIONAL {{ {subquery} }} }}"),
+            ] {
+                calls.store(0, std::sync::atomic::Ordering::Relaxed);
+                answer(&evaluator, &data, &query, None);
+                let calls = calls.load(std::sync::atomic::Ordering::Relaxed);
+                assert_eq!(calls, 4000, "{query}");
+            }
+        }
+    }
+}
+
 /// The same sequence of queries in each run.
 struct Queries(u64);
 
@@ -395,6 +603,54 @@ impl Queries {
         }
     }
 
+    /// Rows that share a key, some of them without a value for it, and a subquery that returns the
+    /// key. It can calculate a variable that the rows outside have too.
+    fn shared_keys(&mut self) -> String {
+        let (key, other) = (self.variable(), self.variable());
+        let predicate = self.one_of(&["<urn:p>", "<urn:q>", "<urn:r>"]);
+        let outside = match self.below(5) {
+            0 => format!("?h ?i {key} ."),
+            1 => format!("?h ?i ?j OPTIONAL {{ ?h {predicate} {key} }}"),
+            2 => format!("VALUES {key} {{ <urn:s1> <urn:s1> UNDEF <urn:s2> <urn:s2> UNDEF 1 01 }}"),
+            3 => format!("GRAPH {key} {{ ?h ?i ?j }}"),
+            _ => format!("{{ SELECT {key} {{ ?h ?i {key} }} LIMIT 100 }}"),
+        };
+        let outside = match self.below(4) {
+            0 => format!("{outside} OPTIONAL {{ {key} {predicate} {other} }}"),
+            1 => format!("{outside} BIND(1 AS ?n)"),
+            _ => outside,
+        };
+        let group = self.group(1);
+        let own = match self.below(6) {
+            0 => format!("SELECT {key} (COUNT(?x) AS ?n) {{ {key} ?f ?x {group} }} GROUP BY {key}"),
+            1 => {
+                let distinct = self.one_of(&["", "DISTINCT"]);
+                format!(
+                    "SELECT {distinct} {key} (MAX(?x) AS {other}) {{ {key} ?f ?x }} GROUP BY {key}"
+                )
+            }
+            2 => format!(
+                "SELECT {key} (STR(?x) AS ?n) {{ {key} {predicate} ?x MINUS {{ {group} }} }}"
+            ),
+            3 => format!("SELECT DISTINCT {key} {other} {{ {key} {predicate} ?x {group} }}"),
+            4 => format!(
+                "SELECT {key} (COUNT(*) AS ?n) {{ GRAPH {key} {{ ?x {predicate} ?y }} }} GROUP BY {key}"
+            ),
+            _ => format!(
+                "SELECT {key} ?n {{ {key} ?f ?y {{ SELECT {key} (COUNT(?x) AS ?n) {{ {key} ?f ?x \
+                 FILTER({}) }} GROUP BY {key} }} }}",
+                self.condition()
+            ),
+        };
+        // The same name twice in a SELECT is no query, and is left out.
+        match self.below(4) {
+            0 => format!("{outside} OPTIONAL {{ {own} }}"),
+            1 => format!("{{ {own} }} {outside}"),
+            2 => format!("GRAPH ?g {{ {outside} {{ {own} }} }}"),
+            _ => format!("{outside} {{ {own} }}"),
+        }
+    }
+
     fn group(&mut self, depth: usize) -> String {
         if depth == 0 {
             return self.triple();
@@ -426,6 +682,15 @@ impl Queries {
 
 #[test]
 fn random_subqueries_give_the_rows_of_the_whole_subquery() {
+    same_rows_as_alone(|queries| queries.group(3));
+}
+
+#[test]
+fn random_subqueries_for_keys_that_repeat_give_the_rows_of_the_whole_subquery() {
+    same_rows_as_alone(Queries::shared_keys);
+}
+
+fn same_rows_as_alone(group: impl Fn(&mut Queries) -> String) {
     let rounds = std::env::var("SUBQUERY_ROUNDS").map_or(1500, |rounds| rounds.parse().unwrap());
     let mut queries = Queries(0x9E37_79B9_7F4A_7C15);
     let (optimized, alone) = (
@@ -436,7 +701,7 @@ fn random_subqueries_give_the_rows_of_the_whole_subquery() {
     for round in 0..rounds {
         let data = queries.data();
         // A BIND of a name that the group has already is no query.
-        let query = format!("SELECT * {{ {} }}", queries.group(3));
+        let query = format!("SELECT * {{ {} }}", group(&mut queries));
         let Ok(spargebra::Query::Select { pattern, .. }) =
             spargebra::SparqlParser::new().parse_query(&query)
         else {
