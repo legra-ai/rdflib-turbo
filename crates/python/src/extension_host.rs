@@ -13,6 +13,7 @@ use pyshacl_turbo_engine::{
     Error, ExtensionGraph, ExtensionHost, ExtensionResult, Extensions, Result,
 };
 
+use crate::host_values;
 use crate::terms::{self, Record};
 
 /// The Python host and its state for one validation call.
@@ -154,16 +155,23 @@ impl ExtensionHost for PythonExtensions {
     ) -> Result<Option<Term>> {
         self.call(|py| {
             let graph = self.data(py, data)?;
-            let arguments: Vec<Option<Record>> = arguments
+            let given: Vec<Option<Record>> = arguments
                 .iter()
                 .map(|a| a.as_ref().map(record).transpose())
                 .collect::<PyResult<_>>()?;
             let result: Option<Record> = self
                 .host
                 .bind(py)
-                .call_method1("call_function", (graph, name.as_str(), arguments))?
+                .call_method1("call_function", (graph, name.as_str(), given))?
                 .extract()?;
-            optional(result)
+            Ok(optional(result)?.map(|value| {
+                // A function may give back a term of the data. That one stays as it is.
+                if arguments.contains(&Some(value.clone())) {
+                    value
+                } else {
+                    host_values::in_rdf_syntax(value)
+                }
+            }))
         })
     }
 

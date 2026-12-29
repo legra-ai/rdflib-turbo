@@ -479,6 +479,37 @@ fn host_functions_are_called_from_sparql() {
     );
 }
 
+/// A query that selects the focus nodes can call the same functions as a constraint.
+#[test]
+fn host_functions_are_called_from_target_queries() {
+    let query = "sh:select \"SELECT ?this { ?this ?p ?o FILTER(<urn:ex:f>(?this, ?o)) }\"";
+    for target in [
+        format!("ex:S a sh:NodeShape ; sh:target [ a sh:SPARQLTarget ; {query} ] ; "),
+        format!(
+            "ex:T a sh:SPARQLTargetType ; <http://www.w3.org/2000/01/rdf-schema#subClassOf> sh:Target ; {query} . \
+             ex:D a ex:T . ex:S a sh:NodeShape ; sh:target ex:D ; "
+        ),
+    ] {
+        let compiled = program(
+            &format!("ex:f a sh:JSFunction . {target} sh:nodeKind sh:Literal ."),
+            true,
+        );
+        for selected in [true, false] {
+            let host = Arc::new(Host {
+                function_result: Some(Literal::from(selected).into()),
+                ..Host::default()
+            });
+            let report = compiled.validate(&mut data(), options(&host)).unwrap();
+            assert_eq!(report.conforms, !selected, "{target} {selected}");
+        }
+        let host = Arc::new(Host {
+            fail: true,
+            ..Host::default()
+        });
+        assert!(compiled.validate(&mut data(), options(&host)).is_err());
+    }
+}
+
 #[test]
 fn host_targets_replace_unresolved_target_declarations() {
     let compiled = program(
