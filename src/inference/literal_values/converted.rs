@@ -1,4 +1,4 @@
-//! The numeric values of one substitution run, converted once per distinct literal.
+//! The numeric values of one substitution run; long numbers are converted once.
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -11,6 +11,9 @@ const DEFAULT_LIMIT: usize = 32 * 1024 * 1024;
 
 /// The estimated memory of one entry, apart from the texts of the literal and its key.
 const ENTRY_OVERHEAD: usize = 192;
+
+/// Converting a shorter text costs less than looking its result up.
+const SHORTEST_KEPT: usize = 64;
 
 /// What the substitution needs to know about a literal of a numeric datatype.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,11 +67,12 @@ struct Entries {
     conversions: usize,
 }
 
-/// Converts literals to numbers, and keeps the results within a memory limit.
+/// Converts literals to numbers, and keeps the results of long texts within a memory limit.
 ///
-/// The scan and both sides of the rule's join ask for the same literals. SPARQL
+/// The time of a conversion grows faster than the length of the text, and the scan and
+/// both sides of the rule's join ask for the same literals. SPARQL
 /// functions receive terms and not their identifiers in the store, so the exact
-/// literal is the key. Beyond the limit a literal is converted again each time.
+/// literal is the key. Short texts, and those beyond the limit, are converted each time.
 #[derive(Debug)]
 pub(in crate::inference) struct ConvertedLiterals {
     context: LexicalContext,
@@ -101,12 +105,19 @@ impl ConvertedLiterals {
 
     /// The numeric class of a literal, or nothing when its datatype isn't numeric.
     pub(super) fn class(&self, literal: &Literal) -> Option<NumericClass> {
-        if let Some(class) = self.entries().classes.get(literal) {
+        let long = literal.value().len() >= SHORTEST_KEPT;
+        if long && let Some(class) = self.entries().classes.get(literal) {
             return Some(class.clone());
         }
         // Not under the lock: a long number can take a while to convert.
         let class = NumericClass::from(parse_numeric(literal, &self.context)?);
-        self.keep(literal, &class);
+        #[cfg(test)]
+        {
+            self.entries().conversions += 1;
+        }
+        if long {
+            self.keep(literal, &class);
+        }
         Some(class)
     }
 
@@ -116,10 +127,6 @@ impl ConvertedLiterals {
             .saturating_add(literal.datatype().as_str().len())
             .saturating_add(class.key_len());
         let mut entries = self.entries();
-        #[cfg(test)]
-        {
-            entries.conversions += 1;
-        }
         let bytes = entries.bytes.saturating_add(size);
         if bytes > self.limit {
             return;

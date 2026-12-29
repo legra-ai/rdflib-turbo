@@ -17,6 +17,11 @@ fn typed(value: &str, datatype: &str) -> Literal {
     )
 }
 
+/// The same number with so many zeros in front that its conversion is kept.
+fn long(value: &str, datatype: &str) -> Literal {
+    typed(&format!("{}{value}", "0".repeat(64)), datatype)
+}
+
 /// Every literal is the object of `STATEMENTS` statements.
 fn graph(literals: &[Literal]) -> GeneralizedDataset {
     literals
@@ -47,48 +52,69 @@ fn run(literals: &[Literal], limit: usize) -> (HashSet<GeneralizedQuad>, Arc<Con
     (data.iter().map(|quad| quad.into_owned()).collect(), values)
 }
 
-fn literals() -> Vec<Literal> {
+fn long_literals() -> Vec<Literal> {
+    vec![
+        long("1", "integer"),
+        long("01", "integer"),
+        long("1.0", "decimal"),
+        long("2", "int"),
+        long("x", "integer"),
+    ]
+}
+
+fn short_literals() -> Vec<Literal> {
     vec![
         typed("1", "integer"),
-        typed("01", "integer"),
-        typed("1.0", "decimal"),
-        typed("2", "int"),
+        typed("true", "boolean"),
         typed("NaN", "double"),
         typed("x", "integer"),
-        typed("true", "boolean"),
     ]
 }
 
 #[test]
-fn each_distinct_literal_is_converted_once_however_often_it_occurs() {
-    let literals = literals();
+fn each_distinct_long_literal_is_converted_once_however_often_it_occurs() {
+    let literals = long_literals();
     let (result, values) = run(&literals, usize::MAX);
     assert_eq!(values.conversions(), literals.len());
-    // The four spellings of one replace each other: 4 literals x 40 subjects x 4 spellings.
-    assert_eq!(result.len(), (4 * 4 + 3) * STATEMENTS);
+    // The three spellings of one replace each other.
+    assert_eq!(result.len(), (3 * 3 + 2) * STATEMENTS);
+}
+
+#[test]
+fn short_literals_are_converted_each_time_and_take_no_memory() {
+    let (result, values) = run(&short_literals(), usize::MAX);
+    assert_eq!(values.bytes(), 0);
+    assert!(values.conversions() >= short_literals().len() * STATEMENTS);
+    // The two spellings of one replace each other.
+    assert_eq!(result.len(), (2 * 2 + 2) * STATEMENTS);
 }
 
 #[test]
 fn a_full_memory_limit_converts_again_and_gives_the_same_result() {
-    let literals = literals();
+    let literals = [long_literals(), short_literals()].concat();
     let (expected, unlimited) = run(&literals, usize::MAX);
+    // Long and short spellings of one replace each other as well.
+    assert_eq!(expected.len(), (5 * 5 + 4) * STATEMENTS);
     for limit in [0, unlimited.bytes() / 2, unlimited.bytes()] {
         let (result, values) = run(&literals, limit);
         assert_eq!(result, expected, "limit {limit}");
         assert!(values.bytes() <= limit, "limit {limit}");
         if limit < unlimited.bytes() {
-            assert!(values.conversions() > literals.len(), "limit {limit}");
+            assert!(
+                values.conversions() > unlimited.conversions(),
+                "limit {limit}"
+            );
         }
     }
 }
 
 #[test]
 fn a_literal_larger_than_the_limit_does_not_stop_smaller_ones_from_being_kept() {
-    let long = typed(&"7".repeat(3000), "integer");
-    let short = typed("1", "integer");
+    let longest = typed(&"7".repeat(3000), "integer");
+    let short = long_literals().remove(0);
     let values = ConvertedLiterals::with_limit(LexicalContext::default(), 2000);
     // bounded: two fixed literals, asked twice.
-    for literal in [&long, &short, &long, &short] {
+    for literal in [&longest, &short, &longest, &short] {
         assert!(values.class(literal).unwrap().into_key().is_some());
     }
     assert_eq!(values.conversions(), 3);
