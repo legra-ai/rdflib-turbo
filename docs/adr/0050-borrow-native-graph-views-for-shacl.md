@@ -17,12 +17,11 @@ No Python source traversal, document serialization, base clone, independent
 storage owner or new engine implementation is involved.
 
 Graph validation reuses its existing native transaction and staged namespace
-mapping. After caller argument normalization, namespace mutation attempts advance
-a mapping-local revision, including no-op binds. Source contexts check that
-revision before accepting report output;
-a change aborts pending RDF and rule writes. Namespace changes to the original
-facade during an implicitly owned validation are checked before native commit.
-This complements the native RDF mutation revision in ADR 0043.
+mapping. A validation takes the prefixes of the source at its start, and its report
+uses only those; compiled shapes keep those of the start of their compilation. A
+prefix that is bound to the source meanwhile stays, and does not stop the validation
+or its pending RDF and rule writes (ADR 0064). It used to abort them, so a validation
+failed when another thread committed any transaction.
 
 Committed non-inplace validation retains the pinned MVCC read implementation and
 does not reserve a writer. Explicit transaction validation reads pending changes,

@@ -1,18 +1,64 @@
 """Store-owned namespace metadata with constant-time lookup in both directions."""
 
-from functools import cache
-from threading import Lock
+from functools import cache, wraps
+from threading import Condition, RLock, get_ident
+from types import SimpleNamespace
 
-from rdflib import Graph as RDFLibGraph
 from rdflib import URIRef
 from rdflib.namespace import NamespaceManager
 
+_MANAGER = "_Graph__namespace_manager"
+_NAMED_SETS = frozenset(("rdflib", "core"))
+
+
+def _busy():
+    return RuntimeError("Namespace bindings are busy during mutation or publication")
+
+
+def _guarded(change):
+    """Run a method under the guard. A `change` refuses to run inside another change.
+
+    On CPython 3.14 a signal can raise after `with` has taken a lock and before it promises
+    to give it back. The outermost method then gives it back: it knows that this thread did
+    not have the guard before.
+    """
+
+    def decorate(method):
+        @wraps(method)
+        def run(self, *args):
+            guard = self._guard
+            nested = guard._is_owned()
+            if nested and change:
+                raise _busy()
+            try:
+                with guard:
+                    return method(self, *args)
+            except BaseException:
+                while not nested and guard._is_owned():
+                    guard.release()
+                raise
+
+        return run
+
+    return decorate
+
 
 class NamespaceBindings:
+    """The two maps, a guard for their short changes, and at most one publication.
+
+    Nothing under the guard runs code of a caller or waits for another thread, so waiting
+    for it is short and safe. A publication lasts as long as a native commit and does not
+    hold the guard: readers see the present maps, and a change fails at once (ADR 0064).
+
+    A signal handler or finalizer can run in the middle of a change of its own thread. The
+    guard lets it in, so a change first asks whether this thread has the guard already.
+    """
+
     def __init__(self, source=()):
         self.revision = 0
-        self._guard = Lock()
-        self._publication = None
+        self._guard = RLock()
+        self._publication = None  # The staged bindings, the thread and the new maps.
+        self._published = None  # A Condition, once a thread has had to wait.
         if isinstance(source, NamespaceBindings):
             self._namespaces, self._prefixes = source._snapshot_maps()
         else:
@@ -22,13 +68,15 @@ class NamespaceBindings:
             }
 
     def __reduce__(self):
-        return type(self), (tuple(self._namespaces.items()),)
+        return NamespaceBindings, (tuple(self._namespaces.items()),)
 
     def namespace(self, prefix):
         return self._namespaces.get(prefix)
 
+    @_guarded(change=False)
     def items(self):
-        return self._namespaces.items()
+        """The bindings at this moment: another thread can bind while the caller iterates."""
+        return tuple(self._namespaces.items())
 
     def prefix(self, namespace):
         return self._prefixes.get(namespace)
@@ -36,107 +84,233 @@ class NamespaceBindings:
     def bind(self, prefix, namespace, override=True):
         # Caller coercion can execute arbitrary Python and release the GIL. Do
         # it before acquiring the guard, then fail if publication began meanwhile.
-        prefix, namespace = str(prefix), URIRef(namespace)
-        self._acquire()
-        try:
-            self.revision += 1
-            bound_namespace = self._namespaces.get(prefix)
-            bound_prefix = self._prefixes.get(namespace)
-            if bound_prefix is None:
-                bound_prefix = self._prefixes.get(bound_namespace)
-            if override:
-                if bound_prefix is not None:
-                    del self._namespaces[bound_prefix]
-                if bound_namespace is not None:
-                    del self._prefixes[bound_namespace]
-                self._prefixes[namespace] = prefix
-                self._namespaces[prefix] = namespace
-            else:
-                key = bound_namespace if bound_namespace is not None else namespace
-                value = bound_prefix if bound_prefix is not None else prefix
-                self._prefixes[key] = value
-                self._namespaces[value] = key
-        finally:
-            self._guard.release()
+        self._bind(str(prefix), URIRef(namespace), override)
 
-    def seed(self, initial):
-        """Take the bindings of `initial` into an empty index."""
-        self._acquire()
-        try:
-            self.revision += 1
-            self._namespaces.update(initial._namespaces)
-            self._prefixes.update(initial._prefixes)
-        finally:
-            self._guard.release()
+    @_guarded(change=True)
+    def _bind(self, prefix, namespace, override):
+        if self._publication is not None:
+            raise _busy()
+        self.revision += 1
+        bound_namespace = self._namespaces.get(prefix)
+        bound_prefix = self._prefixes.get(namespace)
+        if bound_prefix is None:
+            bound_prefix = self._prefixes.get(bound_namespace)
+        if override:
+            if bound_prefix is not None:
+                del self._namespaces[bound_prefix]
+            if bound_namespace is not None:
+                self._prefixes.pop(bound_namespace, None)
+            self._prefixes[namespace] = prefix
+            self._namespaces[prefix] = namespace
+        else:
+            key = bound_namespace if bound_namespace is not None else namespace
+            value = bound_prefix if bound_prefix is not None else prefix
+            self._prefixes[key] = value
+            self._namespaces[value] = key
 
     def copy(self):
-        return type(self)(self)
+        return NamespaceBindings(self)
 
-    def _acquire(self):
-        if not self._guard.acquire(blocking=False):
-            raise RuntimeError("Namespace bindings are busy during mutation or publication")
+    @_guarded(change=True)
+    def manage(self, graph):
+        """Give `graph` its manager, and this index the initial set that belongs to it.
 
+        Both happen in one step. It waits for a commit of another thread. A finalizer
+        inside a commit cannot wait for its own thread, and gets the error.
+        """
+        names = graph._bind_namespaces
+        if names in _NAMED_SETS and self._publication is not None:
+            self._settle()
+        # Another thread may have been here first.
+        manager = graph.__dict__[_MANAGER]
+        if manager is None:
+            if names in _NAMED_SETS:
+                self._bind_set(names, graph)
+                names = "none"
+            manager = graph.__dict__[_MANAGER] = self.manager(graph, names)
+        return manager
+
+    def manager(self, graph, names="none"):
+        """RDFLib's manager for a graph on this index."""
+        return NamespaceManager(graph, names)
+
+    def _bind_set(self, names, graph=None):
+        """Bind a named set as RDFLib's manager does, in full or not at all."""
+        if self._namespaces:
+            bound = self.copy()
+            NamespaceManager(SimpleNamespace(store=bound), names)
+            if not bound.revision:
+                return
+            maps = bound._namespaces, bound._prefixes
+        else:
+            namespaces, prefixes = _initial_maps(names)
+            maps = namespaces.copy(), prefixes.copy()
+        self.revision, (self._namespaces, self._prefixes) = self.revision + 1, maps
+
+    def _settle(self):
+        """Wait, under the guard, for the end of a commit."""
+        while self._publication is not None:
+            if self._publication[1] == get_ident():
+                raise _busy()
+            self._published = self._published or Condition(self._guard)
+            self._published.wait()
+
+    @_guarded(change=False)
     def _snapshot_maps(self):
-        self._acquire()
-        try:
-            return self._namespaces.copy(), self._prefixes.copy()
-        finally:
-            self._guard.release()
+        return self._namespaces.copy(), self._prefixes.copy()
 
-    def prepare_replacement(self, source):
-        self._acquire()
-        try:
-            revision = self.revision + 1
-        finally:
-            self._guard.release()
-        namespaces, prefixes = source._snapshot_maps()
-        return revision, namespaces, prefixes
+    @_guarded(change=False)
+    def stage(self):
+        """A private copy for a transaction, which `reserve` and `publish` take back."""
+        return StagedBindings(self)
 
-    def reserve_replacement(self, prepared, expected_revision):
-        self._acquire()
-        try:
-            if self.revision != expected_revision or prepared[0] != expected_revision + 1:
-                raise RuntimeError("Namespace bindings changed during transaction preparation")
-            self._publication = prepared
-        except BaseException:
-            self._guard.release()
-            raise
+    @_guarded(change=True)
+    def reserve(self, staged):
+        """Prepare the maps for `staged` before a native commit, and keep others from binding.
 
-    def publish_replacement(self, prepared):
-        if self._publication is not prepared:
+        If others have bound prefixes since it was staged, those stay, and the calls on
+        `staged` come after them.
+        """
+        if self._publication is not None:
+            raise _busy()
+        self._publication = staged, get_ident(), self._maps_with(staged)
+
+    def _maps_with(self, staged):
+        if self.revision == staged.base:
+            return staged._snapshot_maps()
+        merged = self.copy()
+        staged.replay(merged)
+        return merged._namespaces, merged._prefixes
+
+    @_guarded(change=False)
+    def publish(self, staged):
+        """Take the reserved maps. All that can fail has happened in `reserve`."""
+        if self._publication is None or self._publication[0] is not staged:
             raise RuntimeError("Namespace publication does not own this reservation")
-        # All allocations and revision arithmetic precede native commit. These
-        # independent maps cannot be changed through an escaped transaction view.
-        self.revision, self._namespaces, self._prefixes = prepared
-        self._publication = None
-        self._guard.release()
+        self._take(staged, self._publication[2])
+        self._end_publication()
 
-    def cancel_replacement(self, prepared):
-        if self._publication is not prepared:
-            raise RuntimeError("Namespace publication does not own this reservation")
+    def release(self, staged):
+        """Give up the reservation for `staged`, if there still is one."""
+        if self._publication is not None:
+            self._release(staged)
+
+    @_guarded(change=False)
+    def _release(self, staged):
+        if self._publication is not None and self._publication[0] is staged:
+            self._end_publication()
+
+    @_guarded(change=True)
+    def take(self, staged):
+        """Take the bindings of `staged` in one step, without a native commit."""
+        self._settle()
+        self._take(staged, self._maps_with(staged))
+
+    def _take(self, staged, maps):
+        self.revision, (self._namespaces, self._prefixes) = self.revision + 1, maps
+
+    def _end_publication(self):
+        # Waiting threads go on after the guard is free. An interrupt before that leaves the
+        # reservation, which its owner releases.
+        if self._published is not None:
+            self._published.notify_all()
         self._publication = None
-        self._guard.release()
+
+
+class StagedBindings(NamespaceBindings):
+    """The private bindings of a transaction, and the calls that made them.
+
+    A commit repeats the calls if others have bound prefixes meanwhile. Only that gives
+    the result of two binds after each other: the end result does not tell which prefix
+    a call asked for.
+    """
+
+    # The number of calls after which equal ones share one record for the first time.
+    _FIRST_LIMIT = 256
+
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.base = owner.revision
+        # bounded: a record for each different call and a reference for each call. An equal
+        # call cannot be left out: it can have another effect after the calls in between.
+        self._calls = []
+        self._managed_by = None  # The thread whose manager notes the call itself.
+        self._limit = self._FIRST_LIMIT
+
+    def bind(self, prefix, namespace, override=True):
+        """Note a bind that did not come through this graph's manager.
+
+        RDFLib's own manager has then chosen the prefix. If it was taken, that was on purpose.
+        """
+        prefix, namespace = str(prefix), URIRef(namespace)
+        replace = self._namespaces.get(prefix) not in (None, namespace)
+        super().bind(prefix, namespace, override)
+        if self._managed_by != get_ident():
+            self.record((prefix, namespace, override, replace))
+
+    def record(self, call):
+        self._calls.append(call)
+        if len(self._calls) > self._limit:
+            records = {}
+            self._calls = [records.setdefault(call, call) for call in self._calls]
+            self._limit = 2 * len(self._calls)
+
+    def replay(self, target):
+        """Repeat the calls on `target`, which no other thread knows."""
+        manager = target.manager(SimpleNamespace(store=target))
+        for call in tuple(self._calls):
+            if isinstance(call, _InitialSet):
+                if call.is_missing():
+                    target._bind_set(call.names)
+            else:
+                manager.bind(*call)
+
+    def manager(self, graph, names="none"):
+        return _StagedManager(graph, names)
+
+    def _bind_set(self, names, graph=None):
+        super()._bind_set(names)
+        self.record(_InitialSet(names, getattr(graph, "_first_use_of", None)))
+
+    def _take(self, staged, maps):
+        super()._take(staged, maps)
+        for call in staged._calls:
+            self.record(call)
+
+
+class _InitialSet:
+    """The set that a parse bound for the first use of the graph `target`.
+
+    Another graph that a caller made on the store of a transaction has no target.
+    """
+
+    __slots__ = ("names", "target")
+
+    def __init__(self, names, target):
+        self.names, self.target = names, target
+
+    def is_missing(self):
+        """Whether `target` has not been used for the first time meanwhile."""
+        return self.target is None or self.target.__dict__[_MANAGER] is None
+
+
+class _StagedManager(NamespaceManager):
+    """RDFLib's manager for the graph of a transaction: it notes the calls."""
+
+    def bind(self, prefix, namespace, override=True, replace=False):
+        namespace, bindings = str(namespace), self.store._namespaces
+        bindings._managed_by = get_ident()
+        try:
+            super().bind(prefix, namespace, override, replace)
+        finally:
+            bindings._managed_by = None
+        bindings.record((prefix, namespace, override, replace))
 
 
 @cache
-def _initial_bindings(names):
-    """The bindings that RDFLib's manager gives an empty store for a named set."""
+def _initial_maps(names):
+    """The two maps that RDFLib's manager gives an empty store for a named set."""
     # bounded: one entry for each of RDFLib's few namespace sets, each some 30 prefixes.
-    graph = RDFLibGraph(bind_namespaces=names)
-    return NamespaceBindings(graph.namespaces())
-
-
-def stage_namespaces(graph):
-    """Give the private graph of a parse its initial bindings, before the document's.
-
-    RDFLib's manager binds its whole set one by one and indexes it for abbreviating
-    IRIs. A parse only adds bindings and then drops the manager, so an empty store
-    takes the finished set at once.
-    """
-    if graph.__dict__["_Graph__namespace_manager"] is not None:
-        return
-    names, bindings = graph._bind_namespaces, graph.store._namespaces
-    if names in ("rdflib", "core") and not bindings.items():
-        bindings.seed(_initial_bindings(names))
-        names = "none"
-    graph.namespace_manager = NamespaceManager(graph, names)
+    bound = NamespaceBindings()
+    NamespaceManager(SimpleNamespace(store=bound), names)
+    return bound._snapshot_maps()

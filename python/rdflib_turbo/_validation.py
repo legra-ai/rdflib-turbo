@@ -22,6 +22,7 @@ def _unique_settings(pairs):
 
 
 def _bound_settings(settings, namespaces):
+    """The settings with the prefixes of this moment, which the whole report then uses."""
     value = json.loads(settings, object_pairs_hook=_unique_settings)
     if not isinstance(value, dict):
         raise ValueError("Expected a validation settings object")
@@ -42,7 +43,6 @@ class GraphValidation:
         """pySHACL rule expansion: inoculate `ontology`, pre-infer, then expand rules."""
         backend = self.store.backend
         namespaces = self.store._namespaces
-        revision = namespaces.revision
         try:
             if not inplace:
                 result = self.copy()
@@ -51,7 +51,6 @@ class GraphValidation:
                     warnings,
                 ):
                     yield result, warnings
-                    self._accept_namespaces(namespaces, revision, "rule")
             elif isinstance(backend, Transaction):
                 scope = None if isinstance(self, RDFLibDataset) else self.store._graph(self)
                 visible = namespaces if ontology is None else ontology.merged(namespaces)
@@ -60,7 +59,6 @@ class GraphValidation:
                     backend._native, bound, scope, **_rule_preparation(ontology)
                 )
                 yield self, prepared.output()
-                self._accept_namespaces(namespaces, revision, "rule")
                 diagnostics = _preinfers(bound) and prepared.has_diagnostics()
                 self._bind_staged_namespaces(namespaces, ontology, diagnostics)
                 prepared.accept()
@@ -70,7 +68,6 @@ class GraphValidation:
                         program, settings, True, *_staged(ontology)
                     ) as (_, warnings):
                         yield self, warnings
-                    self._accept_namespaces(namespaces, revision, "rule")
         except BaseException:
             if isinstance(backend, Transaction):
                 backend._native.rollback()
@@ -93,7 +90,6 @@ class GraphValidation:
                 "Compiling shapes from pending transactions is not implemented"
             )
         namespaces = self.store._namespaces
-        revision = namespaces.revision
         captured = tuple((prefix, str(namespace)) for prefix, namespace in namespaces.items())
         scope = None if isinstance(self, RDFLibDataset) else self.store._graph(self)
         program = backend._native.compile_shapes(
@@ -105,15 +101,12 @@ class GraphValidation:
             **({"conditional_shapes": True} if conditional_shapes else {}),
             **({"use_shapes": list(use_shapes)} if use_shapes else {}),
         )
-        if namespaces.revision != revision:
-            raise RuntimeError("Graph namespaces changed while compiling shapes")
         return program, captured
 
     @contextmanager
     def _validate_shared_shapes(self, program, settings, inplace, ontology=None):
         backend = self.store.backend
         namespaces = self.store._namespaces
-        revision = namespaces.revision
         try:
             native_ontology = _native_ontology(ontology)
             visible = namespaces if ontology is None else ontology.merged(namespaces)
@@ -124,7 +117,6 @@ class GraphValidation:
                     backend._native, bound_settings, inplace, scope, ontology=native_ontology
                 )
                 yield prepared.output()
-                self._accept_namespaces(namespaces, revision)
                 if inplace:
                     self._bind_staged_namespaces(namespaces, ontology, prepared.has_diagnostics())
                 prepared.accept()
@@ -134,18 +126,12 @@ class GraphValidation:
                         program, settings, True, *_staged(ontology)
                     ) as result:
                         yield result
-                    self._accept_namespaces(namespaces, revision)
             else:
                 scope = None if isinstance(self, RDFLibDataset) else self.store._graph(self)
                 yield program.validate_store(
                     backend._native, bound_settings, False, scope, ontology=native_ontology
                 )
-                self._accept_namespaces(namespaces, revision)
         except BaseException:
             if isinstance(backend, Transaction):
                 backend._native.rollback()
             raise
-
-    def _accept_namespaces(self, namespaces, revision, operation="validation"):
-        if namespaces.revision != revision:
-            raise RuntimeError(f"Graph namespaces changed while processing {operation} output")

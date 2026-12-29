@@ -95,9 +95,9 @@ class GraphInference:
         try:
             outcome = changes.outcome
             if outcome.error_messages:
-                destination = RDFLibGraph(
-                    store=self.store, identifier=identifier, bind_namespaces="none"
-                )
+                from .graph import Graph
+
+                destination = Graph(store=self.store, identifier=identifier, bind_namespaces="none")
                 destination.bind("err", _ERROR_NAMESPACE)
             backend._last_inference = outcome
             return changes
@@ -112,9 +112,11 @@ class GraphInference:
             inference, (source, destination_graph), **options
         )
         if outcome.error_messages:
+            from .graph import Graph
+
             # A metadata-only view preserves the destination identity and uses
             # the staged native store's existing namespace mapping.
-            destination = RDFLibGraph(
+            destination = Graph(
                 store=self.store, identifier=destination_identifier, bind_namespaces="none"
             )
             destination.bind("err", _ERROR_NAMESPACE)
