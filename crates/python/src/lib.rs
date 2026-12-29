@@ -62,7 +62,10 @@ fn error(error: Error) -> PyErr {
 
 /// A focus node or shape selected by the caller: an IRI string, or any RDF
 /// term as an exact term record `(kind, value, datatype, language)`.
-#[derive(FromPyObject)]
+///
+/// Python passes it directly, or within the JSON settings of a native graph.
+#[derive(FromPyObject, serde::Deserialize)]
+#[serde(untagged, expecting = "expected an IRI or a term record")]
 pub enum Selected {
     Iri(String),
     Term(terms::Record),
