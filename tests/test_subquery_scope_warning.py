@@ -93,6 +93,11 @@ REPAIRS = [
         "?p :age ?a { SELECT ?p ?a ?q { ?p :age ?a . ?q :age ?b "
         "FILTER NOT EXISTS { ?p :name ?n } } }",
     ),
+    (
+        "?p :age ?a { SELECT (COUNT(?p) AS ?c) { ?q :name ?n } }",
+        "?p :age ?a OPTIONAL { SELECT ?p ?a (COUNT(?p) AS ?k) { ?p :age ?a . ?q :name ?n } "
+        "GROUP BY ?p ?a } BIND(COALESCE(?k, 0) AS ?c)",
+    ),
 ]
 
 

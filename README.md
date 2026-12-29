@@ -525,9 +525,11 @@ other rows for this reason. These queries give RDFLib's rows:
 | `?p :age ?a { SELECT (COUNT(?n) AS ?c) { ?p :name ?n } }` | `?p :age ?a OPTIONAL { SELECT ?p (COUNT(?n) AS ?k) { ?p :name ?n } GROUP BY ?p } BIND(COALESCE(?k, 0) AS ?c)` |
 | `?p :age ?a OPTIONAL { SELECT ?n { ?p :name ?n } ORDER BY ?n LIMIT 1 }` | `?p :age ?a OPTIONAL { SELECT ?p (MIN(?v) AS ?n) { ?p :name ?v } GROUP BY ?p }`, and `MAX` for `DESC(?n)` |
 | `?p :age ?a { SELECT ?q { ?q :age ?b FILTER NOT EXISTS { ?p :name ?n } } }` | `?p :age ?a { SELECT ?p ?a ?q { ?p :age ?a . ?q :age ?b FILTER NOT EXISTS { ?p :name ?n } } }` |
+| `?p :age ?a { SELECT (COUNT(?p) AS ?c) { ?q :name ?n } }` | `?p :age ?a OPTIONAL { SELECT ?p ?a (COUNT(?p) AS ?k) { ?p :age ?a . ?q :name ?n } GROUP BY ?p ?a } BIND(COALESCE(?k, 0) AS ?c)` |
 
-The last form is for a variable that has no value in the subquery itself, as with `EXISTS`, `MINUS`,
-`BOUND(?p)` or `COUNT(?p)`: repeat the outer pattern and return its variables. `MIN` skips `NaN`, and
+The last two are for a variable that has no value in the subquery itself, as with `EXISTS`, `MINUS`,
+`BOUND(?p)` or `COUNT(?p)`: repeat the outer pattern and return its variables. A count also needs
+`GROUP BY` for them, and `OPTIONAL` with `COALESCE` to keep a 0. `MIN` skips `NaN`, and
 of equal values, such as 1 and 1.0, it can take another one. For other limits, `LIMIT 3` for example,
 one query can't do it: run the subquery for each value.
 
