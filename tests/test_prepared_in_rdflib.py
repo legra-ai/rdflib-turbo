@@ -179,8 +179,12 @@ def prepared(source):
 
 
 def filled(target):
-    for statement in STATEMENTS:
-        target.add(statement)
+    for subject, predicate, term in STATEMENTS:
+        if isinstance(term, Literal):
+            # A Literal keeps its Python value. Other tests use owlrl, which changes how
+            # RDFLib makes these values for as long as the process runs.
+            term = Literal(str(term), term.language, term.datatype, normalize=False)
+        target.add((subject, predicate, term))
     return target
 
 
