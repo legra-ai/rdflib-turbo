@@ -35,9 +35,12 @@ tests installed artifacts, checks metadata and native behavior, and requires
 native coverage and exact-term storage contracts before publishing. The native
 Cargo package remains unpublished. Original code uses MIT OR Apache-2.0.
 
-In a pull request each platform also uploads `untested-wheel-<target>` before its
-tests, for reviewers, and keeps it for three days. Its SHA-256 is in the log twice,
-before and after the tests. A review of an untested wheel doesn't replace the tests:
+Each platform builds one wheel and uploads it as `untested-wheel-<target>`, for the
+tests and for reviewers, and keeps it for three days. Every Python version then tests
+that wheel in a job of its own. Those jobs compare its SHA-256 with the recorded one
+before and after the tests. Only after all versions on all platforms passed does
+`tested-wheels` upload the same file as `release-wheel-<target>`.
+A review of an untested wheel doesn't replace the tests:
 merge only after a green CI of the same head. A release takes only `release-*`.
 
 The publishing job retains the exact tested archives in `release-packages.zip`

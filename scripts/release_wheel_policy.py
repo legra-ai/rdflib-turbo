@@ -42,11 +42,27 @@ def select(project):
                 "target": target,
                 "python-versions": versions,
                 "artifact": artifact,
+                "untested": artifact.replace("release-", "untested-", 1),
             }
             if container:
                 row["container"] = container
             rows.append(row)
-    return {"stable-abi": stable, "matrix": {"include": rows}}
+    tests = [  # bounded: the rows above times five versions.
+        {
+            "os": row["os"],
+            "target": row["target"],
+            "python-versions": versions,
+            "untested": row["untested"],
+        }
+        for row in rows
+        # Historical sources have one wheel per version and test them together.
+        for versions in (row["python-versions"].split() if stable else [row["python-versions"]])
+    ]
+    return {
+        "stable-abi": stable,
+        "matrix": {"include": rows},
+        "test-matrix": {"include": tests},
+    }
 
 
 def main():
@@ -55,7 +71,8 @@ def main():
     selected = select(tomllib.loads(Path("pyproject.toml").read_text()))
     with Path(sys.argv[1]).open("a") as output:
         output.write("stable-abi=" + str(selected["stable-abi"]).lower() + "\n")
-        output.write("wheel-matrix=" + json.dumps(selected["matrix"], separators=(",", ":")) + "\n")
+        for name, key in (("wheel-matrix", "matrix"), ("wheel-test-matrix", "test-matrix")):
+            output.write(f"{name}=" + json.dumps(selected[key], separators=(",", ":")) + "\n")
 
 
 if __name__ == "__main__":

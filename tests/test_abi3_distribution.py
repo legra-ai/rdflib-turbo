@@ -19,7 +19,7 @@ def test_release_uses_the_python_311_stable_abi():
     assert manifest["project"]["requires-python"] == ">=3.11,<3.16"
 
 
-def test_each_platform_builds_once_and_tests_all_five_interpreters():
+def test_each_platform_builds_once_for_all_five_interpreters():
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     job = workflow["jobs"]["wheels"]
     assert job["strategy"]["matrix"] == "${{ fromJSON(needs.prepare.outputs.wheel-matrix) }}"
@@ -40,7 +40,7 @@ def test_each_platform_builds_once_and_tests_all_five_interpreters():
     assert "for python" not in native.split("else", 1)[0]
     linux = next(command for command in runs if "sh scripts/build_manylinux.sh" in command)
     assert "cp312" not in linux.split("else", 1)[0] and "cp315" not in linux.split("else", 1)[0]
-    assert any("--python-versions ${{ matrix.python-versions }}" in command for command in runs)
+    assert not any("scripts/test_wheel.py" in command for command in runs)
     assert any("abi3audit --strict" in command for command in runs)
 
 

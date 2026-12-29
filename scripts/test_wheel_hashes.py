@@ -28,51 +28,84 @@ def argument(step, key):
 
 
 class UntestedWheelTests(unittest.TestCase):
+    """The built wheel travels from job to job; only a wheel that passed becomes release-*."""
+
     def setUp(self):
         self.workflow = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-        job = self.workflow.split("\n  wheels:\n", 1)[1]
-        self.steps = steps(re.split(r"\n  [\w-]+:\n", job)[0])
-        self.tests = self.only(lambda step: "scripts/test_wheel.py" in step)
-        self.build = max(i for i, step in enumerate(self.steps) if "name: Build native" in step)
-        uploads = [i for i, step in enumerate(self.steps) if "actions/upload-artifact@" in step]
-        self.untested, self.tested = uploads
 
-    def only(self, wanted):
-        [index] = [i for i, step in enumerate(self.steps) if wanted(step)]
-        return index
+    def job(self, name):
+        text = self.workflow.split(f"\n  {name}:\n", 1)[1]
+        return re.split(r"\n  [\w-]+:\n", text)[0]
 
-    def test_a_release_takes_only_what_is_uploaded_after_the_tests(self):
-        self.assertLess(self.tests, self.tested)
-        self.assertEqual(argument(self.steps[self.tested], "name"), "${{ matrix.artifact }}")
-        name = argument(self.steps[self.untested], "name")
-        self.assertEqual(name, "untested-wheel-${{ matrix.target }}")
-        taken = []
+    def only(self, name, wanted):
+        [index] = [i for i, step in enumerate(steps(self.job(name))) if wanted in step]
+        return index, steps(self.job(name))[index]
+
+    def uploads(self, name):
+        return [
+            (i, argument(step, "name"))
+            for i, step in enumerate(steps(self.job(name)))
+            if "actions/upload-artifact@" in step
+        ]
+
+    def test_the_build_job_offers_only_the_untested_wheel_and_its_hash(self):
+        built = [i for i, step in enumerate(steps(self.job("wheels"))) if "name: Build" in step]
+        record, _ = self.only("wheels", "wheel_hashes.py untested")
+        (wheel, wheel_name), (hashes, hashes_name) = self.uploads("wheels")
+        self.assertLess(max(built), record)
+        self.assertLess(record, wheel)
+        self.assertEqual(wheel_name, "${{ matrix.untested }}")
+        self.assertEqual(hashes_name, "hash-of-${{ matrix.untested }}")
+        for index in (wheel, hashes):
+            step = steps(self.job("wheels"))[index]
+            self.assertEqual(argument(step, "retention-days"), "3")
+            # The name exists already when a failed job runs again.
+            self.assertEqual(argument(step, "overwrite"), "true")
+            self.assertEqual(argument(step, "if-no-files-found"), "error")
+
+    def test_every_version_tests_the_wheel_with_the_recorded_hash(self):
+        self.assertEqual(self.uploads("wheel-tests"), [])
+        self.assertNotIn("Build", self.job("wheel-tests"))
+        tests, _ = self.only("wheel-tests", "scripts/test_wheel.py")
+        checks = [
+            i
+            for i, step in enumerate(steps(self.job("wheel-tests")))
+            if "wheel_hashes.py tested" in step
+        ]
+        before, after = checks
+        self.assertLess(before, tests)
+        self.assertLess(tests, after)
+        self.assert_takes_the_untested_wheel("wheel-tests")
+
+    def test_a_release_takes_only_a_wheel_that_passed_every_version(self):
+        self.assertIn("needs: [prepare, wheels, wheel-tests]", self.job("tested-wheels"))
+        self.assertNotIn("always()", self.job("tested-wheels"))
+        self.assertNotIn("Build", self.job("tested-wheels"))
+        check, _ = self.only("tested-wheels", "wheel_hashes.py tested")
+        [(upload, name)] = self.uploads("tested-wheels")
+        self.assertLess(check, upload)
+        self.assertEqual(name, "${{ matrix.artifact }}")
+        self.assert_takes_the_untested_wheel("tested-wheels")
+        for job in ("test", "publish"):
+            _, download = self.only(job, "actions/download-artifact@")
+            self.assertEqual(argument(download, "pattern"), "release-*")
+        for name in ("untested-wheel-x86_64", "hash-of-untested-wheel-x86_64"):
+            self.assertFalse(fnmatchcase(name, "release-*"))
+
+    def test_no_download_takes_everything(self):
         for path in WORKFLOWS.glob("*.yml"):
             for step in steps(path.read_text(encoding="utf-8")):
                 if "actions/download-artifact@" in step:
-                    taken.append(argument(step, "pattern") or argument(step, "name"))
-        self.assertIn("release-*", taken)
-        for pattern in taken:
-            self.assertIsNotNone(pattern, "a download without a name or pattern takes everything")
-            self.assertFalse(fnmatchcase(name, pattern), pattern)
-        for job in ("test", "publish"):
-            text = re.split(r"\n  [\w-]+:\n", self.workflow.split(f"\n  {job}:\n", 1)[1])[0]
-            [download] = [step for step in steps(text) if "actions/download-artifact@" in step]
-            self.assertEqual(argument(download, "pattern"), "release-*")
+                    self.assertIsNotNone(argument(step, "pattern") or argument(step, "name"))
 
-    def test_the_untested_wheel_exists_for_a_short_time_and_only_in_pull_requests(self):
-        self.assertLess(self.build, self.untested)
-        self.assertLess(self.untested, self.tests)
-        self.assertEqual(argument(self.steps[self.untested], "retention-days"), "3")
-        # The name exists already when a failed job runs again.
-        self.assertEqual(argument(self.steps[self.untested], "overwrite"), "true")
-        before = self.only(lambda step: "wheel_hashes.py untested" in step)
-        after = self.only(lambda step: "wheel_hashes.py tested" in step)
-        self.assertEqual(before + 1, self.untested)
-        self.assertLess(self.tests, after)
-        self.assertLess(after, self.tested)
-        for index in (before, self.untested, after):
-            self.assertEqual(value(self.steps[index], "if"), "github.event_name == 'pull_request'")
+    def assert_takes_the_untested_wheel(self, job):
+        found = {
+            argument(step, "name"): argument(step, "path")
+            for step in steps(self.job(job))
+            if "actions/download-artifact@" in step
+        }
+        self.assertEqual(found["${{ matrix.untested }}"], "dist")
+        self.assertEqual(found["hash-of-${{ matrix.untested }}"], "${{ runner.temp }}")
 
 
 class HashTests(unittest.TestCase):

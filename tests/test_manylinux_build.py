@@ -94,23 +94,18 @@ def test_manylinux_outer_enters_one_container_for_the_stable_abi(tmp_path):
     assert calls[1].endswith("sh /build-wheel.sh x86_64-unknown-linux-gnu")
 
 
-def test_wheel_job_budget_covers_its_interpreters_and_verification():
-    import re
+def test_wheel_job_budgets_cover_a_cold_build_and_one_installed_suite():
+    import yaml
 
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-    wheels = workflow.split("\n  wheels:\n", 1)[1].split("\n  native-coverage:\n", 1)[0]
-    timeout = re.search(
-        r"^    timeout-minutes: (?P<default>\d+)$",
-        wheels,
-        re.MULTILINE,
-    )
-    assert timeout is not None
-    # One cold build plus five complete installed suites and runner setup.
-    assert 35 + 9 * 5 + 3 <= int(timeout.group("default")) <= 90
+    jobs = yaml.safe_load(workflow)["jobs"]
+    # The slowest cold build took 33 minutes, the slowest suite 13; both have room to double.
+    assert 2 * 33 <= jobs["wheels"]["timeout-minutes"] <= 90
+    assert 2 * 13 <= jobs["wheel-tests"]["timeout-minutes"] <= 45
+    wheels = workflow.split("\n  wheels:\n", 1)[1].split("\n  wheel-tests:\n", 1)[0]
     assert "macos-15-intel" not in wheels
     assert "uv build --wheel --python 3.11" in wheels
     assert "needs.prepare.outputs.stable-abi" in wheels
-    assert "python scripts/test_wheel.py" in wheels
 
 
 def test_clang_install_uses_only_the_images_base_repositories():
