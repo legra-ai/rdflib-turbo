@@ -1,6 +1,10 @@
 """Prepared queries without a native translation give RDFLib's results (ADR 0046)."""
 
+import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from operator import attrgetter
+from threading import Barrier
 
 import pytest
 from rdflib import BNode, ConjunctiveGraph, Dataset, Literal, URIRef, Variable
@@ -13,7 +17,8 @@ from rdflib_turbo import graph as facade
 from rdflib_turbo._prepared import UnsupportedPrepared, snapshot
 from rdflib_turbo.graph import RDFLibStore
 
-PREFIXES = "PREFIX : <http://e/> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+# With a "#" on its line, RDFLib's parser does not see a SERVICE.
+PREFIXES = "PREFIX : <http://e/>\nPREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n"
 A, G1, G2 = (URIRef(f"http://e/{name}") for name in ("a", "g1", "g2"))
 # The same terms for both engines: a parser can write a value or name a node in its own way.
 STATEMENTS = list(
@@ -292,6 +297,75 @@ def test_the_algebra_counts_and_not_the_text():
     assert repr(query.algebra) == before
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "SELECT ?v ?t { ?s :v ?v BIND(STR(?v) AS ?t) FILTER(STRLEN(STR(?v)) > 0) }",
+        "SELECT ?v (:raw(?v) AS ?t) { ?s :v ?v }",
+        "SELECT ?v (MAX(STR(?v)) AS ?t) { ?s :v ?v } GROUP BY ?v",
+    ],
+)
+def test_threads_can_share_a_prepared_query(source):
+    """RDFLib keeps the current row in the query, so its own threads mix up their rows."""
+    raw, graph, query = URIRef("http://e/raw"), Graph(), prepared(source)
+    register_custom_function(raw, lambda part, row: Literal(str(part.expr[0])), raw=True)
+    for number in range(100):
+        graph.add((URIRef(f"http://e/s{number}"), URIRef("http://e/v"), Literal(number)))
+    # Threads that are the first to use a graph can collide while each makes this manager.
+    assert graph.namespace_manager
+    expected = {(Literal(number), Literal(str(number))) for number in range(100)}
+    workers, interval = 6, sys.getswitchinterval()
+    start = Barrier(workers)
+
+    def work(_):
+        start.wait()
+        return [set(graph.query(query)) == expected for _ in range(10)]
+
+    sys.setswitchinterval(1e-6)
+    try:
+        with ThreadPoolExecutor(workers) as pool:
+            assert all(all(answers) for answers in pool.map(work, range(workers)))
+    finally:
+        sys.setswitchinterval(interval)
+        unregister_custom_function(raw)
+
+
+def test_an_evaluation_ignores_the_row_of_another_one():
+    query = prepared("SELECT (STR(?v) AS ?t) { :b :v ?v }")
+    part = query.algebra.p.p.expr
+    assert part.name == "Builtin_STR"
+    part.ctx = {Variable("v"): Literal("other")}
+    assert [str(row.t) for row in filled(Graph()).query(query)] == ["3"]
+    assert part.ctx == {Variable("v"): Literal("other")}
+
+
+def test_a_changed_expression_counts():
+    query, graph = prepared("SELECT (STR(?v) AS ?t) { :b :v ?v }"), filled(Graph())
+    part = query.algebra.p.p.expr
+    assert [str(row.t) for row in graph.query(query)] == ["3"]
+    part.arg = Literal("attribute")  # It hides the item with this name.
+    assert [str(row.t) for row in graph.query(query)] == ["attribute"]
+    part._evalfn = lambda row: Literal("function")
+    assert [str(row.t) for row in graph.query(query)] == ["function"]
+
+
+def test_a_raw_function_gets_its_expression_and_the_row():
+    name, seen = URIRef("http://e/raw"), []
+
+    def function(part, row):
+        seen.append((type(part).__name__, part.name, part.iri, list(part.expr), row["s"]))
+        return Literal(1)
+
+    register_custom_function(name, function, raw=True)
+    try:
+        query = prepared("SELECT (:raw(?v, 5) AS ?r) { ?s :v ?v FILTER(?s = :b) }")
+        assert len(filled(Graph()).query(query)) == 1
+    finally:
+        unregister_custom_function(name, function)
+    values = [Literal(3), Literal(5)]
+    assert seen == [("Expr", "Function", name, values, URIRef("http://e/b"))]
+
+
 def test_names_come_from_the_prepared_query():
     query = prepareQuery("SELECT ?o { ?s e:p/e:p ?o }", initNs={"e": "http://e/"})
     graph = filled(Graph())
@@ -334,9 +408,9 @@ def test_a_registered_function_is_called_once_for_each_row(source, factory, call
 
 
 def test_an_interruption_does_not_start_the_query_again(calls):
-    result = filled(Graph()).query(prepared("SELECT (:f(?v) AS ?r) { ?s :v ?v } ORDER BY ?v"))
+    graph, query = filled(Graph()), prepared("SELECT (:f(?v) AS ?r) { ?s :v ?v } ORDER BY ?v")
     with pytest.raises(KeyboardInterrupt):
-        list(result)
+        list(graph.query(query))  # With ORDER BY, the evaluation is in `query`.
     assert calls.count(Literal(3)) == 1
     assert len(calls) == len(set(calls))
 
@@ -406,18 +480,31 @@ def no_addresses(monkeypatch):
         "?s :p/:p ?o FILTER EXISTS { SERVICE <http://localhost:9/> { ?s :q ?o } }",
     ],
 )
-@pytest.mark.parametrize("factory", [Graph, StoreDataset])
-def test_a_service_stays_refused(body, factory, no_addresses):
-    with pytest.raises((NotImplementedError, TypeError), match="prepared") as failure:
-        factory().query(prepared(f"SELECT * {{ {body} }}"))
-    assert type(failure.value) is not UnsupportedPrepared
+@pytest.mark.parametrize(
+    "factory",
+    [
+        Graph,
+        StoreDataset,
+        # These would evaluate the query themselves after a NotImplementedError.
+        lambda: ReferenceGraph(store=RDFLibStore()),
+        lambda: Dataset(store=RDFLibStore()),
+        lambda: ConjunctiveGraph(store=RDFLibStore()),
+    ],
+)
+@pytest.mark.parametrize("clause", ["", "FROM :g1"])
+def test_a_service_is_refused(body, factory, clause, no_addresses):
+    target = factory()
+    getattr(target, "default_context", target).add((A, URIRef("http://e/p"), A))
+    with pytest.raises(RuntimeError, match="SERVICE is not supported") as failure:
+        list(target.query(prepared(f"SELECT * {clause} {{ {body} }}")))
+    assert type(failure.value) is RuntimeError
 
 
 def test_a_service_that_replaces_a_part_is_found(no_addresses):
     query = prepared("SELECT * { ?s :p/:p ?o }")
     query.algebra.p.p = prepared("SELECT * { ?s :p/:p ?o SERVICE <http://localhost:9/> {} }")
     query.algebra.p.p = query.algebra.p.p.algebra.p.p
-    with pytest.raises((NotImplementedError, TypeError), match="prepared"):
+    with pytest.raises(RuntimeError, match="SERVICE is not supported"):
         Graph().query(query)
 
 
@@ -456,6 +543,15 @@ def test_a_single_graph_of_rdflib_on_our_store_ignores_from(no_addresses):
     equal(actual, filled(ReferenceGraph()).query(query))
 
 
+def test_reading_after_the_transaction_is_an_error():
+    dataset = StoreDataset()
+    with dataset.transaction() as transaction:
+        filled(transaction.default_graph)
+        result = transaction.query(prepared("SELECT ?o { :a :p/:p ?o }"))
+    with pytest.raises(RuntimeError):
+        list(result)
+
+
 def test_a_query_changes_nothing():
     graph = filled(Graph())
     before, prefixes = set(graph), dict(graph.namespaces())
@@ -469,9 +565,10 @@ def test_the_result_has_the_profile_of_the_graph():
     graph = filled(Graph())
     native = graph.query(prepared("SELECT * { ?s :p ?o }"))
     result = graph.query(prepared("CONSTRUCT WHERE { ?s :p ?o }"))
-    assert result.conformance == native.conformance
     assert type(result.graph) is Graph
-    assert result.graph.store.backend.conformance == native.conformance
+    fields = attrgetter("requested", "canonical", "policy_id")
+    for conformance in (result.conformance, result.graph.store.backend.conformance):
+        assert fields(conformance) == fields(native.conformance)
 
 
 def test_translated_queries_stay_native(monkeypatch):

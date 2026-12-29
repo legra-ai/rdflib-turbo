@@ -62,7 +62,7 @@ def test_unsupported_raw_exists_is_rejected_before_mutation(body, message):
 def test_a_prepared_service_is_refused():
     graph = Graph().parse(data=DATA, format="turtle")
     source = "SELECT ?s WHERE {SERVICE <urn:never-contact> {?s <urn:p> ?v}}"
-    with pytest.raises(NotImplementedError, match="graph algebra: ServiceGraphPattern"):
+    with pytest.raises(RuntimeError, match="SERVICE is not supported"):
         graph.query(prepareQuery(source))
     assert len(graph) == 3
 

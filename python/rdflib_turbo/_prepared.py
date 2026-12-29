@@ -15,22 +15,14 @@ class UnsupportedPrepared(NotImplementedError):
 
     Only `snapshot` raises this, so nothing has been evaluated yet, and no function of
     the user has been called. RDFLib can then evaluate the query instead (ADR 0046).
-
-    `with_service` is the error if the query also has a SERVICE. RDFLib's own graph classes
-    catch a NotImplementedError of a store, and then open the address of the SERVICE. So
-    parts that always gave a TypeError keep it.
     """
-
-    def __init__(self, message, with_service=NotImplementedError):
-        super().__init__(message)
-        self.with_service = with_service
 
 
 def atom(value):
     if isinstance(value, Variable):
         return {"variable": str(value)}
     if isinstance(value, Path):
-        raise UnsupportedPrepared("Unsupported prepared property path", TypeError)
+        raise UnsupportedPrepared("Unsupported prepared property path")
     return {"term": _encode(value)}
 
 
@@ -68,7 +60,7 @@ def expression(value):
         return node("atom", value=atom(Literal(True)))
     if name == "RelationalExpression":
         if value.op not in COMPARISONS:
-            raise UnsupportedPrepared(f"Unsupported prepared operator: {value.op}", TypeError)
+            raise UnsupportedPrepared(f"Unsupported prepared operator: {value.op}")
         return node(
             "binary", operator=value.op, left=expression(value.expr), right=expression(value.other)
         )
@@ -234,7 +226,8 @@ def pattern(value):
 def snapshot(query, *, dataset_context=False):
     """The algebra for the native engine, or `UnsupportedPrepared`.
 
-    A SERVICE stays refused at any depth: RDFLib would open its address.
+    A SERVICE at any depth is a RuntimeError, as in the text of a query. RDFLib's own graph
+    classes catch a NotImplementedError of a store, and would then open the address.
     """
     from rdflib.plugins.sparql.sparql import Query
 
@@ -254,16 +247,16 @@ def snapshot(query, *, dataset_context=False):
     clauses = algebra.datasetClause if dataset_context else None
     try:
         return _transport(query, form, clauses)
-    except UnsupportedPrepared as refusal:
+    except (NotImplementedError, TypeError):
         if asks_a_service(algebra):
-            raise refusal.with_service(*refusal.args) from None
+            raise RuntimeError("SPARQL SERVICE is not supported in a prepared query") from None
         raise
 
 
 def _transport(query, form, clauses):
     algebra = query.algebra
     if form == "construct" and algebra.template is None:
-        raise UnsupportedPrepared("Unsupported prepared CONSTRUCT without a template", TypeError)
+        raise UnsupportedPrepared("Unsupported prepared CONSTRUCT without a template")
     return json.dumps(
         {
             "form": form,

@@ -6,7 +6,8 @@ graphs of the dataset, as on a native graph. SERVICE is refused, because RDFLib'
 evaluation can join answers to the wrong rows, and never asks a SILENT service.
 """
 
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
+from types import MethodType
 
 from rdflib import BNode, IdentifiedNode, Literal, URIRef, Variable
 from rdflib import Graph as RDFLibGraph
@@ -64,6 +65,28 @@ def _refuse_services(part):
         )
 
 
+def _own(part):
+    """A copy of an algebra for one evaluation, with the changes that a caller made.
+
+    RDFLib keeps the current row in an expression while it evaluates it, so threads that
+    share a prepared query would read each other's rows. Terms and paths are shared.
+    """
+    if isinstance(part, (list, tuple)):
+        return type(part)([_own(item) for item in part])
+    if not isinstance(part, CompValue):
+        return part
+    copy = type(part).__new__(type(part))
+    for name, value in dict.items(part):  # RDFLib's own access looks up the current row.
+        OrderedDict.__setitem__(copy, name, _own(value))
+    for name, value in vars(part).items():
+        if name == "ctx":
+            continue  # The row of an evaluation that is still going on.
+        if isinstance(value, MethodType) and value.__self__ is part:
+            value = MethodType(value.__func__, copy)
+        vars(copy)[name] = _own(value)
+    return copy
+
+
 def _plain(graph):
     """A graph with the exact class by which RDFLib tells a graph from a dataset."""
     return RDFLibGraph(graph.store, graph.identifier, bind_namespaces="none")
@@ -96,15 +119,16 @@ class LocalQueryProcessor(SPARQLProcessor):
         query = strOrQuery
         if isinstance(query, str):
             query = translateQuery(parseQuery(query), base, initNs)
-        _refuse_services(query.algebra)
-        context = _context(self.graph, query.prologue, initBindings, query.algebra.datasetClause)
-        return evalPart(context, query.algebra)
+        algebra = _own(query.algebra)
+        _refuse_services(algebra)
+        context = _context(self.graph, query.prologue, initBindings, algebra.datasetClause)
+        return evalPart(context, algebra)
 
 
 def evaluate_prepared(graph, query, bindings):
     """RDFLib's result for a prepared query that the native engine cannot translate.
 
-    SELECT finds its rows while the caller reads them, as in RDFLib.
+    SELECT without ORDER BY finds its rows while the caller reads them, as in RDFLib.
     """
     return SPARQLResult(LocalQueryProcessor(graph).query(query, bindings))
 

@@ -526,10 +526,23 @@ Pass the query as text to run it natively:
 |---|---|
 | `graph.query(prepareQuery("SELECT (COUNT(*) AS ?n) { ?s ?p ?o }"))` | `graph.query("SELECT (COUNT(*) AS ?n) { ?s ?p ?o }")` |
 
-Such a prepared query gives RDFLib's results, and finds the rows of a `SELECT` while you read
-them. `SERVICE` is still refused, and `FROM` chooses graphs of the dataset and opens no address.
-Prepared updates raise `TypeError`: pass the text. See
-[ADR 0046](docs/adr/0046-owned-prepared-query-algebra.md).
+Such a prepared query gives RDFLib's results. These are the main cases in which they differ
+from the native ones:
+
+| Query | Native | In RDFLib's evaluator |
+|---|---|---|
+| Comparison of different types, such as `?v > false` for a number | An error, so no value | An order of the types, so `true` or `false` |
+| `CONSTRUCT` with a literal as subject | Leaves the statement out | Adds the statement |
+| `SUM` with a value that is not a number | No value | Raises an exception |
+| `GROUP BY` when nothing matches | No row | One empty row |
+| `COUNT(DISTINCT ?x)` with `VALUES ?x { 1 01 1.0 }` | 3 | 2: RDFLib's parser reads `01` as `1` |
+
+Without `ORDER BY`, a `SELECT` in RDFLib's evaluator finds its rows while you read them. If its
+transaction has closed by then, reading them raises an error.
+
+`CUSTOM_EVALS` has no effect on a query that runs natively. `SERVICE` raises `RuntimeError`, and
+`FROM` chooses graphs of the dataset and opens no address. Prepared updates raise `TypeError`:
+pass the text. See [ADR 0046](docs/adr/0046-owned-prepared-query-algebra.md).
 
 ### N3 formulas and variables
 

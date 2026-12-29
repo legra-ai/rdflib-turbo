@@ -38,14 +38,20 @@ such a query over our graph.
    algebra. It raises `UnsupportedPrepared` for a part without a translation, and
    nothing else raises that type. No registered function and no entry of
    `CUSTOM_EVALS` has been called by then. An error of the native engine, a wrong
-   initial binding or an interruption never starts a second evaluation.
+   initial binding or an interruption never starts a second evaluation. `CUSTOM_EVALS`
+   has no effect on a query that the native engine translates.
 2. **RDFLib gets the prepared algebra**, with the changes that a caller made to it, and
-   never the text.
-3. **The results are RDFLib's**, also where the native engine differs from it. Rows of a
-   `SELECT` are found while the caller reads them, so errors can come then too. A result
-   graph is a graph of ours. Registered functions follow RDFLib's rules.
-4. **No address is opened.** A `SERVICE` at any depth is refused as before, also one that
-   a caller put into the algebra. `FROM` chooses graphs of the dataset; an unknown graph
+   never the text. Each evaluation has its own copy. RDFLib keeps the current row in an
+   expression while it evaluates it, so threads that share a prepared query would lose
+   rows or get values of other rows.
+3. **The results are RDFLib's**, also where the native engine differs from it; the README
+   lists the main cases. Without `ORDER BY`, the rows of a `SELECT` are found while the
+   caller reads them, so errors can come then too, also because the transaction has
+   closed. A result graph is a graph of ours. Registered functions follow RDFLib's rules.
+4. **No address is opened.** A `SERVICE` at any depth raises `RuntimeError`, as in the
+   text of a query, also if a caller put it into the algebra. RDFLib's own graph classes
+   would take a `NotImplementedError` as a reason to evaluate the query themselves, and
+   then open the address. `FROM` chooses graphs of the dataset; an unknown graph
    is empty, as in ADR 0094. RDFLib's own `Graph` and `Dataset` classes on our store
    evaluate for themselves, except for a query with `FROM`, which our store evaluates.
 5. **It is as fast as RDFLib**, not as the native engine. As in ADR 0094, the
