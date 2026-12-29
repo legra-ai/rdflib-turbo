@@ -590,7 +590,7 @@ impl SparqlConstraint {
         let is_parameter = || self.bindings.iter().any(|(v, _)| v.as_str() == "message");
         bound.filter(|term| {
             matches!(term, Term::Literal(literal)
-                if literal.language().is_some()
+                if literal.language_tag().is_some()
                     || literal.datatype() == iri(XSD, "string").as_ref())
                 && !is_parameter()
         })
