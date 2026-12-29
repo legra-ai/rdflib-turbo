@@ -1,71 +1,55 @@
-//! Lexical validity of diagnostic literals and the failures it can raise.
+//! Lexical validity of diagnostic literals, and the failures of value comparison.
 
 use oxigraph::model::Literal;
 
-use super::{LexicalContext, cardinality, decimal, integer, temporal, text};
+use super::lexical_space::LexicalSpace;
+use super::{LexicalContext, cardinality, decimal};
+use crate::graph::{RDF, XSD};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::inference) enum LexicalResult {
     Valid,
     Diagnostic,
-    Failure(LexicalFailure),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum LexicalFailure {
-    DecimalInvalidOperation,
     DecimalInvalidComparison,
-    IndexError,
 }
 
+/// The texts that RDFLib writes for INF, -INF and NaN when it reads a file.
+///
+/// XML Schema has no such spelling, but the valid original is gone by the time the
+/// rules see the graph. This exception belongs to the owlrl rules only; the lexical
+/// spaces themselves stay as the standard defines them (ADR 0095).
+const RDFLIB_NON_FINITE: [&str; 3] = ["inf", "-inf", "nan"];
+
+/// Whether dt-not-type accepts a literal: its text is in the lexical space of its
+/// datatype, or is RDFLib's spelling of a value that isn't finite (ADR 0095).
 pub(in crate::inference) fn check(literal: &Literal, context: &LexicalContext) -> LexicalResult {
-    let iri = literal.datatype();
-    let kind = if let Some(kind) = iri
-        .as_str()
-        .strip_prefix("http://www.w3.org/2001/XMLSchema#")
-    {
-        if matches!(kind, "XMLLiteral" | "PlainLiteral" | "HTML") {
-            return LexicalResult::Valid;
-        }
-        kind
-    } else if let Some(kind) = iri
-        .as_str()
-        .strip_prefix("http://www.w3.org/1999/02/22-rdf-syntax-ns#")
-    {
-        if !matches!(kind, "XMLLiteral" | "PlainLiteral" | "HTML") {
-            return LexicalResult::Valid;
-        }
-        kind
-    } else {
-        return LexicalResult::Valid;
-    };
+    let datatype = literal.datatype();
     let value = literal.value();
-    let valid = match kind {
-        "integer" | "byte" | "short" | "int" | "long" | "unsignedByte" | "unsignedShort"
-        | "unsignedInt" | "unsignedLong" | "positiveInteger" | "negativeInteger"
-        | "nonPositiveInteger" | "nonNegativeInteger" => {
-            integer::bounded(value, kind, context.integer_digit_limit)
+    let space = if let Some(name) = datatype.as_str().strip_prefix(XSD) {
+        // The original converts these texts with decimal, and its callers can see
+        // the status flags that this raises.
+        match name {
+            "decimal" => decimal::record_construction(value, &context.decimal),
+            "float" | "double" => {
+                decimal::record_range_check(value, &context.decimal);
+                if RDFLIB_NON_FINITE.contains(&value) {
+                    return LexicalResult::Valid;
+                }
+            }
+            _ => {}
         }
-        "decimal" => return decimal::decimal(value, &context.decimal),
-        "float" | "double" => decimal::float(value, kind == "float", &context.decimal),
-        "boolean" => matches!(
-            value.to_ascii_lowercase().as_str(),
-            "true" | "false" | "0" | "1"
-        ),
-        "hexBinary" => integer::digits(value, 16, 0).is_some(),
-        "base64Binary" => text::base64(value),
-        "anyURI" => text::any_uri(value),
-        "language" => text::language(value),
-        "NMTOKEN" | "Name" | "NCName" => text::name(value, kind),
-        "normalizedString" => text::normalized(value),
-        "token" => text::token(value),
-        "PlainLiteral" => text::plain(value),
-        "XMLLiteral" => text::xml(value),
-        "dateTime" | "dateTimeStamp" | "date" | "time" | "gYear" | "gMonth" | "gDay"
-        | "gMonthDay" | "gYearMonth" => return temporal::check(value, kind, context),
-        _ => true,
+        LexicalSpace::xsd(name)
+    } else {
+        datatype
+            .as_str()
+            .strip_prefix(RDF)
+            .and_then(LexicalSpace::rdf)
     };
-    if valid {
+    if space.is_none_or(|space| space.contains(value)) {
         LexicalResult::Valid
     } else {
         LexicalResult::Diagnostic

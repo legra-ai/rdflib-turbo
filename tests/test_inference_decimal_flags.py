@@ -129,5 +129,10 @@ def test_caller_decimal_flags_match_original_after_closure(
     actual_flags, actual_error = execute(
         datatype, lexical, settings, traps, owner, name == "late-failure"
     )
-    assert actual_error == expected_error
+    if name == "malformed-trapped":
+        # owlrl ends the closure here; the native runtime reports the value (ADR 0095).
+        assert expected_error[0] is decimal.InvalidOperation
+        assert actual_error is None
+    else:
+        assert actual_error == expected_error
     assert actual_flags == expected_flags

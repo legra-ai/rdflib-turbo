@@ -63,8 +63,10 @@ fn datatype_parent(name: &str) -> Option<&'static str> {
         "unsignedByte" => "unsignedShort",
         "normalizedString" => "string",
         "token" => "normalizedString",
-        "language" | "Name" => "token",
-        "NCName" | "NMTOKEN" => "Name",
+        // NMTOKEN restricts token, not Name; OWL-RL 7.6.2's subsumption table
+        // contradicts its own axiom table here (ADR 0095).
+        "language" | "Name" | "NMTOKEN" => "token",
+        "NCName" => "Name",
         _ => return None,
     })
 }
@@ -124,24 +126,16 @@ impl<'a> DatatypeTyping<'a> {
         first.into_iter().chain(second)
     }
     fn initial(&self, data: &impl Graph, additions: &mut Pending) -> Result<()> {
+        // A sameAs alias of a literal is not a datatype, though OWL-RL 7.6.2
+        // declares it one (ADR 0095).
         if let Self::Implicit {
-            literal,
-            alias,
-            datatype,
+            literal, datatype, ..
         } = self
         {
             additions.push(
                 data,
                 triple((*literal).clone(), iri(RDF, "type"), datatype.clone()),
             )?;
-            if let Some(alias) = alias {
-                // Original OWL7.6.2's explicit-map reverse edge classifies the
-                // alias as rdfs:Datatype; its base literal type is not copied.
-                additions.push(
-                    data,
-                    triple((*alias).clone(), iri(RDF, "type"), iri(RDFS, "Datatype")),
-                )?;
-            }
         }
         Ok(())
     }
@@ -172,7 +166,7 @@ pub(super) fn owl(
         {
             diagnostics.literal(literal, |literal| {
                 super::diagnostics::valid_lexical(literal, context)
-            })?;
+            });
         }
         let Some(typing) = DatatypeTyping::from_quad(&q, &datatypes) else {
             continue;

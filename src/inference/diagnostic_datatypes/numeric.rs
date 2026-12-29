@@ -75,7 +75,7 @@ pub(in crate::inference) fn parse_numeric(
         "integer" | "byte" | "short" | "int" | "long" | "unsignedByte" | "unsignedShort"
         | "unsignedInt" | "unsignedLong" | "positiveInteger" | "negativeInteger"
         | "nonPositiveInteger" | "nonNegativeInteger" => {
-            match integer::digits(value, 10, context.integer_digit_limit) {
+            match integer::digits(value, context.integer_digit_limit) {
                 Some((negative, digits)) => Comparable(NumericKey::digits(negative, &digits, 0)),
                 None => Missing,
             }

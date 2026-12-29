@@ -728,15 +728,19 @@ destination (the default graph when omitted). `output` selects what it writes:
 | `InferenceOutput.GENERALIZED` | What Python owlrl writes: also generalized statements with a literal subject, such as `"lit" owl:sameAs "lit"`, which are not valid RDF, and, for `rdfs` and optional axioms, asserted statements repeated in a separate destination |
 
 Both derive the same ordinary conclusions. Select `GENERALIZED` to reproduce
-Python owlrl's output exactly; owlrl-turbo and pyshacl-turbo do. See
-[ADR 0089](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0089-select-inference-output.md).
+Python owlrl's output, except where owlrl has a bug; owlrl-turbo and pyshacl-turbo
+do. See [ADR 0089](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0089-select-inference-output.md)
+and, for the bugs, [ADR 0095](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0095-do-not-copy-owlrl-bugs.md).
 Inference sees pending updates;
 errors abort the entire transaction. Standalone store.infer(...) is atomic.
 See the [direct inference contract](docs/adr/0008-direct-transaction-inference.md).
 Dataset, Store and Transaction also accept `axiomatic_triples=True` and
 `datatype_axioms=True` on `infer`; Dataset supports these flags on `infer_delta`
 as well. Both flags default to false and apply only to that invocation. They add
-the selected reference RDFS/OWL-RL axiom tables before reasoning. Programmatic
+the selected reference RDFS/OWL-RL axiom tables before reasoning. With
+`axiomatic_triples=True`, `rdfs` and `both` describe `rdf:_1` up to the largest
+`rdf:_n` that the graph uses. When that number is above 100,000, they describe only
+the numbers that the graph uses, without an error or a warning. Programmatic
 results retain generalized RDF terms, including literal subjects; document
 formats keep their own syntax contracts. Global Python datatype-conversion hooks
 are not supported. See the [axiom options contract](docs/adr/0038-per-call-inference-axioms.md).

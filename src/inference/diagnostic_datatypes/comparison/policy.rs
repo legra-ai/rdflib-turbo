@@ -39,7 +39,7 @@ impl Policy {
         let kind = numeric_kind(literal).expect("Core typed numeric route");
         let value = match kind {
             NumericKind::Integer => {
-                match integer::digits(literal.value(), 10, self.context.integer_digit_limit) {
+                match integer::digits(literal.value(), self.context.integer_digit_limit) {
                     Some((negative, digits)) => NumericValue::Finite(
                         FiniteNumber::decimal(
                             &format!("{}{digits}", if negative { "-" } else { "" }),

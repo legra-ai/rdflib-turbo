@@ -1301,6 +1301,7 @@ dependencies = [
  "turbo-conformance",
  "turbo-rdf-io",
  "turbo-store",
+ "xsd-datatypes",
 ]
 
 [[package]]

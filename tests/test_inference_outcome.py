@@ -80,36 +80,28 @@ def test_failed_invocation_clears_only_current_wrapper_record(delta):
 
 
 @pytest.mark.parametrize(
-    "datatype,value,exception,signal",
-    [
-        ("decimal", "bad", decimal.InvalidOperation, decimal.ConversionSyntax),
-        ("dateTime", "", IndexError, None),
-    ],
+    "datatype,value",
+    [("decimal", "bad"), ("decimal", ""), ("dateTime", ""), ("date", ""), ("time", "")],
 )
 @pytest.mark.parametrize("api", ["dataset", "store", "transaction"])
-def test_converter_failure_preserves_payload_and_rolls_back_inference(
-    datatype, value, exception, signal, api
-):
-    document = f'<urn:x> <urn:p> "{value}"^^<http://www.w3.org/2001/XMLSchema#{datatype}> .'
+def test_invalid_value_is_a_diagnostic_and_not_an_execution_failure(datatype, value, api):
+    """owlrl ends the closure with InvalidOperation or IndexError here (ADR 0095)."""
+    kind = f"http://www.w3.org/2001/XMLSchema#{datatype}"
+    document = f'<urn:x> <urn:p> "{value}"^^<{kind}> .'
+    expected = (
+        "retained",
+        f"Lexical value of the literal '{value}' does not match its datatype ({kind})",
+    )
     graph = Dataset().parse(data=document) if api == "dataset" else Store().parse(data=document)
-    before = set(ordinary(graph))
-    prior = ["retained"]
     try:
         if api == "transaction":
-            with pytest.raises(RuntimeError, match=r"closed|active|abort|transaction"):
-                with graph.transaction() as transaction:
-                    transaction.parse(data="<urn:pending> <urn:p> <urn:o> .")
-                    with pytest.raises(exception) as failure:
-                        transaction.infer(prior_error_messages=prior)
-                    assert last_outcome(transaction) is None
+            with graph.transaction() as transaction:
+                transaction.infer(prior_error_messages=["retained"])
+                outcome = last_outcome(transaction)
         else:
-            with pytest.raises(exception) as failure:
-                graph.infer(prior_error_messages=prior)
-        expected_args = ([signal],) if signal else ("string index out of range",)
-        assert failure.value.args == expected_args
-        assert last_outcome(graph) is None
-        assert prior == ["retained"]
-        assert set(ordinary(graph)) == before
+            graph.infer(prior_error_messages=["retained"])
+            outcome = last_outcome(graph)
+        assert tuple(outcome.error_messages) == expected
     finally:
         if api != "dataset":
             graph.close()

@@ -1,5 +1,7 @@
 //! Optional finite reference axioms, initialized before the first inference round.
 
+use std::collections::BTreeSet;
+
 #[cfg(all(test, feature = "allocation-profiling"))]
 use crate::allocation_tests::trace;
 use oxigraph::model::*;
@@ -8,7 +10,7 @@ use turbo_rdf_io::{DocumentParser, RdfSyntax};
 use super::backend::Graph;
 use super::publication::{InferenceOutput, Publication};
 use super::{InferenceOutcome, InferenceRequest, expand_inner};
-use crate::graph::{RDF, RDFS, iri};
+use crate::graph::{RDF, RDFS, XSD, iri};
 use crate::{Error, Result};
 
 #[derive(Clone, Copy, Default)]
@@ -68,51 +70,110 @@ impl RdfsLiteralRules {
     }
 }
 
+/// Datatypes that are missing from OWL-RL 7.6.2's `RDFS_D_Axiomatic_Triples_types`,
+/// where two other names stand twice (ADR 0095).
+const UNLISTED_DATATYPES: [&str; 2] = ["nonNegativeInteger", "negativeInteger"];
+
+/// The membership properties rdf:_1, rdf:_2, ... that the RDFS axioms describe.
+///
+/// RDF Semantics has axioms for all of them, and allows leaving out those that the
+/// graph doesn't use. OWL-RL 7.6.2 documents "Maximal index of rdf:_i occurrence in
+/// the graph", but counts triples and stops at a gap (ADR 0095).
+enum ContainerMembership {
+    /// rdf:_1 up to the largest number in the graph.
+    Through(u64),
+    // bounded: at most one name for each predicate of the caller's graph.
+    Used(BTreeSet<NamedNode>),
+}
+
+impl ContainerMembership {
+    /// One statement can name any rdf:_n. Beyond this number only the properties
+    /// that occur are described.
+    const CONTIGUOUS_LIMIT: u64 = 100_000;
+
+    fn scan(data: &impl Graph) -> Result<Self> {
+        let mut largest = 0;
+        for quad in data.quads(None, None, None) {
+            largest = largest.max(Self::index(&quad?.predicate).unwrap_or(0));
+            if largest > Self::CONTIGUOUS_LIMIT {
+                return Self::used(data);
+            }
+        }
+        Ok(Self::Through(largest))
+    }
+
+    fn used(data: &impl Graph) -> Result<Self> {
+        let mut used = BTreeSet::new();
+        for quad in data.quads(None, None, None) {
+            let predicate = quad?.predicate;
+            if Self::index(&predicate).is_some()
+                && let Term::NamedNode(property) = predicate
+            {
+                used.insert(property);
+            }
+        }
+        Ok(Self::Used(used))
+    }
+
+    /// The n of rdf:_n, for a canonical positive decimal number.
+    fn index(predicate: &Term) -> Option<u64> {
+        let Term::NamedNode(node) = predicate else {
+            return None;
+        };
+        let digits = node.as_str().strip_prefix(RDF)?.strip_prefix('_')?;
+        if digits.is_empty()
+            || digits.starts_with('0')
+            || !digits.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return None;
+        }
+        // A number beyond u64 is beyond the limit as well.
+        Some(digits.parse().unwrap_or(u64::MAX))
+    }
+
+    fn describe(&self, mut insert: impl FnMut(Quad) -> Result<()>) -> Result<()> {
+        let mut describe_one = |property: NamedNode| -> Result<()> {
+            for (predicate, object) in [
+                (iri(RDF, "type"), iri(RDF, "Property")),
+                (iri(RDFS, "domain"), iri(RDFS, "Resource")),
+                (iri(RDFS, "range"), iri(RDFS, "Resource")),
+                (iri(RDF, "type"), iri(RDFS, "ContainerMembershipProperty")),
+            ] {
+                insert(Quad::new(
+                    property.clone(),
+                    predicate,
+                    object,
+                    GraphName::DefaultGraph,
+                ))?;
+            }
+            Ok(())
+        };
+        match self {
+            Self::Through(largest) => {
+                (1..=*largest).try_for_each(|index| describe_one(iri(RDF, &format!("_{index}"))))
+            }
+            Self::Used(used) => used.iter().cloned().try_for_each(describe_one),
+        }
+    }
+}
+
 pub(super) struct PreparedOptions<'a> {
     mode: &'a str,
     options: InferenceOptions,
-    container_max: usize,
+    containers: ContainerMembership,
 }
 
 impl<'a> PreparedOptions<'a> {
     pub(super) fn new(data: &impl Graph, mode: &'a str, options: InferenceOptions) -> Result<Self> {
-        let mut container_max = 0;
-        if options.axiomatic_triples && mode != "owlrl" {
-            let mut next = 1_usize;
-            loop {
-                let predicate = iri(RDF, &format!("_{next}"));
-                let mut count = 0;
-                for quad in data.quads(None, Some(predicate.as_ref().into()), None) {
-                    let quad = quad?;
-                    // A union can repeat SPO in several contexts. An exact indexed
-                    // probe chooses one stable representative without retaining a set.
-                    let representative = data
-                        .quads(
-                            Some(quad.subject.as_ref()),
-                            Some(quad.predicate.as_ref()),
-                            Some(quad.object.as_ref()),
-                        )
-                        .next()
-                        .transpose()?;
-                    if representative.is_some_and(|first| first.graph_name == quad.graph_name) {
-                        count += 1;
-                    }
-                }
-                if count == 0 {
-                    break;
-                }
-                container_max = next
-                    .checked_add(count - 1)
-                    .ok_or_else(|| Error::Runtime("Container index overflow".into()))?;
-                next = container_max
-                    .checked_add(1)
-                    .ok_or_else(|| Error::Runtime("Container index overflow".into()))?;
-            }
-        }
+        let containers = if options.axiomatic_triples && mode != "owlrl" {
+            ContainerMembership::scan(data)?
+        } else {
+            ContainerMembership::Through(0)
+        };
         Ok(Self {
             mode,
             options,
-            container_max,
+            containers,
         })
     }
 
@@ -139,23 +200,17 @@ impl<'a> PreparedOptions<'a> {
                 }
             }
         }
-        for index in 1..=self.container_max {
-            let subject = iri(RDF, &format!("_{index}"));
-            for (predicate, object) in [
-                (iri(RDF, "type"), iri(RDF, "Property")),
-                (iri(RDFS, "domain"), iri(RDFS, "Resource")),
-                (iri(RDFS, "range"), iri(RDFS, "Resource")),
-                (iri(RDF, "type"), iri(RDFS, "ContainerMembershipProperty")),
-            ] {
+        if self.options.datatype_axioms {
+            for name in UNLISTED_DATATYPES {
                 insert(Quad::new(
-                    subject.clone(),
-                    predicate,
-                    object,
+                    iri(XSD, name),
+                    iri(RDF, "type"),
+                    iri(RDFS, "Datatype"),
                     GraphName::DefaultGraph,
                 ))?;
             }
         }
-        Ok(())
+        self.containers.describe(insert)
     }
 }
 
@@ -237,8 +292,42 @@ fn expand_generalized<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::XSD;
     use oxrdf::GeneralizedDataset;
+
+    #[test]
+    fn container_axioms_are_contiguous_up_to_exactly_the_limit() {
+        for (largest, through, described) in [
+            (99_999, Some(99_999), 99_999),
+            (100_000, Some(100_000), 100_000),
+            (100_001, None, 2),
+        ] {
+            let mut data: GeneralizedDataset = [2, largest]
+                .into_iter()
+                .map(|index: u64| {
+                    GeneralizedQuad::new(
+                        iri("urn:", "subject"),
+                        iri(RDF, &format!("_{index}")),
+                        iri("urn:", "object"),
+                        GraphName::DefaultGraph,
+                    )
+                })
+                .collect();
+            let scanned = ContainerMembership::scan(&data.transaction()).unwrap();
+            let number = match &scanned {
+                ContainerMembership::Through(number) => Some(*number),
+                ContainerMembership::Used(_) => None,
+            };
+            assert_eq!(number, through, "{largest}");
+            let mut axioms = 0;
+            scanned
+                .describe(|_| {
+                    axioms += 1;
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(axioms, described * 4, "{largest}");
+        }
+    }
 
     #[test]
     fn pyshacl_pre_inference_publishes_the_generalized_closure() {

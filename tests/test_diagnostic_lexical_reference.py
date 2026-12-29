@@ -26,7 +26,7 @@ logging.disable(logging.CRITICAL)
 warnings.simplefilter("ignore")
 signals = ["InvalidOperation", "Inexact", "Rounded", "Subnormal", "Underflow", "Overflow", "Clamped"]
 count = 0
-for name in ["reference.jsonl", "float-contexts.jsonl", "double-contexts.jsonl", "decimal-contexts.jsonl", "cardinality-zero.jsonl"]:
+for name in ["float-contexts.jsonl", "double-contexts.jsonl", "decimal-contexts.jsonl", "cardinality-zero.jsonl"]:
     for line in (Path(sys.argv[1]) / name).read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
         with decimal.localcontext() as context:
@@ -61,8 +61,6 @@ for name in ["reference.jsonl", "float-contexts.jsonl", "double-contexts.jsonl",
             if result in {"InvalidOperation", "InvalidComparison"}:
                 signal = decimal.InvalidOperation if result == "InvalidComparison" else decimal.ConversionSyntax
                 assert error.args == ([signal],)
-            if result == "IndexError":
-                assert error.args == ("string index out of range",)
             count += 1
 print("Verified", count, "pinned reference outcomes")
 """

@@ -114,6 +114,21 @@ pySHACL 0.40.2 gives the same results in filters, except that it takes `NaN` for
 
 **Targets that call a function in JavaScript were empty.** The query of `sh:target`, or of a target type, could not call such a function, whatever it returned. The shape then had no focus nodes, so data that violates it passed without a warning. The rows of the query are the focus nodes now, and an error in the function stops validation. Check that data again if a target of your shapes calls a function in JavaScript.
 
+## Closures no longer copy the bugs of owlrl
+
+`infer` copied results of owlrl 7.6.2 that contradict owlrl's own code or documentation. They are right now, also for owlrl-turbo and for pyshacl-turbo with `inference`:
+
+| Data | Before, and in owlrl | Now |
+| --- | --- | --- |
+| the last member of an `owl:AllDifferent` or `owl:AllDisjointProperties` list | its contradictions are not found | found |
+| valid literals such as `"INF"^^xsd:double` or an empty `xsd:normalizedString` | reported as invalid | valid |
+| invalid literals such as `"1_0"^^xsd:integer` | accepted | reported |
+| `owl:complementOf` | the message names the class as the element | names the element |
+| `xsd:NMTOKEN` | a subclass of `xsd:Name` | of `xsd:token` |
+| container axioms | stop at the first gap in `rdf:_1`, `rdf:_2`, ... | reach the largest number, up to 100,000 |
+
+A graph can therefore get an error that it did not have, or lose a wrong one. `inf`, `-inf` and `nan` stay valid as `xsd:double` and `xsd:float`, because RDFLib writes `INF` and `NaN` that way. In a graph that RDFLib has read, some invalid literals are not reported, because RDFLib has already replaced their text by a valid one: `"!"^^xsd:base64Binary` by an empty text, `"junk"^^xsd:boolean` by `false` and `"1_0"^^xsd:integer` by `10`. When a graph uses a container number above 100,000, the container axioms describe only the numbers that it uses. ADR 0095 has all differences.
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.

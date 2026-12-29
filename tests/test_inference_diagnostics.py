@@ -1,12 +1,13 @@
 """Inconsistencies are standard RDF output, distinct from execution failures."""
 
 import pytest
-from owlrl import DeductiveClosure, OWLRL_Semantics, RDFS_OWLRL_Semantics, RDFS_Semantics
+from owlrl import DeductiveClosure
 from rdflib import RDF, Namespace, URIRef
 from rdflib import Graph as ReferenceGraph
 from rdflib.compare import isomorphic
 from rdflib_turbo import Dataset, Store
 
+from .corrected_owlrl import OWLRL_Semantics, RDFS_OWLRL_Semantics, RDFS_Semantics
 from .inference_observers import union_graph
 
 ERR = Namespace("http://www.daml.org/2002/03/agents/agent-ont#")
@@ -20,6 +21,9 @@ CASES = {
     "irreflexive-property": ":p a owl:IrreflexiveProperty . :x :p :x .",
     "asymmetric-property": ":p a owl:AsymmetricProperty . :x :p :y . :y :p :x .",
     "different-same": ":x owl:sameAs :y; owl:differentFrom :y .",
+    "all-different-every-pair": ":set a owl:AllDifferent; owl:distinctMembers (:x :y :z) . :x owl:sameAs :y, :z .",
+    "all-disjoint-properties-every-pair": ":set a owl:AllDisjointProperties; owl:members (:p :q :r) . :x :p :y; :q :y; :r :y .",
+    "complement-of-two-elements": ":A owl:complementOf :B . :x a :A, :B . :y a :A, :B .",
     "invalid-integer": ':x :p "not-an-integer"^^xsd:integer .',
     "disjoint-properties": ":p owl:propertyDisjointWith :q . :x :p :y; :q :y .",
     "nothing": ":x a owl:Nothing .",
@@ -27,9 +31,9 @@ CASES = {
     "negative-object": ":assertion owl:sourceIndividual :x; owl:assertionProperty :p; owl:targetIndividual :y . :x :p :y .",
     "negative-data": ':assertion owl:sourceIndividual :x; owl:assertionProperty :p; owl:targetValue "value" . :x :p "value" .',
     "all-different": ":set a owl:AllDifferent; owl:members (:x :y :z) . :x owl:sameAs :y .",
-    "all-different-final-excluded": ":set a owl:AllDifferent; owl:members (:x :y) . :x owl:sameAs :y .",
+    "all-different-last": ":set a owl:AllDifferent; owl:members (:x :y) . :x owl:sameAs :y .",
     "all-disjoint-properties": ":set a owl:AllDisjointProperties; owl:members (:p :q :r) . :x :p :y; :q :y .",
-    "all-disjoint-properties-final-excluded": ":set a owl:AllDisjointProperties; owl:members (:p :q) . :x :p :y; :q :y .",
+    "all-disjoint-properties-last": ":set a owl:AllDisjointProperties; owl:members (:p :q) . :x :p :y; :q :y .",
     "all-disjoint-classes": ":set a owl:AllDisjointClasses; owl:members (:A :B) . :x a :A, :B .",
     "max-cardinality-zero": ":R owl:onProperty :p; owl:maxCardinality 0 . :x a :R; :p :y .",
     "max-cardinality-false": ':R owl:onProperty :p; owl:maxCardinality "false"^^xsd:boolean . :x a :R; :p :y .',
@@ -103,3 +107,23 @@ def test_diagnostics_preserve_per_call_axiom_flags(mode, api, axiomatic, datatyp
             actual = native_graph(store)
     assert messages(actual) == messages(expected)
     assert isomorphic(actual, expected)
+
+
+@pytest.mark.parametrize("mode", ["owlrl", "both"])
+@pytest.mark.parametrize("datatype", ["double", "float"])
+def test_non_finite_numbers_are_valid_in_the_spelling_of_rdflib(mode, datatype):
+    """RDFLib reads INF as inf and NaN as nan, which XML Schema does not have."""
+    document = PREFIXES + "".join(
+        f':x :p "{text}"^^xsd:{datatype} .' for text in ("INF", "-INF", "+INF", "NaN")
+    )
+    source = ReferenceGraph().parse(data=document, format="turtle")
+    assert {str(value) for value in source.objects()} == {"inf", "-inf", "nan"}
+    actual = native_graph(Dataset.from_rdflib(source).infer(inference=mode, output="generalized"))
+    assert not messages(actual)
+
+    invalid = PREFIXES + "".join(
+        f':x :p "{text}"^^xsd:{datatype} .' for text in ("Inf", "infinity", "NAN")
+    )
+    reported = Dataset().parse(data=invalid).infer(inference=mode, output="generalized")
+    found = " ".join(messages(native_graph(reported)))
+    assert all(text in found for text in ("Inf", "infinity", "NAN"))

@@ -214,8 +214,10 @@ def test_scoped_diagnostics_capture_context_and_retain_the_invocation(union, tra
                 context.clear_flags()
                 assert source.infer(destination=EX.destination) is source
                 assert context.flags[decimal.InvalidOperation]
+            # The traps of the caller do not decide whether a literal is valid (ADR 0095).
             assert backend._last_inference.error_messages == [
-                f"{EX.conflict} is defined of type 'Nothing'"
+                f"Lexical value of the literal 'bad' does not match its datatype ({XSD.decimal})",
+                f"{EX.conflict} is defined of type 'Nothing'",
             ]
             destination = Graph(store=input_graph.store, identifier=EX.destination)
             error_type = Namespace("http://www.daml.org/2002/03/agents/agent-ont#").ErrorMessage

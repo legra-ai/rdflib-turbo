@@ -2,9 +2,7 @@
 
 use std::string::FromUtf8Error;
 
-use pyo3::exceptions::{
-    PyAttributeError, PyIndexError, PyNotImplementedError, PyRuntimeError, PyValueError,
-};
+use pyo3::exceptions::{PyAttributeError, PyNotImplementedError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyType};
 
@@ -88,23 +86,15 @@ fn utf8_error(invalid: &FromUtf8Error) -> PyErr {
 }
 
 fn lexical_error(failure: inference::LexicalFailure) -> PyErr {
-    match failure {
-        inference::LexicalFailure::IndexError => PyIndexError::new_err("string index out of range"),
-        inference::LexicalFailure::DecimalInvalidOperation
-        | inference::LexicalFailure::DecimalInvalidComparison => {
-            Python::attach(|py| -> PyResult<PyErr> {
-                let decimal = py.import("decimal")?;
-                let exception = decimal.getattr("InvalidOperation")?.cast_into::<PyType>()?;
-                let signal_name = match failure {
-                    inference::LexicalFailure::DecimalInvalidOperation => "ConversionSyntax",
-                    inference::LexicalFailure::DecimalInvalidComparison => "InvalidOperation",
-                    inference::LexicalFailure::IndexError => unreachable!(),
-                };
-                let signal = decimal.getattr(signal_name)?;
-                // bounded: one exact Decimal conversion signal in the reference exception's args.
-                Ok(PyErr::from_type(exception, (vec![signal.unbind()],)))
-            })
-            .unwrap_or_else(|error| error)
-        }
-    }
+    let inference::LexicalFailure::DecimalInvalidComparison = failure;
+    Python::attach(|py| -> PyResult<PyErr> {
+        let decimal = py.import("decimal")?;
+        let exception = decimal.getattr("InvalidOperation")?.cast_into::<PyType>()?;
+        // bounded: the one signal in the reference exception's args.
+        Ok(PyErr::from_type(
+            exception.clone(),
+            (vec![exception.into_any().unbind()],),
+        ))
+    })
+    .unwrap_or_else(|error| error)
 }

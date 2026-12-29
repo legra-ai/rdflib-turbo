@@ -3,11 +3,12 @@
 import json
 
 import pytest
-from owlrl import DeductiveClosure, OWLRL_Semantics
+from owlrl import DeductiveClosure
 from rdflib import Graph as OriginalGraph
 from rdflib_turbo import Dataset, Store
 from rdflib_turbo._native import NativeDataset
 
+from .corrected_owlrl import OWLRL_Semantics
 from .inference_observers import physical_keys, term_key
 
 SOURCE = """@prefix ex: <urn:example:>.
@@ -63,17 +64,9 @@ def test_each_repeated_closure_matches_complete_original_physical_relation(api):
             actual = raw_physical_keys(owner) if api == "legacy" else physical_keys(owner)
             assert actual == expected
             rounds.append(actual)
-        expected_added = {
-            (
-                ("Literal", str(index), "http://www.w3.org/2001/XMLSchema#integer", None),
-                ("URIRef", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", None, None),
-                ("URIRef", "http://www.w3.org/2000/01/rdf-schema#Datatype", None, None),
-                None,
-            )
-            for index in range(4)
-        }
-        assert rounds[0] <= rounds[1]
-        assert rounds[1] - rounds[0] == expected_added
+        # owlrl itself declares the literals 0 to 3 as rdfs:Datatype in the second round,
+        # because each is owl:sameAs itself after the first (ADR 0095).
+        assert rounds[1] == rounds[0]
     finally:
         if api != "legacy":
             owner.close()

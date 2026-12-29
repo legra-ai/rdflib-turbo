@@ -60,7 +60,7 @@
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/inference/diagnostic_datatypes.rs": {
-    "sha256": "1504faf7464380786b2628526e00c32056157904511c6d6421899d6af1668e26",
+    "sha256": "1ed1ed31241229f2074721a128af05d6b88b77d32fa24466b156f549a1e2a106",
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/inference/diagnostic_datatypes/comparison.rs": {

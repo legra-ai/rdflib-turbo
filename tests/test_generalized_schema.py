@@ -4,7 +4,7 @@ import pytest
 from owlrl import DeductiveClosure, OWLRL_Semantics
 from rdflib import BNode, Graph, Literal, Namespace, URIRef
 from rdflib.compare import isomorphic
-from rdflib.namespace import OWL, RDF, RDFS
+from rdflib.namespace import OWL, RDF, RDFS, XSD
 from rdflib_turbo import Dataset, Store
 from rdflib_turbo import Graph as NativeGraph
 
@@ -51,7 +51,25 @@ def api(request):
     return request.param
 
 
-def compare(document, api, tmp_path):
+def lexical_message(literal):
+    return (
+        f"Lexical value of the literal '{literal}' does not match its datatype ({literal.datatype})"
+    )
+
+
+def correct_validity(graph, reported=(), valid=()):
+    """Change owlrl's answer for exactly these literals to that of XML Schema (ADR 0095)."""
+    for literal in valid:
+        [error] = graph.subjects(ERR.error, Literal(lexical_message(literal)))
+        graph.remove((error, None, None))
+    for literal in reported:
+        assert lexical_message(literal) not in messages(graph)
+        error = BNode()
+        graph.add((error, RDF.type, ERR.ErrorMessage))
+        graph.add((error, ERR.error, Literal(lexical_message(literal))))
+
+
+def compare(document, api, tmp_path, **validity):
     source = (
         document
         if isinstance(document, Graph)
@@ -61,6 +79,7 @@ def compare(document, api, tmp_path):
     for triple in source:
         expected.add(triple)
     DeductiveClosure(OWLRL_Semantics).expand(expected)
+    correct_validity(expected, **validity)
 
     def observe(native):
         owner = native if isinstance(native, Dataset) else native.store.backend
@@ -165,31 +184,33 @@ def test_literal_predicate_diagnostics_preserve_asserted_facts(case, derived, ap
 
 
 @pytest.mark.parametrize(
-    "head,truthy",
+    "head,truthy,validity",
     [
-        ('"cell"', True),
-        ('""', False),
-        ('"0"^^xsd:integer', False),
-        ('"1"^^xsd:integer', True),
-        ('"false"^^xsd:boolean', False),
-        ('"true"^^xsd:boolean', True),
-        ('"0.0"^^xsd:decimal', False),
-        ('"NaN"^^xsd:decimal', True),
-        ('"PT0S"^^xsd:duration', False),
-        ('"PT1S"^^xsd:duration', True),
-        ('"!"^^xsd:base64Binary', False),
-        ('"YQ=="^^xsd:base64Binary', True),
+        ('"cell"', True, {}),
+        ('""', False, {}),
+        ('"0"^^xsd:integer', False, {}),
+        ('"1"^^xsd:integer', True, {}),
+        ('"false"^^xsd:boolean', False, {}),
+        ('"true"^^xsd:boolean', True, {}),
+        ('"0.0"^^xsd:decimal', False, {}),
+        # XML Schema has no NaN for xsd:decimal; owlrl accepts what Python's Decimal accepts.
+        ('"NaN"^^xsd:decimal', True, {"reported": [Literal("NaN", datatype=XSD.decimal)]}),
+        ('"PT0S"^^xsd:duration', False, {}),
+        ('"PT1S"^^xsd:duration', True, {}),
+        # RDFLib reads this as an empty text, which is a valid xsd:base64Binary.
+        ('"!"^^xsd:base64Binary', False, {"valid": [Literal("", datatype=XSD.base64Binary)]}),
+        ('"YQ=="^^xsd:base64Binary', True, {}),
     ],
 )
 @pytest.mark.parametrize("position", ["head", "rest"])
-def test_literal_list_head_uses_value_truthiness(head, truthy, position, api, tmp_path):
+def test_literal_list_head_uses_value_truthiness(head, truthy, validity, position, api, tmp_path):
     document = LIST
     if position == "rest":
         document = document.replace("owl:members HEAD", "owl:members <urn:first>")
         document = document.replace("<urn:A> <urn:firstBack> HEAD", "<urn:B> <urn:firstBack> HEAD")
         document = document.replace("<urn:tail> <urn:restBack> HEAD", "rdf:nil <urn:restBack> HEAD")
         document += "<urn:first> rdf:first <urn:A> ; rdf:rest HEAD ."
-    expected = compare(document.replace("HEAD", head), api, tmp_path)
+    expected = compare(document.replace("HEAD", head), api, tmp_path, **validity)
     disjoint = {value for value in messages(expected) if value.startswith("Disjoint classes")}
     assert bool(disjoint) is truthy
 

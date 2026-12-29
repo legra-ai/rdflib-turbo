@@ -2,40 +2,6 @@ use super::*;
 use oxigraph::model::{Literal, NamedNode};
 use serde::Deserialize;
 
-#[derive(Deserialize)]
-struct Fixture {
-    datatype: String,
-    lexical: String,
-    expected: String,
-}
-
-#[test]
-fn pinned_actual_altxsd_converter_acceptance() {
-    let context = LexicalContext::default();
-    let mut mismatches = 0;
-    for (index, line) in include_str!("reference.jsonl").lines().enumerate() {
-        let fixture: Fixture = serde_json::from_str(line).unwrap();
-        let literal =
-            Literal::new_typed_literal(fixture.lexical, NamedNode::new(fixture.datatype).unwrap());
-        let expected = match fixture.expected.as_str() {
-            "valid" => LexicalResult::Valid,
-            "diagnostic" => LexicalResult::Diagnostic,
-            "InvalidOperation" => LexicalResult::Failure(LexicalFailure::DecimalInvalidOperation),
-            "IndexError" => LexicalResult::Failure(LexicalFailure::IndexError),
-            name => panic!("unexpected reference failure {name}"),
-        };
-        let actual = check(&literal, &context);
-        if actual != expected {
-            eprintln!(
-                "fixture {}: {literal}: got {actual:?}, expected {expected:?}",
-                index + 1
-            );
-            mismatches += 1;
-        }
-    }
-    assert_eq!(mismatches, 0);
-}
-
 fn typed(value: &str, kind: &str) -> Literal {
     Literal::new_typed_literal(
         value,
@@ -51,7 +17,7 @@ fn lexical_context_is_owned_send_and_scalar_lookups_work_detached() {
         py.detach(move || {
             std::thread::spawn(move || {
                 assert_eq!(
-                    check(&typed("١_٢", "integer"), &context),
+                    check(&typed("12", "integer"), &context),
                     LexicalResult::Valid
                 );
                 assert!(unicode::word('β'));
@@ -103,7 +69,7 @@ fn scalar_tables_match_running_interpreter() {
 }
 
 #[test]
-fn identity_converters_do_not_apply_a_different_namespace_profile() {
+fn datatypes_of_another_namespace_are_not_checked() {
     let context = LexicalContext::default();
     for datatype in [
         "urn:datatype:integer",
@@ -116,13 +82,24 @@ fn identity_converters_do_not_apply_a_different_namespace_profile() {
 }
 
 #[test]
-fn fractional_datetime_conversion_obeys_integer_digit_limit() {
-    let value = format!("2026-01-01T01:02:03.{}1", "0".repeat(4300));
-    let literal = typed(&value, "dateTime");
-    let mut context = LexicalContext::default();
-    assert_eq!(check(&literal, &context), LexicalResult::Diagnostic);
-    context.integer_digit_limit = 0;
-    assert_eq!(check(&literal, &context), LexicalResult::Valid);
+fn only_the_exact_rdflib_spellings_of_non_finite_values_are_accepted() {
+    let context = LexicalContext::default();
+    for kind in ["double", "float"] {
+        for text in ["inf", "-inf", "nan", "INF", "+INF", "-INF", "NaN"] {
+            let result = check(&typed(text, kind), &context);
+            assert_eq!(result, LexicalResult::Valid, "{kind} {text}");
+        }
+        for text in [
+            "Inf", "+inf", "infinity", "Infinity", "NAN", "Nan", "-nan", " inf",
+        ] {
+            let result = check(&typed(text, kind), &context);
+            assert_eq!(result, LexicalResult::Diagnostic, "{kind} {text}");
+        }
+    }
+    for text in ["inf", "-inf", "nan"] {
+        let result = check(&typed(text, "decimal"), &context);
+        assert_eq!(result, LexicalResult::Diagnostic, "decimal {text}");
+    }
 }
 
 #[derive(Deserialize)]
@@ -135,12 +112,11 @@ struct ContextFixture {
     traps: [bool; 7],
     kind: String,
     lexical: String,
-    expected: String,
     raised_flags: Vec<String>,
 }
 
 #[test]
-fn decimal_conversion_uses_the_callers_rounding_bounds_and_traps() {
+fn status_flags_follow_the_callers_context_and_validity_does_not() {
     use super::context::{DecimalContext, Rounding};
     // bounded: three fixed reference fixture sets.
     for file in [
@@ -173,16 +149,11 @@ fn decimal_conversion_uses_the_callers_rounding_bounds_and_traps() {
                 },
                 ..Default::default()
             };
-            let expected = match fixture.expected.as_str() {
-                "valid" => LexicalResult::Valid,
-                "diagnostic" => LexicalResult::Diagnostic,
-                "InvalidOperation" => {
-                    LexicalResult::Failure(LexicalFailure::DecimalInvalidOperation)
-                }
-                other => panic!("unexpected reference failure {other}"),
-            };
+            let literal = typed(&fixture.lexical, &fixture.kind);
+            // XSD knows no precision, rounding or traps (ADR 0095).
+            let expected = check(&literal, &LexicalContext::default());
             assert_eq!(
-                check(&typed(&fixture.lexical, &fixture.kind), &context),
+                check(&literal, &context),
                 expected,
                 "{} context fixture {}: {} {} precision {}",
                 fixture.kind,
@@ -215,23 +186,6 @@ fn decimal_conversion_uses_the_callers_rounding_bounds_and_traps() {
             }
         }
     }
-}
-
-#[test]
-fn context_capture_reuses_the_existing_interpreter_time_pattern() {
-    use pyo3::prelude::*;
-    pyo3::Python::initialize();
-    pyo3::Python::attach(|py| {
-        let module = py.import("_strptime").unwrap();
-        let original = module.getattr("TimeRE").unwrap();
-        module.setattr("TimeRE", py.None()).unwrap();
-        let captured = LexicalContext::capture(py);
-        module.setattr("TimeRE", original).unwrap();
-        assert!(
-            captured.is_ok(),
-            "capture must read the existing immutable hour pattern"
-        );
-    });
 }
 
 #[derive(Deserialize)]

@@ -5,7 +5,7 @@
   },
   "owlrl": {
     "repository": "https://github.com/legra-ai/owlrl-turbo",
-    "revision": "dda1d4aec28b0ead83e74f6767503a43f3a13e93"
+    "revision": "d198105b8697f64d0f76d64190f7951b96b35e81"
   },
   "declaration": {
     "repository": "https://github.com/legra-ai/pyshacl-turbo",

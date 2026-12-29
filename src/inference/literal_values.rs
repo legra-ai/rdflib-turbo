@@ -1,17 +1,25 @@
 //! RDFS one-time substitution joins caller-profile value classes.
+use std::sync::Arc;
+
 use oxigraph::model::{GeneralizedQuad, GraphName, Literal, NamedNode, Term};
 use oxigraph::sparql::{PreparedSparqlQuery, SparqlEvaluator};
 use rdf_reasoning::{LITERAL_VALUE_RELATION, LiteralRuleId};
 
 use super::Pending;
 use super::backend::Graph;
-use super::diagnostic_datatypes::{LexicalContext, PythonNumericValue, parse_numeric};
+use super::diagnostic_datatypes::LexicalContext;
 use super::shared::CompiledRule;
 #[cfg(all(test, feature = "allocation-profiling"))]
 use crate::allocation_tests::trace;
 use crate::{Error, Result};
 
-fn value_key(literal: &Literal, context: &LexicalContext) -> Option<Term> {
+mod converted;
+#[cfg(test)]
+mod converted_tests;
+
+use converted::{ConvertedLiterals, NumericClass};
+
+fn value_key(literal: &Literal, values: &ConvertedLiterals) -> Option<Term> {
     if literal.language().is_some()
         || matches!(
             literal.datatype().as_str(),
@@ -24,17 +32,14 @@ fn value_key(literal: &Literal, context: &LexicalContext) -> Option<Term> {
     {
         return Some(Literal::new_simple_literal(format!("string:{}", literal.value())).into());
     }
-    match parse_numeric(literal, context)? {
-        PythonNumericValue::Comparable(key) => Some(Literal::new_simple_literal(key.key()).into()),
-        _ => None,
-    }
+    values.class(literal)?.into_key()
 }
 
-pub(super) fn value_query(context: LexicalContext) -> Result<PreparedSparqlQuery> {
+pub(super) fn value_query(values: Arc<ConvertedLiterals>) -> Result<PreparedSparqlQuery> {
     let evaluator = SparqlEvaluator::new().with_custom_function(
         NamedNode::new_unchecked(LITERAL_VALUE_RELATION),
         move |args| match args {
-            [Term::Literal(literal)] => value_key(literal, &context),
+            [Term::Literal(literal)] => value_key(literal, &values),
             _ => None,
         },
     );
@@ -46,6 +51,11 @@ pub(super) fn value_query(context: LexicalContext) -> Result<PreparedSparqlQuery
 }
 
 pub(super) fn substitute(data: &mut impl Graph, context: &LexicalContext) -> Result<()> {
+    substitute_with(data, &Arc::new(ConvertedLiterals::new(context.clone())))
+}
+
+fn substitute_with(data: &mut impl Graph, values: &Arc<ConvertedLiterals>) -> Result<()> {
+    let context = values.context();
     // Equality involving Decimal and float signals FloatOperation even when
     // their exact keys differ. Scan scalar categories, never literal pairs.
     #[cfg(all(test, feature = "allocation-profiling"))]
@@ -59,9 +69,9 @@ pub(super) fn substitute(data: &mut impl Graph, context: &LexicalContext) -> Res
         let Term::Literal(literal) = quad?.object else {
             continue;
         };
-        let numeric = parse_numeric(&literal, context);
-        signaling_nan |= matches!(numeric, Some(PythonNumericValue::SignalingNaN));
-        if !matches!(numeric, None | Some(PythonNumericValue::Missing)) {
+        let numeric = values.class(&literal);
+        signaling_nan |= matches!(numeric, Some(NumericClass::SignalingNaN));
+        if !matches!(numeric, None | Some(NumericClass::Missing)) {
             if let Some(first) = &first_numeric {
                 distinct_numeric |= first != &literal;
             } else {
@@ -90,7 +100,7 @@ pub(super) fn substitute(data: &mut impl Graph, context: &LexicalContext) -> Res
     }
     #[cfg(all(test, feature = "allocation-profiling"))]
     trace::mark("literal_scalar_scan_after", 0, (0, 0));
-    let query = value_query(context.clone())?;
+    let query = value_query(values.clone())?;
     #[cfg(all(test, feature = "allocation-profiling"))]
     trace::mark("literal_query_prepared", 0, (0, 0));
     let triples = data.inference_heads(query)?;
