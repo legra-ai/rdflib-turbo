@@ -107,6 +107,7 @@ pub(super) fn expand_inner(
         let mut additions = std::mem::take(&mut initial_resources);
         let added = schedule.added(data)?;
         if mode != "rdfs" {
+            diagnostics.reject_loops(data, added.as_ref())?;
             equality.apply(data, added.as_ref(), &mut additions)?;
         }
         #[cfg(all(test, feature = "allocation-profiling"))]
