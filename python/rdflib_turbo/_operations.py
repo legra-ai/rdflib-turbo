@@ -15,6 +15,7 @@ from ._literal import restore
 from ._native import NativeDataset
 from ._parsing import XML_FORMATS
 from ._rdf12 import DirectionalLiteral, TripleTerm
+from ._scope_warning import warn_of_hidden_variables
 
 
 def _encode(value):
@@ -108,6 +109,7 @@ class GraphOperations:
     def query(self, query: str, *, default_union: bool = False, conformance=_UNSET) -> Result:
         """Execute SELECT, ASK, CONSTRUCT or DESCRIBE; return an RDFLib Result."""
         _require(self._native, conformance)
+        warn_of_hidden_variables(query)
         kind, payload = self._native.query(query, default_union)
         result = Result(kind)
         result.conformance = self.conformance

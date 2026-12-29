@@ -623,6 +623,12 @@ nothing for `IRI(12)`, `IRI("abc")` without a `BASE`, `BNODE(12)`, `STRDT("a", "
 also leaves open how `ORDER BY`, `MIN` and `MAX` sort values of different types: as in RDFLib
 they follow each other by the IRI of their datatype, and all numbers stand where `xsd:integer` does.
 
+A subquery hides the variables that it doesn't return, also in `OPTIONAL` (SPARQL 1.1, section 12).
+RDFLib can tie them to the variables outside. For a query or update that can give other rows for
+this reason, `SubqueryScopeWarning` names the variable and the repair. Turn it off with
+`warnings.simplefilter("ignore", rdflib_turbo.SubqueryScopeWarning)`, or use `"error"` to find
+such queries.
+
 A condition in a subquery of `EXISTS` sees only the variables that the subquery returns, as in
 RDFLib: `?s :r ?o FILTER EXISTS { SELECT ?v { ?s :r ?v FILTER(?s = :b) } }` finds nothing.
 Aggregates such as `COUNT(?s)` do see it. The standard isn't settled here: SPARQL 1.2 is still
