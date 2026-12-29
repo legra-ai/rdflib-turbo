@@ -14,8 +14,12 @@ type Matches<'a> = Box<dyn Iterator<Item = pyshacl_turbo_engine::Result<Generali
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DefaultRead {
+    /// All graphs together, which is what inference reads.
     Union,
+    /// The only graph there is.
     SingleGraph,
+    /// Every graph for itself, the default graph too, as [`GraphRead`] describes it.
+    Separate,
 }
 
 pub(crate) struct BorrowedInference<'a, G: GraphRead + ?Sized> {
@@ -46,6 +50,13 @@ impl<'a, G: GraphRead + ?Sized> BorrowedInference<'a, G> {
         let mut result = Self::new(source, GraphName::DefaultGraph);
         result.default_read = DefaultRead::SingleGraph;
         Ok(result)
+    }
+
+    /// End inference: show source and additions as separate graphs.
+    ///
+    /// Validation makes its own union, and needs to know which graph holds a row.
+    pub(crate) fn separate_graphs(&mut self) {
+        self.default_read = DefaultRead::Separate;
     }
 
     pub(crate) fn expand(
@@ -287,6 +298,9 @@ impl<'source, G: GraphRead + ?Sized> GraphRead for BorrowedInference<'source, G>
         graph: Option<GraphNameRef<'_>>,
     ) -> impl Iterator<Item = pyshacl_turbo_engine::Result<GeneralizedQuad>> + use<'a, 'source, G>
     {
+        if self.default_read == DefaultRead::Separate {
+            return self.physical_matches(subject, predicate, object, graph);
+        }
         let matches: Matches<'a> = match graph {
             Some(GraphNameRef::DefaultGraph) => self.default_matches(subject, predicate, object),
             Some(_) => self.physical_matches(subject, predicate, object, graph),

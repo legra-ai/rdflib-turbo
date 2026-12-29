@@ -199,6 +199,7 @@ fn infer<G: GraphRead + ?Sized, P: Phase>(
         BorrowedInference::new(source, destination)
     };
     let outcome = source.expand(inference.mode.name(), inference.request)?;
+    source.separate_graphs();
     outcome.bind_namespace(&mut options.namespaces);
     let (output, additions) =
         phase.run(shapes, &source, options, !outcome.error_messages.is_empty())?;
