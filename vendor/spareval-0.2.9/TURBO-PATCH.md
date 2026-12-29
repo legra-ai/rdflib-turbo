@@ -30,14 +30,6 @@ from an empty row, so a substituted variable had no value in HAVING, in expressi
 the SELECT, in ORDER BY and outside an aggregating subquery. See
 `tests/test_shacl_aggregate_queries.py`.
 
-Queries without substitutions run the same code. A projection only lets in the
-variables that it returns, so one case changes: `EXISTS` with a subquery whose
-aggregate has the name of an outer variable and is used by that name in `HAVING`, as in
-`?s :p ?n FILTER EXISTS { SELECT ?s (COUNT(?x) AS ?n) { ?s :q ?x } GROUP BY ?s HAVING (?n > 1) }`.
-`HAVING` then sees the outer `?n`, where it saw no value before. Neither is what RDFLib
-gives; a later change settles it. Only the class `Store` runs queries without bindings;
-`Graph.query` and `Dataset.query` always pass them.
-
 MINUS does not count the variables in spargebra's list `unshared` when it looks for a
 shared one. The list is empty for ordinary queries, so they do not change. See
 `tests/test_shacl_given_variables_in_subqueries.py`.

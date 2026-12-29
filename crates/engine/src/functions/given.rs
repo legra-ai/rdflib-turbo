@@ -14,17 +14,15 @@ mod tests;
 /// Parse a query that may use the given variables beside an aggregate, without grouping by them.
 ///
 /// The parser refuses to assign a variable that it knows as given. A query that assigns one is
-/// valid SPARQL, so ordinary parsing goes first.
+/// valid SPARQL, so it is then parsed without them. Not the other way round: HAVING takes a
+/// sample of a variable that is neither a key nor known as given.
 pub(crate) fn parse(text: &str, given: &[Variable]) -> Result<Query, SparqlSyntaxError> {
-    let parser = SparqlParser::new();
-    match parser.clone().parse_query(text) {
-        Err(_) if !given.is_empty() => given
-            .iter()
-            .cloned()
-            .fold(parser, SparqlParser::with_external_variable)
-            .parse_query(text),
-        result => result,
-    }
+    given
+        .iter()
+        .cloned()
+        .fold(SparqlParser::new(), SparqlParser::with_external_variable)
+        .parse_query(text)
+        .or_else(|_| SparqlParser::new().parse_query(text))
 }
 
 /// Make variables whose values the caller supplies available in all scopes of the query.

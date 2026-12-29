@@ -660,7 +660,13 @@ fn build_select(
             };
         }
         if let Some(having) = &mut having {
-            sample_ungrouped_variables(having, &clauses, &mut aggregates);
+            // A variable that SHACL gives a value has it after grouping too, also in a
+            // group without rows. RDFLib takes a sample of one in `initBindings`.
+            let mut fixed = clauses.clone();
+            if !state.rdflib_query_context {
+                fixed.extend(state.external_variables.iter().cloned());
+            }
+            sample_ungrouped_variables(having, &fixed, &mut aggregates);
         }
         p = GraphPattern::Group {
             inner: Box::new(p),
@@ -795,7 +801,7 @@ fn build_select(
     Ok(m)
 }
 
-/// Replaces each variable that is not a key of the group by a sample of its values
+/// Replaces each variable that is not in `keys` by a sample of its values
 /// (SPARQL 1.1, 18.2.4.1). `EXISTS` keeps its pattern.
 fn sample_ungrouped_variables(
     expression: &mut Expression,
