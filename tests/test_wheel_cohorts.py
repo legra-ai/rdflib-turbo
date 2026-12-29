@@ -19,18 +19,22 @@ TARGETS = {
 }
 
 
-def wheel_job():
+def wheel_job(name="wheels", following="wheel-tests"):
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-    return workflow.split("\n  wheels:\n", 1)[1].split("\n  native-coverage:\n", 1)[0]
+    return workflow.split(f"\n  {name}:\n", 1)[1].split(f"\n  {following}:\n", 1)[0]
 
 
-def cohorts():
+def policy():
     spec = importlib.util.spec_from_file_location(
         "cohort_policy", ROOT / "scripts/release_wheel_policy.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.select(tomllib.loads((ROOT / "pyproject.toml").read_text()))["matrix"]["include"]
+    return module.select(tomllib.loads((ROOT / "pyproject.toml").read_text()))
+
+
+def cohorts():
+    return policy()["matrix"]["include"]
 
 
 def test_cohorts_cover_every_platform_interpreter_pair_exactly_once():
@@ -49,16 +53,44 @@ def test_cohorts_cover_every_platform_interpreter_pair_exactly_once():
     job = wheel_job()
     assert "uv python install ${{ matrix.python-versions }}" in job
     assert "uv build --wheel --python 3.11" in job
-    assert "scripts/test_wheel.py --python-versions ${{ matrix.python-versions }}" in job
-    assert "name: ${{ matrix.artifact }}" in job
     assert "timeout-minutes: 90" in job
     assert "macos-15-intel" not in job
+
+
+def test_every_pair_is_tested_in_a_job_of_its_own_on_the_platform_that_built_the_wheel():
+    builds = {row["target"]: row for row in cohorts()}
+    rows = policy()["test-matrix"]["include"]
+    assert Counter((row["target"], row["python-versions"]) for row in rows) == Counter(
+        (target, version) for target in TARGETS for version in VERSIONS
+    )
+    for row in rows:
+        build = builds[row["target"]]
+        assert row == {
+            "os": build["os"],
+            "target": build["target"],
+            "python-versions": row["python-versions"],
+            "untested": build["untested"],
+        }
+    job = wheel_job("wheel-tests", "tested-wheels")
+    assert "needs: [prepare, wheels]" in job
+    assert "matrix: ${{ fromJSON(needs.prepare.outputs.wheel-test-matrix) }}" in job
+    assert "uv python install ${{ matrix.python-versions }}" in job
+    assert "scripts/test_wheel.py --python-versions ${{ matrix.python-versions }}" in job
+    # A failure on one version, or in one build, doesn't hide the results of the others.
+    assert "fail-fast: false" in job
+    assert "!cancelled() && needs.wheels.result != 'skipped'" in job
+    # But then no wheel gets the name that a release takes.
+    tested = wheel_job("tested-wheels", "native-coverage")
+    assert "needs: [prepare, wheels, wheel-tests]" in tested
+    assert "cancelled()" not in tested
+    assert "always()" not in tested
 
 
 def test_aggregate_requires_every_cohort_and_exact_complete_release_inventory():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
     aggregate = workflow.split("\n  test:\n", 1)[1].split("\n  publish:\n", 1)[0]
-    assert "needs: [prepare, verify, sdist, wheels, native-coverage, documentation]" in aggregate
+    needs = "prepare, verify, sdist, wheels, wheel-tests, tested-wheels, native-coverage"
+    assert f"needs: [{needs}, documentation]" in aggregate
     assert "if: always()" in aggregate
     # test_published_release.py checks which results it accepts.
     assert "RESULTS: ${{ toJSON(needs) }}" in aggregate

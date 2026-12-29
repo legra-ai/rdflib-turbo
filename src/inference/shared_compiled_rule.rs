@@ -299,7 +299,8 @@ impl CompiledRule {
             Term::Constant(constant) => NamedNodeRef::new(constant.as_str())
                 .map(|node| node.to_string())
                 .map_err(|error| Error::Unsupported(format!("Invalid rule IRI: {error}"))),
-            Term::TripleTerm(_) | Term::Skolem { .. } => Err(Error::Unsupported(
+            // Triple terms, made terms (`Skolem`), and kinds that a newer model has.
+            _ => Err(Error::Unsupported(
                 "Shared inference adapter requires flat terms".into(),
             )),
         }

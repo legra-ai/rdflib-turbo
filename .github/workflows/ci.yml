@@ -137,6 +137,7 @@ jobs:
       release: ${{ steps.release.outputs.release }}
       revision: ${{ steps.release.outputs.revision }}
       wheel-matrix: ${{ steps.wheel-policy.outputs.wheel-matrix }}
+      wheel-test-matrix: ${{ steps.wheel-policy.outputs.wheel-test-matrix }}
       stable-abi: ${{ steps.wheel-policy.outputs.stable-abi }}
       published: ${{ steps.published.outputs.published }}
     steps:
@@ -239,7 +240,7 @@ jobs:
     needs: [prepare, sdist]
     if: needs.prepare.outputs.published != 'true'
     runs-on: ${{ matrix.os }}
-    # Build once per platform, then test the identical wheel on all five interpreters.
+    # Build once per platform. wheel-tests tests this wheel on every interpreter.
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -263,12 +264,6 @@ jobs:
         with:
           name: release-sdist
           path: ${{ runner.temp }}/release-source-dist
-      - uses: actions/download-artifact@v8
-        with:
-          name: candidate-facade-evidence
-          path: ${{ runner.temp }}/candidate-facade-evidence
-      - name: Verify the facade cohort and arrange the original locked peer
-        run: uv run --no-project --python 3.13 python -B scripts/ci_facade.py consume --input "$RUNNER_TEMP/candidate-facade-evidence" --environment-file "$GITHUB_ENV"
       - name: Unpack the tested source distribution once for every interpreter
         # New files retain executable modes and invalidate stale restored Cargo
         # outputs. Native Python paths also preserve Windows drive semantics.
@@ -295,16 +290,21 @@ jobs:
               uv build --wheel --python "$python" --out-dir dist -C 'maturin.build-args=--locked --target ${{ matrix.target }} --compatibility pypi' source-build || exit 1
             done
           fi
-      - name: Print the hash of the wheel before its tests
-        if: github.event_name == 'pull_request'
+      - name: Print and record the hash of the wheel before its tests
         run: uv run --no-project python scripts/wheel_hashes.py untested "$RUNNER_TEMP/wheel-hashes.txt"
-      - name: Give reviewers the wheel before its tests
+      - name: Give the wheel to its tests, and to reviewers
         # A release takes artifacts named release-*, which exist only after the tests.
-        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
         with:
-          name: untested-wheel-${{ matrix.target }}
+          name: ${{ matrix.untested }}
           path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hash-of-${{ matrix.untested }}
+          path: ${{ runner.temp }}/wheel-hashes.txt
           if-no-files-found: error
           retention-days: 3
           overwrite: true
@@ -312,10 +312,79 @@ jobs:
       - name: Audit the original wheel against Python 3.11's stable ABI
         if: needs.prepare.outputs.stable-abi == 'true'
         run: uv --project tools/packaging run --locked --only-group packaging abi3audit --strict --summary dist/*.whl
+
+  wheel-tests:
+    needs: [prepare, wheels]
+    # When the build of one platform fails, the others are still tested. tested-wheels needs all.
+    if: ${{ !cancelled() && needs.wheels.result != 'skipped' && needs.prepare.outputs.published != 'true' }}
+    runs-on: ${{ matrix.os }}
+    # One interpreter for each job: tests with a time limit have the machine for themselves.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.wheel-test-matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.7"
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: 1.99.1
+          # Some tests build small programs. Twenty more caches would push out those of the builds.
+          cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: candidate-facade-evidence
+          path: ${{ runner.temp }}/candidate-facade-evidence
+      - name: Verify the facade cohort and arrange the original locked peer
+        run: uv run --no-project --python 3.13 python -B scripts/ci_facade.py consume --input "$RUNNER_TEMP/candidate-facade-evidence" --environment-file "$GITHUB_ENV"
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.untested }}
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: hash-of-${{ matrix.untested }}
+          path: ${{ runner.temp }}
+      - name: Check that this is the wheel that was built
+        run: uv run --no-project python scripts/wheel_hashes.py tested "$RUNNER_TEMP/wheel-hashes.txt"
+      - name: Install the interpreters of the tests
+        if: runner.os != 'Linux'
+        run: uv python install ${{ matrix.python-versions }}
       - name: Test the installed wheel without source-tree imports
         run: uv run --no-project python scripts/test_wheel.py --python-versions ${{ matrix.python-versions }} --shacl-wheel "$SHACL_WHEEL" --owlrl-wheel "$OWLRL_WHEEL" --yaml-authority "$YAML_AUTHORITY"
-      - name: Check that the tested wheel is the one that reviewers can have
-        if: github.event_name == 'pull_request'
+      - name: Check that the tests left the wheel as it was
+        run: uv run --no-project python scripts/wheel_hashes.py tested "$RUNNER_TEMP/wheel-hashes.txt"
+
+  tested-wheels:
+    # A wheel gets the name that a release takes only after every interpreter passed.
+    needs: [prepare, wheels, wheel-tests]
+    if: needs.prepare.outputs.published != 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: ${{ fromJSON(needs.prepare.outputs.wheel-matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.7"
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.untested }}
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: hash-of-${{ matrix.untested }}
+          path: ${{ runner.temp }}
+      - name: Check that the tested wheel is the one that was built
         run: uv run --no-project python scripts/wheel_hashes.py tested "$RUNNER_TEMP/wheel-hashes.txt"
       - uses: actions/upload-artifact@v7
         with:
@@ -435,7 +504,7 @@ jobs:
 
   test:
     name: test
-    needs: [prepare, verify, sdist, wheels, native-coverage, documentation]
+    needs: [prepare, verify, sdist, wheels, wheel-tests, tested-wheels, native-coverage, documentation]
     if: always() && (github.event_name != 'workflow_dispatch' || (!inputs['inference-comparison'] && !inputs['foundation-cohort-comparison'] && !inputs['foundation-upgrade-comparison'] && !inputs['foundation-current-comparison'] && !inputs['foundation-phase-attribution'] && !inputs['foundation-floor-attribution']))
     runs-on: ubuntu-latest
     steps:

@@ -68,7 +68,8 @@ def test_prepare_creates_one_nonrelease_evidence_artifact():
 
 def test_every_provider_wheel_job_verifies_the_shared_artifact_before_acceptance():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-    wheels = job(workflow, "wheels", "native-coverage")
+    assert "scripts/ci_facade.py" not in job(workflow, "wheels", "wheel-tests")
+    wheels = job(workflow, "wheel-tests", "tested-wheels")
     assert "name: candidate-facade-evidence" in wheels
     assert "scripts/ci_facade.py consume" in wheels
     call = next(line for line in wheels.splitlines() if "scripts/test_wheel.py" in line)
@@ -124,7 +125,7 @@ def test_only_original_native_archives_are_selected_for_publication():
 
 def test_downloaded_source_archive_stays_outside_the_frozen_provider_checkout():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-    wheels = job(workflow, "wheels", "native-coverage")
+    wheels = job(workflow, "wheels", "wheel-tests")
     download = wheels.split("name: release-sdist", 1)[1].split("- uses:", 1)[0]
     assert "path: ${{ runner.temp }}/release-source-dist" in download
     assert (

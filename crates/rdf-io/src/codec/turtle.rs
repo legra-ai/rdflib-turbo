@@ -1,11 +1,10 @@
 //! Turtle and TriG.
 
-use std::borrow::Cow;
 use std::sync::Mutex;
 
 use iri_rfc3987::Iri;
 use oxrdf::QuadRef;
-use rdf_structural_model::{BlankNodeOrigin, DatasetItem};
+use rdf_structural_model::{BlankNodeLabel, DatasetItem};
 use rdf_turtle_codec::{
     DatasetItemView, Nesting, QuadView, RdfVersion, ReadError, ReadLimits, ReaderBuffers, Syntax,
     TurtleReader, TurtleWriter,
@@ -91,8 +90,7 @@ impl<'a> TurtleDocument<'a> {
                     if let DatasetItem::Quad(quad) = lent.item() {
                         let origin = lent.datatype_origin();
                         statements.accept(quad.triple(), quad.graph(), origin, |node| {
-                            (lent.blank_node_origin(node) == BlankNodeOrigin::Labelled)
-                                .then(|| Cow::Borrowed(node.label()))
+                            BlankNodeLabel::document_label(node.label())
                         })?;
                     }
                 }

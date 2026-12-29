@@ -47,6 +47,12 @@ def test_pending_original_cpython_release_builds_five_jobs_without_intel_macos()
     assert len(rows) == 5
     assert sum(len(row["python-versions"].split()) for row in rows) == 20
     assert len({row["artifact"] for row in rows}) == 5
+    assert len({row["untested"] for row in rows}) == 5
+    # That source has one wheel for each version, and its driver tests them together.
+    tests = result["test-matrix"]["include"]
+    assert [(row["untested"], row["python-versions"]) for row in tests] == [
+        (row["untested"], row["python-versions"]) for row in rows
+    ]
     assert all(row["os"] != "macos-15-intel" for row in rows)
     assert all(row["target"] != "x86_64-apple-darwin" for row in rows)
 

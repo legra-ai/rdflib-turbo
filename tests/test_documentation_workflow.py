@@ -52,9 +52,23 @@ def test_docs_deployment_is_independent_and_coverage_refreshes_after_ci():
     workflow = yaml.safe_load((ROOT / ".github/workflows/grapharch.yml").read_text())
     events = workflow.get("on", workflow.get(True))
     assert events["push"]["branches"] == ["main"]
-    assert events["workflow_run"] == {"workflows": ["Tests and wheels"], "types": ["completed"]}
+    assert events["workflow_run"] == {
+        "workflows": ["Tests and wheels"],
+        "types": ["completed"],
+        "branches": ["main"],
+    }
     assert "needs" not in workflow["jobs"]["build"]
     assert workflow["jobs"]["deploy"]["needs"] == "site"
     assert workflow["jobs"]["site"]["needs"] == "build"
     assert "actions/deploy-pages@" in str(workflow["jobs"]["deploy"])
     assert "actions/deploy-pages@" not in (ROOT / ".github/workflows/ci.yml").read_text()
+
+
+def test_a_run_that_publishes_nothing_cannot_replace_one_that_waits():
+    """GitHub keeps one waiting run per group, and drops it for a newer one."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/grapharch.yml").read_text())
+    concurrency = workflow["concurrency"]
+    assert concurrency["cancel-in-progress"] is False
+    skipped = "workflow_run' && github.event.workflow_run.conclusion != 'success' && github.run_id"
+    assert skipped in concurrency["group"]
+    assert "workflow_run.conclusion == 'success'" in workflow["jobs"]["build"]["if"]

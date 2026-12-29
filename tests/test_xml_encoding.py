@@ -2,7 +2,6 @@
 
 import codecs
 import io
-import re
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -76,13 +75,11 @@ def read(source=None, *, graph=None, **options):
 
 
 def statements(graph):
-    """The statements, of which an XML literal keeps no namespace declarations:
-    here it has all that are in scope, in RDFLib only those that it uses.
-    """
+    """The statements as RDFLib has them, which normalizes XML literals."""
     found = rdflib.Graph()
     for subject, predicate, value in graph:
         if isinstance(value, Literal) and value.datatype == RDF.XMLLiteral:
-            value = Literal(re.sub(r' xmlns(:\w+)?="[^"]*"', "", value))
+            value = Literal(str(value), datatype=RDF.XMLLiteral)
         found.add((subject, predicate, value))
     return found
 

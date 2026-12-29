@@ -1,13 +1,13 @@
 # ADR 0085: Select explicit, versioned conformance profiles
 
-Status: Accepted by the owner's merge on 2026-12-02; runtime delivery is staged
+Status: Accepted; runtime delivery is staged
 
-## Context and authorized scope
+## Context and scope
 
-On 2026-12-01 the owner requested one configuration-string contract across
-rdflib-turbo, owlrl-turbo and pyshacl-turbo. A caller must be able to request
-exact compatibility with specified reference packages, including their
-anomalies, or specified RDF, SPARQL and SHACL standards levels.
+One configuration-string contract applies across rdflib-turbo, owlrl-turbo and
+pyshacl-turbo. A caller must be able to request exact compatibility with
+specified reference packages, including their anomalies, or specified RDF,
+SPARQL and SHACL standards levels.
 
 The packages share one native provider (ADRs 0068 and 0079). Their existing
 behaviour includes both reference quirks and intentional corrections. For

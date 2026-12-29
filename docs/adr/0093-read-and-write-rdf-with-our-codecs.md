@@ -1,6 +1,6 @@
 # ADR 0093: Read and write RDF with our own codecs
 
-Status: Accepted; approved by the owner on 2026-12-25
+Status: Accepted
 
 Replaces ADR 0079. Extends ADRs 0024, 0071 and 0086.
 

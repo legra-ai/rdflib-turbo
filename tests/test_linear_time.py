@@ -13,6 +13,10 @@ import pytest
 from rdflib import BNode, Literal, URIRef
 from rdflib_turbo import Dataset, Graph
 
+from .reference_warnings import DEFAULT_CONTEXT
+
+pytestmark = DEFAULT_CONTEXT
+
 PARTS = 8
 LARGE = 2_000_000
 MOST_GROWTH = 3
