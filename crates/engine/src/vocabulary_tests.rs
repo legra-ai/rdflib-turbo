@@ -22,6 +22,8 @@ fn every_way_to_write_a_call_is_found() {
         "PREFIX p: <http://example.org/n> SELECT * { FILTER(p:s\\#f-1(1)) }",
         "BASE <http://example.org/ns> SELECT * { FILTER(<#f-1>(1)) }",
         "BASE <http://example.org/x/y> SELECT * { FILTER(<../ns#f-1>(1)) }",
+        "BASE <http://example.org/n\\u0073#f-1> SELECT * { FILTER(<>(1)) }",
+        "BASE <http://example.org/> BASE <ns#f-1> SELECT * { FILTER(<>(1)) }",
         "<./ns#f-1>(1)",
         "<http://example.org/x/../ns#f-1>(1)",
         "ex:\\u0066-1(1)",
