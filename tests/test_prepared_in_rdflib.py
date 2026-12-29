@@ -144,6 +144,12 @@ PATTERNS = [
     "SELECT * { ?s :v ?v FILTER NOT EXISTS { ?s :n ?n FILTER(STRLEN(?n) = 3) } }",
     "SELECT * { ?s :v ?v OPTIONAL { ?s :n ?n FILTER(STRLEN(?n) = ?v + 1) } }",
     "SELECT * { { ?s :p+ :c } UNION { ?s :n ?n } }",
+    "SELECT * { ?s :v ?v FILTER(BOUND(?v)) }",
+    "SELECT * { ?s :v ?v FILTER EXISTS { ?s :n ?n FILTER(STR(?n) != '') } }",
+    "SELECT * { ?s :v ?v FILTER EXISTS { SELECT ?s { ?s :p ?o } GROUP BY ?s } }",
+    "SELECT * { ?s :p ?o { SELECT ?s (MAX(?v) AS ?m) { ?s :v ?v } GROUP BY ?s } }",
+    "SELECT * { ?s :v ?v } ORDER BY STR(?v)",
+    "SELECT * { ?s :n ?n FILTER(IF(?n > 'A', true, false)) }",
     "SELECT * { VALUES (?s ?x) { (:a 1) (:b UNDEF) } ?s :p* ?o }",
     "SELECT * { ?s :v ?v BIND(?v * 2 AS ?w) FILTER(?w > 2) }",
 ]
@@ -285,6 +291,16 @@ def test_a_result_behaves_as_in_rdflib():
         assert filled(Graph()).query(prepared(named)).serialize(format=name) == filled(
             ReferenceGraph()
         ).query(prepared(named)).serialize(format=name)
+
+
+def test_graph_on_a_single_graph_needs_a_dataset_only_in_rdflib():
+    native, other = (
+        prepared(f"SELECT * {{ GRAPH ?g {{ ?s {path} ?o }} }}") for path in (":p", ":p/:p")
+    )
+    assert len(filled(Graph()).query(native)) == 0
+    for graph, query in ((ReferenceGraph(), native), (ReferenceGraph(), other), (Graph(), other)):
+        with pytest.raises(Exception, match="requiring a dataset"):
+            list(filled(graph).query(query))
 
 
 def test_the_algebra_counts_and_not_the_text():

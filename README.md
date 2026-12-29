@@ -538,6 +538,7 @@ These are the main cases in which RDFLib's results differ from the native ones:
 | Comparison of different types, such as `?v > false` for a number | An error, so no value | An order of the types, so `true` or `false` |
 | `CONSTRUCT` with a literal as subject | Leaves the statement out | Adds the statement |
 | `SUM` with a value that is not a number | No value | Raises an exception |
+| `GRAPH` on a `Graph`, not a `Dataset` | No row | Raises an exception |
 | `GROUP BY` when nothing matches | No row | One empty row, which a loop skips |
 | `COUNT(DISTINCT ?x)` with `VALUES ?x { 1 01 1.0 }` | 3 | 2: RDFLib's parser reads `01` as `1` |
 
