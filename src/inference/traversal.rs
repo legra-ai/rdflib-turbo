@@ -16,14 +16,9 @@ fn objects<'a>(
         .map(|q| q.map(|q| q.object))
 }
 
+/// The members of a complete list. A loop is an error, as in owlrl.
 fn list(data: &impl Graph, head: &Term, witnesses: &ListWitnesses) -> Result<Vec<Term>> {
-    let list = RdfList::new(data, witnesses, head.clone())?;
-    let mut result = Vec::with_capacity(list.len);
-    let mut cursor = list.cursor();
-    while let Some(member) = cursor.next()? {
-        result.push(member);
-    }
-    Ok(result)
+    RdfList::new(data, witnesses, head.clone())?.complete()
 }
 
 fn follow(

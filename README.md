@@ -770,15 +770,15 @@ and, for the bugs, [ADR 0095](https://github.com/legra-ai/rdflib-turbo/blob/main
 Inference sees pending updates;
 errors abort the entire transaction. Standalone store.infer(...) is atomic.
 
-The RDF list of an OWL axiom can be missing or incomplete, for example when only
-part of an ontology is loaded:
+The RDF list of an OWL axiom can be incomplete, for example when only part of an
+ontology is loaded. A list is complete when every cell has `rdf:first` and `rdf:rest`,
+with `rdf:nil` after the last one.
 
 | List | Result |
 | --- | --- |
-| Missing, or without members | the axiom gives nothing |
-| Without its end, or with a cell without `rdf:first` | the members that are there count, as in owlrl |
-| A loop, in `owl:intersectionOf`, `owl:unionOf` or `owl:oneOf` | the members of the loop count; owlrl raises `ValueError` |
-| A loop, in the other list axioms | `ValueError`, as in owlrl |
+| Incomplete, missing or empty | nothing follows where all members count: being in the class of an `owl:intersectionOf`, `owl:hasKey` and `owl:propertyChainAxiom`. owlrl uses the members that it finds |
+| Incomplete | the other conclusions stay, because they hold for each member by itself: the members of an `owl:unionOf` or `owl:oneOf`, the superclasses of an `owl:intersectionOf`, and the pairs of `owl:AllDifferent`, `owl:AllDisjointProperties` and `owl:AllDisjointClasses` |
+| A loop | `ValueError` with the name of the list, as in owlrl |
 
 See the [direct inference contract](docs/adr/0008-direct-transaction-inference.md).
 Dataset, Store and Transaction also accept `axiomatic_triples=True` and

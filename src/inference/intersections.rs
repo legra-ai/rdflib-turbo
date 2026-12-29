@@ -1,5 +1,5 @@
 //! Indexed intersection candidates, preserving the original property-path semantics.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use oxigraph::model::*;
 
@@ -8,36 +8,49 @@ use super::{OWL, Pending};
 use crate::Result;
 use crate::graph::{RDF, iri};
 
-// This is rdf:rest*/rdf:first reachability, not strict RDF-list validation.
-// Dangling, branching and cyclic paths give the members that they reach.
-fn members(data: &impl Graph, head: &Term) -> Result<HashSet<Term>> {
+/// Every member that rdf:rest* and rdf:first reach, or nothing for an incomplete list.
+///
+/// OWL 2 RL defines LIST as cells that each have rdf:first and rdf:rest, with rdf:nil
+/// after the last one. Without such a path, unknown members can be missing. With more
+/// than one path the members of all of them are needed.
+fn members(data: &impl Graph, head: &Term) -> Result<Option<HashSet<Term>>> {
     let first = iri(RDF, "first");
     let rest = iri(RDF, "rest");
-    let mut seen = HashSet::from([head.clone()]);
-    let mut pending = vec![head.clone()];
+    let nil: Term = iri(RDF, "nil").into();
+    // Whether every cell on some path to this one has rdf:first.
+    let mut seen: HashMap<Term, bool> = HashMap::new();
+    let mut pending = vec![(head.clone(), true)];
     let mut members = HashSet::new();
-    while let Some(node) = pending.pop() {
+    let mut complete = false;
+    while let Some((node, whole)) = pending.pop() {
+        if node == nil || seen.get(&node).is_some_and(|before| *before || !whole) {
+            continue;
+        }
         let subject = node.as_ref();
+        let mut filled = false;
         for quad in data.quads(Some(subject), Some(first.as_ref().into()), None) {
             members.insert(quad?.object);
+            filled = true;
         }
         for quad in data.quads(Some(subject), Some(rest.as_ref().into()), None) {
             let next = quad?.object;
-            if seen.insert(next.clone()) {
-                pending.push(next);
-            }
+            complete |= whole && filled && next == nil;
+            pending.push((next, whole && filled));
         }
+        seen.insert(node, whole);
     }
-    Ok(members)
+    Ok(complete.then_some(members))
 }
 
 pub(super) fn additions(data: &impl Graph, additions: &mut Pending) -> Result<()> {
     let rdf_type = iri(RDF, "type");
     for intersection in data.quads(None, Some(iri(OWL, "intersectionOf").as_ref().into()), None) {
         let intersection = intersection?;
-        let members = members(data, &intersection.object)?;
-        // Any required member is a valid indexed seed. Without one nothing follows:
-        // a missing list isn't an intersection that every typed subject satisfies.
+        // A missing or incomplete list says nothing about who is in the class.
+        let Some(members) = members(data, &intersection.object)? else {
+            continue;
+        };
+        // Any required member is a valid indexed seed.
         let Some(seed) = members.iter().next() else {
             continue;
         };

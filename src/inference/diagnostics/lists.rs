@@ -9,6 +9,7 @@ use crate::Result;
 use crate::graph::{RDF, iri};
 use crate::inference::OWL;
 use crate::inference::backend::Graph;
+use crate::inference::delta_rules::AddedStatements;
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -43,6 +44,35 @@ pub(super) fn collect(
                     check(data, errors, RdfList::new(data, witnesses, head?)?, kind)?;
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+/// Stop at a loop in a list that cls-int, cls-uni or cls-oo reads, as owlrl does.
+///
+/// These rules don't walk lists cell by cell, so a loop doesn't stop them by itself.
+/// Only new list statements can make a loop after the first round.
+pub(in crate::inference) fn reject_loops(
+    data: &impl Graph,
+    added: Option<&AddedStatements<'_>>,
+    integer_limit: usize,
+) -> Result<()> {
+    // bounded: the three class axioms that have a list.
+    let axioms = ["intersectionOf", "unionOf", "oneOf"].map(|name| iri(OWL, name));
+    let rest = iri(RDF, "rest");
+    if added.is_some_and(|added| {
+        axioms
+            .iter()
+            .chain([&rest])
+            .all(|name| added.with_predicate(name.as_ref().into()).next().is_none())
+    }) {
+        return Ok(());
+    }
+    for axiom in &axioms {
+        for quad in data.quads(None, Some(axiom.as_ref().into()), None) {
+            // The witnesses of one list at a time: a oneOf can be very long.
+            RdfList::new(data, &ListWitnesses::new(integer_limit), quad?.object)?;
         }
     }
     Ok(())

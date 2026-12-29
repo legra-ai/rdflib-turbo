@@ -153,6 +153,24 @@ pySHACL 0.40.2 gives the same results in filters, except that it takes `NaN` for
 
 A graph can therefore get an error that it did not have, or lose a wrong one. `inf`, `-inf` and `nan` stay valid as `xsd:double` and `xsd:float`, because RDFLib writes `INF` and `NaN` that way. In a graph that RDFLib has read, some invalid literals are not reported, because RDFLib has already replaced their text by a valid one: `"!"^^xsd:base64Binary` by an empty text, `"junk"^^xsd:boolean` by `false` and `"1_0"^^xsd:integer` by `10`. When a graph uses a container number above 100,000, the container axioms describe only the numbers that it uses. ADR 0095 has all differences.
 
+**An incomplete list in an OWL axiom gave wrong conclusions.** This happens when only a part of an ontology is loaded: an import is missing, or a file was cut off. The conclusions of `infer`, owlrl-turbo and pyshacl-turbo with `inference="owlrl"` or `"both"` can now be fewer than those of owlrl and pySHACL:
+
+```turtle
+ex:Parent owl:intersectionOf ex:list .
+ex:list rdf:first ex:Person .       # the rest of the list, with ex:HasChild, isn't loaded
+ex:ann a ex:Person .
+```
+
+| List | Before | owlrl | Now |
+| --- | --- | --- | --- |
+| cut off, as above | `ex:ann a ex:Parent` | the same | nothing |
+| missing or empty (`rdf:nil`) | everything with a type is an `ex:Parent` | nothing | nothing |
+| a loop in `owl:intersectionOf`, `owl:unionOf` or `owl:oneOf` | the closure finishes | `ValueError` | `ValueError` with the name of the list |
+
+The wrong types also made `sh:class` accept things, so violations were missed. In the same way a cut-off list of `owl:hasKey` made different things the same, and a cut-off `owl:propertyChainAxiom` gave the conclusions of a shorter chain. A list is complete when every cell has `rdf:first` and `rdf:rest`, with `rdf:nil` after the last one. pySHACL still gives `ex:ann a ex:Parent` here, because owlrl uses the members that it finds, although OWL 2 RL needs the whole list.
+
+What to do: load the whole list, usually by loading the missing import, and infer again from the original data. The conclusions that hold for each member by itself stay, such as the superclasses of `ex:Parent`. If a closure now stops with `List contains a recursive rdf:rest reference: <...>`, repair the list with that name; a loop in a list that no OWL axiom uses stops nothing.
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.
