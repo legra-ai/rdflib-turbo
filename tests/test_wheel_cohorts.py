@@ -51,7 +51,7 @@ def test_cohorts_cover_every_platform_interpreter_pair_exactly_once():
     assert "uv build --wheel --python 3.11" in job
     assert "scripts/test_wheel.py --python-versions ${{ matrix.python-versions }}" in job
     assert "name: ${{ matrix.artifact }}" in job
-    assert "timeout-minutes: 90" in job
+    assert "timeout-minutes: 150" in job
     assert "macos-15-intel" not in job
 
 

@@ -240,7 +240,7 @@ jobs:
     if: needs.prepare.outputs.published != 'true'
     runs-on: ${{ matrix.os }}
     # Build once per platform, then test the identical wheel on all five interpreters.
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.wheel-matrix) }}
