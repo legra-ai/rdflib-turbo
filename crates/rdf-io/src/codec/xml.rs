@@ -64,6 +64,9 @@ impl<'a> XmlDocument<'a> {
             Some(base) => Config::new(scope(), base, LENGTH_LIMIT),
             None => Config::without_base(scope(), LENGTH_LIMIT),
         }
+        // RDFLib retains attribute order. Keep in-scope bindings, including
+        // prefixes used only in attribute values, in the literal text.
+        .with_xml_literals(rdf_xml_codec::XmlLiteralMode::PreserveNamespaces)
         .with_state_limits(LENGTH_LIMIT, LENGTH_LIMIT)
         .with_max_depth(LENGTH_LIMIT)
         .with_declared_prefixes(LENGTH_LIMIT);
