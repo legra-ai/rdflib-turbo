@@ -116,7 +116,7 @@ domains = source.named_graphs()
 try:
     source._infer_changes('both', (None, ''), factories, options=(True, True))
 except ValueError as error:
-    assert str(error) == 'List contains a recursive rdf:rest reference'
+    assert str(error).startswith('List contains a recursive rdf:rest reference: _:'), error
 else:
     raise AssertionError('recursive list did not fail')
 assert set(map(str, json.loads(source.match_quads('[null,null,null,null]')))) == before

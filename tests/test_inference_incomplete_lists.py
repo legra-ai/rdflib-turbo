@@ -335,6 +335,98 @@ def test_a_loop_that_inference_makes_is_an_error(rule, tmp_path):
         infer("dataset", "owlrl", tmp_path, document(rule, cells))
 
 
+# Several rdf:rest values, of which one leads into a loop, in every order.
+ONE_LOOP = {
+    "beside rdf:nil": [":l rdf:first ONE", ":l rdf:rest rdf:nil", ":l rdf:rest :l"],
+    "beside a cell": [
+        ":l rdf:first ONE",
+        ":l rdf:rest :m",
+        ":l rdf:rest :n",
+        ":m rdf:first TWO ; rdf:rest rdf:nil",
+        ":n rdf:first TWO ; rdf:rest :l",
+    ],
+    "behind a cell": [
+        ":l rdf:first ONE",
+        ":l rdf:rest :m",
+        ":m rdf:first TWO",
+        ":m rdf:rest rdf:nil",
+        ":m rdf:rest :m",
+    ],
+}
+
+
+@pytest.mark.parametrize("route", ["dataset", "delta", "store"])
+@pytest.mark.parametrize("shape", ONE_LOOP)
+@pytest.mark.parametrize("rule", RULES)
+def test_a_loop_beside_a_complete_list_is_an_error_in_any_order(rule, shape, route, tmp_path):
+    statements = ONE_LOOP[shape]
+    for order in (statements, statements[::-1], statements[1:] + statements[:1]):
+        source = document(rule, " . ".join(order) + " .")
+        with pytest.raises(ValueError, match="recursive rdf:rest reference: <urn:t:l>"):
+            infer(route, "owlrl", tmp_path, source)
+
+
+@pytest.mark.parametrize("same", [":n owl:sameAs :l .", ":l owl:sameAs :n ."])
+@pytest.mark.parametrize("before", [True, False])
+@pytest.mark.parametrize("rule", RULES)
+def test_a_loop_that_sameas_closes_is_an_error_in_any_order(rule, before, same, tmp_path):
+    cells = COMPLETE.replace("rdf:nil", ":n") + " :n rdf:first ONE ; rdf:rest rdf:nil ."
+    source = document(rule, f"{same} {cells}" if before else f"{cells} {same}")
+    with pytest.raises(ValueError, match="recursive rdf:rest reference"):
+        infer("dataset", "owlrl", tmp_path, source)
+
+
+@pytest.mark.parametrize("rule", RULES)
+def test_two_lists_that_sameas_joins_are_no_loop(rule, tmp_path):
+    source = document(rule, COMPLETE) + (
+        " :k owl:sameAs :l ; rdf:first :a ; rdf:rest :k2 . :k2 rdf:first :b ; rdf:rest rdf:nil ."
+    )
+    infer("dataset", "owlrl", tmp_path, source)
+
+
+CLASS_AXIOMS = ["intersectionOf", "unionOf", "oneOf"]
+
+
+@pytest.mark.parametrize("route", ["dataset", "delta", "store"])
+@pytest.mark.parametrize("rule", CLASS_AXIOMS)
+def test_an_inferred_link_to_a_loop_that_was_there_is_an_error(rule, route, tmp_path):
+    cells = COMPLETE.replace("rdf:rest rdf:nil", ":next :k") + (
+        " :next rdfs:subPropertyOf rdf:rest . :k rdf:first :A ; rdf:rest :k2 . "
+        ":k2 rdf:first :A ; rdf:rest :k ."
+    )
+    with pytest.raises(ValueError, match="recursive rdf:rest reference: <urn:t:l>"):
+        infer(route, "owlrl", tmp_path, document(rule, cells))
+
+
+@pytest.mark.parametrize("route", ["dataset", "delta", "store"])
+@pytest.mark.parametrize("rule", CLASS_AXIOMS)
+def test_an_inferred_axiom_with_a_loop_is_an_error(rule, route, tmp_path):
+    loop = members(rule, LOOPS["loop"])
+    source = f"{PREFIX} {loop} :E :has :l . :has rdfs:subPropertyOf owl:{rule} ."
+    with pytest.raises(ValueError, match="recursive rdf:rest reference: <urn:t:l>"):
+        infer(route, "owlrl", tmp_path, source)
+
+
+@pytest.mark.parametrize("rule", CLASS_AXIOMS)
+def test_an_inferred_loop_that_no_axiom_uses_stops_nothing(rule, tmp_path):
+    source = document(rule, COMPLETE) + (
+        " :next rdfs:subPropertyOf rdf:rest . :k rdf:first 1 ; :next :k2 . "
+        ":k2 rdf:first 2 ; :next :k . :k3 rdf:first 3 ; :next :k2 ."
+    )
+    actual = infer("dataset", "owlrl", tmp_path, source)
+    assert isomorphic(actual, reference("owlrl", source))
+
+
+@pytest.mark.parametrize("rule", CLASS_AXIOMS)
+def test_inferred_links_to_one_shared_tail_are_no_loop(rule, tmp_path):
+    source = document(rule, COMPLETE) + (
+        " :next rdfs:subPropertyOf rdf:rest . :k rdf:first 1 ; :next :m . "
+        ":k2 rdf:first 2 ; :next :m . :k3 rdf:first 3 ; :next :k2 ."
+    )
+    actual = infer("dataset", "owlrl", tmp_path, source)
+    assert isomorphic(actual, reference("owlrl", source))
+
+
 @pytest.mark.parametrize("mode", MODES)
 def test_a_loop_in_a_list_that_no_rule_reads_stops_nothing(mode, tmp_path):
     source = document("intersectionOf", COMPLETE) + " :a :list :k . :k rdf:first 1 ; rdf:rest :k ."

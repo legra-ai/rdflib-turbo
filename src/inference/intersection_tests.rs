@@ -9,7 +9,12 @@ use serde::Deserialize;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
-const ORIGINAL_PATTERN: &str = "?c owl:intersectionOf ?list . ?x a ?any FILTER EXISTS { ?list rdf:rest* ?end . ?end rdf:first ?last ; rdf:rest rdf:nil FILTER NOT EXISTS { ?list rdf:rest* ?cell . ?cell rdf:rest+ ?end FILTER NOT EXISTS { ?cell rdf:first ?some } } } FILTER NOT EXISTS { ?list rdf:rest*/rdf:first ?member FILTER NOT EXISTS { ?x a ?member } }";
+/// The rule for complete lists. Without an index, it joins every class with every
+/// typed subject.
+const ORIGINAL_PATTERN: &str = "?c owl:intersectionOf ?list . ?x a ?any FILTER NOT EXISTS { ?list rdf:rest*/rdf:first ?member FILTER NOT EXISTS { ?x a ?member } }";
+
+/// Restricts the rule to lists with a path of cells with rdf:first to rdf:nil.
+const COMPLETE_LIST: &str = "FILTER EXISTS { ?list rdf:rest* ?end . ?end rdf:first ?last ; rdf:rest rdf:nil FILTER NOT EXISTS { ?list rdf:rest* ?cell . ?cell rdf:rest+ ?end FILTER NOT EXISTS { ?cell rdf:first ?some } } }";
 
 fn dataset(source: &str) -> GeneralizedDataset {
     RdfParser::from_format(RdfFormat::Turtle)
@@ -189,7 +194,7 @@ fn intersection_rewrite_preserves_empty_dangling_cyclic_and_branching_paths() {
         let data = dataset(&format!("{prefix}{structure}"));
         assert_eq!(
             current(&data).0,
-            evaluate(&data, ORIGINAL_PATTERN).0,
+            evaluate(&data, &format!("{ORIGINAL_PATTERN} {COMPLETE_LIST}")).0,
             "changed property-path semantics for {structure}"
         );
     }

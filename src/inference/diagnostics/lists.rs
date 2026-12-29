@@ -3,6 +3,7 @@
 use oxigraph::model::*;
 
 use super::collector::Diagnostics;
+use super::loops::{LoopSearch, Reached};
 use super::rdf_list::{ListWitnesses, RdfList};
 use super::terms::{has, objects, text};
 use crate::Result;
@@ -52,7 +53,8 @@ pub(super) fn collect(
 /// Stop at a loop in a list that cls-int, cls-uni or cls-oo reads, as owlrl does.
 ///
 /// These rules don't walk lists cell by cell, so a loop doesn't stop them by itself.
-/// Only new list statements can make a loop after the first round.
+/// After the first round, only an added statement can bring a loop into such a list,
+/// so a round reads only the cells behind its additions, not every list again.
 pub(in crate::inference) fn reject_loops(
     data: &impl Graph,
     added: Option<&AddedStatements<'_>>,
@@ -60,19 +62,27 @@ pub(in crate::inference) fn reject_loops(
 ) -> Result<()> {
     // bounded: the three class axioms that have a list.
     let axioms = ["intersectionOf", "unionOf", "oneOf"].map(|name| iri(OWL, name));
-    let rest = iri(RDF, "rest");
-    if added.is_some_and(|added| {
-        axioms
-            .iter()
-            .chain([&rest])
-            .all(|name| added.with_predicate(name.as_ref().into()).next().is_none())
-    }) {
-        return Ok(());
+    let search = LoopSearch::new(data, integer_limit);
+    if let Some(added) = added {
+        let rest = iri(RDF, "rest");
+        let mut reached = Reached::default();
+        let mut found = false;
+        for quad in added.with_predicate(rest.as_ref().into()) {
+            found = found || reached.loop_behind(&search, quad.subject.into_owned())?;
+        }
+        if !found {
+            for axiom in &axioms {
+                for quad in added.with_predicate(axiom.as_ref().into()) {
+                    search.reject(&quad.object.into_owned())?;
+                }
+            }
+            return Ok(());
+        }
+        // A loop is an error only in a list that one of these axioms has.
     }
     for axiom in &axioms {
         for quad in data.quads(None, Some(axiom.as_ref().into()), None) {
-            // The witnesses of one list at a time: a oneOf can be very long.
-            RdfList::new(data, &ListWitnesses::new(integer_limit), quad?.object)?;
+            search.reject(&quad?.object)?;
         }
     }
     Ok(())

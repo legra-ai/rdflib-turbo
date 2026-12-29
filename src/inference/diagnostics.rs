@@ -1,6 +1,7 @@
 //! Pinned OWL inconsistency messages, published only after successful closure.
 mod collector;
 mod lists;
+mod loops;
 pub(super) mod rdf_list;
 mod relations;
 mod restrictions;
