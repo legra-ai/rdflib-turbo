@@ -5,11 +5,13 @@
 #![doc(html_logo_url = "https://raw.githubusercontent.com/oxigraph/oxigraph/main/logo.svg")]
 
 pub use crate::optimizer::Optimizer;
+pub use crate::subquery_join::{calculated_variables, can_change, reads_all_rows};
 
 pub mod algebra;
 mod optimizer;
 mod rdflib;
 mod scope;
+mod subquery_join;
 mod type_inference;
 
 #[cfg(test)]

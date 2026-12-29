@@ -5,6 +5,7 @@ use crate::big_number::{
     is_big_number, negate, round,
 };
 use crate::dataset::ExpressionTerm;
+use crate::row_labels::RowLabels;
 use crate::term_constructors;
 use bigdecimal::RoundingMode;
 use md5::{Digest, Md5};
@@ -43,6 +44,8 @@ pub trait ExpressionEvaluatorContext<'a> {
     type Tuple: 'a;
     type Error;
 
+    /// The labels of `BNODE("label")` in the current row.
+    fn row_labels(&mut self) -> RowLabels;
     fn build_variable_lookup(
         &mut self,
         variable: &Variable,
@@ -651,10 +654,9 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::BNode => match parameters.first() {
                 Some(id) => {
                     let id = build_term_evaluator(id, context)?;
+                    let labels = context.row_labels();
                     Rc::new(move |tuple| {
-                        Some(ExpressionTerm::BlankNode(term_constructors::blank_node(
-                            &id(tuple)?,
-                        )?))
+                        Some(ExpressionTerm::BlankNode(labels.blank_node(id(tuple)?)?))
                     })
                 }
                 None => Rc::new(|_| Some(ExpressionTerm::BlankNode(BlankNode::default()))),
@@ -665,12 +667,14 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::Abs => {
                 let e = build_expression_evaluator(&parameters[0], context)?;
                 Rc::new(move |tuple| match e(tuple)? {
-                    ExpressionTerm::IntegerLiteral(value) => {
-                        Some(ExpressionTerm::IntegerLiteral(value.checked_abs()?))
-                    }
-                    ExpressionTerm::DecimalLiteral(value) => {
-                        Some(ExpressionTerm::DecimalLiteral(value.checked_abs()?))
-                    }
+                    ExpressionTerm::IntegerLiteral(value) => value
+                        .checked_abs()
+                        .map(ExpressionTerm::IntegerLiteral)
+                        .or_else(|| absolute(&ExpressionTerm::IntegerLiteral(value))),
+                    ExpressionTerm::DecimalLiteral(value) => value
+                        .checked_abs()
+                        .map(ExpressionTerm::DecimalLiteral)
+                        .or_else(|| absolute(&ExpressionTerm::DecimalLiteral(value))),
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(value.abs()))
                     }
@@ -686,9 +690,15 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     ExpressionTerm::IntegerLiteral(value) => {
                         Some(ExpressionTerm::IntegerLiteral(value))
                     }
-                    ExpressionTerm::DecimalLiteral(value) => {
-                        Some(ExpressionTerm::DecimalLiteral(value.checked_ceil()?))
-                    }
+                    ExpressionTerm::DecimalLiteral(value) => value
+                        .checked_ceil()
+                        .map(ExpressionTerm::DecimalLiteral)
+                        .or_else(|| {
+                            round(
+                                &ExpressionTerm::DecimalLiteral(value),
+                                RoundingMode::Ceiling,
+                            )
+                        }),
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(value.ceil()))
                     }
@@ -704,9 +714,12 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     ExpressionTerm::IntegerLiteral(value) => {
                         Some(ExpressionTerm::IntegerLiteral(value))
                     }
-                    ExpressionTerm::DecimalLiteral(value) => {
-                        Some(ExpressionTerm::DecimalLiteral(value.checked_floor()?))
-                    }
+                    ExpressionTerm::DecimalLiteral(value) => value
+                        .checked_floor()
+                        .map(ExpressionTerm::DecimalLiteral)
+                        .or_else(|| {
+                            round(&ExpressionTerm::DecimalLiteral(value), RoundingMode::Floor)
+                        }),
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(value.floor()))
                     }
@@ -722,9 +735,12 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     ExpressionTerm::IntegerLiteral(value) => {
                         Some(ExpressionTerm::IntegerLiteral(value))
                     }
-                    ExpressionTerm::DecimalLiteral(value) => {
-                        Some(ExpressionTerm::DecimalLiteral(value.checked_round()?))
-                    }
+                    ExpressionTerm::DecimalLiteral(value) => value
+                        .checked_round()
+                        .map(ExpressionTerm::DecimalLiteral)
+                        .or_else(|| {
+                            round(&ExpressionTerm::DecimalLiteral(value), RoundingMode::HalfUp)
+                        }),
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(value.round()))
                     }
@@ -1408,15 +1424,14 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
 
                 match function_name.as_ref() {
                     xsd::STRING => {
-                        cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::StringLiteral(
-                            match t.into() {
-                                Term::NamedNode(term) => term.into_string(),
-                                Term::BlankNode(_) => return None,
-                                Term::Literal(term) => term.destruct().0,
-                                #[cfg(feature = "sparql-12")]
-                                Term::Triple(_) => return None,
-                            }
-                        )))
+                        cast_fn!(|t: ExpressionTerm| match t {
+                            ExpressionTerm::BlankNode(_) => None,
+                            #[cfg(feature = "sparql-12")]
+                            ExpressionTerm::Triple(_) => None,
+                            term => Some(ExpressionTerm::StringLiteral(
+                                term_constructors::value_text(term)
+                            )),
+                        })
                     }
                     xsd::BOOLEAN => {
                         cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::BooleanLiteral(
@@ -1681,7 +1696,7 @@ pub fn try_build_string_cast<'a, C: ExpressionEvaluatorContext<'a>>(
     }
     let term = build_term_evaluator(parameter, context)?;
     Ok(Some(Rc::new(move |tuple| match term(tuple)? {
-        term @ (Term::NamedNode(_) | Term::Literal(_)) => Some(term_constructors::text(term)),
+        term @ (Term::NamedNode(_) | Term::Literal(_)) => Some(term_constructors::value_text(term.into())),
         _ => None,
     })))
 }
@@ -1689,7 +1704,7 @@ pub fn try_build_string_cast<'a, C: ExpressionEvaluatorContext<'a>>(
 /// Can the expression return a term that its [`ExpressionTerm`] doesn't keep, such as
 /// `"01"^^xsd:integer`?
 ///
-/// If not, [`try_build_internal_expression_evaluator`] only turns the value into a term, so an
+/// If not, [`try_build_internal_expression_evaluator`] only turns the value into a term, so a
 /// caller can read the value directly. There is no wildcard: decide for each new expression and
 /// function, add it to `aggregate_term_tests.rs`, and choose `true` if it isn't clear.
 pub fn can_return_exact_term(
@@ -1697,7 +1712,13 @@ pub fn can_return_exact_term(
     is_custom_function: &mut dyn FnMut(&NamedNode) -> bool,
 ) -> bool {
     match expression {
-        Expression::NamedNode(_) | Expression::Literal(_) | Expression::Variable(_) => true,
+        Expression::NamedNode(_) => false,
+        // "01"^^xsd:integer comes back as 1, but 0, "" and "NaN"^^xsd:double as themselves.
+        Expression::Literal(literal) => {
+            let term = Term::from(literal.clone());
+            Term::from(ExpressionTerm::from(term.clone())) != term
+        }
+        Expression::Variable(_) => true,
         Expression::If(_, then, otherwise) => {
             can_return_exact_term(then, is_custom_function)
                 || can_return_exact_term(otherwise, is_custom_function)
@@ -2060,6 +2081,10 @@ fn equals(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<bool> {
     if let Some(result) = big_number::compare(a, b, Ordering::is_eq) {
         return Some(result);
     }
+    // At most one of the two is a number here, so its value makes no difference.
+    let number = ExpressionTerm::IntegerLiteral(0.into());
+    let a = if is_big_number(a) { &number } else { a };
+    let b = if is_big_number(b) { &number } else { b };
     match a {
         ExpressionTerm::NamedNode(_)
         | ExpressionTerm::BlankNode(_)

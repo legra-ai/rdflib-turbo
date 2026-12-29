@@ -147,7 +147,19 @@ fn numbers_beyond_the_fixed_size_types_compare_and_calculate_by_value() {
         truth(&format!("{BIG} = \"0{BIG}\"^^xsd:integer")),
         Some(true)
     );
+    // A large number is no text, boolean or date, like any other number.
+    for other in ["\"a\"", "true", "\"a\"@en", "<urn:a>"] {
+        assert_eq!(truth(&format!("{BIG} = {other}")), Some(false), "{other}");
+        assert_eq!(truth(&format!("{other} != {BIG}")), Some(true), "{other}");
+        assert_eq!(truth(&format!("{BIG} NOT IN ({other})")), Some(true));
+    }
+    assert_eq!(truth(&format!("{BIG} = \"a\"^^<urn:type>")), None);
     for (expression, expected) in [
+        ("ABS(-9223372036854775808)", "9223372036854775808"),
+        ("CEIL(170141183460469231731.5)", "170141183460469231732"),
+        ("FLOOR(-170141183460469231731.5)", "-170141183460469231732"),
+        ("ROUND(170141183460469231731.5)", "170141183460469231732"),
+        ("ROUND(-170141183460469231731.5)", "-170141183460469231731"),
         ("9223372036854775807 + 1", "9223372036854775808"),
         ("-9223372036854775807 - 2", "-9223372036854775809"),
         ("99999999999999999999 - 99999999999999999998", "1"),
@@ -418,4 +430,62 @@ fn the_direct_comparison_of_two_literals_gives_the_general_order() {
         }
     }
     assert!(order_of_one_type > 100, "only {order_of_one_type} pairs");
+}
+
+/// Of two values at the same moment the one without a time zone is first, as in RDFLib.
+#[test]
+fn a_date_without_a_time_zone_comes_before_the_same_moment_with_one() {
+    for (datatype, before, plain, zoned, after) in [
+        (
+            "dateTime",
+            "2020-01-01T11:59:59Z",
+            "2020-01-01T12:00:00",
+            "2020-01-01T12:00:00Z",
+            "2020-01-01T12:00:01",
+        ),
+        #[cfg(feature = "sep-0002")]
+        (
+            "date",
+            "2020-01-01Z",
+            "2020-01-02",
+            "2020-01-02Z",
+            "2020-01-03",
+        ),
+        #[cfg(feature = "sep-0002")]
+        ("time", "11:59:59Z", "12:00:00", "12:00:00Z", "12:00:01"),
+        #[cfg(feature = "calendar-ext")]
+        ("gYear", "2019Z", "2020", "2020Z", "2021"),
+        #[cfg(feature = "calendar-ext")]
+        ("gYearMonth", "2020-01Z", "2020-02", "2020-02Z", "2020-03"),
+        #[cfg(feature = "calendar-ext")]
+        ("gMonth", "--01Z", "--02", "--02Z", "--03"),
+        #[cfg(feature = "calendar-ext")]
+        ("gMonthDay", "--01-01Z", "--01-02", "--01-02Z", "--01-03"),
+        #[cfg(feature = "calendar-ext")]
+        ("gDay", "---01Z", "---02", "---02Z", "---03"),
+    ] {
+        let sorted = [before, plain, zoned, after];
+        for input in [sorted, [after, zoned, plain, before]] {
+            let data = input
+                .map(|value| format!("\"{value}\"^^xsd:{datatype}"))
+                .join(" ");
+            let found = rows(&format!(
+                "SELECT ?v {{ VALUES ?v {{ {data} }} }} ORDER BY ?v"
+            ));
+            assert_eq!(found, sorted.map(|value| Some(value.to_owned())), "{data}");
+            // The extremes of two values that differ only in the time zone.
+            let [first, second] = if input == sorted {
+                [plain, zoned]
+            } else {
+                [zoned, plain]
+            };
+            let pair = format!("\"{first}\"^^xsd:{datatype} \"{second}\"^^xsd:{datatype}");
+            for (aggregate, expected) in [("MIN", plain), ("MAX", zoned)] {
+                let found = rows(&format!(
+                    "SELECT ({aggregate}(?x) AS ?v) {{ VALUES ?x {{ {pair} }} }}"
+                ));
+                assert_eq!(found, [Some(expected.to_owned())], "{aggregate} of {pair}");
+            }
+        }
+    }
 }

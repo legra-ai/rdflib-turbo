@@ -128,6 +128,12 @@ FIXED = {
     "COUNT(*)": "VALUES ?x { UNDEF 1 1 }",
     "COUNT(DISTINCT *)": "VALUES ?x { UNDEF 1 1 }",
     'GROUP_CONCAT(?x; SEPARATOR=", ")': 'VALUES ?x { "a" 1 "b"@en }',
+    "COUNT(?missing)": "{ SELECT ?missing { VALUES ?x { 1 } } GROUP BY ?missing }",
+    "COUNT(?group)": "{ SELECT (1 AS ?group) { ?x ?y ?z } GROUP BY ?x }",
+    "COUNT(?end)": "<urn:absent> <urn:p>?/<urn:q>? ?end",
+    'sameTerm(1 + "a", 1)': "",
+    "COUNT(?having)": "{ SELECT (1 AS ?having) { VALUES (?x ?y) { (1 2) } } GROUP BY ?x HAVING(?y > 1) }",
+    "COUNT(?left)": "VALUES ?left { 1 } OPTIONAL { VALUES ?left { 2 } }",
 }
 
 

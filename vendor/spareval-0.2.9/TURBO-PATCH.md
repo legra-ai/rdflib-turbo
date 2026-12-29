@@ -30,14 +30,6 @@ from an empty row, so a substituted variable had no value in HAVING, in expressi
 the SELECT, in ORDER BY and outside an aggregating subquery. See
 `tests/test_shacl_aggregate_queries.py`.
 
-Queries without substitutions run the same code. A projection only lets in the
-variables that it returns, so one case changes: `EXISTS` with a subquery whose
-aggregate has the name of an outer variable and is used by that name in `HAVING`, as in
-`?s :p ?n FILTER EXISTS { SELECT ?s (COUNT(?x) AS ?n) { ?s :q ?x } GROUP BY ?s HAVING (?n > 1) }`.
-`HAVING` then sees the outer `?n`, where it saw no value before. Neither is what RDFLib
-gives; a later change settles it. Only the class `Store` runs queries without bindings;
-`Graph.query` and `Dataset.query` always pass them.
-
 MINUS does not count the variables in spargebra's list `unshared` when it looks for a
 shared one. The list is empty for ordinary queries, so they do not change. See
 `tests/test_shacl_given_variables_in_subqueries.py`.
@@ -248,9 +240,58 @@ and itself. SUBSTR accepts integers of any size.
 
 They accept the arguments that RDFLib accepts, also where SPARQL has an error; section
 17.6 allows that. IRI uses the text of any literal, and gives a relative IRI if the query
-has no base. BNODE accepts any literal; one that is no valid label gets a hash of the term
-as label. STRDT takes a text as datatype, and STRLANG the text of any literal as language.
+has no base. BNODE accepts any literal as label. STRDT takes a text as datatype, and STRLANG the text of any literal as language.
 MD5, the SHA functions and LANGMATCHES accept a text with a language. The value of STRDT
 must be a text without a language, and an empty language in STRLANG is an error: the W3C
 tests strdt01, strdt03-rdf11 and lang-basedir/strlang want that, and RDFLib fails them. A text with a space or another character that no IRI has is still an
 error, where RDFLib returns an IRI that cannot be written. See `src/term_constructors.rs`.
+
+# Scope of variables with initial bindings
+
+With `with_initial_bindings` a join hands the rows of its left side to its right side.
+`src/variable_scope.rs` limits what the expressions of the right side see to the variables
+of their own group and the given ones, so the answers are those of the ordinary mode.
+BIND drops a row when the outer group has another value for its variable. A subquery hides
+the variables that it does not return. The right side of a join does not get the values of
+variables that it mentions but may leave without a value; they are compared afterwards.
+MINUS compares the variables of its own group. Nothing of this applies inside EXISTS, where
+every group sees the outer row, filters too. Only a subquery in EXISTS hides the outer
+row from its conditions and from BIND, but for the variables that it returns. In the initial-context mode the conditions on
+the right side of MINUS in EXISTS don't see the outer row either, as in RDFLib.
+
+A key of a group in such a subquery can have its value from the outer row, and so can the
+aggregates. HAVING gets the outer value through SAMPLE, as in RDFLib.
+
+In the ordinary mode a subquery in EXISTS hides those variables too, but its triple patterns
+and paths see the whole outer row (`seeing_outer_row`), as in RDFLib and pySHACL: upstream
+gives `FILTER EXISTS { { SELECT ?v { ?s :q ?v } } }` the same answer for every `?s`.
+Conditions, BIND and nested EXISTS there don't see a value that the outer row has
+(`hidden_outer_value`, used by the lookup of every variable), while aggregates and group keys
+do. An open difference: the optimizer replaces `BOUND(?s)` by true before that.
+RdfLibIndependent joins keep duplicates. The keys and aggregates of a group see a given value,
+also after a subquery that does not return it, as in RDFLib.
+
+# Paths of length zero
+
+A fixed or given end of `p*` or `p?` reaches itself, also when it is not in the graph
+(SPARQL 1.1, 18.4), and in every named graph for `GRAPH ?g`. The end of a path that gets
+its value from a join must be in the graph. In EXISTS the values of the outer row are fixed
+ends too (18.6): `src/outer_row.rs` hands them to the paths. So is the value of a
+substituted variable, such as `$this` in SHACL.
+
+# Blank node labels and the cast to xsd:string
+
+BNODE("label") gives a new node in each row, and the same one for a label within a row
+(17.4.2.9): `src/row_labels.rs` shares the labels in a chain of BIND, which is also how the
+expressions of a SELECT are evaluated. xsd:string writes the value as XPath does, so `1E0`
+becomes `1` and `1e7` becomes `1.0E7`; STR keeps the text. Oxigraph 0.5.14 has none of the
+changes to paths and labels. Keep `src/path_tests.rs` and `src/variable_scope_tests.rs`.
+
+A subquery in a loop join remembers its rows for each key (`remembered_rows.rs`). The key is all
+that it gets from the row outside: the terms, or no value, of the variables that it returns, except
+those that it calculates. The rows are kept once the subquery has given its last row without an
+error, so `ASK` and `LIMIT` can still stop early. All subqueries of one evaluation together keep at
+most 100,000 rows, a key counting as one row more, and 32 MiB; beyond that they are evaluated as
+before. After 4,096 different keys without one that came again, nothing more is kept for that
+subquery. A subquery with `RAND()`, `UUID()`, `STRUUID()`, `BNODE()`, `SERVICE` or a function of the
+user is not evaluated in a loop at all. See `subquery_join_tests.rs`.

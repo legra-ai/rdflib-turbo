@@ -131,6 +131,11 @@ pub trait QueryableDataset<'a>: Sized + 'a {
         self.internalize_term(term.into())
     }
 
+    /// The memory of the texts that an internal term owns, besides its own fixed size.
+    fn internal_term_text_size(&self, _term: &Self::InternalTerm) -> usize {
+        0
+    }
+
     /// Computes the term [Effective boolean value](https://www.w3.org/TR/sparql11-query/#ebv)
     fn internal_term_effective_boolean_value(
         &self,
@@ -149,6 +154,10 @@ mod default_union_tests;
 impl<'a> QueryableDataset<'a> for &'a Dataset {
     type InternalTerm = TermCow<'a>;
     type Error = Infallible;
+
+    fn internal_term_text_size(&self, term: &TermCow<'a>) -> usize {
+        term.text_size()
+    }
 
     fn internal_quads_for_pattern(
         &self,
@@ -700,6 +709,35 @@ impl From<NamedOrBlankNode> for ExpressionTerm {
 pub enum TermCow<'a> {
     Owned(Term),
     Borrowed(TermRef<'a>),
+}
+
+impl TermCow<'_> {
+    /// The memory of the texts that the term owns.
+    pub fn text_size(&self) -> usize {
+        match self {
+            Self::Owned(term) => text_size(term),
+            Self::Borrowed(_) => 0,
+        }
+    }
+}
+
+fn text_size(term: &Term) -> usize {
+    match term {
+        Term::NamedNode(node) => node.as_str().len(),
+        Term::BlankNode(node) => node.as_str().len(),
+        Term::Literal(literal) => {
+            literal.value().len()
+                + literal.language().map_or(0, str::len)
+                + literal.datatype().as_str().len()
+        }
+        #[cfg(feature = "sparql-12")]
+        Term::Triple(triple) => {
+            size_of_val(&**triple)
+                + text_size(&triple.subject.clone().into())
+                + triple.predicate.as_str().len()
+                + text_size(&triple.object)
+        }
+    }
 }
 
 impl PartialEq for TermCow<'_> {

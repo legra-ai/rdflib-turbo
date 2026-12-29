@@ -6,6 +6,7 @@ use oxigraph::store::StorageError;
 use serde::Serialize;
 use turbo_rdf_io::{DocumentWriter, RdfSyntax};
 
+use super::bindings::InitialBindings;
 use super::operations::{invalid, runtime};
 use crate::Result;
 use crate::rdf12::JsonTerm;
@@ -13,11 +14,14 @@ use crate::rdf12::JsonTerm;
 pub(super) fn prepare_query(
     source: &str,
     union: bool,
-    rdflib_context: bool,
+    bindings: InitialBindings,
 ) -> Result<(PreparedSparqlQuery, &'static str)> {
     let parser = spargebra::SparqlParser::new();
-    let parser = if rdflib_context {
-        parser.with_rdflib_query_context()
+    let parser = if bindings.use_rdflib_order() {
+        bindings.variables().fold(
+            parser.with_rdflib_query_context(),
+            spargebra::SparqlParser::with_external_variable,
+        )
     } else {
         parser
     };
@@ -30,6 +34,9 @@ pub(super) fn prepare_query(
     let mut query = SparqlEvaluator::new().for_query(parsed);
     if union && query.dataset().is_default_dataset() {
         query.dataset_mut().set_default_graph_as_union();
+    }
+    if bindings.use_rdflib_order() {
+        query = bindings.apply(query)?;
     }
     Ok((query, kind))
 }

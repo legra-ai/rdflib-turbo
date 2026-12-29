@@ -40,3 +40,21 @@ may search all graphs (`with_default_graph_as_union` in oxigraph).
 substitutes variables fills it with those that a side does not return: the evaluator passes
 them through on both sides, so MINUS would take them as shared. The SHACL engine does this for
 `$this`, parameters and arguments. The list has no SPARQL syntax and is not printed.
+
+## Valid queries that the parser refused
+
+`TRUE` and `False` are booleans in any case, like every keyword. CONSTRUCT, ASK and
+DESCRIBE can have GROUP BY, and aggregates in HAVING: the rule against `SELECT *` with
+groups is only for a written SELECT. An expression in a SELECT with groups can use the
+variables of the earlier ones (18.2.4.4). GROUP BY can rename a variable:
+`(?x AS ?t)`. See `src/query_syntax_tests.rs`.
+
+## Variables in HAVING that are no keys
+
+`HAVING(?v > 1)` takes a sample of `?v` in each group (18.2.4.1), as RDFLib does. Upstream
+looks for `?v` after grouping, where it has no value, and so drops every group.
+
+## Given variables
+
+`with_external_variable` works for updates too, and so does `with_rdflib_query_context`.
+In that context a SELECT may give the name of a given variable a new value.

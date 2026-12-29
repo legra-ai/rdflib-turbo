@@ -1,5 +1,41 @@
 Functional alpha of rdflib-turbo.
 
+## Updates could delete or change too many statements
+
+**Check your data if you use `DELETE` or `INSERT` with `GRAPH ?g` and choose the graph in a nested group. Earlier versions changed every named graph, without a message.** For example:
+
+```sparql
+DELETE { GRAPH ?g { ?s ?p ?o } } WHERE { GRAPH ?g { ?s ?p ?o } { BIND(<urn:my-graph> AS ?g) } }
+```
+
+This deleted the statements of all named graphs. Now it deletes only those of `<urn:my-graph>`, and nothing if there is no such graph, as in RDFLib. The same goes for `{ SELECT ?g { BIND(<urn:my-graph> AS ?g) } }`, for `INSERT`, and with `WITH` or `USING`.
+
+If you can't upgrade yet, choose the graph in one of these ways, which work in earlier versions too:
+
+- `GRAPH ?g { ?s ?p ?o } VALUES ?g { <urn:my-graph> }`
+- `GRAPH ?g { ?s ?p ?o } FILTER(?g = <urn:my-graph>)`
+- `BIND(<urn:my-graph> AS ?g) GRAPH ?g { ?s ?p ?o }`, with the `BIND` first
+- `GRAPH ?g { ?s ?p ?o } { SELECT ?g { GRAPH ?g { <urn:a> ?q ?x } } }`, where the graph comes from the data
+
+Updates also had the other faults of queries that the next section lists.
+
+## Check queries with groups, OPTIONAL or subqueries
+
+SPARQL queries now follow the standard in what a group can see. Some queries that relied on earlier versions give other rows. The examples use Ann with the age 20 and Bob with 10.
+
+1. **A subquery sees only its own variables, also in `OPTIONAL`.** `?p :age ?a OPTIONAL { SELECT ?n { ?p :name ?n } ORDER BY ?n LIMIT 1 }` gave each person their own name, as RDFLib does. Now everyone gets "Ann", because the subquery doesn't return `?p`. Write `OPTIONAL { SELECT ?p (MIN(?x) AS ?n) { ?p :name ?x } GROUP BY ?p }`. The new `SubqueryScopeWarning` names the variable in queries that can give other rows than RDFLib. The README has [the repair for each form](https://github.com/legra-ai/rdflib-turbo#subqueries-that-use-outer-variables).
+2. **`BIND`, and a condition in a nested group, don't see the group around it.** `?p :age ?a OPTIONAL { ?p :name ?n BIND(?a + 1 AS ?next) }` gave 21 and 11. Now `?next` has no value, as in RDFLib. Put the `BIND` after the braces, or repeat `?p :age ?a` inside. Values in `initBindings` stay visible everywhere.
+3. **`BNODE("label")` gives a new blank node in each row.** It gave the same node in every row, as RDFLib does. For one node per name, write an IRI: `BIND(IRI(CONCAT("urn:name:", ENCODE_FOR_URI(?name))) AS ?node)`.
+4. **Rows are no longer lost.** `VALUES ?p { :ann :zoe } OPTIONAL { ?p :name ?n }` keeps the row of `:zoe`, who has no name. RDFLib loses it.
+5. **SHACL: `EXISTS` with a subquery missed violations.** In `$this :child ?c . FILTER NOT EXISTS { { SELECT $this ?n { ?c :name ?n } } }`, one child with a name hid all children without one. A condition in the subquery sees `?c` only if the subquery returns it, as in pySHACL and RDFLib. SPARQL 1.2 is still discussing this.
+6. **SHACL: `OPTIONAL` inside `OPTIONAL` missed violations or invented them.** In `?office a :Office OPTIONAL { ?team a :Team OPTIONAL { ?team :partOf ?office } } $this :worksAt ?office`, `?team` could get a value from another office. With `FILTER (!BOUND(?team))` a person was missed, with `FILTER (BOUND(?team))` one too many was reported.
+7. **Paths with `*` and `?` find the term itself, also if the graph doesn't have it.** `:absent :p* ?o` gives `:absent`. In SHACL, `$this :p* ?value` now finds such a target node.
+8. **`HAVING` works with a variable that is not in `GROUP BY`.** `GROUP BY ?s HAVING(?age > 5)` never gave a row. It takes one of the values in the group, as RDFLib does.
+9. **`xsd:string` writes the value.** `xsd:string(1E0)` is `1`. `STR(1E0)` stays `1E0`.
+10. **Valid queries are accepted.** `SELECT (COUNT(?v) AS ?n) (?n + 1 AS ?next)`, `TRUE` in capitals, `GROUP BY (?x AS ?t)`, and `GROUP BY` in `CONSTRUCT`, `ASK` and `DESCRIBE` were refused.
+
+Validate again if your shapes have the patterns of 5, 6 or 7.
+
 ## Corrections in SHACL
 
 **`sh:class` accepted literals after inference, so violations were missed.** `rdfs:range` says that every value of a property is an instance of a class. With `inference="rdfs"`, `"owlrl"` or `"both"`, the text `"x"` in `ex:a ex:p "x"` then became an instance of the range of `ex:p`, and `sh:class` was satisfied. By the SHACL standard (section 4.1.1) a literal never satisfies `sh:class`, and pySHACL reports it too. Inside `sh:not`, `sh:xone` or `sh:qualifiedMaxCount` it was the other way around: violations were reported that did not exist.
@@ -16,11 +52,13 @@ All earlier versions of pyshacl-turbo with rdflib-turbo have this fault. A liter
 
 **SPARQL queries and SHACL shapes that compare booleans gave wrong results in earlier versions.** `true > false` was an error, so `FILTER(?v > false)` found nothing, and SHACL constraints with such a filter reported no violation. `sh:minInclusive`, `sh:maxExclusive`, `sh:lessThan` and the like reported violations that did not exist. `false` is now smaller than `true`, as in SPARQL 1.1 and RDFLib. Validate again if your shapes compare booleans.
 
+**`ORDER BY`, `MIN` and `MAX` could depend on the order of the data for dates.** Since 0.2.58, `2020-01-02` and `2020-01-02Z` counted as equal, also for `dateTime` and `time`. Now the one without a time zone comes first. RDFLib does the same, but for `xsd:date` it keeps the order of the data.
+
 **SHACL shapes that add a duration to a date could miss violations.** In the SPARQL of a shape, `?end > ?start + "P1M"^^xsd:yearMonthDuration` could be an error for a valid date, `dateTime` or time, and then the data conformed. It depended on the names of the variables. Queries with `Graph.query` were not affected. Validate again if your shapes calculate with dates.
 
 **`ORDER BY`, `MIN` and `MAX` over values of several types are now reliable.** Numbers mixed with strings of digits could stop the query with a `PanicException`. Values of different types follow each other by the name of their type, as in RDFLib: booleans, dates, numbers, strings and so on. A comparison with `NaN` is now false instead of an error.
 
-**SPARQL calculates with large numbers.** Integers beyond 64 bits and long decimals can be compared with other numbers, added, subtracted, multiplied, divided, summed, averaged and sorted. Not right yet: `=`, `!=`, `IN` and `NOT IN` between a large number and a text or boolean give an error, so `FILTER(?v != "a")` leaves out large numbers. `ABS(-9223372036854775808)` is an error too, and so are `CEIL`, `FLOOR` and `ROUND` of a decimal at the edge of the fixed-size type, such as 170141183460469231731.5.
+**SPARQL calculates with large numbers.** Integers beyond 64 bits and long decimals can be compared with other numbers, added, subtracted, multiplied, divided, summed, averaged and sorted. `=`, `!=`, `IN` and `NOT IN` also work with a text, a boolean or a date on the other side.
 
 **`MIN`, `MAX`, `SAMPLE` and `DISTINCT` keep the exact terms.** `MIN`, `MAX` and `SAMPLE` return the value as it is in the data, so `"1"^^xsd:long` stays `xsd:long`. `SUM(DISTINCT ...)` and `AVG(DISTINCT ...)` leave out equal terms, no longer equal values: `"1"^^xsd:long` and `"01"^^xsd:integer` both count. `ORDER BY` puts texts without a language first and then sorts by language: a list with labels in several languages can get another order. `xsd:integer(" 1 ")` is 1, and `=` works for two values of `xsd:token`, `xsd:normalizedString` or `xsd:language`.
 

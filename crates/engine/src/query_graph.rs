@@ -48,6 +48,10 @@ impl<'a, G: GraphRead + ?Sized + 'a> QueryableDataset<'a> for QueryGraph<'a, G> 
         self.functions.get(name).cloned()
     }
 
+    fn internal_term_text_size(&self, term: &TermCow<'a>) -> usize {
+        term.text_size()
+    }
+
     fn internal_quads_for_pattern(
         &self,
         subject: Option<&TermCow<'a>>,

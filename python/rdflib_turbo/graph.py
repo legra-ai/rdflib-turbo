@@ -56,6 +56,7 @@ from ._reads import (
     physical_rows,
     union_rows,
 )
+from ._scope_warning import warn_of_hidden_variables, warn_of_prepared
 from ._serialization import DatasetSerialization, GraphSerialization
 from ._validation import GraphValidation
 from .store import Store, Transaction
@@ -251,8 +252,10 @@ class RDFLibStore(ReferenceStore):
                 if kwargs:
                     raise TypeError(f"Unsupported native query options: {sorted(kwargs)}")
                 source = snapshot(query, dataset_context=_dataset_context)
+                warn_of_prepared(query, initBindings)
             else:
                 source = self._query_source(query, initNs, kwargs)
+                warn_of_hidden_variables(source, initBindings)
             bindings = json.dumps(
                 {str(Variable(name)): _encode(term) for name, term in initBindings.items()}
             )
@@ -300,6 +303,7 @@ class RDFLibStore(ReferenceStore):
         try:
             self.backend._require_conformance(conformance)
             source = self._query_source(update, initNs, kwargs)
+            warn_of_hidden_variables(source, initBindings)
             bindings = json.dumps(
                 {str(Variable(name)): _encode(term) for name, term in initBindings.items()}
             )

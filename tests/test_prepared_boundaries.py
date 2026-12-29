@@ -128,16 +128,13 @@ def test_supplied_raw_exists_graph_matches_reference(body):
     assert actual.query(actual_prepared).bindings == reference.query(reference_prepared).bindings
 
 
-def test_optional_scope_literal_key_stays_distinct_from_variable_names():
+def test_optional_keeps_its_rows_with_a_literal_as_source_scope_key():
+    # SPARQL 1.1, section 18.5 (LeftJoin): a row without a match stays. RDFLib loses <urn:b>.
     source = "SELECT ?s WHERE {?s <urn:p> ?v OPTIONAL {?s <urn:q> ?q}}"
-    actual_prepared, reference_prepared = prepareQuery(source), prepareQuery(source)
-    for prepared in (actual_prepared, reference_prepared):
-        prepared.algebra.p.p.p1._vars = {Literal("s")}
-    reference = ReferenceGraph().parse(data=DATA, format="turtle")
-    actual = Graph().parse(data=DATA, format="turtle")
-    assert sorted(actual.query(actual_prepared).bindings, key=repr) == sorted(
-        reference.query(reference_prepared).bindings, key=repr
-    )
+    prepared = prepareQuery(source)
+    prepared.algebra.p.p.p1._vars = {Literal("s")}
+    actual = Graph().parse(data=DATA, format="turtle").query(prepared)
+    assert sorted(actual) == [(URIRef("urn:a"),), (URIRef("urn:b"),)]
 
 
 @pytest.mark.parametrize("optional", [False, True])

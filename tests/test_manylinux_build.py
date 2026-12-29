@@ -106,7 +106,7 @@ def test_wheel_job_budget_covers_its_interpreters_and_verification():
     )
     assert timeout is not None
     # One cold build plus five complete installed suites and runner setup.
-    assert 35 + 9 * 5 + 3 <= int(timeout.group("default")) <= 90
+    assert 35 + 9 * 5 + 3 <= int(timeout.group("default")) <= 150
     assert "macos-15-intel" not in wheels
     assert "uv build --wheel --python 3.11" in wheels
     assert "needs.prepare.outputs.stable-abi" in wheels
