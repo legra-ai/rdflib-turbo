@@ -11,6 +11,8 @@ pub(super) struct Active {
     host: crate::Extensions,
     /// Whether each shape, by index, has host constraints.
     constrained: Vec<bool>,
+    /// Constraints, by shape, with a validator in JavaScript that the host cannot run.
+    unsupported: Vec<(usize, NamedNode)>,
 }
 
 impl Active {
@@ -37,10 +39,20 @@ impl CompiledShapes {
             .iter()
             .map(|shape| host.constrains(&shape.node))
             .collect::<Result<_>>()?;
+        let mut unsupported = Vec::new();
+        for (shape, component) in &self.javascript_constraints {
+            if host
+                .runs_validator(&self.shapes[*shape].node, component)?
+                .is_none()
+            {
+                unsupported.push((*shape, component.clone()));
+            }
+        }
         evaluation.functions = self.functions.with_host(host, &self.extension_functions)?;
         evaluation.extensions = Some(Active {
             host: host.clone(),
             constrained,
+            unsupported,
         });
         Ok(())
     }
@@ -103,7 +115,17 @@ impl CompiledShapes {
         let Some(active) = &evaluation.extensions else {
             return Ok(());
         };
-        if !active.constrained[index] || focus.is_empty() {
+        if focus.is_empty() {
+            return Ok(());
+        }
+        if let Some((_, component)) = active.unsupported.iter().find(|(shape, _)| *shape == index) {
+            return Err(Error::Unsupported(format!(
+                "Shape {}: component {component} has only a validator in JavaScript for this kind \
+                 of shape, which this version of pyshacl-turbo cannot run",
+                self.shapes[index].node
+            )));
+        }
+        if !active.constrained[index] {
             return Ok(());
         }
         let host = active.host.clone();

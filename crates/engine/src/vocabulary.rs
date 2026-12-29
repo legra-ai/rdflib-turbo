@@ -6,85 +6,134 @@
 //! shapes graph the reference validates. The exceptions are features the
 //! reference executes in Python (SHACL-JS and bare SHACL functions): a program
 //! using them validates only with an extension host, never silently without.
-use std::collections::HashSet;
-
+//! A declaration that nothing uses, as a vocabulary has many, needs no host.
 use oxigraph::model::*;
 
-use crate::graph::{RDF, SH, iri};
+use crate::components::Component;
+use crate::graph::*;
 use crate::{GraphRead, Result};
 
-/// SHACL-JS predicates, executed by the reference when JavaScript is enabled.
-const JAVASCRIPT_PREDICATES: &[&str] = &["js", "jsFunctionName", "jsLibrary", "jsLibraryURL"];
+#[cfg(test)]
+#[path = "vocabulary_tests.rs"]
+mod tests;
 
-/// SHACL-JS classes, executed by the reference when JavaScript is enabled.
-const JAVASCRIPT_TYPES: &[&str] = &[
-    "JSConstraint",
-    "JSConstraintComponent",
-    "JSExecutable",
-    "JSFunction",
-    "JSLibrary",
-    "JSRule",
-    "JSTarget",
-    "JSTargetType",
-    "JSValidator",
-];
-
-/// Advanced-mode classes the reference registers globally but this engine
-/// does not implement (a bare `sh:SHACLFunction` is not a `sh:SPARQLFunction`).
-const UNSUPPORTED_ADVANCED_TYPES: &[&str] = &["SHACLFunction"];
-
-/// The executable resources of one shapes program and its mode.
-pub(crate) struct VocabularyPolicy<'a> {
+/// The first vocabulary, apart from the constraints of single shapes, that only an extension
+/// host can run. Every other `sh:` term is ignored as the reference does.
+pub(crate) fn extension_requirement(
+    store: &(impl GraphRead + ?Sized),
+    components: &[Component],
     advanced: bool,
-    executable_nodes: &'a HashSet<Term>,
+) -> Result<Option<String>> {
+    if let Some(component) = components.iter().find(|c| c.mixed_validators) {
+        return Ok(Some(format!("validators of {}", component.node)));
+    }
+    let of_type = |name| subjects(store, &iri(RDF, "type"), Some(&iri(SH, name).into()));
+    if advanced {
+        // The reference fails on each of these, also when no shape uses it.
+        if !of_type("SHACLFunction")?.is_empty() {
+            return Ok(Some("sh:SHACLFunction".into()));
+        }
+        for quad in store.matching_quads(
+            None,
+            Some(iri(SH, "rule").as_ref().into()),
+            None,
+            Some(GraphNameRef::DefaultGraph),
+        ) {
+            let rule = quad?.object;
+            if objects(store, &rule, &iri(RDF, "type"))?.contains(&iri(SH, "JSRule").into())
+                || !values(store, &rule, "jsFunctionName")?.is_empty()
+            {
+                return Ok(Some("sh:JSRule".into()));
+            }
+        }
+    }
+    let native = of_type("SPARQLFunction")?;
+    let functions: Vec<_> = of_type("JSFunction")?
+        .into_iter()
+        .filter(|function| !native.contains(function))
+        .collect();
+    if functions.is_empty() {
+        return Ok(None);
+    }
+    // Every query and expression of a program is in its shapes graph, wherever it is used. So
+    // the whole graph is searched, not a list of the places that can hold a call.
+    for quad in store.matching_quads(None, None, None, Some(GraphNameRef::DefaultGraph)) {
+        let quad = quad?;
+        for function in &functions {
+            if quad.predicate == *function || mentions(&quad.object, function) {
+                return Ok(Some(format!("sh:JSFunction {function}")));
+            }
+        }
+    }
+    Ok(None)
 }
 
-impl<'a> VocabularyPolicy<'a> {
-    pub(crate) fn new(advanced: bool, executable_nodes: &'a HashSet<Term>) -> Self {
-        Self {
-            advanced,
-            executable_nodes,
+/// Whether an object names `function`, or can be a query that calls it.
+fn mentions(object: &Term, function: &Term) -> bool {
+    match (object, function) {
+        (Term::Literal(text), Term::NamedNode(function)) => {
+            may_call(text.value(), function.as_str())
+        }
+        (Term::NamedNode(_) | Term::BlankNode(_), _) => object == function,
+        (Term::Literal(_), _) => false,
+        // A triple term.
+        _ => object.to_string().contains(&function.to_string()),
+    }
+}
+
+/// Whether `text`, read as SPARQL, may call the function `iri`. It may say yes for a text that
+/// does not, but never no for one that does: the namespaces of prefixes are not looked up, and
+/// escaped characters and relative names count as a call.
+fn may_call(text: &str, iri: &str) -> bool {
+    if text.contains(iri) || text.contains("\\u") || text.contains("\\U") {
+        return true;
+    }
+    // A name in `<...>` without a scheme, or with steps like `../`. A name has no space or
+    // quote, so the text between two comparisons is none.
+    let relative = |name: &str| {
+        !name.contains(|c: char| c.is_whitespace() || "\"{}|^`".contains(c))
+            && (name.contains("/.")
+                || !name.split_once(':').is_some_and(|(scheme, _)| {
+                    scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                        && scheme
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+                }))
+    };
+    let called = |rest: &str| after_comments(rest).starts_with('(');
+    text.char_indices().any(|(at, character)| match character {
+        ':' => {
+            let (local, rest) = local_name(&text[at + 1..]);
+            iri.ends_with(&local) && called(rest)
+        }
+        '<' => text[at + 1..]
+            .split_once('>')
+            .is_some_and(|(name, rest)| relative(name) && called(rest)),
+        _ => false,
+    })
+}
+
+/// The local part at the start of `text`, without its escapes, and what follows it.
+fn local_name(text: &str) -> (String, &str) {
+    let mut local = String::new();
+    let mut characters = text.char_indices();
+    while let Some((at, character)) = characters.next() {
+        match character {
+            '\\' => local.extend(characters.next().map(|(_, escaped)| escaped)),
+            '_' | '-' | '.' | ':' | '%' => local.push(character),
+            _ if character.is_alphanumeric() || !character.is_ascii() => local.push(character),
+            _ => return (local, &text[at..]),
         }
     }
+    (local, "")
+}
 
-    /// The first executable vocabulary only an extension host can run; every
-    /// other `sh:` term is ignored as the reference does.
-    pub(crate) fn extension_requirement(
-        &self,
-        store: &(impl GraphRead + ?Sized),
-    ) -> Result<Option<String>> {
-        let rdf_type = Term::from(iri(RDF, "type"));
-        for quad in store.matching_quads(None, None, None, Some(GraphNameRef::DefaultGraph)) {
-            let quad = quad?;
-            if quad.predicate == rdf_type {
-                if let Some(name) = Self::shacl_name(&quad.object)
-                    && self.refuses_type(name)
-                {
-                    return Ok(Some(format!("sh:{name}")));
-                }
-                continue;
-            }
-            // A shapes graph may also contain ordinary data and prior reports.
-            // Only executable resources can carry an executed predicate.
-            if self.executable_nodes.contains(&quad.subject)
-                && let Some(name) = Self::shacl_name(&quad.predicate)
-                && JAVASCRIPT_PREDICATES.contains(&name)
-            {
-                return Ok(Some(format!("sh:{name} on {}", quad.subject)));
-            }
-        }
-        Ok(None)
+fn after_comments(text: &str) -> &str {
+    let mut rest = text.trim_start();
+    while let Some(comment) = rest.strip_prefix('#') {
+        rest = comment
+            .split_once(['\n', '\r'])
+            .map_or("", |(_, rest)| rest.trim_start());
     }
-
-    fn refuses_type(&self, name: &str) -> bool {
-        JAVASCRIPT_TYPES.contains(&name)
-            || (self.advanced && UNSUPPORTED_ADVANCED_TYPES.contains(&name))
-    }
-
-    fn shacl_name(term: &Term) -> Option<&str> {
-        match term {
-            Term::NamedNode(node) => node.as_str().strip_prefix(SH),
-            _ => None,
-        }
-    }
+    rest
 }

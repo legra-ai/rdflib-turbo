@@ -99,8 +99,8 @@ fn unknown_predicates_and_types_validate_like_the_reference() {
 fn shacl_javascript_without_an_extension_host_is_refused_instead_of_ignored() {
     for shapes in [
         "<urn:S> sh:targetNode <urn:b>; sh:js [ sh:jsFunctionName 'f' ].",
-        "<urn:f> a sh:JSFunction; sh:jsLibrary [ sh:jsLibraryURL 'x' ].",
-        "<urn:S> sh:targetNode <urn:b>. <urn:T> a sh:JSTargetType.",
+        "<urn:f> a sh:JSFunction. <urn:S> sh:targetNode <urn:b>; sh:sparql \
+         [ sh:select 'SELECT $this { FILTER(<urn:f>()) }' ].",
     ] {
         for advanced in [false, true] {
             // SHACL-JS compiles; only an extension host may evaluate it.

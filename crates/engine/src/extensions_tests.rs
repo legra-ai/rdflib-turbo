@@ -8,7 +8,8 @@ use crate::{
     Result, parse_dataset,
 };
 
-const PREFIXES: &str = "@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <urn:ex:> . ";
+const PREFIXES: &str = "@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <urn:ex:> . \
+    @prefix xsd: <http://www.w3.org/2001/XMLSchema#> . ";
 
 /// A scripted host recording every call it receives.
 #[derive(Default)]
@@ -16,6 +17,8 @@ struct Host {
     calls: Mutex<Vec<String>>,
     function_result: Option<Term>,
     fail: bool,
+    /// The answer to whether it runs a validator in JavaScript.
+    javascript: Option<bool>,
 }
 
 impl Host {
@@ -76,6 +79,10 @@ impl ExtensionHost for Host {
         self.record(format!("targets {}", named(shape)));
         Ok((!matches!(declaration, Term::NamedNode(_)))
             .then(|| vec![NamedNode::new_unchecked("urn:ex:a").into()]))
+    }
+
+    fn runs_validator(&self, _shape: &Term, _component: &NamedNode) -> Result<Option<bool>> {
+        Ok(self.javascript)
     }
 
     fn constrains(&self, shape: &Term) -> Result<bool> {
@@ -163,12 +170,201 @@ fn programs_without_extensions_never_call_a_host_they_are_not_given() {
     );
 }
 
+const ASK: &str = "[ a sh:SPARQLAskValidator ; sh:ask \"ASK { FILTER($value = 9) }\" ]";
+const SELECT: &str = "[ a sh:SPARQLSelectValidator ; sh:select \"SELECT $this { $this ?p ?o }\" ]";
+const SCRIPT: &str = "[ a sh:JSValidator ; sh:jsFunctionName \"f\" ]";
+const APPLIED: &str = "ex:S sh:targetNode ex:a ; <http://example.org/c> 1 .";
+
+fn component(validators: &str) -> String {
+    format!(
+        "ex:C a sh:ConstraintComponent ; sh:parameter [ sh:path <http://example.org/c> ] {validators} . "
+    )
+}
+
+/// DASH declares many functions, validators and target types in JavaScript.
+#[test]
+fn javascript_that_no_shape_uses_needs_no_host() {
+    for body in [
+        "ex:x a sh:JSLibrary ; sh:jsLibraryURL \"x\" .".to_owned(),
+        "ex:x a sh:JSFunction ; sh:jsFunctionName \"f\" .".to_owned(),
+        "ex:x a sh:JSFunction, sh:SPARQLFunction ; sh:ask \"ASK {}\" . ex:S sh:targetNode ex:a ; \
+         sh:sparql [ sh:select \"SELECT $this { FILTER(!<urn:ex:x>()) }\" ] ."
+            .to_owned(),
+        "ex:x a sh:JSConstraint ; sh:jsFunctionName \"f\" .".to_owned(),
+        "ex:x a sh:JSRule ; sh:jsFunctionName \"f\" .".to_owned(),
+        "ex:x a sh:JSTarget ; sh:jsFunctionName \"f\" .".to_owned(),
+        "ex:x a sh:JSTargetType ; sh:jsFunctionName \"f\" .".to_owned(),
+        "ex:S sh:targetNode ex:a ; sh:js [] ; sh:deactivated true .".to_owned(),
+        component(&format!("; sh:validator {SCRIPT}")),
+        component(&format!("; sh:validator {SCRIPT}, {ASK}")) + APPLIED,
+        component(&format!("; sh:validator {ASK}, {SCRIPT}")) + APPLIED,
+        component(&format!("; sh:nodeValidator {SCRIPT}, {SELECT}")) + APPLIED,
+        component(&format!("; sh:nodeValidator {SCRIPT} ; sh:validator {ASK}")) + APPLIED,
+        component(&format!("; sh:validator {SCRIPT}")) + APPLIED + " ex:S sh:deactivated true .",
+    ] {
+        for advanced in [false, true] {
+            let compiled = program(&body, advanced);
+            assert!(!compiled.uses_extensions(), "{body} advanced={advanced}");
+            compiled.validate(&mut data(), Options::default()).unwrap();
+        }
+    }
+}
+
+/// A rule or target in JavaScript runs in advanced mode only.
+#[test]
+fn a_rule_or_target_in_javascript_needs_a_host_in_advanced_mode() {
+    for body in [
+        "ex:S sh:targetNode ex:a ; sh:rule [ a sh:JSRule ] .",
+        "ex:S a sh:NodeShape ; sh:rule [ a sh:JSRule ] .",
+        "ex:S sh:targetNode ex:a ; sh:deactivated true ; sh:rule [ a sh:JSRule ] .",
+        "ex:S a sh:NodeShape ; sh:target [ a sh:JSTarget ] .",
+        "ex:T a sh:JSTargetType . ex:S a sh:NodeShape ; sh:target [ a ex:T ] .",
+    ] {
+        assert!(program(body, true).uses_extensions(), "{body}");
+        assert!(!program(body, false).uses_extensions(), "{body}");
+    }
+}
+
+/// A validator in JavaScript does not hide the ASK validator.
+#[test]
+fn the_ask_validator_is_used_beside_a_role_in_javascript() {
+    let body = component(&format!("; sh:nodeValidator {SCRIPT} ; sh:validator {ASK}")) + APPLIED;
+    for advanced in [false, true] {
+        let compiled = program(&body, advanced);
+        for host in [None, Some(None), Some(Some(false)), Some(Some(true))] {
+            let extensions = host.map(|javascript| {
+                Extensions(Arc::new(Host {
+                    javascript,
+                    ..Host::default()
+                }))
+            });
+            let options = Options {
+                extensions,
+                ..Options::default()
+            };
+            let report = compiled.validate(&mut data(), options).unwrap();
+            assert_eq!(report.text.matches("Constraint Violation in").count(), 1);
+        }
+    }
+}
+
+/// Where only the validator in JavaScript suits a shape, the host decides: it runs it, it runs
+/// no JavaScript, so that the constraint is ignored, or it cannot tell, and nothing is lost.
+#[test]
+fn a_constraint_that_only_javascript_can_check_is_left_to_the_host() {
+    for (validators, shape) in [
+        (
+            format!("; sh:nodeValidator {SCRIPT} ; sh:propertyValidator {SELECT}"),
+            APPLIED,
+        ),
+        (
+            format!("; sh:validator {SCRIPT} ; sh:propertyValidator {SELECT}"),
+            APPLIED,
+        ),
+        (
+            format!("; sh:propertyValidator {SCRIPT} ; sh:nodeValidator {SELECT}"),
+            "ex:S sh:path ex:p ; sh:targetNode ex:a ; <http://example.org/c> 1 .",
+        ),
+    ] {
+        let compiled = program(&(component(&validators) + shape), false);
+        assert!(compiled.uses_extensions(), "{validators}");
+        assert!(compiled.ignored_constraints().is_empty(), "{validators}");
+        let run = |javascript| {
+            let host = Extensions(Arc::new(Host {
+                javascript,
+                ..Host::default()
+            }));
+            compiled.validate(
+                &mut data(),
+                Options {
+                    extensions: Some(host),
+                    ..Options::default()
+                },
+            )
+        };
+        assert!(run(Some(true)).unwrap().conforms);
+        assert!(run(Some(false)).unwrap().conforms);
+        assert!(
+            matches!(run(None), Err(Error::Unsupported(_))),
+            "{validators}"
+        );
+        assert!(matches!(
+            compiled.validate(&mut data(), Options::default()),
+            Err(Error::Unsupported(_))
+        ));
+    }
+    // No validator at all for the other kind of shape: nothing to run.
+    let compiled = program(
+        &(component(&format!("; sh:propertyValidator {SCRIPT}, {SELECT}")) + APPLIED),
+        false,
+    );
+    assert!(!compiled.uses_extensions());
+    assert_eq!(compiled.ignored_constraints().len(), 1);
+}
+
+/// The reference refuses such a declaration, also when no shape uses it.
+#[test]
+fn a_validator_in_no_language_beside_one_in_javascript_needs_the_host() {
+    let body = component(&format!(
+        "; sh:nodeValidator [ sh:message \"x\" ] ; sh:validator {SCRIPT}"
+    ));
+    assert!(program(&body, false).uses_extensions());
+}
+
+/// Every place from which a program can call a function in JavaScript.
+#[test]
+fn a_function_in_javascript_that_may_be_called_needs_a_host() {
+    let query = "sh:prefixes ex:o ; sh:select \"SELECT $this { $this ?p ?o FILTER(ex:f(?o)) }\"";
+    let ask = "[ a sh:SPARQLAskValidator ; sh:ask \"ASK { FILTER(<urn:ex:f>($value)) }\" ]";
+    for body in [
+        format!("ex:S sh:targetNode ex:a ; sh:sparql [ {query} ] ."),
+        format!("ex:S a sh:NodeShape ; sh:sparql [ {query} ] ."),
+        format!("ex:S sh:targetNode ex:a ; sh:deactivated true ; sh:sparql [ {query} ] ."),
+        format!(
+            "ex:S a sh:NodeShape ; sh:target [ a sh:SPARQLTarget ; {} ] .",
+            query.replace("$this", "?this")
+        ),
+        "ex:S sh:targetNode ex:a ; sh:rule [ a sh:SPARQLRule ; sh:construct \
+         \"CONSTRUCT { $this <urn:ex:q> 1 } WHERE { FILTER(<urn:ex:f>()) }\" ] ."
+            .to_owned(),
+        format!(
+            "ex:N a sh:NodeShape ; sh:sparql [ {query} ] . ex:S sh:targetNode ex:a ; sh:rule \
+                 [ a sh:TripleRule ; sh:condition ex:N ; sh:subject sh:this ; sh:predicate ex:q ; sh:object 1 ] ."
+        ),
+        "ex:S sh:targetNode ex:a ; sh:rule [ a sh:TripleRule ; sh:subject sh:this ; \
+         sh:predicate ex:q ; sh:object [ ex:f ( sh:this ) ] ] ."
+            .to_owned(),
+        "ex:S sh:targetNode ex:a ; sh:expression [ ex:f ( sh:this ) ] .".to_owned(),
+        format!(
+            "ex:S sh:targetNode ex:a ; sh:expression [ sh:filterShape [ a sh:NodeShape ; \
+                 sh:sparql [ {query} ] ] ; sh:nodes sh:this ] ."
+        ),
+        "ex:S sh:targetNode ex:a ; sh:property [ sh:path ex:q ; sh:values [ ex:f ( sh:this ) ] ] ."
+            .to_owned(),
+        "ex:g a sh:SPARQLFunction ; sh:ask \"ASK { FILTER(<urn:ex:f>()) }\" . \
+         ex:S sh:targetNode ex:a ; sh:sparql [ sh:select \
+         \"SELECT $this { FILTER(<urn:ex:g>()) }\" ] ."
+            .to_owned(),
+        component(&format!("; sh:validator {ask}")) + APPLIED,
+        "ex:S sh:targetNode ex:a ; sh:message \"{ex:f()}\" .".to_owned(),
+    ] {
+        let body = format!(
+            "ex:o sh:declare [ sh:prefix \"ex\" ; sh:namespace \"urn:ex:\"^^xsd:anyURI ] . \
+             ex:f a sh:JSFunction . {body}"
+        );
+        assert!(program(&body, true).uses_extensions(), "{body}");
+    }
+}
+
 #[test]
 fn extension_vocabulary_compiles_but_refuses_validation_without_a_host() {
     for (body, advanced) in [
         ("ex:f a sh:SHACLFunction .", true),
-        ("ex:f a sh:JSFunction .", true),
-        ("ex:f a sh:JSFunction .", false),
+        (
+            "ex:f a sh:JSFunction . ex:S sh:targetNode ex:a ; sh:sparql \
+             [ sh:select \"SELECT $this { FILTER(<urn:ex:f>()) }\" ] .",
+            true,
+        ),
         ("ex:S sh:targetNode ex:a ; sh:js [] .", true),
         ("ex:S sh:targetNode ex:a ; sh:rule [ a sh:JSRule ] .", true),
         (
