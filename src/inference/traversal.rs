@@ -19,47 +19,80 @@ fn objects<'a>(
         .map(|q| q.map(|q| q.object))
 }
 
-/// One start of a property chain, and the property that the whole chain stands for.
-struct Chain<'a, G> {
-    data: &'a G,
-    list: &'a RdfList,
-    property: &'a Term,
-    start: &'a Term,
-    // The cells with the nodes that they were reached at, for a list with alternatives:
-    // these can lead to the same node in many ways. An ordinary list doesn't need it.
-    seen: Option<HashSet<(usize, Term)>>,
+/// A node that a chain has reached after some cell, and the steps that are left there.
+struct Reached<I> {
+    node: Term,
+    // Each way to go on: a next cell, and one of the properties in it.
+    steps: Vec<(usize, usize)>,
+    rows: Option<(usize, I)>,
 }
 
-impl<G: Graph> Chain<'_, G> {
-    /// Go on after a step of this cell has reached the node.
-    fn reached(&mut self, cell: &Cell, node: &Term, additions: &mut Pending) -> Result<()> {
+/// Add what a chain gives from one statement of its first cell.
+///
+/// The steps are kept here and not on the call stack, because a chain can be very long.
+fn follow(
+    data: &impl Graph,
+    list: &RdfList,
+    head: &Cell,
+    property: &Term,
+    first: GeneralizedQuad,
+    additions: &mut Pending,
+) -> Result<()> {
+    let start = first.subject;
+    // The cells with the nodes that they were reached at. A list with alternatives can
+    // lead to the same node in many ways; an ordinary list doesn't need this.
+    let mut seen = list.has_alternatives().then(HashSet::new);
+    let mut arrive = |cell: &Cell, node: Term| -> Result<Reached<_>> {
         if cell.ends() {
             additions.push(
-                self.data,
+                data,
                 GeneralizedQuad::new(
-                    self.start.clone(),
-                    self.property.clone(),
+                    start.clone(),
+                    property.clone(),
                     node.clone(),
                     GraphName::DefaultGraph,
                 ),
             )?;
         }
-        let (data, list) = (self.data, self.list);
-        for index in list.next(cell) {
-            if let Some(seen) = &mut self.seen
-                && !seen.insert((index, node.clone()))
-            {
-                continue;
+        let steps = list
+            .next(cell)
+            .filter(|next| {
+                seen.as_mut()
+                    .is_none_or(|seen| seen.insert((*next, node.clone())))
+            })
+            .flat_map(|next| (0..list.cells()[next].values.len()).map(move |value| (next, value)))
+            .collect();
+        Ok(Reached {
+            node,
+            steps,
+            rows: None,
+        })
+    };
+    // As long as the chain: one entry for each cell on the way to this node.
+    let mut path = vec![arrive(head, first.object)?];
+    while let Some(last) = path.last_mut() {
+        let (cell, rows) = match &mut last.rows {
+            Some(open) => open,
+            closed => {
+                let Some((cell, value)) = last.steps.pop() else {
+                    path.pop();
+                    continue;
+                };
+                let step = &list.cells()[cell].values[value];
+                let rows = data.quads(Some(last.node.as_ref()), Some(step.as_ref()), None);
+                closed.insert((cell, rows))
             }
-            let next = &list.cells()[index];
-            for step in &next.values {
-                for value in objects(data, node, step.as_ref()) {
-                    self.reached(next, &value?, additions)?;
-                }
-            }
+        };
+        let Some(row) = rows.next() else {
+            last.rows = None;
+            continue;
+        };
+        let reached = arrive(&list.cells()[*cell], row?.object)?;
+        if !reached.steps.is_empty() {
+            path.push(reached);
         }
-        Ok(())
     }
+    Ok(())
 }
 
 pub(super) fn chains(
@@ -78,18 +111,9 @@ pub(super) fn chains(
         let Some(head) = list.complete() else {
             continue;
         };
-        let alternatives = list.has_alternatives();
         for step in &head.values {
-            for quad in data.quads(None, Some(step.as_ref()), None) {
-                let quad = quad?;
-                Chain {
-                    data,
-                    list: &list,
-                    property: &property,
-                    start: &quad.subject,
-                    seen: alternatives.then(HashSet::new),
-                }
-                .reached(head, &quad.object, additions)?;
+            for first in data.quads(None, Some(step.as_ref()), None) {
+                follow(data, &list, head, &property, first?, additions)?;
             }
         }
     }

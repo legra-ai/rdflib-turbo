@@ -210,6 +210,8 @@ SELECT DISTINCT ?cell WHERE {
 }
 ```
 
+**A very long `owl:propertyChainAxiom` could end the program.** Such chains now work.
+
 **Some `xsd:anyURI` texts are reported as in owlrl again.** Since 0.2.68 every text was accepted. Closures with `owlrl` or `both` again report one that starts with `:` or with a `%` without two hexadecimal digits, and one with a host in broken square brackets, such as `:a`, `%zz` and `http://[`. `?x` stays valid. SHACL and the rest of rdflib-turbo don't change.
 
 ## Corrections in writing graphs

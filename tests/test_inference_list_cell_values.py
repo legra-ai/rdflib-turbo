@@ -6,6 +6,7 @@ graph, nor on the step in which a value arrived.
 """
 
 import itertools
+import threading
 
 import pytest
 from rdflib import OWL, RDF, RDFS, URIRef
@@ -196,6 +197,90 @@ def test_an_ordinary_contradiction_gives_one_message(rule):
     cells = ":l rdf:first :one ; rdf:rest :k . :k rdf:first :two ; rdf:rest rdf:nil ."
     assert len(messages(closure(f"{axiom} {facts} {cells}"))) == 1
     assert len(messages(closure(f"{axiom} {cells}", facts))) == 1
+
+
+# Rule -> (axiom, a contradiction of :one with :two in :x, one of :other with :two in :y).
+UNRELATED = {
+    "AllDisjointClasses": (
+        RULES["AllDisjointClasses"][0],
+        ":x a :one, :two .",
+        ":y a :other, :two .",
+    ),
+    "AllDisjointProperties": (
+        RULES["AllDisjointProperties"][0],
+        ":x :one :v ; :two :v .",
+        ":x :other :w ; :two :w .",
+    ),
+}
+
+
+@pytest.mark.parametrize("route", ["dataset", "delta", "store"])
+@pytest.mark.parametrize("values", [":one, :other", ":other, :one"])
+@pytest.mark.parametrize("rule", UNRELATED)
+def test_every_individual_gets_a_message_for_unrelated_values(rule, values, route):
+    axiom, first, second = UNRELATED[rule]
+    lists = [
+        f":l rdf:first {values} ; rdf:rest :k . :k rdf:first :two ; rdf:rest rdf:nil .",
+        f":l rdf:first :two ; rdf:rest :k . :k rdf:first {values} ; rdf:rest rdf:nil .",
+    ]
+    for cells in lists:
+        for steps in (
+            (f"{axiom} {cells} {first} {second}",),
+            (f"{axiom} {cells} {first}", second),
+            (f"{axiom} {cells} {second}", first),
+        ):
+            assert len(messages(closure(*steps, route=route))) == 2, steps
+
+
+@pytest.mark.parametrize("values", [":one, :other", ":other, :one"])
+def test_a_second_contradiction_of_a_later_round_is_reported(values):
+    """:y gets its class :other only through a subclass."""
+    axiom = RULES["AllDisjointClasses"][0]
+    cells = f":l rdf:first {values} ; rdf:rest :k . :k rdf:first :two ; rdf:rest rdf:nil ."
+    facts = ":x a :one, :two . :y a :two ; :p 1 . :p rdfs:domain :C . :C rdfs:subClassOf :other ."
+    found = messages(closure(f"{axiom} {cells} {facts}"))
+    assert len(found) == 2
+    assert {message.rsplit(" ", 1)[1] for message in found} == {"urn:t:x", "urn:t:y"}
+
+
+@pytest.mark.parametrize("route", ["dataset", "delta", "store"])
+@pytest.mark.parametrize("rule", UNRELATED)
+def test_an_individual_gets_one_message_for_several_values(rule, route):
+    """The message is the same for each order of the statements."""
+    axiom, first, second = UNRELATED[rule]
+    second = second.replace(":y", ":x").replace(":w", ":v")
+    found = set()
+    for values in (":one, :other", ":other, :one"):
+        cells = f":l rdf:first {values} ; rdf:rest :k . :k rdf:first :two ; rdf:rest rdf:nil ."
+        for facts in (f"{first} {second}", f"{second} {first}"):
+            for text in (f"{axiom} {cells} {facts}", f"{facts} {cells} {axiom}"):
+                result = messages(closure(text, route=route))
+                assert len(result) == 1, text
+                found |= set(result)
+    assert len(found) == 1
+
+
+@pytest.mark.parametrize("values", ["", " , :q"])
+def test_a_long_chain_does_not_use_up_the_stack(values):
+    size = 5000
+    cells = " ".join(
+        f":c{i} rdf:first {f':p {values}' if i else ':start'} ; rdf:rest "
+        + ("rdf:nil ." if i == size - 1 else f":c{i + 1} .")
+        for i in range(size)
+    )
+    # Only one node starts the chain, so the work grows with its length and not faster.
+    facts = ":n0 :start :n1 . " + " ".join(f":n{i} :p :n{i + 1} ." for i in range(1, size + 1))
+    graph = Dataset().parse(data=f"{PREFIX} :chain owl:propertyChainAxiom :c0 . {cells} {facts}")
+    size_before = threading.stack_size(1 << 20)
+    try:
+        # A crash would end the whole test run, so there is nothing to catch here.
+        thread = threading.Thread(target=graph.infer, kwargs={"inference": "owlrl"})
+        thread.start()
+        thread.join()
+    finally:
+        threading.stack_size(size_before)
+    ends = {str(end) for end in union_graph(graph).objects(term("n0"), term("chain"))}
+    assert ends == {f"urn:t:n{size}"}
 
 
 @pytest.mark.parametrize("rule", ["intersectionOf", "hasKey", "propertyChainAxiom"])

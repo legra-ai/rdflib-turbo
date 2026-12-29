@@ -772,8 +772,9 @@ Inference sees pending updates;
 errors abort the entire transaction. Standalone store.infer(...) is atomic.
 
 The RDF list of an OWL axiom can be incomplete, for example when only part of an
-ontology is loaded, or have cells with several values, for example after `owl:sameAs`. A list is complete when every cell has `rdf:first` and `rdf:rest`,
-with `rdf:nil` after the last one.
+ontology is loaded, or have cells with several values, for example after `owl:sameAs`.
+A list is complete when every cell has `rdf:first` and `rdf:rest`, with `rdf:nil` after
+the last one.
 
 | List | Result |
 | --- | --- |

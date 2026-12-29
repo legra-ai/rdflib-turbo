@@ -79,8 +79,9 @@ statements.
 A cell with several values of rdf:first or rdf:rest makes several lists: each choice of
 one value per cell, on one path to rdf:nil, is one. OWL 2 RL matches all of them, so
 cls-int1, prp-key and prp-spo2 conclude what any of these lists gives. eq-diff2,
-eq-diff3, prp-adp and cax-adc report two cells when any of their values contradict,
-with one message for the two cells. Two values of one cell are alternatives and no pair.
+eq-diff3, prp-adp and cax-adc report two cells when any of their values contradict. Two
+cells of AllDifferent get one message; for the other two axioms, each individual gets
+one. Two values of one cell are alternatives and no pair.
 
 owlrl uses the first value that `Graph.value` returns, which with RDFLib's memory store
 is the one that was added first. In each of these rules, owlrl therefore finds a

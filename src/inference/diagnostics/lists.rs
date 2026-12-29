@@ -1,6 +1,6 @@
 //! List diagnostics observe each immutable round before new facts are published.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use oxigraph::model::*;
 
@@ -21,12 +21,21 @@ enum Kind {
     Classes,
 }
 
-/// The values that a contradiction between two cells was reported for.
+/// What was reported for two cells, so that each contradiction gets one message.
 ///
-/// Later rounds can give the cells more values. Without this, one contradiction would
-/// get a message for each of its names. Output-sized: only reported pairs of cells.
+/// A cell can have several names of the same thing, and later rounds can add more. All of
+/// them contradict in the same individual. Output-sized: one entry for each message.
 #[derive(Default)]
-pub(super) struct Reported(HashMap<(Kind, Term, Term), (Term, Term)>);
+pub(super) struct Reported(HashSet<Contradiction>);
+
+#[derive(Eq, Hash, PartialEq)]
+struct Contradiction {
+    kind: Kind,
+    left: Term,
+    right: Term,
+    /// The instance of two classes, or the subject and object of two properties.
+    individual: Option<(Term, Option<Term>)>,
+}
 
 pub(super) fn collect(
     data: &impl Graph,
@@ -116,7 +125,7 @@ fn check(
     Ok(())
 }
 
-/// Report two cells when any of their values contradict, once and in any order.
+/// Report every individual in which any values of two cells contradict.
 fn pair(
     data: &impl Graph,
     errors: &mut Diagnostics,
@@ -125,23 +134,25 @@ fn pair(
     right: &Cell,
     kind: Kind,
 ) -> Result<()> {
-    if let ([one], [two]) = (left.values.as_slice(), right.values.as_slice()) {
-        if contradict(data, errors, kind, one, two)? {
-            reported.add(kind, left, right, one, two);
+    let mut report = |individual, message: &dyn Fn() -> String| {
+        let new = reported.0.insert(Contradiction {
+            kind,
+            left: left.node.clone(),
+            right: right.node.clone(),
+            individual,
+        });
+        if new {
+            errors.add(message());
         }
-        return Ok(());
-    }
-    if let Some((one, two)) = reported.values(kind, left, right) {
-        contradict(data, errors, kind, one, two)?;
-        return Ok(());
-    }
-    // Two different names say more in the message than one name twice.
+    };
+    // Two different names say more in the message than one name twice, so they go first.
     for same in [false, true] {
         for one in &left.values {
-            for two in &right.values {
-                if (one == two) == same && contradict(data, errors, kind, one, two)? {
-                    reported.add(kind, left, right, one, two);
-                    return Ok(());
+            for two in right.values.iter().filter(|two| (one == *two) == same) {
+                match kind {
+                    Kind::Different => different(data, one, two, &mut report)?,
+                    Kind::Properties => properties(data, one, two, &mut report)?,
+                    Kind::Classes => classes(data, one, two, &mut report)?,
                 }
             }
         }
@@ -149,91 +160,60 @@ fn pair(
     Ok(())
 }
 
-impl Reported {
-    fn add(&mut self, kind: Kind, left: &Cell, right: &Cell, one: &Term, two: &Term) {
-        self.0
-            .entry((kind, left.node.clone(), right.node.clone()))
-            .or_insert_with(|| (one.clone(), two.clone()));
-    }
+type Report<'a> = dyn FnMut(Option<(Term, Option<Term>)>, &dyn Fn() -> String) + 'a;
 
-    fn values(&self, kind: Kind, left: &Cell, right: &Cell) -> Option<&(Term, Term)> {
-        if self.0.is_empty() {
-            return None;
-        }
-        self.0.get(&(kind, left.node.clone(), right.node.clone()))
-    }
-}
-
-/// Add the messages for two values, and say whether there were any.
-fn contradict(
-    data: &impl Graph,
-    errors: &mut Diagnostics,
-    kind: Kind,
-    left: &Term,
-    right: &Term,
-) -> Result<bool> {
-    match kind {
-        Kind::Different => different(data, errors, left, right),
-        Kind::Properties => properties(data, errors, left, right),
-        Kind::Classes => classes(data, errors, left, right),
-    }
-}
-
-fn different(
-    data: &impl Graph,
-    errors: &mut Diagnostics,
-    left: &Term,
-    right: &Term,
-) -> Result<bool> {
+fn different(data: &impl Graph, left: &Term, right: &Term, report: &mut Report<'_>) -> Result<()> {
     let same = iri(OWL, "sameAs");
-    let found = left != right
+    if left != right
         && (has(data, left, same.as_ref().into(), right)?
-            || has(data, right, same.as_ref().into(), left)?);
-    if found {
-        errors.add(format!(
-            "'sameAs' and 'AllDifferent' cannot be used on the same subject-object pair: ({}, {})",
-            text(left),
-            text(right)
-        ));
+            || has(data, right, same.as_ref().into(), left)?)
+    {
+        report(None, &|| {
+            format!(
+                "'sameAs' and 'AllDifferent' cannot be used on the same subject-object pair: ({}, {})",
+                text(left),
+                text(right)
+            )
+        });
     }
-    Ok(found)
+    Ok(())
 }
 
-fn properties(
-    data: &impl Graph,
-    errors: &mut Diagnostics,
-    left: &Term,
-    right: &Term,
-) -> Result<bool> {
-    let mut found = false;
+fn properties(data: &impl Graph, left: &Term, right: &Term, report: &mut Report<'_>) -> Result<()> {
     for quad in data.quads(None, Some(left.as_ref()), None) {
         let quad = quad?;
         let subject: Term = quad.subject;
         if has(data, &subject, right.as_ref(), &quad.object)? {
-            found = true;
-            errors.add(format!(
-                "Disjoint properties in an 'AllDisjointProperties' are not really disjoint: ({}, {},{}) and ({},{},{})",
-                text(&subject), text(left), text(&quad.object), text(&subject), text(right), text(&quad.object)
-            ));
+            report(Some((subject.clone(), Some(quad.object.clone()))), &|| {
+                format!(
+                    "Disjoint properties in an 'AllDisjointProperties' are not really disjoint: ({}, {},{}) and ({},{},{})",
+                    text(&subject),
+                    text(left),
+                    text(&quad.object),
+                    text(&subject),
+                    text(right),
+                    text(&quad.object)
+                )
+            });
         }
     }
-    Ok(found)
+    Ok(())
 }
 
-fn classes(data: &impl Graph, errors: &mut Diagnostics, left: &Term, right: &Term) -> Result<bool> {
-    let mut found = false;
+fn classes(data: &impl Graph, left: &Term, right: &Term, report: &mut Report<'_>) -> Result<()> {
     let predicate = iri(RDF, "type");
     for quad in data.quads(None, Some(predicate.as_ref().into()), Some(left.as_ref())) {
         let subject: Term = quad?.subject;
         if has(data, &subject, predicate.as_ref().into(), right)? {
-            found = true;
-            errors.add(format!(
-                "Disjoint classes {} and {} have a common individual {}",
-                text(left),
-                text(right),
-                text(&subject)
-            ));
+            report(Some((subject.clone(), None)), &|| {
+                format!(
+                    "Disjoint classes {} and {} have a common individual {}",
+                    text(left),
+                    text(right),
+                    text(&subject)
+                )
+            });
         }
     }
-    Ok(found)
+    Ok(())
 }

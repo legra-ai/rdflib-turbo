@@ -62,7 +62,11 @@ impl RdfList {
                     if !list_truthiness::truthy(&node, integer_limit) {
                         continue;
                     }
-                    let values = objects(data, &node, &first).collect::<Result<Vec<_>>>()?;
+                    let mut values = objects(data, &node, &first).collect::<Result<Vec<_>>>()?;
+                    // A message names the first values that contradict, in any store order.
+                    if values.len() > 1 {
+                        values.sort_by_cached_key(ToString::to_string);
+                    }
                     let nexts = objects(data, &node, &rest).collect::<Result<Vec<_>>>()?;
                     if values.is_empty() && nexts.is_empty() {
                         continue;
