@@ -1,4 +1,5 @@
 use super::*;
+use crate::compile::Rule;
 use crate::literal_facts::LiteralFacts;
 
 /// What one rule gives for its focus nodes.
@@ -125,95 +126,18 @@ impl CompiledShapes {
                     if rule.deactivated {
                         continue;
                     }
-                    let known = facts.with(&*data);
-                    let view = UnionGraph::new(&known);
-                    let focus =
-                        self.selected_focus_nodes(shape, &view, &options, &mut evaluation)?;
-                    // Without selected focus nodes the rule is wrong even if it
-                    // has no node to apply to, as in pySHACL.
-                    if rule.unknown_condition
-                        && (options.focus_nodes.is_empty() || !focus.is_empty())
-                    {
-                        return Err(Error::RuleLoad {
-                            message: "A SHACL Rule Condition must be an existing well-formed SHACL Shape.",
-                            link: "https://www.w3.org/TR/shacl-af/#condition",
-                        });
-                    }
-                    let functions = self.evaluation_functions(&evaluation);
-                    evaluation.functions = functions.clone();
-                    let mut additions = Additions::default();
-                    for node in focus {
-                        let mut condition_results = Results::report();
-                        for &condition in &rule.conditions {
-                            self.evaluate_batch(
-                                condition,
-                                std::slice::from_ref(&node),
-                                &view,
-                                &mut condition_results,
-                                &mut evaluation,
-                                None,
-                                None,
-                            )?;
+                    let additions = match facts.with(&*data) {
+                        None => {
+                            self.rule_additions(shape, rule, &*data, &options, &mut evaluation)?
                         }
-                        if !condition_results.is_empty() {
-                            continue;
+                        Some(both) => {
+                            self.rule_additions(shape, rule, &both, &options, &mut evaluation)?
                         }
-                        if let Some(expressions) = &rule.triple {
-                            let mut filter = |i, n: &Term| {
-                                let mut results = Results::report();
-                                self.evaluate_batch(
-                                    i,
-                                    std::slice::from_ref(n),
-                                    &view,
-                                    &mut results,
-                                    &mut evaluation,
-                                    None,
-                                    None,
-                                )?;
-                                Ok(results.is_empty())
-                            };
-                            let subjects =
-                                expressions[0].evaluate(&node, &view, &functions, &mut filter)?;
-                            let predicates =
-                                expressions[1].evaluate(&node, &view, &functions, &mut filter)?;
-                            let objects =
-                                expressions[2].evaluate(&node, &view, &functions, &mut filter)?;
-                            for s in subjects {
-                                for p in &predicates {
-                                    for o in &objects {
-                                        let predicate = crate::constraints::named(
-                                            p.clone(),
-                                            "TripleRule predicate",
-                                        )?;
-                                        if matches!(s, Term::Triple(_)) {
-                                            subject(&s)?;
-                                        }
-                                        additions.insert(s.clone(), predicate, o.clone());
-                                    }
-                                }
-                            }
-                        }
-                        if rule.extension {
-                            for triple in
-                                self.extension_rule(shape, rule, &node, &view, &evaluation)?
-                            {
-                                additions.insert_triple(triple);
-                            }
-                        }
-                        for query in &rule.queries {
-                            let triples = query
-                                .prepare(&functions)
-                                .on_queryable_dataset(&view)
-                                .substitute_variable(Variable::new_unchecked("this"), node.clone())
-                                .construct()?;
-                            for triple in triples {
-                                additions.insert_triple(triple?);
-                            }
-                        }
-                    }
+                    };
                     // All focus nodes of a rule see the same phase; subsequent
                     // rules see the complete batch of additions.
                     let mut rule_changed = false;
+                    let mut unseen_by_host = false;
                     for fact in additions.about_literals {
                         // Inference can have given it too, and then the graph already has it.
                         let present = data
@@ -227,7 +151,7 @@ impl CompiledShapes {
                             .transpose()?
                             .is_some();
                         if !present {
-                            rule_changed |= facts.insert(&shape.node, &rule.node, fact);
+                            unseen_by_host |= facts.insert(&shape.node, &rule.node, fact);
                         }
                     }
                     for quad in additions.quads {
@@ -248,7 +172,10 @@ impl CompiledShapes {
                             }
                         }
                     }
-                    if rule_changed {
+                    if unseen_by_host && let Some(active) = &evaluation.extensions {
+                        active.host().facts_about_literals();
+                    }
+                    if rule_changed || unseen_by_host {
                         changed = true;
                         evaluation.clear_traversals();
                         if let Some(active) = &evaluation.extensions {
@@ -262,5 +189,92 @@ impl CompiledShapes {
             }
         }
         Ok(evaluation.warnings)
+    }
+
+    /// What one rule gives for its focus nodes, none of which sees what another one gives.
+    fn rule_additions(
+        &self,
+        shape: &Shape,
+        rule: &Rule,
+        data: &(impl GraphRead + ?Sized),
+        options: &Options,
+        evaluation: &mut Evaluation,
+    ) -> Result<Additions> {
+        let view = UnionGraph::new(data);
+        let focus = self.selected_focus_nodes(shape, &view, options, evaluation)?;
+        // Without selected focus nodes the rule is wrong even if it
+        // has no node to apply to, as in pySHACL.
+        if rule.unknown_condition && (options.focus_nodes.is_empty() || !focus.is_empty()) {
+            return Err(Error::RuleLoad {
+                message: "A SHACL Rule Condition must be an existing well-formed SHACL Shape.",
+                link: "https://www.w3.org/TR/shacl-af/#condition",
+            });
+        }
+        let functions = self.evaluation_functions(evaluation);
+        evaluation.functions = functions.clone();
+        let mut additions = Additions::default();
+        for node in focus {
+            let mut condition_results = Results::report();
+            for &condition in &rule.conditions {
+                self.evaluate_batch(
+                    condition,
+                    std::slice::from_ref(&node),
+                    &view,
+                    &mut condition_results,
+                    evaluation,
+                    None,
+                    None,
+                )?;
+            }
+            if !condition_results.is_empty() {
+                continue;
+            }
+            if let Some(expressions) = &rule.triple {
+                let mut filter = |i, n: &Term| {
+                    let mut results = Results::report();
+                    self.evaluate_batch(
+                        i,
+                        std::slice::from_ref(n),
+                        &view,
+                        &mut results,
+                        evaluation,
+                        None,
+                        None,
+                    )?;
+                    Ok(results.is_empty())
+                };
+                let subjects = expressions[0].evaluate(&node, &view, &functions, &mut filter)?;
+                let predicates = expressions[1].evaluate(&node, &view, &functions, &mut filter)?;
+                let objects = expressions[2].evaluate(&node, &view, &functions, &mut filter)?;
+                for s in subjects {
+                    for p in &predicates {
+                        for o in &objects {
+                            let predicate =
+                                crate::constraints::named(p.clone(), "TripleRule predicate")?;
+                            if matches!(s, Term::Triple(_)) {
+                                subject(&s)?;
+                            }
+                            additions.insert(s.clone(), predicate, o.clone());
+                        }
+                    }
+                }
+            }
+            if rule.extension {
+                for triple in self.extension_rule(shape, rule, &node, &view, evaluation)? {
+                    additions.insert_triple(triple);
+                }
+            }
+            for query in &rule.queries {
+                let triples = query
+                    .prepare(&functions)
+                    .on_queryable_dataset(&view)
+                    .substitute_variable(Variable::new_unchecked("this"), node.clone())
+                    .construct()?;
+                for triple in triples {
+                    additions.insert_triple(triple?);
+                }
+            }
+        }
+        Ok(additions)
     }
 }

@@ -17,7 +17,10 @@ impl CompiledShapes {
     ) -> Result<ValidationReport> {
         let mut facts = LiteralFacts::default();
         let warnings = self.expand_rules_inner(data, &mut facts, options.clone(), None)?;
-        let mut report = self.validate_expanded(&facts.with(&*data), options, warnings)?;
+        let mut report = match facts.with(&*data) {
+            None => self.validate_expanded(&*data, options, warnings)?,
+            Some(both) => self.validate_expanded(&both, options, warnings)?,
+        };
         report.left_out = facts.into_left_out();
         Ok(report)
     }

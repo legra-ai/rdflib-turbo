@@ -6,6 +6,7 @@
 //! unchanged once native validation returns.
 use std::collections::HashSet;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use pyo3::prelude::*;
 use pyshacl_turbo_engine::oxigraph::model::*;
@@ -24,6 +25,10 @@ pub struct PythonExtensions {
     error: Mutex<Option<PyErr>>,
     /// The ignored constraints that this call has warned of.
     ignored: Mutex<HashSet<(Term, NamedNode)>>,
+    /// Whether rules gave facts about literals, which the data graph for Python misses.
+    unseen: AtomicBool,
+    /// Whether this call has warned of them.
+    warned: AtomicBool,
 }
 
 /// One host result as Python returns it.
@@ -46,6 +51,8 @@ impl PythonExtensions {
                 data: Mutex::new(None),
                 error: Mutex::new(None),
                 ignored: Mutex::new(HashSet::new()),
+                unseen: AtomicBool::new(false),
+                warned: AtomicBool::new(false),
             })
         })
     }
@@ -88,20 +95,22 @@ impl PythonExtensions {
     }
 
     fn data(&self, py: Python<'_>, graph: &dyn ExtensionGraph) -> PyResult<Py<PyAny>> {
+        // The host lives as long as one validation, so this warns once.
+        if self.unseen.swap(false, Ordering::Relaxed) && !self.warned.swap(true, Ordering::Relaxed)
+        {
+            crate::shape_warnings::log_unseen_facts(py);
+        }
         let mut cached = self.data.lock().expect("extension data lock");
         if let Some(data) = &*cached {
             return Ok(data.clone_ref(py));
         }
         let mut dataset = Dataset::new();
-        let unseen = graph
+        graph
             .visit_quads(&mut |quad| {
                 dataset.insert(&quad);
                 Ok(())
             })
             .map_err(super::error)?;
-        if unseen > 0 {
-            crate::shape_warnings::log_unseen_facts(py, unseen);
-        }
         let converted = terms::Output::graph(&dataset, true)
             .map_err(super::error)?
             .into_python(py)?;
@@ -297,6 +306,10 @@ impl ExtensionHost for PythonExtensions {
                 })
                 .transpose()
         })
+    }
+
+    fn facts_about_literals(&self) {
+        self.unseen.store(true, Ordering::Relaxed);
     }
 
     fn data_changed(&self) {

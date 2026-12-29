@@ -87,14 +87,13 @@ pub fn log_left_out_facts(py: Python<'_>, left_out: &[LeftOutFacts]) {
 }
 
 /// Warn that a function outside the engine cannot see what rules say about literals.
-pub fn log_unseen_facts(py: Python<'_>, count: usize) {
+pub fn log_unseen_facts(py: Python<'_>) {
     warn(
         py,
-        format!(
-            "A function or rule in JavaScript or Python gets the data without {count} statements \
-             about literals that rules or inference gave, because a graph of RDFLib has no \
-             literals as subjects. Its answer can be wrong if it needs them"
-        ),
+        "A function or rule in JavaScript or Python gets the data without the facts about \
+         literals that rules gave, because RDF has no literals as subjects. Its answer can be \
+         wrong if it needs them"
+            .to_owned(),
     );
 }
 

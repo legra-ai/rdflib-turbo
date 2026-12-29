@@ -168,6 +168,17 @@ impl CompiledShapes {
             }
             None => None,
         };
-        claimed.ok_or_else(|| Error::Unsupported(format!("rule type on {}", rule.node)))
+        let triples =
+            claimed.ok_or_else(|| Error::Unsupported(format!("rule type on {}", rule.node)))?;
+        match triples
+            .iter()
+            .find(|triple| matches!(triple.subject, Term::Triple(_)))
+        {
+            Some(triple) => Err(Error::Invalid(format!(
+                "Rule subject {} is not a resource",
+                triple.subject
+            ))),
+            None => Ok(triples),
+        }
     }
 }

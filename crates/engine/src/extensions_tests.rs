@@ -19,6 +19,8 @@ struct Host {
     fail: bool,
     /// The answer to whether it runs a validator in JavaScript.
     javascript: Option<bool>,
+    /// The subject of what its rule gives, instead of the focus node.
+    rule_subject: Option<Term>,
 }
 
 impl Host {
@@ -122,7 +124,10 @@ impl ExtensionHost for Host {
             return Ok(None);
         };
         Ok(Some(vec![GeneralizedTriple {
-            subject: focus.clone().into(),
+            subject: self
+                .rule_subject
+                .clone()
+                .unwrap_or_else(|| focus.clone().into()),
             predicate: NamedNode::new_unchecked("urn:ex:derived").into(),
             object: Literal::from(true).into(),
         }]))
@@ -563,6 +568,37 @@ fn host_constraints_follow_native_constraints_for_the_focus_batch() {
         .filter(|q| q.predicate.as_str() == "http://www.w3.org/ns/shacl#resultMessage")
         .count();
     assert_eq!(messages, 2);
+}
+
+#[test]
+fn a_host_rule_can_say_something_about_a_literal_but_not_about_a_triple_term() {
+    let compiled = program(
+        "ex:S sh:targetNode ex:a ; sh:rule [ a sh:JSRule ] .
+         ex:T a sh:NodeShape ; sh:targetSubjectsOf ex:derived ; sh:nodeKind sh:IRI .",
+        true,
+    );
+    let answer = |subject: Term| {
+        let host = Arc::new(Host {
+            rule_subject: Some(subject),
+            ..Host::default()
+        });
+        compiled.validate(&mut data(), options(&host))
+    };
+    let report = answer(Literal::from("x").into()).unwrap();
+    assert!(!report.conforms);
+    let [left_out] = report.left_out.as_slice() else {
+        panic!("one rule left something out: {:?}", report.left_out);
+    };
+    assert_eq!(left_out.count, 1);
+    assert!(left_out.to_string().contains("1 fact about a literal"));
+
+    let term = Triple::new(
+        NamedNode::new_unchecked("urn:ex:a"),
+        NamedNode::new_unchecked("urn:ex:p"),
+        Literal::from("x"),
+    );
+    let error = answer(term.into()).err().unwrap().to_string();
+    assert!(error.contains("is not a resource"), "{error}");
 }
 
 #[test]

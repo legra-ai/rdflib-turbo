@@ -176,8 +176,11 @@ def test_a_fact_that_inference_gives_too_counts_once(read, kind, left_out):
     )
     [(_, count)] = same(shapes, data=data, read=read, inference="rdfs")[1]
     assert count.value == 6
-    run(pyshacl_turbo, shapes, data=data, read=read, inference="rdfs", inplace=True)
-    assert [m for m in left_out() if "not in the result" in m] == []
+    if read in (turbo, dataset):
+        # Then the graph has it already. For other graphs, an older pyshacl-turbo hands over what
+        # inference gives without the facts about literals, and the rule's facts are new.
+        run(pyshacl_turbo, shapes, data=data, read=read, inference="rdfs", inplace=True)
+        assert left_out() == []
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -282,6 +285,32 @@ def test_a_script_that_reads_the_data_misses_the_facts_with_a_warning(javascript
     [warning] = left_out()
     assert "function" in warning
     assert "literal" in warning
+
+
+@pytest.mark.skipif(not HAS_ENGINE, reason="pyduktape2 is not installed")
+def test_a_script_in_rules_that_repeat_warns_once(javascript, left_out):
+    # Each pass gives new facts about literals, and the script gets the data again.
+    chain = "".join(
+        rule("sparql", order, object=EX[f"C{order}"]).replace(
+            "sh:targetObjectsOf ex:p", f"sh:targetClass ex:C{order + 1}"
+        )
+        for order in range(2, 8)
+    )
+    shapes = rule("triple", 1, object=EX.C8) + chain + javascript(9, "looks")
+    for _ in range(2):
+        run(pyshacl_turbo, shapes, js=True, iterate_rules=True)
+        [warning] = left_out()
+        assert "function" in warning
+
+
+@pytest.mark.skipif(not HAS_ENGINE, reason="pyduktape2 is not installed")
+def test_what_inference_says_about_literals_gives_no_warning(javascript, left_out):
+    # Nearly every graph has such facts with inference, so a warning would say nothing.
+    try:
+        run(pyshacl_turbo, javascript(1, "looks"), js=True, inference="rdfs")
+    except NotImplementedError:
+        pytest.skip("this pyshacl-turbo has no inference beside JavaScript")
+    assert [m for m in left_out() if "that rules gave" in m] == []
 
 
 @pytest.mark.parametrize("read", READS)

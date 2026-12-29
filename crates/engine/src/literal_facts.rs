@@ -88,12 +88,15 @@ impl LiteralFacts {
         true
     }
 
-    /// The source together with these facts.
-    pub fn with<'a, G: GraphRead + ?Sized>(&'a self, source: &'a G) -> WithLiteralFacts<'a, G> {
-        WithLiteralFacts {
-            source,
-            facts: self.facts.as_ref(),
-        }
+    /// The source together with these facts, or nothing if there are none: then the source is
+    /// read as it is, without any cost.
+    pub fn with<'a, G: GraphRead + ?Sized>(
+        &'a self,
+        source: &'a G,
+    ) -> Option<WithLiteralFacts<'a, G>> {
+        self.facts
+            .as_ref()
+            .map(|facts| WithLiteralFacts { source, facts })
     }
 
     pub fn into_left_out(self) -> Vec<LeftOutFacts> {
@@ -104,23 +107,17 @@ impl LiteralFacts {
 /// A borrowed source and what rules say about literals, in its default graph.
 pub(crate) struct WithLiteralFacts<'a, G: GraphRead + ?Sized> {
     source: &'a G,
-    facts: Option<&'a GeneralizedDataset>,
+    facts: &'a GeneralizedDataset,
 }
 
 impl<'source, G: GraphRead + ?Sized> GraphRead for WithLiteralFacts<'source, G> {
     fn selected_focus_source(&self) -> Option<&dyn crate::SelectedFocusSource> {
         // The source does not know these facts.
-        match self.facts {
-            None => self.source.selected_focus_source(),
-            Some(_) => None,
-        }
+        None
     }
 
     fn selected_value_source(&self) -> Option<&dyn crate::SelectedValueSource> {
-        match self.facts {
-            None => self.source.selected_value_source(),
-            Some(_) => None,
-        }
+        None
     }
 
     fn boolean_object_state(
@@ -137,12 +134,9 @@ impl<'source, G: GraphRead + ?Sized> GraphRead for WithLiteralFacts<'source, G> 
         object: Option<TermRef<'_>>,
         graph: Option<GraphNameRef<'_>>,
     ) -> impl Iterator<Item = Result<GeneralizedQuad>> + use<'a, 'source, G> {
-        let facts = self
-            .facts
-            .map(|facts| facts.matching_quads(subject, predicate, object, graph));
         self.source
             .matching_quads(subject, predicate, object, graph)
-            .chain(facts.into_iter().flatten())
+            .chain(self.facts.matching_quads(subject, predicate, object, graph))
     }
 
     fn matching_query_quads<'a>(
@@ -152,12 +146,12 @@ impl<'source, G: GraphRead + ?Sized> GraphRead for WithLiteralFacts<'source, G> 
         object: Option<TermRef<'_>>,
         graph: Option<GraphNameRef<'_>>,
     ) -> impl Iterator<Item = Result<InternalQuad<TermCow<'a>>>> + use<'a, 'source, G> {
-        let facts = self
-            .facts
-            .map(|facts| facts.matching_query_quads(subject, predicate, object, graph));
         self.source
             .matching_query_quads(subject, predicate, object, graph)
-            .chain(facts.into_iter().flatten())
+            .chain(
+                self.facts
+                    .matching_query_quads(subject, predicate, object, graph),
+            )
     }
 
     fn named_graphs(&self) -> impl Iterator<Item = Result<NamedOrBlankNode>> + '_ {
