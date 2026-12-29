@@ -9,15 +9,36 @@ native acceptance could also be overwritten by the later namespace replacement.
 
 Prepare both independent namespace maps and the next revision before committing
 RDF. Reserve the caller's existing NamespaceBindings object after checking its
-expected revision. Hold the same nonblocking per-mapping lock through native
-acceptance and publication. Publish only preallocated references and revision;
+expected revision. The reservation lasts through native acceptance and
+publication. Publish only preallocated references and revision;
 release the reservation on native failure. Never restore a copied RDF base or
 share mutable maps with an escaped transaction facade.
 
-Bind normalizes caller arguments before acquiring this guard, then changes maps
-and revision under it. Two-map snapshots use the same guard. Busy mutation,
-snapshot or publication attempts raise explicitly; they never block or retry.
-Ordinary namespace lookups and iteration acquire no additional lock.
+Bind normalizes caller arguments before acquiring the guard of the mapping, then
+changes maps and revision under it. Two-map snapshots and iteration use the same
+guard, so iteration gives the bindings of one moment. Lookups of one name acquire
+no lock.
+
+## Waiting and failing
+
+At first every use of a guard that was taken raised an error. But the first read of
+a graph's prefixes binds RDFLib's initial set, so threads that only read or queried
+a new graph failed. Two threads that bound a prefix failed too. RDFLib does not raise
+there. So there are two cases:
+
+1. **A short change, copy or iteration: wait.** The guard is held for a few map
+   operations. They call no code of a user and wait for no other thread, and Python
+   releases the GIL while a thread waits. So this cannot deadlock.
+2. **A reservation: a bind raises at once.** It lasts as long as the native commit,
+   which has already taken the bindings that it publishes. The guard is free
+   meanwhile, so reads and copies give the published maps.
+
+RDFLib's manager binds its initial set as one step, in which other threads wait. It
+waits for a reservation to end, because a read must not fail. The committing thread
+itself never waits: a finalizer that reads the prefixes of a new graph in the middle
+of its commit gets the error.
+
+A changed revision still fails a transaction that began before it.
 
 For transaction facades, metadata preparation and reservation occur inside the
 native context before its exit commits RDF. Public infer_delta finishes its

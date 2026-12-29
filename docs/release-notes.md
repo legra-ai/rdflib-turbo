@@ -34,6 +34,10 @@ All earlier versions of pyshacl-turbo with rdflib-turbo have this fault. A liter
 
 **Prepared queries with functions, paths and aggregates work.** `graph.query(prepareQuery(...))` raised `NotImplementedError` or `TypeError` for paths, `STR`, `REGEX`, `IN`, `COUNT`, `GROUP BY` and other parts that the native engine cannot take from a prepared query yet. RDFLib's evaluator now runs these on our graph, with RDFLib's results and at about its speed. Pass the query as text to run it natively. A prepared query with `SERVICE` now raises `RuntimeError`, also from RDFLib's own graph classes on our store, which opened the address before. Prepared updates still raise `TypeError`.
 
+## Corrections for threads
+
+**Threads can read the prefixes of a graph while others read or bind them.** `RuntimeError: Namespace bindings are busy during mutation or publication` came when several threads were the first to query, serialize or read the prefixes of a new graph, or bound prefixes at the same time. `dictionary changed size during iteration` came when one thread read the prefixes while another bound one. Now they wait for each other for a moment. `bind` during the commit of a transaction still raises the first error.
+
 ## N3 formulas in a Dataset have changed
 
 A `Dataset` that reads an N3 formula (`{ ... }`) now gives what RDFLib gives. The

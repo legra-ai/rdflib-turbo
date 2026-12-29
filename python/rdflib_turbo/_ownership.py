@@ -1,11 +1,25 @@
 """Native graph ownership operations, independent from RDFLib RDF transport."""
 
 from rdflib.graph import Dataset as RDFLibDataset
+from rdflib.graph import Graph as RDFLibGraph
 
 from .store import Store
 
 
 class GraphOwnership:
+    @property
+    def namespace_manager(self):
+        """RDFLib's manager. The first read binds its initial set, also for other threads."""
+        manager = self.__dict__["_Graph__namespace_manager"]
+        if manager is None:
+            with self.store._namespaces.initializing():
+                manager = RDFLibGraph.namespace_manager.fget(self)
+        return manager
+
+    @namespace_manager.setter
+    def namespace_manager(self, manager):
+        RDFLibGraph.namespace_manager.fset(self, manager)
+
     @property
     def conformance(self):
         """The immutable policy inherited from this graph's physical owner."""

@@ -1,6 +1,7 @@
 """Prepare namespace allocations and reserve publication before native commit."""
 
-from threading import Event, Thread
+import sys
+from threading import Barrier, Event, Thread
 
 import pytest
 from rdflib import BNode, Literal, URIRef
@@ -231,40 +232,49 @@ def test_prefix_coercion_cannot_resume_into_reserved_publication():
 def test_two_map_snapshot_excludes_concurrent_mutation_and_publication():
     namespaces = NamespaceBindings([("before", URIRef("urn:before:"))])
     replacement = namespaces.prepare_replacement(namespaces.copy())
+    revision = namespaces.revision
     entered, resume = Event(), Event()
-    copied, failures = [], []
+    copied, order = [], []
 
     class PausingCopy(dict):
         def copy(self):
             entered.set()
             assert resume.wait(3)
-            return dict(self)
+            result = dict(self)
+            order.append("copied")
+            return result
 
     namespaces._namespaces = PausingCopy(namespaces._namespaces)
 
-    def copy():
-        try:
-            copied.append(namespaces.copy())
-        except BaseException as cause:
-            failures.append(cause)
+    def reserve():
+        namespaces.reserve_replacement(replacement, revision)
+        namespaces.cancel_replacement(replacement)
 
-    thread = Thread(target=copy)
-    thread.start()
-    assert entered.wait(3)
-    try:
-        with pytest.raises(RuntimeError, match="Namespace"):
-            namespaces.bind("during", "urn:during:")
-        with pytest.raises(RuntimeError, match="Namespace"):
-            namespaces.reserve_replacement(replacement, namespaces.revision)
-        with pytest.raises(RuntimeError, match="Namespace"):
-            namespaces.prepare_replacement(NamespaceBindings())
+    changes = [
+        lambda: namespaces.bind("during", "urn:during:"),
+        lambda: namespaces.prepare_replacement(NamespaceBindings()),
+        reserve,
+    ]
+    for change in changes[1:] + changes[:1]:
+        entered.clear(), resume.clear(), order.clear()
+
+        def run(change=change):
+            change()
+            order.append("changed")
+
+        copier = Thread(target=lambda: copied.append(namespaces.copy()))
+        changer = Thread(target=run)
+        copier.start()
+        assert entered.wait(3)
+        changer.start()
+        changer.join(0.05)
+        assert order == []  # It waits for the copy, and does not fail.
         assert namespaces.namespace("before") == URIRef("urn:before:")
-    finally:
         resume.set()
-        thread.join(3)
-    assert not thread.is_alive() and not failures
-    assert len(copied) == 1
-    assert dict(copied[0].items()) == dict(namespaces.items())
+        copier.join(3), changer.join(3)
+        assert order == ["copied", "changed"]
+    assert [dict(copy.items()) for copy in copied] == [{"before": URIRef("urn:before:")}] * 3
+    assert namespaces.namespace("during") == URIRef("urn:during:")
 
 
 def test_wrong_publication_token_cannot_release_another_reservation():
@@ -302,3 +312,95 @@ def test_consumed_publication_and_stale_revision_fail_without_leaking_the_guard(
         namespaces.reserve_replacement(prepared, revision)
     assert namespaces.namespace("intervening") == URIRef("urn:intervening:")
     namespaces.bind("after-stale", "urn:after-stale:")
+
+
+def in_threads(*jobs):
+    """Run the jobs at the same time and give their errors."""
+    start, errors = Barrier(len(jobs)), []
+
+    def run(job):
+        start.wait()
+        try:
+            job()
+        except BaseException as cause:
+            errors.append(f"{type(cause).__name__}: {cause}")
+
+    threads = [Thread(target=run, args=(job,)) for job in jobs]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert not any(thread.is_alive() for thread in threads)
+    return errors
+
+
+@pytest.fixture
+def quick_switches():
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    yield
+    sys.setswitchinterval(interval)
+
+
+FACTORIES = (Graph, StoreDataset, lambda: StoreDataset().graph(URIRef("urn:g")))
+
+
+@pytest.mark.parametrize("factory", FACTORIES)
+def test_threads_can_be_the_first_to_read_the_prefixes(factory, quick_switches):
+    expected = dict(factory().namespaces())
+    for _ in range(50):
+        graph, found = factory(), []
+        jobs = [lambda: found.append(dict(graph.namespaces()))] * 3
+        jobs += [lambda: found.append(len(graph.query("ASK {}")))] * 3
+        assert in_threads(*jobs) == []
+        assert [value for value in found if value != 1] == [expected] * 3
+        assert dict(graph.namespaces()) == expected
+
+
+@pytest.mark.parametrize("factory", FACTORIES)
+def test_threads_can_read_and_bind_prefixes(factory, quick_switches):
+    graph = factory()
+    initial = set(graph.namespaces())
+
+    def bind(name):
+        for number in range(200):
+            graph.bind(f"{name}{number}", f"urn:{name}{number}:")
+            graph.store.bind("same", f"urn:{name}same{number}:")
+
+    def read():
+        for _ in range(200):
+            assert initial <= set(graph.namespaces())
+
+    assert in_threads(lambda: bind("a"), lambda: bind("b"), read, read) == []
+    names = dict(graph.namespaces())
+    assert len(names) == len(initial) + 401
+    assert all(names[f"b{number}"] == URIRef(f"urn:b{number}:") for number in range(200))
+
+
+def test_a_first_read_waits_for_a_commit_and_other_reads_do_not():
+    graph = Graph()
+    namespaces = graph.store._namespaces
+    prepared = namespaces.prepare_replacement(NamespaceBindings([("new", URIRef("urn:new:"))]))
+    namespaces.reserve_replacement(prepared, namespaces.revision)
+    found = []
+    reader = Thread(target=lambda: found.append(dict(graph.namespaces())))
+    reader.start()
+    reader.join(0.05)
+    assert reader.is_alive() and not found
+    assert in_threads(namespaces.copy, namespaces.items, lambda: namespaces.prefix("urn:a:")) == []
+    namespaces.publish_replacement(prepared)
+    reader.join(3)
+    assert found[0]["new"] == URIRef("urn:new:")
+    assert "owl" in found[0]
+
+
+def test_a_thread_does_not_wait_for_its_own_commit():
+    """A finalizer can run in the middle of a commit."""
+    graph = Graph()
+    namespaces = graph.store._namespaces
+    prepared = namespaces.prepare_replacement(NamespaceBindings())
+    namespaces.reserve_replacement(prepared, namespaces.revision)
+    with pytest.raises(RuntimeError, match="busy"):
+        dict(graph.namespaces())
+    namespaces.cancel_replacement(prepared)
+    assert "owl" in dict(graph.namespaces())
