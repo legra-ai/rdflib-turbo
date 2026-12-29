@@ -64,6 +64,8 @@ class UntestedWheelTests(unittest.TestCase):
         self.assertLess(self.build, self.untested)
         self.assertLess(self.untested, self.tests)
         self.assertEqual(argument(self.steps[self.untested], "retention-days"), "3")
+        # The name exists already when a failed job runs again.
+        self.assertEqual(argument(self.steps[self.untested], "overwrite"), "true")
         before = self.only(lambda step: "wheel_hashes.py untested" in step)
         after = self.only(lambda step: "wheel_hashes.py tested" in step)
         self.assertEqual(before + 1, self.untested)

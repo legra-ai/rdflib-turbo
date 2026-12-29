@@ -307,6 +307,7 @@ jobs:
           path: dist/*.whl
           if-no-files-found: error
           retention-days: 3
+          overwrite: true
       - run: uv --project tools/packaging run --locked --only-group packaging twine check --strict dist/*
       - name: Audit the original wheel against Python 3.11's stable ABI
         if: needs.prepare.outputs.stable-abi == 'true'
