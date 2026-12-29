@@ -1,4 +1,5 @@
-"""SPARQL on a graph that RDFLib's Memory holds, as RDFLib evaluates it (ADR 0094).
+"""SPARQL as RDFLib evaluates it: on a graph that its Memory holds (ADR 0094), and for
+prepared queries that the native engine cannot translate (ADR 0046).
 
 LOAD opens addresses and files, as in RDFLib. FROM and USING do not: they choose
 graphs of the dataset, as on a native graph. SERVICE is refused, because RDFLib's
@@ -15,7 +16,7 @@ from rdflib.plugins.sparql.algebra import Graph as GraphPattern
 from rdflib.plugins.sparql.evaluate import evalPart
 from rdflib.plugins.sparql.parser import parseQuery, parseUpdate
 from rdflib.plugins.sparql.parserutils import CompValue
-from rdflib.plugins.sparql.processor import SPARQLProcessor, SPARQLUpdateProcessor
+from rdflib.plugins.sparql.processor import SPARQLProcessor, SPARQLResult, SPARQLUpdateProcessor
 from rdflib.plugins.sparql.sparql import QueryContext, Update
 from rdflib.plugins.sparql.update import (
     evalAdd,
@@ -41,19 +42,23 @@ _ON_GRAPHS = {
 }
 
 
-def _asks_a_service(part):
-    """Whether a pattern has a SERVICE, at any depth."""
+def asks_a_service(part):
+    """Whether a pattern has a SERVICE, at any depth.
+
+    RDFLib evaluates the attributes of a part. A caller can set them, and they hide the
+    items with the same names, so both are searched.
+    """
     if isinstance(part, CompValue) and part.name == "ServiceGraphPattern":
         return True
     if isinstance(part, dict):
-        part = part.values()
+        part = [*dict.values(part), *getattr(part, "__dict__", {}).values()]
     elif not isinstance(part, (list, tuple, set)):
         return False
-    return any(map(_asks_a_service, part))
+    return any(map(asks_a_service, part))
 
 
 def _refuse_services(part):
-    if _asks_a_service(part):
+    if asks_a_service(part):
         raise RuntimeError(
             "SPARQL SERVICE is not supported on a graph with N3 formulas or variables"
         )
@@ -94,6 +99,14 @@ class LocalQueryProcessor(SPARQLProcessor):
         _refuse_services(query.algebra)
         context = _context(self.graph, query.prologue, initBindings, query.algebra.datasetClause)
         return evalPart(context, query.algebra)
+
+
+def evaluate_prepared(graph, query, bindings):
+    """RDFLib's result for a prepared query that the native engine cannot translate.
+
+    SELECT finds its rows while the caller reads them, as in RDFLib.
+    """
+    return SPARQLResult(LocalQueryProcessor(graph).query(query, bindings))
 
 
 class LocalUpdateProcessor(SPARQLUpdateProcessor):

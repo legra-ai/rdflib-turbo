@@ -1,12 +1,12 @@
 # ADR 0046: Execute owned prepared RDFLib algebra
 
-Status: Initial implementation; additional operators remain explicit unsupported cases
+Status: Initial implementation; RDFLib evaluates queries with other operators
 
 Prepared RDFLib Query objects carry resolved prologue/algebra and observable
 execution metadata. Original text is neither authoritative nor always present.
 RDFLib's translateAlgebra mutates EXISTS expressions, drops OPTIONAL guards and
-cannot represent all query forms. Neither text reconstruction nor Python query
-evaluation is an acceptable execution path.
+cannot represent all query forms. So text reconstruction is not an acceptable
+execution path.
 
 Snapshot the caller's current Query object into a typed owned native plan. Reuse
 the exact RDF term transport. Preserve supplied Join.lazy and OPTIONAL source
@@ -24,9 +24,38 @@ invocation and never enter an object-identity cache or copy input storage.
 
 The initial slice handles SELECT, ASK, CONSTRUCT and DESCRIBE with basic graph
 patterns, joins, OPTIONAL, projection, filters, EXISTS, inline values, ordering
-and slicing. Remaining expression, aggregate and property-path variants fail
-explicitly until their own native regressions pass. This is partial prepared API
-coverage, not a claim of complete operator parity.
+and slicing. This is partial native coverage, not a claim of complete operator
+parity.
+
+## Queries without a native translation
+
+Expressions, aggregates, property paths and other operators that the snapshot does
+not know used to raise `NotImplementedError` or `TypeError`, while RDFLib and the same
+query as text worked. Until their native translation exists, RDFLib's evaluator runs
+such a query over our graph.
+
+1. **The choice comes before any evaluation.** Making the snapshot only reads the
+   algebra. It raises `UnsupportedPrepared` for a part without a translation, and
+   nothing else raises that type. No registered function and no entry of
+   `CUSTOM_EVALS` has been called by then. An error of the native engine, a wrong
+   initial binding or an interruption never starts a second evaluation.
+2. **RDFLib gets the prepared algebra**, with the changes that a caller made to it, and
+   never the text.
+3. **The results are RDFLib's**, also where the native engine differs from it. Rows of a
+   `SELECT` are found while the caller reads them, so errors can come then too. A result
+   graph is a graph of ours. Registered functions follow RDFLib's rules.
+4. **No address is opened.** A `SERVICE` at any depth is refused as before, also one that
+   a caller put into the algebra. `FROM` chooses graphs of the dataset; an unknown graph
+   is empty, as in ADR 0094. RDFLib's own `Graph` and `Dataset` classes on our store
+   evaluate for themselves, except for a query with `FROM`, which our store evaluates.
+5. **It is as fast as RDFLib**, not as the native engine. As in ADR 0094, the
+   documentation says so and nothing is logged.
+6. **Prepared updates stay refused.** RDFLib's evaluation changes a graph step by step.
+   All changes or none would need a transaction around it, and rules for `LOAD`. The
+   text of an update runs natively, in one step.
+
+Raw EXISTS syntax that a caller puts into the algebra stays refused if it has no
+native translation, because RDFLib cannot evaluate it either.
 
 Native same-binary tests precede publication. Vendor evaluator changes require
 matching canonical engine source and companion wheels before shared SHACL

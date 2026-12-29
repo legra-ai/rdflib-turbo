@@ -501,8 +501,8 @@ this includes a prefix that later elements declare for another namespace: `ex`
 then also gives `ex1`. One difference remains: for `xmlns=""` RDFLib binds a
 made-up prefix, `default1`, to an empty namespace, and rdflib-turbo binds nothing.
 
-SPARQL uses the native processor. Queries accept strings or supported prepared
-RDFLib queries; updates require strings. Both accept RDFLib `initBindings`,
+SPARQL uses the native processor. Queries accept strings or prepared RDFLib
+queries; updates require strings. Both accept RDFLib `initBindings`,
 including variables hidden by nested projections. Parameter terms remain native;
 they are never inserted into query text. Graph.update() uses that graph for
 unqualified reads and writes, including graphs identified by blank nodes, and
@@ -512,6 +512,24 @@ graphs and arbitrary RDFLib store plugins are unsupported. See the
 [facade decision](docs/adr/0009-native-rdflib-graph-facade.md),
 [scoped UPDATE contract](docs/adr/0051-scoped-native-graph-update.md) and
 [bounded read contract](docs/adr/0011-bounded-typed-scoped-reads.md).
+
+### Prepared queries
+
+The native engine runs a query from `prepareQuery` if it has only graph patterns, `OPTIONAL`,
+`UNION`, `MINUS`, `EXISTS`, `VALUES`, `ORDER BY`, `LIMIT`, comparisons and `&&`, `||`, `!`.
+**All other prepared queries run in RDFLib's Python evaluator on our graph, at about RDFLib's
+speed.** That is the case for paths, functions such as `STR` and `REGEX`, `IN`, arithmetic,
+`COUNT` and other aggregates, `GROUP BY`, registered functions, and `CONSTRUCT WHERE`.
+Pass the query as text to run it natively:
+
+| At RDFLib's speed | Native |
+|---|---|
+| `graph.query(prepareQuery("SELECT (COUNT(*) AS ?n) { ?s ?p ?o }"))` | `graph.query("SELECT (COUNT(*) AS ?n) { ?s ?p ?o }")` |
+
+Such a prepared query gives RDFLib's results, and finds the rows of a `SELECT` while you read
+them. `SERVICE` is still refused, and `FROM` chooses graphs of the dataset and opens no address.
+Prepared updates raise `TypeError`: pass the text. See
+[ADR 0046](docs/adr/0046-owned-prepared-query-algebra.md).
 
 ### N3 formulas and variables
 

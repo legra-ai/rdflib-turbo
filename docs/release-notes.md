@@ -32,6 +32,8 @@ All earlier versions of pyshacl-turbo with rdflib-turbo have this fault. A liter
 
 **`IRI`, `BNODE`, `STRDT`, `STRLANG`, `MD5`, the `SHA` functions and `LANGMATCHES` accept more types.** They gave nothing for a number, a date or a text with a language, for `STRDT("a", "http://a/type")` and `STRLANG("a", "nl"@en)`, and for `IRI("abc")` without a `BASE`. RDFLib returns a value for these, and so does rdflib-turbo now. The SPARQL standard has an error there, so other engines may give nothing. Where a W3C test demands the error there is still no value: `STRDT` of a number, a date or a text with a language, and `STRLANG("a", "")`.
 
+**Prepared queries with functions, paths and aggregates work.** `graph.query(prepareQuery(...))` raised `NotImplementedError` or `TypeError` for paths, `STR`, `REGEX`, `IN`, `COUNT`, `GROUP BY` and other parts that the native engine cannot take from a prepared query yet. RDFLib's evaluator now runs these on our graph, with RDFLib's results and at about its speed. Pass the query as text to run it natively. Prepared updates still raise `TypeError`.
+
 ## N3 formulas in a Dataset have changed
 
 A `Dataset` that reads an N3 formula (`{ ... }`) now gives what RDFLib gives. The
