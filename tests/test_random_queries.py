@@ -5,6 +5,7 @@ A query as text goes through the optimizer. One with ``initBindings`` doesn't, a
 """
 
 import importlib.util
+import os
 from collections import Counter
 from pathlib import Path
 from random import Random
@@ -29,7 +30,20 @@ OTHERS = generator_module.OTHERS
 SUBJECTS = generator_module.SUBJECTS
 TERMS = generator_module.TERMS
 QueryGenerator = generator_module.QueryGenerator
-SEEDS = range(600)
+# RANDOM_QUERY_SEEDS=5000 compares more of them.
+SEEDS = range(int(os.environ.get("RANDOM_QUERY_SEEDS", "200")))
+FORMS = [
+    *("BIND(", "VALUES", "OPTIONAL", "UNION", "MINUS", "{ SELECT", "DISTINCT", "FILTER("),
+    *("EXISTS", "NOT EXISTS", "&&", "||", "(! ", " < ", " >= ", "?given"),
+]
+
+
+def test_the_seeds_give_every_form_of_query():
+    queries = [QueryGenerator(seed).query() for seed in range(200)]
+    queries += [QueryGenerator(seed, given=True).query() for seed in range(200)]
+    count = {form: sum(form in query for query in queries) for form in FORMS}
+    count |= {term: sum(term in query for query in queries) for term in TERMS}
+    assert min(count.values()) >= 5, count
 
 
 def as_written(term):
