@@ -446,6 +446,19 @@ def test_a_commit_keeps_the_prefixes_that_others_bound(factory):
 
 
 @pytest.mark.parametrize("factory", (Graph, StoreDataset))
+def test_a_first_query_outside_an_open_transaction_does_not_stop_it(factory):
+    """It binds the initial prefixes, so this needs no second thread."""
+    graph = factory()
+    everything = "SELECT * { ?s ?p ?o }"
+    with graph.transaction() as transaction:
+        transaction.update("INSERT DATA { <urn:a> <urn:p> 1 }")
+        assert len(graph.query(everything)) == 0
+        transaction.update("INSERT DATA { <urn:b> <urn:p> 2 }")
+    assert len(graph.query(everything)) == 2
+    assert "owl" in dict(graph.namespaces())
+
+
+@pytest.mark.parametrize("factory", (Graph, StoreDataset))
 def test_an_error_keeps_the_prefixes_of_others_only(factory):
     graph = factory()
     with pytest.raises(ZeroDivisionError):
