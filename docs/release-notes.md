@@ -78,6 +78,11 @@ RDF in TriX, HexTuples and RDF Patch can now be read too, with RDFLib's own pars
 
 A shape without a type that has a constraint or only a parameter, such as `[ sh:nodeKind sh:IRI ]` or `[ sh:closed false ]`, still works as a condition. pySHACL 0.40.2 refuses it, although it is a shape by section 2.1 of SHACL.
 
+Two differences are on purpose:
+
+- What makes a node a shape in the draft of SHACL 1.2 also counts, such as only `a sh:ShapeClass` or only `sh:targetWhere`. pySHACL 0.40.2 refuses these as a condition.
+- That draft also takes every name after `sh:condition` for a shape, so a misspelled name would be an empty shape that every node meets. Here it stays an error, as in pySHACL. The case `rule-condition-only-named` of shacl-conformance expects the draft's result.
+
 ## Errors about a wrong shapes graph
 
 **An error from SHACL validation in a worker process now reaches its caller.** With `ProcessPoolExecutor` it became a `PicklingError`, and with `multiprocessing.Pool` a `MaybeEncodingError`, so `except ValueError` did not catch it.

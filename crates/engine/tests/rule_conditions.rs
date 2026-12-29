@@ -120,6 +120,41 @@ fn a_parameter_makes_a_shape_also_without_a_constraint() {
     )));
 }
 
+/// Section 3.1 of the SHACL 1.2 Core draft. pySHACL refuses each of these.
+#[test]
+fn what_shacl_12_adds_makes_a_shape() {
+    for (condition, more) in [
+        (":C", ":C a sh:ShapeClass."),
+        (":C", ":C a :Mine. :Mine rdfs:subClassOf sh:ShapeClass."),
+        (":C", ":C sh:targetWhere [sh:nodeKind sh:IRI]."),
+        (":C", ":Z a sh:NodeShape; sh:someValue :C."),
+        (
+            ":C",
+            ":Z a sh:PropertyShape; sh:path :q; sh:reifierShape :C.",
+        ),
+    ] {
+        let added = apply(TRIPLE, condition, more, Options::default());
+        assert_eq!(added.unwrap(), 2, "condition {more}");
+        let added = expand(&filtered(condition), more, Options::default());
+        assert_eq!(added.unwrap(), 2, "filter {more}");
+    }
+}
+
+/// A deliberate difference from the SHACL 1.2 draft, which takes each value of `sh:condition`
+/// for a shape: then every node meets it. The case `rule-condition-only-named` of
+/// shacl-conformance expects that. pySHACL reports an error, which shows a misspelled name.
+#[test]
+fn a_shape_that_only_a_condition_names_is_an_error() {
+    let rule = "a sh:SPARQLRule; sh:condition :Nobody; \
+                sh:construct 'CONSTRUCT { $this a <urn:Found> } WHERE {}'";
+    assert!(refused(expand(rule, "", Options::default())));
+    assert!(refused(expand(
+        rule,
+        ":Other a sh:NodeShape; sh:condition :Nobody.",
+        Options::default()
+    )));
+}
+
 #[test]
 fn only_a_rule_that_is_applied_is_checked() {
     let selected = |focus: &str| Options {

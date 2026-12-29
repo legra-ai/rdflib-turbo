@@ -318,6 +318,20 @@ impl NodeExpression {
         Ok(result)
     }
 
+    /// The index of the shape of each filter in this expression.
+    pub fn visit_filters(&self, visit: &mut impl FnMut(usize)) {
+        match self {
+            Self::This | Self::Constant(_) | Self::Path(_) => {}
+            Self::Union(parts) | Self::Intersection(parts) | Self::Function { args: parts, .. } => {
+                parts.iter().for_each(|part| part.visit_filters(visit))
+            }
+            Self::Filter { shape, nodes, .. } => {
+                visit(*shape);
+                nodes.visit_filters(visit);
+            }
+        }
+    }
+
     /// Mark each filter that refers to something that is no shape. `names`
     /// has the name of such a node at its index among the compiled shapes.
     pub fn mark_unknown_filters(&mut self, names: &[Option<Term>]) {

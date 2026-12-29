@@ -1,8 +1,8 @@
 """The exceptions of the SHACL engine: their bases, and their way out of a worker process."""
 
-import multiprocessing
 import pickle
-from concurrent.futures import ProcessPoolExecutor
+import subprocess
+import sys
 
 import pytest
 from rdflib_turbo import _native
@@ -63,12 +63,52 @@ def test_a_wrong_declaration_raises_its_class(declaration, kind):
     assert type(raised.value) is kind
 
 
-def test_an_error_in_a_worker_process_reaches_its_caller():
+# A script of its own: a new process cannot import this module with --import-mode=importlib.
+WORKER = '''
+import multiprocessing
+import sys
+from concurrent.futures import ProcessPoolExecutor
+
+from rdflib_turbo import _native
+
+
+def load(declaration):
+    shapes = f"""@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+        ex:NoSelect a sh:SPARQLTargetType .
+        ex:S a sh:NodeShape ; {declaration} ."""
+    _native.SharedShapes(
+        shapes,
+        True,
+        [],
+        _policy=_native.shacl._REGEX_POLICY,
+        _comparison_policy=_native.shacl._VALUE_COMPARISON_POLICY,
+    )
+
+
+def report(call, *args):
+    try:
+        call(*args)
+    except Exception as error:
+        print(type(error).__name__, isinstance(error, (ValueError, NotImplementedError)))
+
+
+if __name__ == "__main__":
     context = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(1, mp_context=context) as pool:
-        for declaration, kind in WRONG.items():
-            with pytest.raises(kind) as raised:
-                pool.submit(load, declaration).result()
-            assert type(raised.value) is kind
-    with context.Pool(1) as pool, pytest.raises(ValueError, match="path form"):
-        pool.apply(load, ("sh:property [ sh:path [ ex:q ex:v ] ]",))
+        for declaration in sys.argv[1:]:
+            report(pool.submit(load, declaration).result)
+    with context.Pool(1) as pool:
+        for declaration in sys.argv[1:]:
+            report(pool.apply, load, (declaration,))
+'''
+
+
+def test_an_error_in_a_worker_process_reaches_its_caller(tmp_path):
+    script = tmp_path / "worker.py"
+    script.write_text(WORKER)
+    done = subprocess.run(
+        [sys.executable, "-I", script, *WRONG], capture_output=True, text=True, timeout=120
+    )
+    assert done.returncode == 0, done.stderr
+    expected = [f"{kind.__name__} True" for kind in WRONG.values()]
+    assert done.stdout.splitlines() == expected * 2
