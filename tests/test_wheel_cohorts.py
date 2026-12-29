@@ -76,8 +76,14 @@ def test_every_pair_is_tested_in_a_job_of_its_own_on_the_platform_that_built_the
     assert "matrix: ${{ fromJSON(needs.prepare.outputs.wheel-test-matrix) }}" in job
     assert "uv python install ${{ matrix.python-versions }}" in job
     assert "scripts/test_wheel.py --python-versions ${{ matrix.python-versions }}" in job
-    # A failure on one version doesn't hide the results of the others.
+    # A failure on one version, or in one build, doesn't hide the results of the others.
     assert "fail-fast: false" in job
+    assert "!cancelled() && needs.wheels.result != 'skipped'" in job
+    # But then no wheel gets the name that a release takes.
+    tested = wheel_job("tested-wheels", "native-coverage")
+    assert "needs: [prepare, wheels, wheel-tests]" in tested
+    assert "cancelled()" not in tested
+    assert "always()" not in tested
 
 
 def test_aggregate_requires_every_cohort_and_exact_complete_release_inventory():

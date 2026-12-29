@@ -315,7 +315,8 @@ jobs:
 
   wheel-tests:
     needs: [prepare, wheels]
-    if: needs.prepare.outputs.published != 'true'
+    # When the build of one platform fails, the others are still tested. tested-wheels needs all.
+    if: ${{ !cancelled() && needs.wheels.result != 'skipped' && needs.prepare.outputs.published != 'true' }}
     runs-on: ${{ matrix.os }}
     # One interpreter for each job: tests with a time limit have the machine for themselves.
     timeout-minutes: 45
