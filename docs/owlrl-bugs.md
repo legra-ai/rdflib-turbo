@@ -72,7 +72,9 @@ OWL 2 RL.
 | eq-diff2, eq-diff3, prp-adp, cax-adc | each pair that is there | each pair is different or disjoint |
 
 A loop is a ValueError in every rule that reads the list, as in owlrl. The error names
-the list. A loop in a list that no rule reads stops nothing.
+the list. A loop in a list that no rule reads stops nothing. When a cell has several
+`rdf:rest` values, a loop behind any of them is an error, whatever the order of the
+statements.
 
 A cell with several values of rdf:first or rdf:rest makes several lists. owlrl takes
 one value in no defined order. cls-int1 needs the members of all these lists, and
