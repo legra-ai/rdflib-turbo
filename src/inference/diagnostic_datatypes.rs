@@ -16,6 +16,7 @@ mod shortened;
 mod signals;
 mod text;
 mod truthiness;
+mod uri_reference;
 pub(crate) use shacl_bindings::host_unicode as unicode;
 
 pub(crate) use context::LexicalContext;

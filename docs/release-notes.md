@@ -171,6 +171,8 @@ The wrong types also made `sh:class` accept things, so violations were missed. I
 
 What to do: load the whole list, usually by loading the missing import, and infer again from the original data. The conclusions that hold for each member by itself stay, such as the superclasses of `ex:Parent`. If a closure now stops with `List contains a recursive rdf:rest reference: <...>`, repair the list with that name; a loop in a list that no OWL axiom uses stops nothing.
 
+**Some `xsd:anyURI` texts are reported as in owlrl again.** Since 0.2.68 every text was accepted. Closures with `owlrl` or `both` again report one that starts with `:` or with a `%` without two hexadecimal digits, and one with a host in broken square brackets, such as `:a`, `%zz` and `http://[`. `?x` stays valid. SHACL and the rest of rdflib-turbo don't change.
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.
