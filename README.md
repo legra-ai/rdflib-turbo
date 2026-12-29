@@ -766,9 +766,21 @@ destination (the default graph when omitted). `output` selects what it writes:
 Both derive the same ordinary conclusions. Select `GENERALIZED` to reproduce
 Python owlrl's output, except where owlrl has a bug; owlrl-turbo and pyshacl-turbo
 do. See [ADR 0089](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0089-select-inference-output.md)
-and, for the bugs, [ADR 0095](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0095-do-not-copy-owlrl-bugs.md).
+and, for the bugs,
+[Bugs of owlrl](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/owlrl-bugs.md).
 Inference sees pending updates;
 errors abort the entire transaction. Standalone store.infer(...) is atomic.
+
+The RDF list of an OWL axiom can be incomplete, for example when only part of an
+ontology is loaded. A list is complete when every cell has `rdf:first` and `rdf:rest`,
+with `rdf:nil` after the last one.
+
+| List | Result |
+| --- | --- |
+| Incomplete, missing or empty | nothing follows where all members count: being in the class of an `owl:intersectionOf`, `owl:hasKey` and `owl:propertyChainAxiom`. owlrl uses the members that it finds |
+| Incomplete | the other conclusions stay, because they hold for each member by itself: the members of an `owl:unionOf` or `owl:oneOf`, the superclasses of an `owl:intersectionOf`, and the pairs of `owl:AllDifferent`, `owl:AllDisjointProperties` and `owl:AllDisjointClasses` |
+| A loop | `ValueError` with the name of the list, as in owlrl |
+
 See the [direct inference contract](docs/adr/0008-direct-transaction-inference.md).
 Dataset, Store and Transaction also accept `axiomatic_triples=True` and
 `datatype_axioms=True` on `infer`; Dataset supports these flags on `infer_delta`

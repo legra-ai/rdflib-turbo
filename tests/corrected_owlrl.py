@@ -2,11 +2,12 @@
 
 The parity tests compare with these classes, so everything outside the corrected
 lines still has to match the original exactly. owlrl's own tables stay untouched:
-each class changes only what ADR 0095 names. Lexical validity is not corrected here:
+each class changes only what docs/owlrl-bugs.md names. Lexical validity is not corrected here:
 its expected answers come from XML Schema, in the native tests.
 """
 
 import re
+from itertools import permutations
 
 import owlrl
 from owlrl.OWLRL import OWLRL_Semantics as OriginalOWLRL
@@ -48,6 +49,50 @@ class CorrectedRules:
                 self.last_member_is_different(triple[0])
             elif triple[2] == OWL.AllDisjointProperties:
                 self.last_property_is_disjoint(triple[0])
+
+    def _whole_list(self, head):
+        """The members of a list whose cells all have rdf:first and end in rdf:nil."""
+        members = []
+        for cell in self.graph.transitive_objects(head, RDF.rest):
+            first = self.graph.value(cell, RDF.first)
+            if cell == RDF.nil or first is None:
+                break
+            members.append(first)
+            if (cell, RDF.rest, RDF.nil) in self.graph:
+                return members
+        self._list(head)  # raises ValueError for a loop
+        return []
+
+    def _property_chain(self, prop, head):
+        if self._whole_list(head):
+            super()._property_chain(prop, head)
+
+    def _properties(self, triple, cycle):
+        described, predicate, head = triple
+        if predicate != OWL.hasKey:
+            super()._properties(triple, cycle)
+            return
+        keys = self._whole_list(head)
+        instances = list(self.graph.subjects(RDF.type, described)) if keys else []
+        for left, right in permutations(instances, 2):
+            if all(
+                set(self.graph.objects(left, key)) & set(self.graph.objects(right, key))
+                for key in keys
+            ):
+                self.store_triple((left, OWL.sameAs, right))
+
+    def _classes(self, triple, cycle):
+        described, predicate, head = triple
+        if predicate != OWL.intersectionOf:
+            super()._classes(triple, cycle)
+            return
+        if members := self._whole_list(head):
+            for item in self.graph.subjects(RDF.type, members[0]):
+                if all((item, RDF.type, member) in self.graph for member in members):
+                    self.store_triple((item, RDF.type, described))
+        for item in self.graph.subjects(RDF.type, described):
+            for member in self._list(head):
+                self.store_triple((item, RDF.type, member))
 
     def last_member_is_different(self, declaration):
         for prop in (OWL.members, OWL.distinctMembers):

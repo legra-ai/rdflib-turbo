@@ -5,7 +5,8 @@ use std::collections::HashMap;
 
 use oxigraph::model::Term;
 
-use super::terms::objects;
+use super::loops::LoopSearch;
+use super::terms::{has, objects};
 use crate::graph::{RDF, iri};
 use crate::inference::backend::Graph;
 use crate::inference::diagnostic_datatypes::list_truthiness;
@@ -64,29 +65,53 @@ pub(in crate::inference) struct RdfList<'a, G> {
 }
 
 impl<'a, G: Graph> RdfList<'a, G> {
+    /// A loop is an error, whichever of several rdf:rest values the witnesses select.
     pub fn new(data: &'a G, witnesses: &'a ListWitnesses, head: Term) -> Result<Self> {
-        let mut cursor = Cursor {
-            data,
-            witnesses,
-            current: Some(head.clone()),
-            guard: Some(CycleGuard {
-                anchor: head.clone(),
-                power: 1,
-                distance: 0,
-            }),
-        };
-        let mut len = 0_usize;
-        while cursor.next()?.is_some() {
-            len = len
-                .checked_add(1)
-                .ok_or_else(|| Error::Invalid("RDF list length overflow".into()))?;
-        }
-        Ok(Self {
+        LoopSearch::new(data, witnesses.integer_limit).reject(&head)?;
+        let mut list = Self {
             data,
             witnesses,
             head,
-            len,
-        })
+            len: 0,
+        };
+        let mut cursor = list.cursor();
+        while cursor.next()?.is_some() {
+            list.len = list
+                .len
+                .checked_add(1)
+                .ok_or_else(|| Error::Invalid("RDF list length overflow".into()))?;
+        }
+        Ok(list)
+    }
+
+    /// The members when the list is complete, and otherwise none.
+    ///
+    /// OWL 2 RL defines LIST as cells that each have rdf:first and rdf:rest, with
+    /// rdf:nil after the last one. A rule that needs all members can't use the part
+    /// of a list that is there. Of several values, the witnesses select one.
+    pub fn complete(&self) -> Result<Vec<Term>> {
+        let nil: Term = iri(RDF, "nil").into();
+        let rest = iri(RDF, "rest");
+        let mut members = Vec::with_capacity(self.len);
+        let mut complete = 0;
+        let mut current = Some(self.head.clone());
+        while let Some(node) = current.take() {
+            // As in Cursor: a falsy node ends the walk that `new` checked for loops.
+            if node == nil || !list_truthiness::truthy(&node, self.witnesses.integer_limit) {
+                break;
+            }
+            let selected = self.witnesses.read(self.data, &node)?;
+            let Some(first) = selected.first else {
+                break;
+            };
+            members.push(first);
+            if has(self.data, &node, rest.as_ref().into(), &nil)? {
+                complete = members.len();
+            }
+            current = selected.rest;
+        }
+        members.truncate(complete);
+        Ok(members)
     }
 
     pub fn cursor(&self) -> Cursor<'a, G> {
@@ -95,7 +120,6 @@ impl<'a, G: Graph> RdfList<'a, G> {
             data: self.data,
             witnesses: self.witnesses,
             current: Some(self.head.clone()),
-            guard: None,
         }
     }
 }
@@ -104,7 +128,6 @@ pub(in crate::inference) struct Cursor<'a, G> {
     data: &'a G,
     witnesses: &'a ListWitnesses,
     current: Option<Term>,
-    guard: Option<CycleGuard>,
 }
 
 impl<'a, G: Graph> Cursor<'a, G> {
@@ -113,7 +136,6 @@ impl<'a, G: Graph> Cursor<'a, G> {
             data: self.data,
             witnesses: self.witnesses,
             current: self.current.clone(),
-            guard: None,
         }
     }
 
@@ -126,36 +148,10 @@ impl<'a, G: Graph> Cursor<'a, G> {
             }
             let selected = self.witnesses.read(self.data, &node)?;
             self.current = selected.rest;
-            if let (Some(guard), Some(next)) = (&mut self.guard, &self.current) {
-                guard.advance(next)?;
-            }
             if selected.first.is_some() {
                 return Ok(selected.first);
             }
         }
         Ok(None)
-    }
-}
-
-struct CycleGuard {
-    anchor: Term,
-    power: usize,
-    distance: usize,
-}
-
-impl CycleGuard {
-    fn advance(&mut self, node: &Term) -> Result<()> {
-        if &self.anchor == node {
-            return Err(Error::Invalid(
-                "List contains a recursive rdf:rest reference".into(),
-            ));
-        }
-        self.distance += 1;
-        if self.distance == self.power {
-            self.anchor = node.clone();
-            self.power = self.power.saturating_mul(2);
-            self.distance = 0;
-        }
-        Ok(())
     }
 }

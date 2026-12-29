@@ -3,7 +3,7 @@
 use oxigraph::model::Literal;
 
 use super::lexical_space::LexicalSpace;
-use super::{LexicalContext, cardinality, decimal};
+use super::{LexicalContext, cardinality, decimal, uri_reference};
 use crate::graph::{RDF, XSD};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +25,8 @@ pub(crate) enum LexicalFailure {
 const RDFLIB_NON_FINITE: [&str; 3] = ["inf", "-inf", "nan"];
 
 /// Whether dt-not-type accepts a literal: its text is in the lexical space of its
-/// datatype, or is RDFLib's spelling of a value that isn't finite (ADR 0095).
+/// datatype, or is RDFLib's spelling of a value that isn't finite. An xsd:anyURI also
+/// has to pass owlrl's check of a URI reference (ADR 0095).
 pub(in crate::inference) fn check(literal: &Literal, context: &LexicalContext) -> LexicalResult {
     let datatype = literal.datatype();
     let value = literal.value();
@@ -40,6 +41,7 @@ pub(in crate::inference) fn check(literal: &Literal, context: &LexicalContext) -
                     return LexicalResult::Valid;
                 }
             }
+            "anyURI" if !uri_reference::accepted(value) => return LexicalResult::Diagnostic,
             _ => {}
         }
         LexicalSpace::xsd(name)

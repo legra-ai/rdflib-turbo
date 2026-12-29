@@ -6,6 +6,7 @@ use std::sync::Arc;
 use oxigraph::model::*;
 
 use super::super::backend::Graph;
+use super::super::delta_rules::AddedStatements;
 use super::super::outcome::{ERROR_NAMESPACE, InferenceOutcome};
 use super::{lists, rdf_list, relations, restrictions};
 use crate::Result;
@@ -63,6 +64,14 @@ impl Diagnostics {
         let result = lists::collect(data, self, &witnesses);
         self.list_witnesses = witnesses;
         result
+    }
+
+    pub(in crate::inference) fn reject_loops(
+        &self,
+        data: &impl Graph,
+        added: Option<&AddedStatements<'_>>,
+    ) -> Result<()> {
+        lists::reject_loops(data, added, self.list_witnesses.integer_limit())
     }
 
     pub(in crate::inference) fn witnesses(&self) -> &rdf_list::ListWitnesses {

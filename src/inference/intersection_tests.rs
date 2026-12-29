@@ -9,7 +9,12 @@ use serde::Deserialize;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
+/// The rule for complete lists. Without an index, it joins every class with every
+/// typed subject.
 const ORIGINAL_PATTERN: &str = "?c owl:intersectionOf ?list . ?x a ?any FILTER NOT EXISTS { ?list rdf:rest*/rdf:first ?member FILTER NOT EXISTS { ?x a ?member } }";
+
+/// Restricts the rule to lists with a path of cells with rdf:first to rdf:nil.
+const COMPLETE_LIST: &str = "FILTER EXISTS { ?list rdf:rest* ?end . ?end rdf:first ?last ; rdf:rest rdf:nil FILTER NOT EXISTS { ?list rdf:rest* ?cell . ?cell rdf:rest+ ?end FILTER NOT EXISTS { ?cell rdf:first ?some } } }";
 
 fn dataset(source: &str) -> GeneralizedDataset {
     RdfParser::from_format(RdfFormat::Turtle)
@@ -182,15 +187,38 @@ fn intersection_rewrite_preserves_empty_dangling_cyclic_and_branching_paths() {
         "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:list> .",
         "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A>, <urn:B> ; rdf:rest rdf:nil .",
         "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:left>, <urn:right> . <urn:left> rdf:first <urn:B> . <urn:right> rdf:first <urn:C> .",
+        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:left>, <urn:right> . <urn:left> rdf:first <urn:B> ; rdf:rest rdf:nil . <urn:right> rdf:rest rdf:nil .",
         "<urn:I> owl:intersectionOf (<urn:A> <urn:B>) .",
         "<urn:I> owl:intersectionOf (\"literal class\") . <urn:x> a \"literal class\" .",
     ] {
         let data = dataset(&format!("{prefix}{structure}"));
         assert_eq!(
             current(&data).0,
-            evaluate(&data, ORIGINAL_PATTERN).0,
+            evaluate(&data, &format!("{ORIGINAL_PATTERN} {COMPLETE_LIST}")).0,
             "changed property-path semantics for {structure}"
         );
+    }
+}
+
+#[test]
+fn an_intersection_with_an_incomplete_list_has_no_instances() {
+    let prefix = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                  @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+                  <urn:x> a <urn:A> .\n";
+    for structure in [
+        "<urn:I> owl:intersectionOf <urn:missing> .",
+        "<urn:I> owl:intersectionOf rdf:nil .",
+        "<urn:I> owl:intersectionOf \"literal\" .",
+        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:rest rdf:nil .",
+        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:rest <urn:list> .",
+        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> .",
+        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:next> .",
+        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:list> .",
+        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:rest <urn:next> . <urn:next> rdf:first <urn:A> ; rdf:rest rdf:nil .",
+        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:next> . <urn:next> rdf:rest rdf:nil .",
+    ] {
+        let data = dataset(&format!("{prefix}{structure}"));
+        assert!(current(&data).0.is_empty(), "instances for {structure}");
     }
 }
 
