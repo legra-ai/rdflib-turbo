@@ -502,14 +502,6 @@ fn a_million_digits_are_judged_without_computing_the_number() {
 }
 
 #[test]
-fn a_text_beyond_the_library_limit_is_not_called_invalid() {
-    let long = "a b ".repeat(300_000);
-    for name in ["string", "token", "base64Binary"] {
-        assert!(LexicalSpace::xsd(name).unwrap().contains(&long), "{name}");
-    }
-}
-
-#[test]
 fn other_datatypes_are_not_checked() {
     for name in ["XMLLiteral", "PlainLiteral", "HTML", "unknown", ""] {
         assert_eq!(LexicalSpace::xsd(name), None);

@@ -28,12 +28,20 @@ ADR 0040 (rule quirks, conversion failures) that kept the results below.
 
 ## Lexical validity
 
-dt-not-type reports a literal exactly when its text isn't in the lexical space of
-its datatype: XML Schema 1.1 part 2, RDF 1.1 Concepts for rdf:XMLLiteral, and the
-rdf:PlainLiteral recommendation. RDF applies no whitespace processing, so spaces
-around a number make it invalid. A number beyond the range of xsd:double or
-xsd:float is valid. `xsd-datatypes` decides this for the XSD datatypes. It doesn't
-read a text of more than 1 MiB, and such a text isn't reported.
+For the datatypes that owlrl checks, dt-not-type reports a literal exactly when its
+text isn't in the lexical space of its datatype: XML Schema 1.1 part 2, RDF 1.1
+Concepts for rdf:XMLLiteral, and the rdf:PlainLiteral recommendation. RDF applies no
+whitespace processing, so spaces around a number make it invalid. A number beyond the
+range of xsd:double or xsd:float is valid.
+
+As in owlrl, some literals are never checked: xsd:gYear, xsd:gYearMonth, xsd:gMonth,
+xsd:gDay, xsd:gMonthDay and xsd:duration in every closure, and all literals in a
+closure with only the `rdfs` rules.
+
+A text of any length is checked, in a time that grows with its length only.
+`xsd-datatypes` reads at most 1 MiB and computes the value, so it gets numbers and
+dates with their digits shortened. The rules for text and binary datatypes are here,
+and a test compares them with `xsd-datatypes` for short texts.
 
 One deliberate exception, in the owlrl rules only: exactly `inf`, `-inf` and `nan`
 are accepted for xsd:double and xsd:float. RDFLib writes the valid `INF`, `-INF`

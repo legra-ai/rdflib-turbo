@@ -4,13 +4,9 @@
 //! RDF applies no whitespace processing: spaces around a number are part of the
 //! text, and make it invalid.
 
-use xsd_datatypes::{
-    NumericInterpretationError, NumericLexicalError, XsdAnyUriError, XsdAnyUriValue,
-    XsdBase64BinaryValue, XsdBinaryError, XsdBooleanError, XsdBooleanValue, XsdCalendarDatatype,
-    XsdCalendarError, XsdHexBinaryValue, XsdNumericDatatype, XsdStringDatatype, XsdStringError,
-};
+use xsd_datatypes::{XsdBooleanValue, XsdCalendarDatatype, XsdNumericDatatype, XsdStringDatatype};
 
-use super::text;
+use super::{shortened, text};
 
 /// A datatype whose lexical space is checked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,77 +78,33 @@ impl LexicalSpace {
         }
     }
 
-    /// Whether the text is in this lexical space. A text beyond the size that the
-    /// datatype library reads (1 MiB) isn't judged, so it isn't called invalid.
+    /// Whether the text is in this lexical space.
+    ///
+    /// Any length is judged, in a time that grows with the length only. The datatype
+    /// library stops at 1 MiB and computes the value, so it gets numbers and dates
+    /// with their digits shortened, and `text` has the rules for the others.
     pub(super) fn contains(self, lexical: &str) -> bool {
         match self {
-            Self::Numeric(datatype) => numeric(datatype, lexical),
-            Self::String(datatype) => !matches!(
-                datatype.borrow_lexical(lexical),
-                Err(XsdStringError::InvalidLexical)
-            ),
-            Self::Calendar(datatype) => !matches!(
-                datatype.parse_lexical(lexical),
-                Err(XsdCalendarError::InvalidLexical)
-            ),
-            Self::Boolean => !matches!(
-                XsdBooleanValue::parse_lexical(lexical),
-                Err(XsdBooleanError::InvalidLexical)
-            ),
-            Self::HexBinary => !matches!(
-                XsdHexBinaryValue::parse_lexical(lexical),
-                Err(XsdBinaryError::InvalidLexical)
-            ),
-            Self::Base64Binary => !matches!(
-                XsdBase64BinaryValue::parse_lexical(lexical),
-                Err(XsdBinaryError::InvalidLexical)
-            ),
-            Self::AnyUri => !matches!(
-                XsdAnyUriValue::parse_lexical(lexical),
-                Err(XsdAnyUriError::InvalidLexical)
-            ),
+            Self::Numeric(datatype) => shortened::number(datatype, lexical)
+                .is_some_and(|short| datatype.borrow_lexical(&short).is_ok()),
+            Self::Calendar(datatype) => shortened::calendar(lexical)
+                .is_some_and(|short| datatype.parse_lexical(&short).is_ok()),
+            Self::String(datatype) => text::string(datatype, lexical),
+            // No valid text is long.
+            Self::Boolean => XsdBooleanValue::parse_lexical(lexical).is_ok(),
+            Self::HexBinary => text::hex_binary(lexical),
+            Self::Base64Binary => text::base64_binary(lexical),
+            Self::AnyUri => text::characters(lexical),
             Self::XmlLiteral => text::xml_content(lexical),
             Self::PlainLiteral => text::plain(lexical),
         }
     }
 }
 
-/// Digits that decide every range of the integer datatypes; the largest has 20.
-const DECISIVE_DIGITS: usize = 40;
-
-fn numeric(datatype: XsdNumericDatatype, lexical: &str) -> bool {
-    use XsdNumericDatatype::{Decimal, Double, Float};
-    // The library computes the exact value, which takes a minute for a million
-    // digits. The digits after the decisive ones only have to be digits.
-    if lexical.len() <= DECISIVE_DIGITS || matches!(datatype, Double | Float) {
-        return interprets(datatype, lexical);
-    }
-    let unsigned = lexical.strip_prefix(['+', '-']).unwrap_or(lexical);
-    let sign = &lexical[..lexical.len() - unsigned.len()];
-    let (whole, fraction) = match datatype {
-        Decimal => unsigned.split_once('.').unwrap_or((unsigned, "")),
-        _ => (unsigned, ""),
-    };
-    if ![whole, fraction]
-        .iter()
-        .all(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
-    {
-        return false;
-    }
-    let significant = whole.trim_start_matches('0');
-    let decisive = &significant[..significant.len().min(DECISIVE_DIGITS)];
-    interprets(datatype, &format!("{sign}0{decisive}"))
-}
-
-fn interprets(datatype: XsdNumericDatatype, lexical: &str) -> bool {
-    !matches!(
-        datatype.borrow_lexical(lexical),
-        Err(NumericInterpretationError::Lexical(
-            NumericLexicalError::InvalidLexicalForm | NumericLexicalError::OutOfRange
-        ))
-    )
-}
-
 #[cfg(test)]
 #[path = "lexical_space_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "long_text_tests.rs"]
+mod long_text_tests;

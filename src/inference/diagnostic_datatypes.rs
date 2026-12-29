@@ -12,6 +12,7 @@ mod lexical;
 mod lexical_space;
 pub(super) mod list_truthiness;
 mod numeric;
+mod shortened;
 mod signals;
 mod text;
 mod truthiness;
