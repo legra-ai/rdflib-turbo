@@ -48,8 +48,12 @@ impl CompiledShapes {
                 for slot in values.slots() {
                     let value = slot.term();
                     let mut valid = false;
-                    for class in classes {
-                        valid |= evaluation.is_instance(data, value, class)?;
+                    // A literal always violates (SHACL 1.0, 4.1.1), also when inference
+                    // gave it this type. It can still be a target of the class.
+                    if !matches!(value, Term::Literal(_)) {
+                        for class in classes {
+                            valid |= evaluation.is_instance(data, value, class)?;
+                        }
                     }
                     if !valid {
                         results.push(violation("ClassConstraintComponent", Some(slot))?);

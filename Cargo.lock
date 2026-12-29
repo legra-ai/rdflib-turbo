@@ -1040,6 +1040,7 @@ version = "0.7.0"
 dependencies = [
  "pyo3",
  "pyshacl-turbo-engine",
+ "serde",
  "serde_json",
  "thiserror",
  "turbo-conformance",

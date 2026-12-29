@@ -1,11 +1,12 @@
 //! Strict validation settings and caller-thread inference configuration capture.
 use crate::inference::{InferenceOptions, InferenceRequest, SignalPublisher};
-use oxigraph::model::{NamedNode, Term};
+use oxigraph::model::Term;
 use pyo3::exceptions::{PyNotImplementedError, PyValueError};
 use pyo3::prelude::*;
 use pyshacl_turbo_engine::Options;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer};
+use shacl_bindings::{Selected, selected_terms};
 use std::fmt;
 
 #[derive(Clone, Copy, Deserialize)]
@@ -71,6 +72,11 @@ pub(super) struct Settings {
     abort_on_first: bool,
     focus_nodes: Vec<String>,
     use_shapes: Vec<String>,
+    /// More focus nodes, as exact terms. A caller asks for literals and blank nodes by this
+    /// name: `focus_nodes` refuses them, as pySHACL's option of that name has only IRIs.
+    focus_terms: Vec<Selected>,
+    /// More selected shapes, as exact terms.
+    shape_terms: Vec<Selected>,
 }
 
 impl Default for Settings {
@@ -87,21 +93,18 @@ impl Default for Settings {
             abort_on_first: defaults.abort_on_first,
             focus_nodes: Vec::new(),
             use_shapes: Vec::new(),
+            focus_terms: Vec::new(),
+            shape_terms: Vec::new(),
         }
     }
 }
 
 impl Settings {
     fn options(self) -> PyResult<Options> {
-        fn nodes(values: Vec<String>) -> PyResult<Vec<Term>> {
-            values
-                .into_iter()
-                .map(|value| {
-                    NamedNode::new(value)
-                        .map(Term::from)
-                        .map_err(|e| PyValueError::new_err(e.to_string()))
-                })
-                .collect()
+        fn nodes(iris: Vec<String>, terms: Vec<Selected>) -> PyResult<Vec<Term>> {
+            let mut values: Vec<_> = iris.into_iter().map(Selected::Iri).collect();
+            values.extend(terms);
+            selected_terms(values).map_err(|e| PyValueError::new_err(e.to_string()))
         }
         Ok(Options {
             iterate_rules: self.iterate_rules,
@@ -110,8 +113,8 @@ impl Settings {
             allow_infos: self.allow_infos,
             allow_warnings: self.allow_warnings,
             abort_on_first: self.abort_on_first,
-            focus_nodes: nodes(self.focus_nodes)?,
-            use_shapes: nodes(self.use_shapes)?,
+            focus_nodes: nodes(self.focus_nodes, self.focus_terms)?,
+            use_shapes: nodes(self.use_shapes, self.shape_terms)?,
             namespaces: self.data_namespaces,
             comparison: pyshacl_turbo_engine::CoreComparisonPolicy::NativeSparql,
             // Borrowed dataset validation is fully native; Python extensions
