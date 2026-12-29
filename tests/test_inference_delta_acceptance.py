@@ -67,7 +67,7 @@ def test_delta_materialization_error_aborts_caller_and_keeps_original_exception(
     assert dict(source.namespaces()) == namespaces
 
 
-def test_delta_namespace_mutation_prevents_native_acceptance(monkeypatch):
+def test_a_prefix_that_is_bound_during_a_delta_stays(monkeypatch):
     source = populated()
     assert callable(getattr(source, "infer_delta", None)), "Dataset requires atomic infer_delta"
     before = physical(source)
@@ -78,8 +78,6 @@ def test_delta_namespace_mutation_prevents_native_acceptance(monkeypatch):
         source.bind("during", URIRef("urn:during:"))
 
     monkeypatch.setattr(facade, "_change_rows", mutate_metadata_before_accept)
-    with pytest.raises(RuntimeError, match=r"[Nn]amespace"):
-        source.infer_delta(inference="rdfs")
-    assert physical(source) == before
-    # The caller's own concurrent metadata edit is retained, never overwritten.
+    source.infer_delta(inference="rdfs")
+    assert physical(source) != before
     assert dict(source.namespaces())["during"] == URIRef("urn:during:")

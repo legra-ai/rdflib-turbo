@@ -142,19 +142,21 @@ def test_shapes_compile_from_native_scopes_and_validate_another_owner(dataset):
             transaction._compile_shared_shapes(True)
 
 
-def test_namespace_change_during_compile_fails_instead_of_returning_stale_program(monkeypatch):
+def test_a_program_has_the_prefixes_of_the_start_of_its_compilation(monkeypatch):
     source = Graph().parse(data=SHAPES, format="turtle")
     namespaces = source.store._namespaces
     original = namespaces.items
 
     def changed_items():
-        captured = list(original())
+        captured = original()
         source.bind("changed", "urn:changed:")
         return captured
 
     monkeypatch.setattr(namespaces, "items", changed_items)
-    with pytest.raises(RuntimeError, match="changed while compiling"):
-        source._compile_shared_shapes(True)
+    before = original()
+    _, captured = source._compile_shared_shapes(True)
+    assert captured == tuple((prefix, str(namespace)) for prefix, namespace in before)
+    assert "changed" in dict(original())
 
 
 def test_delta_capture_rejects_pending_owners_without_committing_them():
