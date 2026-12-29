@@ -70,7 +70,7 @@ def rows(graph_type, pattern, without=""):
 def test_a_subquery_that_rdflib_ties_warns(name):
     assert rows(OriginalGraph, TIED[name]) != rows(Graph, TIED[name])
     [message] = warned(lambda: graph().query(f"{PREFIX}SELECT * {{ {TIED[name]} }}"))
-    hidden = "?a and ?p" if name == "side-by-side" else "?p"
+    hidden = {"optional-outside": "?k", "side-by-side": "?a"}.get(name, "?p")
     assert f"gives a subquery the outer value of {hidden}." in message
     assert (f"return {hidden} from the subquery" in message) == (name in RETURNING_HELPS)
     assert "https://github.com/legra-ai/rdflib-turbo#subqueries-that-use-outer-var" in message
@@ -113,8 +113,8 @@ def test_returning_the_variables_gives_the_rows_of_rdflib():
     for name in sorted(RETURNING_HELPS - {"side-by-side"}):
         repaired = TIED[name].replace("?n {", "?p ?n {", 1)
         assert rows(Graph, repaired) == rows(OriginalGraph, TIED[name]), name
-    both = "{ SELECT ?a ?p { ?p :age ?a } } { SELECT ?p ?a { ?a :name ?p } }"
-    assert rows(Graph, both) == rows(OriginalGraph, TIED["side-by-side"])
+    beside = "{ SELECT ?a { ?p :age ?a } } { SELECT ?p ?a { ?a :name ?p } }"
+    assert rows(Graph, beside) == rows(OriginalGraph, TIED["side-by-side"])
 
 
 def test_max_is_the_repair_for_a_descending_order():
