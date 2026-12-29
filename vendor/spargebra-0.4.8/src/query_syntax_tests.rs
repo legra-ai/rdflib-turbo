@@ -57,6 +57,16 @@ fn having_takes_a_sample_of_a_variable_that_is_no_key() {
 }
 
 #[test]
+fn having_takes_a_sample_of_a_given_variable_only_as_rdflib_does() {
+    let query = "SELECT (COUNT(?v) AS ?n) { ?s ?p ?v } HAVING(COUNT(?v) < ?min)";
+    let parser = SparqlParser::new().with_external_variable(oxrdf::Variable::new_unchecked("min"));
+    let written = parser.clone().parse_query(query).unwrap().to_string();
+    assert!(!written.contains("SAMPLE"), "{written}");
+    let written = parser.with_rdflib_query_context().parse_query(query);
+    assert!(written.unwrap().to_string().contains("SAMPLE(?min)"));
+}
+
+#[test]
 fn a_select_with_groups_can_use_a_given_variable() {
     let given = oxrdf::Variable::new_unchecked("max");
     let query = "SELECT ?s ((COUNT(?v) - ?max) AS ?d) { ?s ?p ?v } GROUP BY ?s";
@@ -67,5 +77,10 @@ fn a_select_with_groups_can_use_a_given_variable() {
     let query = "SELECT (COUNT(?v) AS ?max) { ?s ?p ?v }";
     let parser = SparqlParser::new().with_external_variable(given);
     assert!(parser.clone().parse_query(query).is_err());
-    assert!(parser.with_rdflib_query_context().parse_query(query).is_ok());
+    assert!(
+        parser
+            .with_rdflib_query_context()
+            .parse_query(query)
+            .is_ok()
+    );
 }

@@ -300,3 +300,35 @@ fn distinct_aggregates_leave_out_the_terms_that_select_distinct_leaves_out() {
         assert_eq!(texts.value(), expected, "GROUP_CONCAT of {expression}");
     }
 }
+
+#[test]
+fn distinct_aggregates_know_two_zeros_and_one_nan() {
+    let rows = "VALUES ?x { 0.0e0 -0.0e0 0.0e0 -0.0e0 \"NaN\"^^xsd:double \"NaN\"^^xsd:double 1.0e0 1.0e0 }";
+    for expression in ["?x", "?x * 1.0e0", "xsd:float(?x)", "IF(true, ?x, 1)"] {
+        let distinct = values(&format!(
+            "SELECT DISTINCT ?v {{ {rows} BIND({expression} AS ?v) }}"
+        ));
+        assert_eq!(distinct.len(), 4, "{expression}: {distinct:?}");
+        let count = values(&format!(
+            "SELECT (COUNT(DISTINCT {expression}) AS ?v) {{ {rows} }}"
+        ));
+        assert_eq!(
+            count,
+            [Some(Literal::from(4).into())],
+            "COUNT of {expression}"
+        );
+        let texts = values(&format!(
+            "SELECT (GROUP_CONCAT(DISTINCT {expression}; separator=\"|\") AS ?v) {{ {rows} }}"
+        ));
+        let expected = Literal::from("0|-0|NaN|1");
+        let texts = match texts.as_slice() {
+            [Some(Term::Literal(text))] => text
+                .value()
+                .replace(".0", "")
+                .replace("E0", "")
+                .replace("e0", ""),
+            _ => panic!("{texts:?}"),
+        };
+        assert_eq!(texts, expected.value(), "GROUP_CONCAT of {expression}");
+    }
+}

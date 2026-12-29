@@ -86,7 +86,7 @@ impl<'a> TiedVariables<'a> {
                 self.look_in(left, outside);
                 self.look_in(right, &with_values_of(left, outside));
             }
-            GraphPattern::Union { left, right } | GraphPattern::Minus { left, right } => {
+            GraphPattern::Union { left, right } | GraphPattern::Minus { left, right, .. } => {
                 self.look_in(left, outside);
                 self.look_in(right, outside);
             }
@@ -128,7 +128,7 @@ fn is_joined_as_a_whole(pattern: &GraphPattern) -> bool {
         GraphPattern::Join { left, right }
         | GraphPattern::LeftJoin { left, right, .. }
         | GraphPattern::Union { left, right }
-        | GraphPattern::Minus { left, right } => {
+        | GraphPattern::Minus { left, right, .. } => {
             is_joined_as_a_whole(left) || is_joined_as_a_whole(right)
         }
         GraphPattern::Filter { inner, .. }

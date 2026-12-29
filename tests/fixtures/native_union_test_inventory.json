@@ -229,6 +229,7 @@
   "evaluator_exact": [
     "aggregate_term_tests::aggregates_give_the_term_of_the_expression",
     "aggregate_term_tests::an_expression_keeps_its_term_only_if_the_value_loses_it",
+    "aggregate_term_tests::distinct_aggregates_know_two_zeros_and_one_nan",
     "aggregate_term_tests::distinct_aggregates_leave_out_the_terms_that_select_distinct_leaves_out",
     "construct_cache::tests::compact_result_identities_halve_actual_requested_key_storage",
     "construct_cache::tests::construct_cache_preserves_all_positions_and_clear_reuse",
@@ -320,6 +321,7 @@
   "evaluator_rdf12": [
     "aggregate_term_tests::aggregates_give_the_term_of_the_expression",
     "aggregate_term_tests::an_expression_keeps_its_term_only_if_the_value_loses_it",
+    "aggregate_term_tests::distinct_aggregates_know_two_zeros_and_one_nan",
     "aggregate_term_tests::distinct_aggregates_leave_out_the_terms_that_select_distinct_leaves_out",
     "construct_cache::tests::compact_result_identities_halve_actual_requested_key_storage",
     "construct_cache::tests::construct_cache_preserves_all_positions_and_clear_reuse",
