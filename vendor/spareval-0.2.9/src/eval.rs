@@ -3537,15 +3537,15 @@ pub(crate) fn cmp_literals(a: &ExpressionTerm, b: &ExpressionTerm) -> Ordering {
         }
         (ExpressionTerm::BooleanLiteral(a), ExpressionTerm::BooleanLiteral(b)) => a.cmp(b),
         (ExpressionTerm::DateTimeLiteral(a), ExpressionTerm::DateTimeLiteral(b)) => {
-            calendar_key(a.to_be_bytes()).cmp(&calendar_key(b.to_be_bytes()))
+            a.sort_key().cmp(&b.sort_key())
         }
         #[cfg(feature = "sep-0002")]
         (ExpressionTerm::DateLiteral(a), ExpressionTerm::DateLiteral(b)) => {
-            calendar_key(a.to_be_bytes()).cmp(&calendar_key(b.to_be_bytes()))
+            a.sort_key().cmp(&b.sort_key())
         }
         #[cfg(feature = "sep-0002")]
         (ExpressionTerm::TimeLiteral(a), ExpressionTerm::TimeLiteral(b)) => {
-            calendar_key(a.to_be_bytes()).cmp(&calendar_key(b.to_be_bytes()))
+            a.sort_key().cmp(&b.sort_key())
         }
         _ => cmp_literals_by_key(a, b),
     }
@@ -3567,17 +3567,46 @@ fn cmp_doubles(a: Double, b: Double) -> Ordering {
         .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
 }
 
-/// The moment of an encoded date or time, and whether it has a time zone.
-#[inline]
-fn calendar_key(bytes: [u8; 18]) -> (i128, bool) {
-    // The encoded timestamp is UTC-normalized when a timezone is present.
-    // Use UTC for ordering unzoned values, breaking ties by timezone presence.
-    let (timestamp, timezone) = bytes.split_first_chunk::<16>().unwrap();
-    (
-        i128::from_be_bytes(*timestamp),
-        timezone != i16::MIN.to_be_bytes(),
-    )
+/// The place of a date or time among the values of its type.
+trait CalendarValue {
+    /// The moment, in UTC for a value without a time zone, and whether it has a zone. Of two
+    /// values at the same moment the one without a zone is first, as in RDFLib.
+    fn sort_key(self) -> (i128, bool);
 }
+
+macro_rules! calendar_values {
+    ($($(#[$feature:meta])* $type:ident),* $(,)?) => {$(
+        $(#[$feature])*
+        impl CalendarValue for oxsdatatypes::$type {
+            #[inline]
+            fn sort_key(self) -> (i128, bool) {
+                let has_timezone = self.timezone_offset().is_some();
+                let bytes = self.to_be_bytes();
+                // The moment is stored in UTC, before the time zone.
+                let (moment, _) = bytes.split_first_chunk::<16>().unwrap();
+                (i128::from_be_bytes(*moment), has_timezone)
+            }
+        }
+    )*};
+}
+
+calendar_values!(
+    DateTime,
+    #[cfg(feature = "sep-0002")]
+    Date,
+    #[cfg(feature = "sep-0002")]
+    Time,
+    #[cfg(feature = "calendar-ext")]
+    GYear,
+    #[cfg(feature = "calendar-ext")]
+    GYearMonth,
+    #[cfg(feature = "calendar-ext")]
+    GMonth,
+    #[cfg(feature = "calendar-ext")]
+    GMonthDay,
+    #[cfg(feature = "calendar-ext")]
+    GDay,
+);
 
 /// Literals of different types follow each other by datatype IRI, as in RDFLib. RDFLib
 /// also compares numbers of all types by value. Both rules together are no order: an
@@ -3649,29 +3678,21 @@ impl<'a> LiteralSortKey<'a> {
             }
             ExpressionTerm::DoubleLiteral(value) => Self::Numeric(NumericSortKey::Double(*value)),
             ExpressionTerm::BooleanLiteral(value) => Self::Boolean((*value).into()),
-            ExpressionTerm::DateTimeLiteral(value) => {
-                Self::calendar(xsd::DATE_TIME, value.to_be_bytes())
-            }
+            ExpressionTerm::DateTimeLiteral(value) => Self::calendar(xsd::DATE_TIME, *value),
             #[cfg(feature = "sep-0002")]
-            ExpressionTerm::DateLiteral(value) => Self::calendar(xsd::DATE, value.to_be_bytes()),
+            ExpressionTerm::DateLiteral(value) => Self::calendar(xsd::DATE, *value),
             #[cfg(feature = "sep-0002")]
-            ExpressionTerm::TimeLiteral(value) => Self::calendar(xsd::TIME, value.to_be_bytes()),
+            ExpressionTerm::TimeLiteral(value) => Self::calendar(xsd::TIME, *value),
             #[cfg(feature = "calendar-ext")]
-            ExpressionTerm::GYearLiteral(value) => Self::calendar(xsd::G_YEAR, value.to_be_bytes()),
+            ExpressionTerm::GYearLiteral(value) => Self::calendar(xsd::G_YEAR, *value),
             #[cfg(feature = "calendar-ext")]
-            ExpressionTerm::GYearMonthLiteral(value) => {
-                Self::calendar(xsd::G_YEAR_MONTH, value.to_be_bytes())
-            }
+            ExpressionTerm::GYearMonthLiteral(value) => Self::calendar(xsd::G_YEAR_MONTH, *value),
             #[cfg(feature = "calendar-ext")]
-            ExpressionTerm::GMonthLiteral(value) => {
-                Self::calendar(xsd::G_MONTH, value.to_be_bytes())
-            }
+            ExpressionTerm::GMonthLiteral(value) => Self::calendar(xsd::G_MONTH, *value),
             #[cfg(feature = "calendar-ext")]
-            ExpressionTerm::GMonthDayLiteral(value) => {
-                Self::calendar(xsd::G_MONTH_DAY, value.to_be_bytes())
-            }
+            ExpressionTerm::GMonthDayLiteral(value) => Self::calendar(xsd::G_MONTH_DAY, *value),
             #[cfg(feature = "calendar-ext")]
-            ExpressionTerm::GDayLiteral(value) => Self::calendar(xsd::G_DAY, value.to_be_bytes()),
+            ExpressionTerm::GDayLiteral(value) => Self::calendar(xsd::G_DAY, *value),
             #[cfg(feature = "sep-0002")]
             ExpressionTerm::DurationLiteral(value) => Self::duration(*value),
             #[cfg(feature = "sep-0002")]
@@ -3707,8 +3728,8 @@ impl<'a> LiteralSortKey<'a> {
         }
     }
 
-    fn calendar(datatype: NamedNodeRef<'static>, bytes: [u8; 18]) -> Self {
-        let (timestamp, has_timezone) = calendar_key(bytes);
+    fn calendar(datatype: NamedNodeRef<'static>, value: impl CalendarValue) -> Self {
+        let (timestamp, has_timezone) = value.sort_key();
         Self::Calendar(datatype, timestamp, has_timezone)
     }
 
