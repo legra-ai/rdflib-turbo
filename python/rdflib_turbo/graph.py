@@ -32,7 +32,7 @@ from ._formulas import (
 )
 from ._ignored import log_ignored
 from ._inference import GraphInference, _change_rows
-from ._namespaces import NamespaceBindings, stage_namespaces
+from ._namespaces import NamespaceBindings, StagedBindings
 from ._native import FormulaDocumentError, NativeStore
 from ._operations import _encode, _term
 from ._output import DEFAULT_OUTPUT, InferenceOutput
@@ -97,7 +97,8 @@ class RDFLibStore(ReferenceStore):
                 self.backend._rdflib_namespaces = NamespaceBindings()
             namespaces = self.backend._rdflib_namespaces
         else:
-            namespaces = NamespaceBindings(namespaces)
+            if not isinstance(namespaces, StagedBindings):  # That is a copy already.
+                namespaces = NamespaceBindings(namespaces)
             self.backend._rdflib_namespaces = namespaces
         self._namespaces = namespaces
 
@@ -514,7 +515,7 @@ class Graph(
                     # RDFLib's Turtle/TriG parser accesses the manager while
                     # resolving its base, even when the document has no prefixes.
                     if options.format in {"turtle", "trig"}:
-                        stage_namespaces(self)
+                        self.namespace_manager  # Binds the initial set.
                     if options.parse_plugin(input_source, self):
                         return self
                     document = given_bytes(source, data) if options.is_xml else None
@@ -546,7 +547,7 @@ class Graph(
                         raise FormulaDocument(document, options.base) from None
                     prefixes, ignored = json.loads(found)
                     if prefixes:
-                        stage_namespaces(self)
+                        self.namespace_manager  # Binds the initial set.
                     # RDFLib's RDF/XML parser keeps the prefix that a namespace has;
                     # its other parsers take the one of the document.
                     override = not options.is_xml
@@ -626,11 +627,11 @@ class Graph(
     def _document(self):
         """A place to read a document in full before it joins formulas in a Memory."""
         owner = self.store._namespaces
-        revision = owner.revision
+        staged = owner.stage()
         store = RDFLibStore(
             Store(conformance=self.conformance.requested),
             default_identifier=self.store.default_identifier,
-            namespaces=owner,
+            namespaces=staged,
         )
         if isinstance(self, StoreDataset):
             place = StoreDataset._from_store(store, default_graph_base=self.default_graph.base)
@@ -639,33 +640,28 @@ class Graph(
         with place.transaction() as graph:
             yield graph
         FormulaCopy(self.store).store(store)
-        owner.take(store._namespaces, revision)
+        owner.take(staged)
 
     @contextmanager
     def transaction(self):
         if isinstance(self.store.backend, Transaction):
             raise RuntimeError("Nested transactions are unsupported")
         owner = self.store._namespaces
-        revision = owner.revision
-        namespaces = owner.copy()
-        reserved = False
+        staged = owner.stage()
         try:
             with self.store.backend.transaction() as transaction:
                 store = RDFLibStore(
                     transaction,
                     default_identifier=self.store.default_identifier,
-                    namespaces=namespaces,
+                    namespaces=staged,
                 )
                 yield Graph(
                     store=store, identifier=self.identifier, base=self.base, bind_namespaces="none"
                 )
-                prepared = owner.reserve(store._namespaces, revision)
-                reserved = True
-            owner.publish_replacement(prepared)
-            reserved = False
+                owner.reserve(staged)
+            owner.publish(staged)
         finally:
-            if reserved:
-                owner.cancel_replacement(prepared)
+            owner.release(staged)
 
 
 class StoreDataset(
@@ -704,7 +700,7 @@ class StoreDataset(
         result = cls(
             store=store, default_union=default_union, default_graph_base=default_graph_base
         )
-        manager = NamespaceManager(result, bind_namespaces="none")
+        manager = result.store._namespaces.manager(result)
         result.namespace_manager = manager
         result.default_graph.namespace_manager = manager
         return result
@@ -790,8 +786,7 @@ class StoreDataset(
             raise NotImplementedError("Delta capture requires a committed memory Store")
         source, target, identifier = self._inference_scope(destination)
         namespaces = self.store._namespaces
-        revision = namespaces.revision
-        staged = namespaces.copy()
+        staged = namespaces.stage()
         backend._last_inference = None
         changes = backend._native._prepare_inference_changes(
             inference,
@@ -801,15 +796,14 @@ class StoreDataset(
             prior_error_messages=prior_error_messages,
             output=InferenceOutput(output),
         )
-        reserved = False
         try:
             outcome = changes.outcome
             if outcome.error_messages:
                 metadata_view = RDFLibStore(backend)
                 metadata_view._namespaces = staged
-                RDFLibGraph(
-                    store=metadata_view, identifier=identifier, bind_namespaces="none"
-                ).bind("err", "http://www.daml.org/2002/03/agents/agent-ont#")
+                Graph(store=metadata_view, identifier=identifier, bind_namespaces="none").bind(
+                    "err", "http://www.daml.org/2002/03/agents/agent-ont#"
+                )
             # An independent indexed result is deliberately requested by this API.
             # The private OWL path consumes committed fresh-import leases instead.
             native = NativeStore.from_records(
@@ -826,17 +820,14 @@ class StoreDataset(
             # The caller's pending writer applies cleanup, but removals are not
             # public output: consume their identities without restoring RDF terms.
             changes.discard_removals()
-            prepared = namespaces.reserve(staged, revision)
-            reserved = True
+            namespaces.reserve(staged)
             changes.accept()
-            namespaces.publish_replacement(prepared)
-            reserved = False
+            namespaces.publish(staged)
             backend._last_inference = outcome
             result.store.backend._last_inference = outcome
             return result
         finally:
-            if reserved:
-                namespaces.cancel_replacement(prepared)
+            namespaces.release(staged)
             changes.close()
 
     def to_rdflib(self):
@@ -972,21 +963,16 @@ class StoreDataset(
         if isinstance(self.store.backend, Transaction):
             raise RuntimeError("Nested transactions are unsupported")
         owner = self.store._namespaces
-        revision = owner.revision
-        namespaces = owner.copy()
-        reserved = False
+        staged = owner.stage()
         try:
             with self.store.backend.transaction() as transaction:
-                store = RDFLibStore(transaction, namespaces=namespaces)
+                store = RDFLibStore(transaction, namespaces=staged)
                 yield StoreDataset._from_store(
                     store,
                     default_union=self.default_union,
                     default_graph_base=self.default_graph.base,
                 )
-                prepared = owner.reserve(store._namespaces, revision)
-                reserved = True
-            owner.publish_replacement(prepared)
-            reserved = False
+                owner.reserve(staged)
+            owner.publish(staged)
         finally:
-            if reserved:
-                owner.cancel_replacement(prepared)
+            owner.release(staged)

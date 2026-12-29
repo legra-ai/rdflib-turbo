@@ -12,8 +12,7 @@ class GraphOwnership:
         """RDFLib's manager. The first read binds its initial set, also for other threads."""
         manager = self.__dict__["_Graph__namespace_manager"]
         if manager is None:
-            with self.store._namespaces.settled():
-                manager = RDFLibGraph.namespace_manager.fget(self)
+            manager = self.store._namespaces.manage(self)
         return manager
 
     @namespace_manager.setter

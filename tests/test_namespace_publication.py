@@ -1,12 +1,16 @@
 """Prepare namespace allocations and reserve publication before native commit."""
 
 import sys
+from io import BytesIO
+from itertools import product
+from linecache import getline
 from threading import Barrier, Event, Thread
 from time import sleep
 
 import pytest
 from rdflib import BNode, Literal, URIRef
 from rdflib import Graph as ReferenceGraph
+from rdflib.namespace import NamespaceManager
 from rdflib_turbo import Graph, StoreDataset
 from rdflib_turbo._namespaces import NamespaceBindings
 
@@ -58,7 +62,7 @@ def test_namespace_copy_failure_aborts_rdf_graph_domains_and_metadata(factory, f
     before = snapshot(owner, view)
     identity = owner.store._namespaces
     failure = RuntimeError("injected namespace allocation failure")
-    mapping, calls = fail_copy(getattr(identity, field), failure, fail_at=3)
+    mapping, calls = fail_copy(getattr(identity, field), failure, fail_at=2)
     setattr(identity, field, mapping)
 
     with pytest.raises(RuntimeError) as caught:
@@ -66,7 +70,7 @@ def test_namespace_copy_failure_aborts_rdf_graph_domains_and_metadata(factory, f
             add_pending(pending)
 
     assert caught.value is failure
-    assert len(calls) == 3
+    assert len(calls) == 2
     assert owner.store._namespaces is identity
     assert snapshot(owner, view) == before
     owner.bind("after-failure", URIRef("urn:after-failure:"))
@@ -214,18 +218,16 @@ def test_prefix_coercion_cannot_resume_into_reserved_publication():
     thread = Thread(target=bind)
     thread.start()
     assert entered.wait(3)
-    replacement = namespaces.prepare_replacement(namespaces.copy())
-    namespaces.reserve_replacement(replacement, namespaces.revision)
+    staged = namespaces.stage()
+    namespaces.reserve(staged)
     try:
         resume.set()
         thread.join(3)
         assert not thread.is_alive()
         assert len(failures) == 1 and isinstance(failures[0], RuntimeError)
-        namespaces.publish_replacement(replacement)
-    except BaseException:
-        namespaces.cancel_replacement(replacement)
-        raise
+        namespaces.publish(staged)
     finally:
+        namespaces.release(staged)
         resume.set()
         thread.join(3)
     assert namespaces.namespace("competing") is None
@@ -233,8 +235,7 @@ def test_prefix_coercion_cannot_resume_into_reserved_publication():
 
 def test_two_map_snapshot_excludes_concurrent_mutation_and_publication():
     namespaces = NamespaceBindings([("before", URIRef("urn:before:"))])
-    replacement = namespaces.prepare_replacement(namespaces.copy())
-    revision = namespaces.revision
+    staged = namespaces.stage()
     entered, resume = Event(), Event()
     copied, order = [], []
 
@@ -249,15 +250,10 @@ def test_two_map_snapshot_excludes_concurrent_mutation_and_publication():
     namespaces._namespaces = PausingCopy(namespaces._namespaces)
 
     def reserve():
-        namespaces.reserve_replacement(replacement, revision)
-        namespaces.cancel_replacement(replacement)
+        namespaces.reserve(staged)
+        namespaces.release(staged)
 
-    changes = [
-        lambda: namespaces.bind("during", "urn:during:"),
-        lambda: namespaces.prepare_replacement(NamespaceBindings()),
-        reserve,
-    ]
-    for change in changes[1:] + changes[:1]:
+    for change in (reserve, lambda: namespaces.bind("during", "urn:during:")):
         entered.clear(), resume.clear(), order.clear()
 
         def run(change=change):
@@ -275,45 +271,29 @@ def test_two_map_snapshot_excludes_concurrent_mutation_and_publication():
         resume.set()
         copier.join(3), changer.join(3)
         assert order == ["copied", "changed"]
-    assert [dict(copy.items()) for copy in copied] == [{"before": URIRef("urn:before:")}] * 3
+    assert [dict(copy.items()) for copy in copied] == [{"before": URIRef("urn:before:")}] * 2
     assert namespaces.namespace("during") == URIRef("urn:during:")
 
 
-def test_wrong_publication_token_cannot_release_another_reservation():
+def test_only_the_owner_of_a_reservation_can_end_it():
     namespaces = NamespaceBindings()
-    staged = NamespaceBindings([("staged", URIRef("urn:staged:"))])
-    prepared = namespaces.prepare_replacement(staged)
-    other = namespaces.prepare_replacement(staged)
-    namespaces.reserve_replacement(prepared, namespaces.revision)
+    staged, other = namespaces.stage(), namespaces.stage()
+    staged.bind("staged", "urn:staged:")
+    namespaces.reserve(staged)
     try:
         with pytest.raises(RuntimeError, match="does not own"):
-            namespaces.publish_replacement(other)
-        with pytest.raises(RuntimeError, match="does not own"):
-            namespaces.cancel_replacement(other)
-        with pytest.raises(RuntimeError, match="Namespace"):
+            namespaces.publish(other)
+        namespaces.release(other)
+        with pytest.raises(RuntimeError, match="busy"):
+            namespaces.reserve(other)
+        with pytest.raises(RuntimeError, match="busy"):
             namespaces.bind("blocked", "urn:blocked:")
     finally:
-        namespaces.cancel_replacement(prepared)
-    assert namespaces.namespace("staged") is None
+        namespaces.release(staged)
+    assert namespaces.items() == ()
+    with pytest.raises(RuntimeError, match="does not own"):
+        namespaces.publish(staged)
     namespaces.bind("released", "urn:released:")
-
-
-def test_consumed_publication_and_stale_revision_fail_without_leaking_the_guard():
-    namespaces = NamespaceBindings()
-    staged = NamespaceBindings([("staged", URIRef("urn:staged:"))])
-    prepared = namespaces.prepare_replacement(staged)
-    namespaces.reserve_replacement(prepared, namespaces.revision)
-    namespaces.publish_replacement(prepared)
-    with pytest.raises(RuntimeError, match="changed"):
-        namespaces.reserve_replacement(prepared, namespaces.revision)
-    namespaces.bind("after-consumed", "urn:after-consumed:")
-    prepared = namespaces.prepare_replacement(staged)
-    revision = namespaces.revision
-    namespaces.bind("intervening", "urn:intervening:")
-    with pytest.raises(RuntimeError, match="changed"):
-        namespaces.reserve_replacement(prepared, revision)
-    assert namespaces.namespace("intervening") == URIRef("urn:intervening:")
-    namespaces.bind("after-stale", "urn:after-stale:")
 
 
 def in_threads(*jobs):
@@ -382,15 +362,16 @@ def test_threads_can_read_and_bind_prefixes(factory, quick_switches):
 def test_a_first_read_waits_for_a_commit_and_other_reads_do_not():
     graph = Graph()
     namespaces = graph.store._namespaces
-    prepared = namespaces.prepare_replacement(NamespaceBindings([("new", URIRef("urn:new:"))]))
-    namespaces.reserve_replacement(prepared, namespaces.revision)
+    staged = namespaces.stage()
+    staged.bind("new", "urn:new:")
+    namespaces.reserve(staged)
     found = []
     reader = Thread(target=lambda: found.append(dict(graph.namespaces())))
     reader.start()
     reader.join(0.05)
     assert reader.is_alive() and not found
     assert in_threads(namespaces.copy, namespaces.items, lambda: namespaces.prefix("urn:a:")) == []
-    namespaces.publish_replacement(prepared)
+    namespaces.publish(staged)
     reader.join(3)
     assert found[0]["new"] == URIRef("urn:new:")
     assert "owl" in found[0]
@@ -400,11 +381,11 @@ def test_a_thread_does_not_wait_for_its_own_commit():
     """A finalizer can run in the middle of a commit."""
     graph = Graph()
     namespaces = graph.store._namespaces
-    prepared = namespaces.prepare_replacement(NamespaceBindings())
-    namespaces.reserve_replacement(prepared, namespaces.revision)
+    staged = namespaces.stage()
+    namespaces.reserve(staged)
     with pytest.raises(RuntimeError, match="busy"):
         dict(graph.namespaces())
-    namespaces.cancel_replacement(prepared)
+    namespaces.release(staged)
     assert "owl" in dict(graph.namespaces())
 
 
@@ -507,3 +488,172 @@ def test_threads_can_read_and_bind_during_a_parse(factory, data, quick_switches)
             f"own{number}": URIRef("urn:own:"),
             "other": URIRef("urn:other:"),
         }
+
+
+CALLS = tuple(
+    (prefix, namespace, override, replace)
+    for prefix in ("a", "owl")
+    for namespace in ("urn:1:", "urn:2:")
+    for override, replace in ((True, False), (True, True), (False, False))
+)
+
+
+@pytest.mark.parametrize("first_read", (False, True))
+def test_a_merge_gives_the_same_as_the_calls_after_each_other(first_read):
+    """Every pair of binds in a transaction, next to every bind or first read outside it."""
+    outsides = [()] if first_read else [(call,) for call in CALLS]
+    for before, inside, outside in product((None, CALLS[0]), product(CALLS, repeat=2), outsides):
+        graph, reference = Graph(), ReferenceGraph()
+        if before is not None:
+            graph.bind(*before), reference.bind(*before)
+        with graph.transaction() as transaction:
+            for call in inside:
+                transaction.bind(*call)
+            for target in (graph, reference):
+                dict(target.namespaces())
+                for call in outside:
+                    target.bind(*call)
+        own = NamespaceManager(reference, "none")
+        for call in inside:
+            own.bind(*call)
+        case = before, inside, outside
+        assert dict(graph.namespaces()) == dict(reference.namespaces()), case
+
+
+def test_a_merge_repeats_the_prefixes_of_each_document():
+    graph = Graph()
+    with graph.transaction() as transaction:
+        for number in (1, 2):
+            transaction.parse(data=f"@prefix ex: <urn:{number}:> .", format="turtle")
+        graph.bind("ex", "urn:2:")
+    names = dict(graph.namespaces())
+    assert (names["ex"], names["ex1"]) == (URIRef("urn:2:"), URIRef("urn:1:"))
+    assert "ex11" not in names
+
+
+@pytest.mark.parametrize("factory", (Graph, StoreDataset))
+def test_a_parse_binds_the_initial_prefixes_only_for_the_first_use(factory):
+    """Another thread uses the graph while the document is read."""
+    owl = dict(ReferenceGraph().namespaces())["owl"]
+    graph = factory()
+    first = graph.default_graph if factory is StoreDataset else graph
+
+    class Document(BytesIO):
+        def read(self, *args):
+            first.bind("mine", owl)
+            return super().read(*args)
+
+    graph.parse(Document(b"@prefix ex: <urn:ex:> ."), format="turtle")
+    names = dict(first.namespaces())
+    assert names["mine"] == owl and "owl" not in names
+    assert names["ex"] == URIRef("urn:ex:") and "rdf" in names
+
+
+def test_equal_calls_share_one_record():
+    owner = NamespaceBindings()
+    staged = owner.stage()
+    for number in range(5_000):
+        staged.bind("ex", f"urn:{number % 3}:")
+    assert len({id(call) for call in staged._calls}) < 2 * staged._FIRST_LIMIT + 1_000
+    owner.bind("other", "urn:other:")
+    owner.take(staged)
+    assert dict(owner.items()) == {"other": URIRef("urn:other:"), "ex": URIRef("urn:1:")}
+
+
+def at_each_line(run, act):
+    """Run it again and again, and `act` before the next line of the prefix table each time.
+
+    A signal handler or finalizer can do so. The way out of a `with` is left out: Python
+    lets neither in between the end of the block and the release of its lock.
+    """
+    previous, place = sys.gettrace(), 0
+    while True:
+        place += 1
+        left, entered = place, set()
+
+        def trace(frame, event, _):
+            nonlocal left
+            code = frame.f_code
+            if not code.co_filename.endswith(("_namespaces.py", "_ownership.py", "graph.py")):
+                return None
+            if event == "line":
+                line = frame, frame.f_lineno
+                again = line in entered
+                entered.add(line)
+                if again and getline(code.co_filename, frame.f_lineno).lstrip().startswith("with "):
+                    return trace
+                left -= 1
+                if left == 0:
+                    act()
+            return trace
+
+        graph = Graph()
+        sys.settrace(trace)
+        try:
+            run(graph)
+        except (KeyboardInterrupt, RuntimeError):
+            pass
+        finally:
+            sys.settrace(previous)
+        if left > 0:
+            assert place > 50
+            return
+        yield graph
+
+
+def commit(graph):
+    with graph.transaction() as transaction:
+        transaction.bind("own", "urn:own:")
+
+
+def commit_and_merge(graph):
+    with graph.transaction() as transaction:
+        transaction.bind("own", "urn:own:")
+        graph.bind("other", "urn:other:")
+
+
+def parse(graph):
+    graph.parse(data="@prefix own: <urn:own:> .", format="turtle")
+
+
+@pytest.mark.parametrize("run", (commit, commit_and_merge, parse))
+def test_an_interrupt_leaves_nothing_that_others_wait_for(run):
+    def interrupt():
+        raise KeyboardInterrupt
+
+    for graph in at_each_line(run, interrupt):
+        found = []
+
+        def use(graph=graph, found=found):
+            dict(graph.namespaces())
+            graph.bind("later", "urn:later:")
+            found.append(dict(graph.namespaces())["later"])
+
+        thread = Thread(target=use, daemon=True)
+        thread.start()
+        thread.join(10)
+        assert found == [URIRef("urn:later:")]
+
+
+@pytest.mark.parametrize("run", (commit, commit_and_merge, parse))
+def test_a_bind_in_the_middle_of_a_commit_stays_or_fails(run):
+    """By a signal handler or finalizer of the thread that commits."""
+    current, bound, failed = [], [], []
+
+    def bind():
+        try:
+            current[0].store.bind("signal", URIRef("urn:signal:"))
+            bound.append(True)
+        except RuntimeError as cause:
+            assert "busy" in str(cause)
+            failed.append(cause)
+
+    def start(graph):
+        current[:], bound[:] = [graph], []
+        run(graph)
+
+    for graph in at_each_line(start, bind):
+        names = dict(graph.store.namespaces())
+        assert names["own"] == URIRef("urn:own:")
+        assert ("signal" in names) == bool(bound)
+    assert failed

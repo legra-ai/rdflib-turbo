@@ -18,9 +18,10 @@ storage owner or new engine implementation is involved.
 
 Graph validation reuses its existing native transaction and staged namespace
 mapping. A validation takes the prefixes of the source at its start, and its report
-uses only those; compiled shapes keep those of the start of their compilation. A prefix that is bound to the source meanwhile stays, and does not
-stop the validation or its pending RDF and rule writes (ADR 0064). It used to abort
-them, so a validation failed when another thread committed any transaction.
+uses only those; compiled shapes keep those of the start of their compilation. A
+prefix that is bound to the source meanwhile stays, and does not stop the validation
+or its pending RDF and rule writes (ADR 0064). It used to abort them, so a validation
+failed when another thread committed any transaction.
 
 Committed non-inplace validation retains the pinned MVCC read implementation and
 does not reserve a writer. Explicit transaction validation reads pending changes,

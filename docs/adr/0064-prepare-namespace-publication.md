@@ -32,26 +32,41 @@ there. So there are two cases:
    which has already taken the bindings that it publishes. The guard is free
    meanwhile, so reads and copies give the published maps.
 
-RDFLib's manager binds its initial set as one step, in which other threads wait. It
-waits for a reservation to end, because a read must not fail. The committing thread
-itself never waits: a finalizer that reads the prefixes of a new graph in the middle
-of its commit gets the error.
+The first read binds the initial set in one step, and waits for a reservation to end,
+because a read must not fail. The committing thread itself never waits: a finalizer
+that is the first to read the prefixes in the middle of its commit gets the error.
+
+A signal handler or finalizer can also bind in the middle of a change of its own
+thread, which the guard lets in. The change would then overwrite that bind. So each
+change first asks whether this thread has the guard, and raises the error if it does.
+The guard itself is the only mark of a change, and `with` releases it, so an interrupt
+leaves nothing behind that other threads wait for. The caller of a commit releases its
+reservation, whatever happened, and only its own.
 
 ## Prefixes that others bind meanwhile
 
 A transaction works on a copy of the prefixes. If the revision has not changed at
 its commit, its maps replace those of the owner. Otherwise another thread has bound
-a prefix since, perhaps only by a first read. That used to fail the transaction.
+a prefix since, perhaps only by a first read. That used to fail the transaction,
+also in a program with one thread.
 
 Now the maps are merged, under the guard, in the step that reserves them. So there
-are no other attempts. The bindings of the owner stay, and those that the
-transaction made come after them by the rules of RDFLib's own manager, as in two
-binds after each other: a taken prefix gets a number, `replace` replaces, and a new
-prefix takes the place of another one for the same namespace. A merge that fails
-does so before the native commit, and changes nothing.
+are no other attempts. The bindings of the owner stay, and the calls of the
+transaction come after them through RDFLib's own manager: a taken prefix gets a
+number, `replace` replaces, and a new prefix takes the place of another one for the
+same namespace. So the result is always that of the calls after each other. A merge
+that fails does so before the native commit, and changes nothing.
 
-For this, the mapping remembers which prefixes were bound to it and how, at most
-one entry for each binding. A parse and a public inference delta use the same step.
+For this, the private bindings of a transaction note each call with its arguments, in
+order. The end result is not enough: it does not tell that a prefix with a number was
+asked for without one, or that a call replaced a prefix that was still free. Equal
+calls share one record, but each keeps its place, because an equal call can have
+another effect after the calls in between. A bind that goes to the store directly has
+no such call; it counts as one that replaces if its prefix was taken.
+
+A parse for the first use of a graph also binds the initial set. That is one entry,
+which is left out if the graph was used for the first time meanwhile: RDFLib would not
+bind it again. A parse and a public inference delta use the same step.
 
 For transaction facades, metadata preparation and reservation occur inside the
 native context before its exit commits RDF. Public infer_delta finishes its
