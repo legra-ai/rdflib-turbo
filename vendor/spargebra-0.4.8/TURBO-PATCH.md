@@ -46,7 +46,8 @@ them through on both sides, so MINUS would take them as shared. The SHACL engine
 `TRUE` and `False` are booleans in any case, like every keyword. CONSTRUCT, ASK and
 DESCRIBE can have GROUP BY, and aggregates in HAVING: the rule against `SELECT *` with
 groups is only for a written SELECT. An expression in a SELECT with groups can use the
-variables of the earlier ones (18.2.4.4). See `src/query_syntax_tests.rs`.
+variables of the earlier ones (18.2.4.4). GROUP BY can rename a variable:
+`(?x AS ?t)`. See `src/query_syntax_tests.rs`.
 
 ## Variables in HAVING that are no keys
 

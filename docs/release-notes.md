@@ -13,7 +13,7 @@ SPARQL queries now follow the standard in what a group can see. Some queries tha
 7. **Paths with `*` and `?` find the term itself, also if the graph doesn't have it.** `:absent :p* ?o` gives `:absent`. In SHACL, `$this :p* ?value` now finds such a target node.
 8. **`HAVING` works with a variable that is not in `GROUP BY`.** `GROUP BY ?s HAVING(?age > 5)` never gave a row. It takes one of the values in the group, as RDFLib does.
 9. **`xsd:string` writes the value.** `xsd:string(1E0)` is `1`. `STR(1E0)` stays `1E0`.
-10. **Valid queries are accepted.** `SELECT (COUNT(?v) AS ?n) (?n + 1 AS ?next)`, `TRUE` in capitals, and `GROUP BY` in `CONSTRUCT`, `ASK` and `DESCRIBE` were refused.
+10. **Valid queries are accepted.** `SELECT (COUNT(?v) AS ?n) (?n + 1 AS ?next)`, `TRUE` in capitals, `GROUP BY (?x AS ?t)`, and `GROUP BY` in `CONSTRUCT`, `ASK` and `DESCRIBE` were refused.
 
 Validate again if your shapes have the patterns of 5, 6 or 7.
 
