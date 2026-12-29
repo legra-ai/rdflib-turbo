@@ -93,6 +93,11 @@ pub trait ExtensionHost: Send + Sync {
     /// Whether `shape` has constraints the host evaluates.
     fn constrains(&self, shape: &Term) -> Result<bool>;
 
+    /// Whether the host evaluates `component` on `shape`, for which the component has a
+    /// validator in JavaScript only. Without JavaScript the constraint is ignored, which the
+    /// host reports to the user. `None` means that the host runs JavaScript, but not this.
+    fn runs_validator(&self, shape: &Term, component: &NamedNode) -> Result<Option<bool>>;
+
     /// Evaluate the host constraints of `shape` for each focus node and its value nodes.
     fn validate(
         &self,

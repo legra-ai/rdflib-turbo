@@ -20,10 +20,46 @@ pub(crate) struct Parameter {
 pub(crate) struct Component {
     pub node: NamedNode,
     pub parameters: Vec<Parameter>,
-    pub validators: Vec<Term>,
+    /// Whether an extension host evaluates this component wherever it is used: it declares no
+    /// validator (it is implemented in Python), or none in SPARQL but one in JavaScript.
+    pub host_evaluated: bool,
+    /// Whether the reference refuses this declaration, used or not: beside a validator in
+    /// JavaScript there is one that is in no language at all.
+    pub mixed_validators: bool,
+    /// The roles with a validator in JavaScript.
+    script_roles: Vec<&'static str>,
     node_validator: Option<Term>,
     property_validator: Option<Term>,
     validator: Option<Term>,
+}
+
+/// The language a validator is written in, read as the reference does.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Language {
+    Sparql,
+    JavaScript,
+    None,
+}
+
+impl Language {
+    fn of(graph: &(impl GraphRead + ?Sized), validator: &Term) -> Result<Self> {
+        let types = objects(graph, validator, &iri(RDF, "type"))?;
+        let typed = |name| types.contains(&iri(SH, name).into());
+        let has = |name| values(graph, validator, name).map(|found| !found.is_empty());
+        Ok(
+            if typed("SPARQLAskValidator") || typed("SPARQLSelectValidator") {
+                Self::Sparql
+            } else if typed("JSValidator") {
+                Self::JavaScript
+            } else if has("ask")? || has("select")? {
+                Self::Sparql
+            } else if has("jsFunctionName")? {
+                Self::JavaScript
+            } else {
+                Self::None
+            },
+        )
+    }
 }
 
 impl Component {
@@ -119,18 +155,28 @@ impl Component {
                     "Constraint component needs a required parameter".into(),
                 ));
             }
-            let node_validator = Self::validator(graph, &node, "nodeValidator", "select")?;
-            let property_validator = Self::validator(graph, &node, "propertyValidator", "select")?;
-            let validator = Self::validator(graph, &node, "validator", "ask")?;
-            let validators = [&node_validator, &property_validator, &validator]
-                .into_iter()
-                .flatten()
-                .cloned()
-                .collect();
+            let mut languages = HashSet::new();
+            let mut script_roles = Vec::new();
+            let mut select = |role, query| {
+                let mut found = HashSet::new();
+                let validator = Self::validator(graph, &node, role, query, &mut found)?;
+                if found.contains(&Language::JavaScript) {
+                    script_roles.push(role);
+                }
+                languages.extend(found);
+                Result::Ok(validator)
+            };
+            let node_validator = select("nodeValidator", "select")?;
+            let property_validator = select("propertyValidator", "select")?;
+            let validator = select("validator", "ask")?;
+            let script = !script_roles.is_empty();
             result.push(Self {
                 node: named(node, "Constraint component")?,
                 parameters,
-                validators,
+                host_evaluated: languages.is_empty()
+                    || script && !languages.contains(&Language::Sparql),
+                mixed_validators: script && languages.contains(&Language::None),
+                script_roles,
                 node_validator,
                 property_validator,
                 validator,
@@ -205,7 +251,7 @@ impl Component {
             }
             combinations = next;
         }
-        if self.host_evaluated(graph, path.is_some())? {
+        if self.host_evaluated {
             // An extension host evaluates this component (ADR 0009 amendment).
             return Ok(Some(Vec::new()));
         }
@@ -243,8 +289,9 @@ impl Component {
             .map(Some)
     }
 
-    /// The one of several validators that is used. SHACL 1.0, section 6.2.3, leaves the choice
-    /// open. DASH declares one in JavaScript beside the one in SPARQL, so the one with the
+    /// The validator of a role that is used, never one in JavaScript, and the languages of all.
+    ///
+    /// SHACL 1.0, section 6.2.3, leaves the choice between several open. The one with the
     /// `query` of its role goes first. Among those the text decides, because the names of blank
     /// nodes differ between two readings of a file.
     fn validator(
@@ -252,13 +299,15 @@ impl Component {
         component: &Term,
         role: &str,
         query: &str,
+        languages: &mut HashSet<Language>,
     ) -> Result<Option<Term>> {
-        let mut declared = values(graph, component, role)?;
-        if declared.len() < 2 {
-            return Ok(declared.pop());
-        }
         let mut first = None;
-        for validator in declared {
+        for validator in values(graph, component, role)? {
+            let language = Language::of(graph, &validator)?;
+            languages.insert(language);
+            if language == Language::JavaScript {
+                continue;
+            }
             let texts = values(graph, &validator, query)?;
             let text = texts.iter().map(ToString::to_string).min();
             let rank = (text.is_none(), text, validator.to_string());
@@ -269,8 +318,24 @@ impl Component {
         Ok(first.map(|(_, validator)| validator))
     }
 
+    /// Whether the only suitable validator for a kind of shape is one in JavaScript, although
+    /// the component has one in SPARQL for the other kind.
+    pub(crate) fn needs_javascript(&self, property: bool) -> bool {
+        let role = if property {
+            "propertyValidator"
+        } else {
+            "nodeValidator"
+        };
+        !self.host_evaluated
+            && self.selected_validator(property).is_none()
+            && self
+                .script_roles
+                .iter()
+                .any(|r| [role, "validator"].contains(r))
+    }
+
     /// The validator a shape applies: its role validator, else `sh:validator`
-    /// (an ASK validator).
+    /// (an ASK validator). One in JavaScript is not suitable, so it hides no ASK validator.
     fn selected_validator(&self, property: bool) -> Option<(&Term, bool)> {
         let role = if property {
             self.property_validator.as_ref()
@@ -279,25 +344,5 @@ impl Component {
         };
         role.map(|validator| (validator, false))
             .or_else(|| self.validator.as_ref().map(|validator| (validator, true)))
-    }
-
-    /// Whether an extension host evaluates this component on a shape: it
-    /// declares no validator at all (a component implemented in Python), or
-    /// the validator the shape applies is a SHACL-JS validator.
-    pub(crate) fn host_evaluated(
-        &self,
-        graph: &(impl GraphRead + ?Sized),
-        property: bool,
-    ) -> Result<bool> {
-        if self.validators.is_empty() {
-            return Ok(true);
-        }
-        let Some((validator, _)) = self.selected_validator(property) else {
-            return Ok(false);
-        };
-        Ok(
-            objects(graph, validator, &iri(RDF, "type"))?.contains(&iri(SH, "JSValidator").into())
-                || one(graph, validator, "jsFunctionName")?.is_some(),
-        )
     }
 }

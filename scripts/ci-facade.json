@@ -1,7 +1,7 @@
 {
   "facade": {
     "repository": "https://github.com/legra-ai/pyshacl-turbo",
-    "revision": "8e3d546b839307285e879499d9482b322ca102c9"
+    "revision": "dfbddb5f0e181630d1759deb2aa6894386e4a169"
   },
   "owlrl": {
     "repository": "https://github.com/legra-ai/owlrl-turbo",

@@ -4,6 +4,7 @@
 //! call attaches to the interpreter, passes terms as exact term records
 //! `(kind, value, datatype, language)`, and keeps the first Python exception so the binding can raise it
 //! unchanged once native validation returns.
+use std::collections::HashSet;
 use std::sync::Mutex;
 
 use pyo3::prelude::*;
@@ -20,6 +21,8 @@ pub struct PythonExtensions {
     /// The data graph as last handed to Python; dropped when the engine changes the data.
     data: Mutex<Option<Py<PyAny>>>,
     error: Mutex<Option<PyErr>>,
+    /// The ignored constraints that this call has warned of.
+    ignored: Mutex<HashSet<(Term, NamedNode)>>,
 }
 
 /// One host result as Python returns it.
@@ -41,6 +44,7 @@ impl PythonExtensions {
                 host,
                 data: Mutex::new(None),
                 error: Mutex::new(None),
+                ignored: Mutex::new(HashSet::new()),
             })
         })
     }
@@ -188,6 +192,31 @@ impl ExtensionHost for PythonExtensions {
                 .bind(py)
                 .call_method1("constrains", (record(shape)?,))?
                 .extract()
+        })
+    }
+
+    fn runs_validator(&self, shape: &Term, component: &NamedNode) -> Result<Option<bool>> {
+        self.call(|py| {
+            let host = self.host.bind(py);
+            // Older versions of pyshacl-turbo only say whether JavaScript runs.
+            let runs = if host.hasattr("runs_validator")? {
+                host.call_method1("runs_validator", (record(shape)?, component.as_str()))?
+                    .extract()?
+            } else if host.getattr("js")?.is_truthy()? {
+                None
+            } else {
+                Some(false)
+            };
+            if runs == Some(false)
+                && self
+                    .ignored
+                    .lock()
+                    .expect("ignored constraints lock")
+                    .insert((shape.clone(), component.clone()))
+            {
+                crate::shape_warnings::log_ignored_constraint(py, shape, component);
+            }
+            Ok(runs)
         })
     }
 

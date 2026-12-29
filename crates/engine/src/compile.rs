@@ -11,7 +11,6 @@ use crate::graph::*;
 use crate::model;
 use crate::path::Path;
 use crate::shape_selection::{self, ShapeReferences};
-use crate::vocabulary::VocabularyPolicy;
 use crate::{Error, GraphRead, IndexedShapesSource, Result};
 
 #[cfg(test)]
@@ -101,12 +100,16 @@ pub struct CompiledShapes {
     /// Function names a host may claim: node-expression calls and SHACL-JS or
     /// bare SHACL function declarations.
     pub(crate) extension_functions: Vec<NamedNode>,
+    calls_extension_functions: bool,
     shapes_with_empty_targets: Vec<Term>,
     ignored_constraints: Vec<IgnoredConstraint>,
+    /// Constraints, by shape index, whose only suitable validator is in JavaScript. A host
+    /// that runs JavaScript evaluates them; any other processor ignores them.
+    pub(crate) javascript_constraints: Vec<(usize, NamedNode)>,
     missing_property_shapes: Vec<MissingPropertyShape>,
 }
 
-/// A use of a constraint component that has no validator for that kind of
+/// A use of a constraint component that has no suitable validator for that kind of
 /// shape. SHACL 1.0, section 6.2.3, says to ignore it, so the report cannot
 /// show that the check did not run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -348,12 +351,28 @@ fn extension_targets(
     Ok(targets)
 }
 
-/// Function names a host may claim, in a stable order.
+/// Function names a host may claim, in a stable order, and whether a node expression calls one.
 fn extension_functions(
     store: &(impl GraphRead + ?Sized),
     shapes: &[Shape],
-) -> Result<Vec<NamedNode>> {
+) -> Result<(Vec<NamedNode>, bool)> {
     let mut names = std::collections::BTreeSet::new();
+    let mut add = |name: &NamedNode| {
+        names.insert(name.clone());
+    };
+    for shape in shapes {
+        for constraint in &shape.constraints {
+            if let Constraint::NodeExpression { expression, .. } = constraint {
+                expression.visit_functions(&mut add);
+            }
+        }
+        for rule in &shape.rules {
+            for expression in rule.triple.iter().flatten() {
+                expression.visit_functions(&mut add);
+            }
+        }
+    }
+    let called = !names.is_empty();
     for kind in ["JSFunction", "SHACLFunction"] {
         for node in subjects(store, &iri(RDF, "type"), Some(&iri(SH, kind).into()))? {
             if let Term::NamedNode(node) = node {
@@ -361,23 +380,7 @@ fn extension_functions(
             }
         }
     }
-    for shape in shapes {
-        for constraint in &shape.constraints {
-            if let Constraint::NodeExpression { expression, .. } = constraint {
-                expression.visit_functions(&mut |name| {
-                    names.insert(name.clone());
-                });
-            }
-        }
-        for rule in &shape.rules {
-            for expression in rule.triple.iter().flatten() {
-                expression.visit_functions(&mut |name| {
-                    names.insert(name.clone());
-                });
-            }
-        }
-    }
-    Ok(names.into_iter().collect())
+    Ok((names.into_iter().collect(), called))
 }
 
 /// Every shape of the graph: by type, target, rule or incoming shape reference.
@@ -449,9 +452,10 @@ fn shape_nodes(
 impl CompiledShapes {
     /// Whether validation of this program needs an extension host: it uses
     /// SHACL-JS, a bare SHACL function, an unresolved function or target type.
+    /// JavaScript that is only declared, as in DASH, is no use of it.
     pub fn uses_extensions(&self) -> bool {
         self.extension_requirement.is_some()
-            || !self.extension_functions.is_empty()
+            || self.calls_extension_functions
             || self
                 .shapes
                 .iter()
@@ -674,30 +678,8 @@ impl CompiledShapes {
                 }
             }
         }
-        let mut executable_nodes = nodes.clone();
-        for node in &nodes {
-            executable_nodes.extend(values(&store, node, "sparql")?);
-            if advanced {
-                executable_nodes.extend(values(&store, node, "target")?);
-                executable_nodes.extend(values(&store, node, "rule")?);
-            }
-        }
-        for component in &components {
-            executable_nodes.insert(component.node.clone().into());
-            executable_nodes.extend(
-                component
-                    .parameters
-                    .iter()
-                    .map(|p| p.declaration.id.clone()),
-            );
-            executable_nodes.extend(component.validators.iter().cloned());
-        }
-        // Shape roles come from types, targets and shape-expecting predicates.
-        // Constraint parameter annotations alone do not turn metadata into an
-        // executable shape (e.g. sh:path on a function/component parameter).
-        executable_nodes.extend(nodes.iter().cloned());
         let mut extension_requirement =
-            VocabularyPolicy::new(advanced, &executable_nodes).extension_requirement(&store)?;
+            crate::vocabulary::extension_requirement(&store, &components, advanced)?;
         let mut nodes: Vec<_> = nodes.into_iter().collect();
         nodes.sort_by_key(ToString::to_string);
         let references = ShapeReferences::new(&nodes, &options.use_shapes);
@@ -705,6 +687,7 @@ impl CompiledShapes {
         let mut shapes = Vec::new();
         let mut shapes_with_empty_targets = Vec::new();
         let mut ignored_constraints = Vec::new();
+        let mut javascript_constraints = Vec::new();
         for node in nodes {
             let declaration = crate::structural::read_shape(
                 &store,
@@ -759,6 +742,12 @@ impl CompiledShapes {
             } else {
                 Vec::new()
             };
+            if extension_requirement.is_none()
+                && !deactivated
+                && !values(&store, &declaration.id, "js")?.is_empty()
+            {
+                extension_requirement = Some(format!("sh:js on {}", declaration.id));
+            }
             let mut constraints = Vec::new();
             for component in declaration.components {
                 match component {
@@ -794,19 +783,24 @@ impl CompiledShapes {
                                     application.component
                                 ))
                             })?;
-                        if extension_requirement.is_none()
-                            && definition.host_evaluated(&store, path.is_some())?
+                        let needs_javascript = definition.needs_javascript(path.is_some());
+                        if (definition.host_evaluated || needs_javascript)
+                            && !deactivated
+                            && extension_requirement.is_none()
                         {
                             extension_requirement =
                                 Some(format!("No applicable validator for {}", definition.node));
                         }
                         match definition.lower(&store, application, path.as_ref(), namespaces)? {
                             Some(lowered) => constraints.extend(lowered),
-                            None if !deactivated => ignored_constraints.push(IgnoredConstraint {
+                            None if deactivated => (),
+                            None if needs_javascript => {
+                                javascript_constraints.push((shapes.len(), definition.node.clone()))
+                            }
+                            None => ignored_constraints.push(IgnoredConstraint {
                                 shape: declaration.id.clone(),
                                 component: definition.node.clone(),
                             }),
-                            None => (),
                         }
                     }
                     core => {
@@ -923,16 +917,18 @@ impl CompiledShapes {
                         )
                     })
             });
-        let extension_functions = if advanced {
+        let (extension_functions, calls_extension_functions) = if advanced {
             extension_functions(&store, &shapes)?
         } else {
-            Vec::new()
+            (Vec::new(), false)
         };
         Ok(Self {
             shapes_with_empty_targets,
             extension_requirement,
             extension_functions,
+            calls_extension_functions,
             ignored_constraints,
+            javascript_constraints,
             missing_property_shapes,
             options,
             read_requirements: if selected_frames {

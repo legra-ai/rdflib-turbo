@@ -250,6 +250,7 @@ fn a_component_message_that_is_no_literal_is_skipped() {
 #[test]
 fn one_of_several_validators_is_used() {
     let script = "[ sh:jsFunctionName 'f' ]";
+    let typed = "[ a sh:JSValidator ; sh:jsFunctionName 'f' ]";
     for (shape, role, query) in [
         (
             "a sh:NodeShape",
@@ -270,6 +271,7 @@ fn one_of_several_validators_is_used() {
         for validators in [
             format!("[ {query} ; sh:message 'used' ], {script}"),
             format!("{script}, [ {query} ; sh:message 'used' ]"),
+            format!("{typed}, [ {query} ; sh:message 'used' ]"),
             format!("[ {query} ; sh:message 'used' ], [ {query} ; sh:message 'used' ]"),
         ] {
             let found = messages(shape, &format!("sh:{role} {validators}"));
