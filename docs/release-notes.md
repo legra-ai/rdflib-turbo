@@ -35,7 +35,7 @@ Validate again if your shapes have the patterns of 5, 6 or 7.
 
 **SPARQL queries and SHACL shapes that compare booleans gave wrong results in earlier versions.** `true > false` was an error, so `FILTER(?v > false)` found nothing, and SHACL constraints with such a filter reported no violation. `sh:minInclusive`, `sh:maxExclusive`, `sh:lessThan` and the like reported violations that did not exist. `false` is now smaller than `true`, as in SPARQL 1.1 and RDFLib. Validate again if your shapes compare booleans.
 
-**`ORDER BY`, `MIN` and `MAX` could depend on the order of the data for dates.** Since 0.2.58, `2020-01-02` and `2020-01-02Z` counted as equal, also for `dateTime` and `time`. Now the one without a time zone comes first, as in RDFLib.
+**`ORDER BY`, `MIN` and `MAX` could depend on the order of the data for dates.** Since 0.2.58, `2020-01-02` and `2020-01-02Z` counted as equal, also for `dateTime` and `time`. Now the one without a time zone comes first. RDFLib does the same, but for `xsd:date` it keeps the order of the data.
 
 **SHACL shapes that add a duration to a date could miss violations.** In the SPARQL of a shape, `?end > ?start + "P1M"^^xsd:yearMonthDuration` could be an error for a valid date, `dateTime` or time, and then the data conformed. It depended on the names of the variables. Queries with `Graph.query` were not affected. Validate again if your shapes calculate with dates.
 
