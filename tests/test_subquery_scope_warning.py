@@ -51,7 +51,7 @@ TIED = {
     "function": "?p :age ?a { SELECT ?q { ?q :nick ?k FILTER(sameTerm(?q, ?p)) } }",
     "count-of-outer": "?p :age ?a { SELECT (COUNT(?p) AS ?c) { ?q :nick ?k } }",
 }
-RETURNING_HELPS = {"optional", "distinct", "joined", "values", "side-by-side"}
+RETURNING_HELPS = {"optional", "distinct", "joined", "values", "side-by-side", "count-in-two"}
 
 
 def rows(graph_type, pattern, without=""):
@@ -132,6 +132,7 @@ def test_max_is_the_repair_for_a_descending_order():
         # RDFLib follows the standard for these.
         "?p :age ?a { SELECT ?n { ?p :name ?n } ORDER BY ?n LIMIT 1 }",
         "?p :age ?a { SELECT DISTINCT ?n { ?p :name ?n } }",
+        "?p :age ?a { SELECT ?q ?n { ?q :name ?n VALUES ?p { :ann } } }",
         # SPARQL is still discussing EXISTS.
         "?p :age ?a FILTER EXISTS { SELECT ?n { ?p :name ?n } }",
         "?p :age ?a ; :name ?select",

@@ -1,8 +1,8 @@
 //! Finds subqueries that give other rows in RDFLib, because it lets them see the row outside.
 //!
 //! In SPARQL 1.1 (section 12) a subquery is evaluated on its own. RDFLib gives it the values of
-//! the row outside, in `OPTIONAL` always and in a join if neither side has `LIMIT`, `OFFSET` or
-//! `DISTINCT`. That changes the rows if the subquery hides such a variable or counts a limit.
+//! the row outside, in `OPTIONAL` always and in a join if neither side has `LIMIT`, `OFFSET`,
+//! `DISTINCT` or a join of its own. That changes the rows if the subquery hides such a variable or counts a limit.
 
 use oxigraph::model::Variable;
 use pyo3::prelude::*;
@@ -84,7 +84,7 @@ impl<'a> Search<'a> {
         match pattern {
             GraphPattern::Join { left, right } => {
                 self.look_in(left, outside, false);
-                if has_limit_or_distinct(left) || has_limit_or_distinct(right) {
+                if is_evaluated_alone(left) || is_evaluated_alone(right) {
                     self.look_in(right, outside, false);
                 } else {
                     let outside = self.with_row_of(left, outside);
@@ -312,7 +312,24 @@ fn children(pattern: &GraphPattern) -> Vec<&GraphPattern> {
     }
 }
 
-/// RDFLib evaluates the sides of a join on their own if one has LIMIT, OFFSET or DISTINCT.
+/// RDFLib evaluates the sides of a join on their own if one has LIMIT, OFFSET, DISTINCT or a join.
+fn is_evaluated_alone(pattern: &GraphPattern) -> bool {
+    match pattern {
+        GraphPattern::Slice { .. } | GraphPattern::Distinct { .. } => true,
+        // Triples beside each other are one pattern in RDFLib, also with paths.
+        GraphPattern::Join { left, right } => !are_triples(left) || !are_triples(right),
+        _ => children(pattern).into_iter().any(is_evaluated_alone),
+    }
+}
+
+fn are_triples(pattern: &GraphPattern) -> bool {
+    match pattern {
+        GraphPattern::Bgp { .. } | GraphPattern::Path { .. } => true,
+        GraphPattern::Join { left, right } => are_triples(left) && are_triples(right),
+        _ => false,
+    }
+}
+
 fn has_limit_or_distinct(pattern: &GraphPattern) -> bool {
     matches!(
         pattern,

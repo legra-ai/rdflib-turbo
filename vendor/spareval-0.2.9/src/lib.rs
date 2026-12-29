@@ -34,6 +34,8 @@ mod variable_scope;
 #[cfg(test)]
 mod path_tests;
 #[cfg(test)]
+mod subquery_join_tests;
+#[cfg(test)]
 mod variable_scope_tests;
 
 mod prepared_algebra;

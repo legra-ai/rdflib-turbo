@@ -10,6 +10,7 @@ pub mod algebra;
 mod optimizer;
 mod rdflib;
 mod scope;
+mod subquery_join;
 mod type_inference;
 
 #[cfg(test)]

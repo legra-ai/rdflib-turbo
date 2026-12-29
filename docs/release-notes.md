@@ -2,20 +2,6 @@ Functional alpha of rdflib-turbo.
 
 ## Check queries with groups, OPTIONAL or subqueries
 
-## Corrections in SHACL
-
-**`sh:class` accepted literals after inference, so violations were missed.** `rdfs:range` says that every value of a property is an instance of a class. With `inference="rdfs"`, `"owlrl"` or `"both"`, the text `"x"` in `ex:a ex:p "x"` then became an instance of the range of `ex:p`, and `sh:class` was satisfied. By the SHACL standard (section 4.1.1) a literal never satisfies `sh:class`, and pySHACL reports it too. Inside `sh:not`, `sh:xone` or `sh:qualifiedMaxCount` it was the other way around: violations were reported that did not exist.
-
-Validate your data again if all of this is true:
-
-- you validated with inference, or the inferred facts were already in the graph;
-- the data was a `Graph` or `Dataset` of rdflib-turbo. Text and files were not affected;
-- the shapes use `sh:class`, directly or in a shape they refer to, for a property that can have literals as values.
-
-All earlier versions of pyshacl-turbo with rdflib-turbo have this fault. A literal can still be a target of `sh:targetClass`, as in pySHACL.
-
-## Corrections in SPARQL
-
 SPARQL queries now follow the standard in what a group can see. Some queries that relied on earlier versions give other rows. The examples use Ann with the age 20 and Bob with 10.
 
 1. **A subquery sees only its own variables, also in `OPTIONAL`.** `?p :age ?a OPTIONAL { SELECT ?n { ?p :name ?n } ORDER BY ?n LIMIT 1 }` gave each person their own name, as RDFLib does. Now everyone gets "Ann", because the subquery doesn't return `?p`. Write `OPTIONAL { SELECT ?p (MIN(?x) AS ?n) { ?p :name ?x } GROUP BY ?p }`. The new `SubqueryScopeWarning` names the variable in queries that can give other rows than RDFLib. The README has [the repair for each form](https://github.com/legra-ai/rdflib-turbo#subqueries-that-use-outer-variables).
@@ -30,6 +16,18 @@ SPARQL queries now follow the standard in what a group can see. Some queries tha
 10. **Valid queries are accepted.** `SELECT (COUNT(?v) AS ?n) (?n + 1 AS ?next)`, `TRUE` in capitals, `GROUP BY (?x AS ?t)`, and `GROUP BY` in `CONSTRUCT`, `ASK` and `DESCRIBE` were refused.
 
 Validate again if your shapes have the patterns of 5, 6 or 7.
+
+## Corrections in SHACL
+
+**`sh:class` accepted literals after inference, so violations were missed.** `rdfs:range` says that every value of a property is an instance of a class. With `inference="rdfs"`, `"owlrl"` or `"both"`, the text `"x"` in `ex:a ex:p "x"` then became an instance of the range of `ex:p`, and `sh:class` was satisfied. By the SHACL standard (section 4.1.1) a literal never satisfies `sh:class`, and pySHACL reports it too. Inside `sh:not`, `sh:xone` or `sh:qualifiedMaxCount` it was the other way around: violations were reported that did not exist.
+
+Validate your data again if all of this is true:
+
+- you validated with inference, or the inferred facts were already in the graph;
+- the data was a `Graph` or `Dataset` of rdflib-turbo. Text and files were not affected;
+- the shapes use `sh:class`, directly or in a shape they refer to, for a property that can have literals as values.
+
+All earlier versions of pyshacl-turbo with rdflib-turbo have this fault. A literal can still be a target of `sh:targetClass`, as in pySHACL.
 
 ## Corrections in SPARQL
 
