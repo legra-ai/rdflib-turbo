@@ -1,4 +1,9 @@
 #!/bin/sh
+if uv run --no-project python scripts/check_coverage_sources.py --staged; then
+    :
+else
+    exit 1
+fi
 if ./scripts/fmt.sh --check; then
     :
 else
