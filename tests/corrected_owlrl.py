@@ -2,7 +2,7 @@
 
 The parity tests compare with these classes, so everything outside the corrected
 lines still has to match the original exactly. owlrl's own tables stay untouched:
-each class changes only what ADR 0095 names. Lexical validity is not corrected here:
+each class changes only what docs/owlrl-bugs.md names. Lexical validity is not corrected here:
 its expected answers come from XML Schema, in the native tests.
 """
 

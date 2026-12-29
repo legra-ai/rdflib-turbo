@@ -151,7 +151,7 @@ pySHACL 0.40.2 gives the same results in filters, except that it takes `NaN` for
 | `xsd:NMTOKEN` | a subclass of `xsd:Name` | of `xsd:token` |
 | container axioms | stop at the first gap in `rdf:_1`, `rdf:_2`, ... | reach the largest number, up to 100,000 |
 
-A graph can therefore get an error that it did not have, or lose a wrong one. `inf`, `-inf` and `nan` stay valid as `xsd:double` and `xsd:float`, because RDFLib writes `INF` and `NaN` that way. In a graph that RDFLib has read, some invalid literals are not reported, because RDFLib has already replaced their text by a valid one: `"!"^^xsd:base64Binary` by an empty text, `"junk"^^xsd:boolean` by `false` and `"1_0"^^xsd:integer` by `10`. When a graph uses a container number above 100,000, the container axioms describe only the numbers that it uses. ADR 0095 has all differences.
+A graph can therefore get an error that it did not have, or lose a wrong one. `inf`, `-inf` and `nan` stay valid as `xsd:double` and `xsd:float`, because RDFLib writes `INF` and `NaN` that way. In a graph that RDFLib has read, some invalid literals are not reported, because RDFLib has already replaced their text by a valid one: `"!"^^xsd:base64Binary` by an empty text, `"junk"^^xsd:boolean` by `false` and `"1_0"^^xsd:integer` by `10`. When a graph uses a container number above 100,000, the container axioms describe only the numbers that it uses. `docs/owlrl-bugs.md` has all differences.
 
 **An incomplete list in an OWL axiom gave wrong conclusions.** This happens when only a part of an ontology is loaded: an import is missing, or a file was cut off. The conclusions of `infer`, owlrl-turbo and pyshacl-turbo with `inference="owlrl"` or `"both"` can now be fewer than those of owlrl and pySHACL:
 

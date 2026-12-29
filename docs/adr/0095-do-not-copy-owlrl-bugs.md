@@ -2,84 +2,72 @@
 
 Status: Accepted
 
-The owner ruled on 2026-12-28: "when the original gives a wrong result and their
-own docs or code says that it should be working, then its a bug in the original
-right? And we should not carry over that bug then. But if its just how the
-original works, then we should."
+The inference rules of rdflib-turbo give the results of
+[owlrl](https://github.com/RDFLib/OWL-RL), the Python package for OWL 2 RL and RDFS
+closures, except where owlrl has a bug. A result of owlrl is a bug when both
+conditions hold:
 
-A result of owlrl 7.6.2 is a bug when both hold: it is wrong by the rule or
-datatype that it stands for, and owlrl's own code or documentation says that this
-case should work. Everything else is behaviour, and the native runtime keeps it.
-owlrl-turbo's ADR 0016 has the evidence with line numbers, and the list of
-behaviour that looks odd but stays.
+- it is wrong by the [OWL 2 RL](https://www.w3.org/TR/owl2-profiles/#OWL_2_RL) or
+  RDFS rule, or by the datatype, that it stands for, and
+- owlrl's own code or documentation says that this case should work.
 
-This replaces the parts of ADR 0038 (container axioms, datatype aliases) and
-ADR 0040 (rule quirks, conversion failures) that kept the results below.
+Everything else is behavior, also when it looks odd, and the rules have the same
+behavior. When the intent of owlrl isn't clear, the result counts as behavior.
 
-| Part | owlrl 7.6.2 | Native runtime |
-| --- | --- | --- |
-| eq-diff2, eq-diff3, prp-adp | leave out every pair with the last member | compare every pair |
-| cls-com message | names the complement class as the element | names the element |
-| dt-type1 | declares a sameAs alias of a typed literal an rdfs:Datatype | declares only datatypes |
-| dt-type2 | xsd:NMTOKEN below xsd:Name | xsd:NMTOKEN below xsd:token |
-| dt-not-type | judges a text by what its Python converters accept | judges it by the lexical space of the datatype |
-| datatype axioms | xsd:nonNegativeInteger and xsd:negativeInteger missing | present |
-| container axioms | count triples, stop at the first gap | up to the largest rdf:_n of the graph |
+## Why
 
-## Lexical validity
+Code that moves from owlrl to these rules relies on how owlrl works. A bug is
+different: owlrl itself promises another result, and a copy of the bug gives users
+wrong conclusions about their data. The second condition keeps a difference of
+opinion about a rule from becoming a correction.
 
-For the datatypes that owlrl checks, dt-not-type reports a literal exactly when its
-text isn't in the lexical space of its datatype: XML Schema 1.1 part 2, RDF 1.1
-Concepts for rdf:XMLLiteral, and the rdf:PlainLiteral recommendation. RDF applies no
-whitespace processing, so spaces around a number make it invalid. A number beyond the
-range of xsd:double or xsd:float is valid.
+## Invalid literals
 
-As in owlrl, some literals are never checked: xsd:gYear, xsd:gYearMonth, xsd:gMonth,
-xsd:gDay, xsd:gMonthDay and xsd:duration in every closure, and all literals in a
-closure with only the `rdfs` rules.
+The [lexical space](https://www.w3.org/TR/xmlschema11-2/#dt-lexical-space) of a
+datatype is the set of its valid texts. For the datatypes that owlrl checks, the
+rule dt-not-type reports a literal exactly when its text isn't in that set. The
+standards define the set: XML Schema 1.1 part 2, RDF 1.1 Concepts for
+`rdf:XMLLiteral`, and the `rdf:PlainLiteral` recommendation. For
+`xsd:anyURI`, owlrl's check of a URI reference decides, except where the RFC that
+owlrl names allows the text. The length of a text and the decimal context of the
+caller don't change whether a literal is valid.
 
-A text of any length is checked, in a time that grows with its length only.
-`xsd-datatypes` reads at most 1 MiB and computes the value, so it gets numbers and
-dates with their digits shortened. The rules for text and binary datatypes are here,
-and a test compares them with `xsd-datatypes` for short texts.
+There is one deliberate exception, in the owlrl rules only. The texts `inf`, `-inf`
+and `nan`, in exactly this spelling, are valid as `xsd:double` and `xsd:float`,
+although XML Schema doesn't have them. RDFLib writes the valid `INF`, `-INF` and
+`NaN` that way when it reads a file, and then nothing tells them apart.
 
-One deliberate exception, in the owlrl rules only: exactly `inf`, `-inf` and `nan`
-are accepted for xsd:double and xsd:float. RDFLib writes the valid `INF`, `-INF`
-and `NaN` that way when it reads a file, and then nothing tells them apart. The
-lexical spaces themselves and `xsd-datatypes` don't have this exception.
+## Incomplete lists
 
-RDFLib replaces some texts when it creates a literal, and the original is gone: an
-invalid xsd:base64Binary such as `!` becomes the empty text, any unknown xsd:boolean
-becomes `false`, and `1_0` as xsd:integer becomes `10`. The new texts are valid, so
-nothing is reported for a graph that RDFLib has read. Dataset, Store and Graph keep
-the text of everything that they read themselves, and it is reported. RDFLib keeps
-most of these texts too with `rdflib.NORMALIZE_LITERALS = False`.
+OWL 2 RL defines a list as cells that each have `rdf:first` and `rdf:rest`, with
+`rdf:nil` after the last one. A rule that needs all members concludes nothing from an
+incomplete list: `cls-int1`, `prp-key` and `prp-spo2`. A graph with a part of an
+ontology therefore gets no conclusion that the whole ontology doesn't give.
 
-Only validity changes. How values are compared and written stays the same, and
-xsd:decimal, xsd:double and xsd:float still raise the status flags of the caller's
-decimal context that owlrl's conversion raises. The caller's precision, rounding
-and traps no longer change which literals are valid.
+The other rules use the members that are there, because each of their conclusions
+holds for one member or one pair, however the list is completed. A list that is a loop
+is an error in every rule that reads it.
 
 ## Container axioms
 
-One statement can name any rdf:_n, and every described number adds four axioms. Up
-to 100,000 the axioms cover rdf:_1 to the largest number. When the largest number
-is above that, they cover only the numbers that occur in the graph. RDF Semantics
-allows both.
+The container axioms describe the properties `rdf:_1`, `rdf:_2` and so on. They
+cover every number up to the largest one in the graph. When that number is above
+100,000, they cover only the numbers that occur in the graph.
+[RDF Semantics](https://www.w3.org/TR/rdf11-mt/) allows both. Every number adds four
+axioms, and one statement can name any number, so the limit keeps a small graph from
+causing a very large closure.
 
-Above the limit there is no error and no warning, and the closure costs nothing extra.
-Just below it, a graph with only rdf:_100000 is the worst case for one statement. On an
-Apple silicon Mac, `both` takes about 19 seconds of processor time and 610 MiB of
-memory at its peak, and `rdfs` 3.5 seconds and 370 MiB. owlrl describes nothing for
-that graph. For a graph that uses every number up to 100,000, owlrl 7.6.2 takes 471
-seconds and 1.3 GiB with `both`.
+## Consequences
 
-## Evidence
-
-The expected answers for lexical validity come from the standards: a table with
-valid and invalid texts at the limits of each datatype. The other closure parity
-tests compare with `tests/corrected_owlrl.py`: the original classes with only these
-corrections, so all other output still has to match.
-
-pySHACL runs the same closure classes before it validates. Validation with
-`inference` therefore has the corrected results as well.
+- The parity tests compare with owlrl's own classes plus only the corrections. Any
+  other difference is a failure.
+- The expected answers for invalid literals come from the standards, never from
+  owlrl or this package. The exception is `xsd:anyURI`, where owlrl's check counts.
+- owlrl-turbo, and pyshacl-turbo with `inference`, run these rules and have the same
+  results. [ADR 0016 of owlrl-turbo](https://github.com/legra-ai/owlrl-turbo/blob/main/docs/adr/0016-do-not-copy-owlrl-bugs.md)
+  has the same rule for that package.
+- The container axioms and datatype aliases in [ADR 0038](0038-per-call-inference-axioms.md)
+  and the diagnostics in [ADR 0040](0040-native-inference-diagnostics.md) follow this
+  rule.
+- [Bugs of owlrl that the inference rules don't have](../owlrl-bugs.md) has every
+  difference and the details.

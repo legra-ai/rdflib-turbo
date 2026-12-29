@@ -766,7 +766,8 @@ destination (the default graph when omitted). `output` selects what it writes:
 Both derive the same ordinary conclusions. Select `GENERALIZED` to reproduce
 Python owlrl's output, except where owlrl has a bug; owlrl-turbo and pyshacl-turbo
 do. See [ADR 0089](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0089-select-inference-output.md)
-and, for the bugs, [ADR 0095](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0095-do-not-copy-owlrl-bugs.md).
+and, for the bugs,
+[Bugs of owlrl](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/owlrl-bugs.md).
 Inference sees pending updates;
 errors abort the entire transaction. Standalone store.infer(...) is atomic.
 
