@@ -22,6 +22,7 @@ impl SharedShapes {
         self.require_dataset_policy(py, dataset)?;
         let (mut options, publisher) =
             Settings::capture_rules(py, settings, self.comparison_host.as_ref())?;
+        let mut left_out = Vec::new();
         let result = py.detach(|| -> crate::Result<Prepared<Output>> {
             if inplace {
                 let current = dataset
@@ -33,6 +34,7 @@ impl SharedShapes {
                 options.namespaces = current.namespaces.clone();
                 let expansion = self.inner.expand_staged(&current.data, options)?;
                 let warnings = expansion.recursion_warnings;
+                left_out = expansion.left_out;
                 Ok(Prepared::staged(
                     (None, Vec::new()),
                     expansion.graph,
@@ -49,6 +51,7 @@ impl SharedShapes {
                 let expansion = self.inner.expand_staged(&working.data, options)?;
                 working.extend(expansion.graph.iter());
                 let warnings = expansion.recursion_warnings;
+                left_out = expansion.left_out;
                 let result = NativeDataset {
                     inner: RwLock::new(working),
                 };
@@ -56,6 +59,7 @@ impl SharedShapes {
             }
         });
         let prepared = Captured::complete(publisher, py, result)?;
+        shacl_bindings::log_left_out_facts(py, &left_out);
         prepared.finish(py, dataset, 2)
     }
 }

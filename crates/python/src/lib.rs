@@ -21,7 +21,7 @@ mod regex_policy_tests;
 mod selected_report;
 mod shape_terms;
 mod shape_warnings;
-pub use shape_warnings::log_shape_warnings;
+pub use shape_warnings::{log_left_out_facts, log_shape_warnings};
 mod terms;
 pub use exceptions::{
     ConstraintLoadFailure, MalformedConstraint, MalformedDeclaration, MalformedRule,
@@ -646,15 +646,19 @@ impl PyCompiledShapes {
                     None
                 },
                 report.recursion_warnings,
+                report.left_out,
             ))
         });
-        let (conforms, report, text, expanded, warnings) = match (result, &extensions) {
+        let (conforms, report, text, expanded, warnings, left_out) = match (result, &extensions) {
             (Err(error), Some(extensions)) => {
                 comparison.publisher.publish(py)?;
                 return Err(extensions.error(error));
             }
             (result, _) => comparison.finish(py, result)?,
         };
+        if expanded.is_some() {
+            log_left_out_facts(py, &left_out);
+        }
         Ok((
             conforms,
             report.into_python(py)?,
@@ -703,19 +707,21 @@ impl PyCompiledShapes {
                 Ok((
                     terms::Output::graph(&delta.graph, direct)?,
                     delta.recursion_warnings,
+                    delta.left_out,
                 ))
             } else {
-                let warnings = self.inner.expand_rules(&mut data, options)?;
-                Ok((terms::Output::graph(&data, direct)?, warnings))
+                let (warnings, left_out) = self.inner.expand_rules_noting(&mut data, options)?;
+                Ok((terms::Output::graph(&data, direct)?, warnings, left_out))
             }
         });
-        let (output, warnings) = match (result, &extensions) {
+        let (output, warnings, left_out) = match (result, &extensions) {
             (Err(error), Some(extensions)) => {
                 comparison.publisher.publish(py)?;
                 return Err(extensions.error(error));
             }
             (result, _) => comparison.finish(py, result)?,
         };
+        log_left_out_facts(py, &left_out);
         Ok((output.into_python(py)?, warnings))
     }
 }

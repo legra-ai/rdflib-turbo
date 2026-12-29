@@ -117,15 +117,15 @@ impl ExtensionHost for Host {
         _shape: &Term,
         _rule: &Term,
         focus: &Term,
-    ) -> Result<Option<Vec<Triple>>> {
+    ) -> Result<Option<Vec<GeneralizedTriple>>> {
         let Term::NamedNode(focus) = focus else {
             return Ok(None);
         };
-        Ok(Some(vec![Triple::new(
-            focus.clone(),
-            NamedNode::new_unchecked("urn:ex:derived"),
-            Literal::from(true),
-        )]))
+        Ok(Some(vec![GeneralizedTriple {
+            subject: focus.clone().into(),
+            predicate: NamedNode::new_unchecked("urn:ex:derived").into(),
+            object: Literal::from(true).into(),
+        }]))
     }
 }
 

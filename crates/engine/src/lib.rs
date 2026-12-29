@@ -30,6 +30,7 @@ mod html_fragment;
 #[cfg(feature = "shacl12-inference")]
 mod inference_rules;
 mod known_shapes;
+mod literal_facts;
 mod logical_order;
 mod python_values;
 #[cfg(feature = "shacl12-inference")]
@@ -67,6 +68,7 @@ pub use graph::{
 };
 pub use graph_read::GraphRead;
 pub use graph_views::{OverlayGraph, ScopedGraph, UnionGraph};
+pub use literal_facts::LeftOutFacts;
 pub use logical_order::{LogicalOrder, LogicalOrderBuilder};
 pub use ontology::{inoculate, inoculate_into};
 pub use oxigraph;

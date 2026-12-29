@@ -1,4 +1,44 @@
 use super::*;
+use crate::literal_facts::LiteralFacts;
+
+/// What one rule gives for its focus nodes.
+#[derive(Default)]
+struct Additions {
+    quads: HashSet<Quad>,
+    about_literals: HashSet<GeneralizedTriple>,
+}
+
+impl Additions {
+    fn insert(&mut self, subject: Term, predicate: NamedNode, object: Term) {
+        let subject: NamedOrBlankNode = match subject {
+            Term::NamedNode(node) => node.into(),
+            Term::BlankNode(node) => node.into(),
+            subject @ Term::Literal(_) => {
+                self.about_literals.insert(GeneralizedTriple {
+                    subject,
+                    predicate: predicate.into(),
+                    object,
+                });
+                return;
+            }
+            // SPARQL gives no statement about a triple term.
+            Term::Triple(_) => return,
+        };
+        self.quads.insert(Quad::new(
+            subject,
+            predicate,
+            object,
+            GraphName::DefaultGraph,
+        ));
+    }
+
+    /// SPARQL gives no statement whose predicate isn't an IRI.
+    fn insert_triple(&mut self, triple: GeneralizedTriple) {
+        if let Term::NamedNode(predicate) = triple.predicate {
+            self.insert(triple.subject, predicate, triple.object);
+        }
+    }
+}
 
 impl CompiledShapes {
     /// Mutates only this explicitly supplied store. Python validates a fresh store
@@ -13,7 +53,18 @@ impl CompiledShapes {
     }
 
     pub fn expand_rules(&self, data: &mut Dataset, options: Options) -> Result<Vec<String>> {
-        self.expand_rules_inner(data, options, None)
+        Ok(self.expand_rules_noting(data, options)?.0)
+    }
+
+    /// Also return what the rules say about literals, which `data` cannot have.
+    pub fn expand_rules_noting(
+        &self,
+        data: &mut Dataset,
+        options: Options,
+    ) -> Result<(Vec<String>, Vec<crate::LeftOutFacts>)> {
+        let mut facts = LiteralFacts::default();
+        let warnings = self.expand_rules_inner(data, &mut facts, options, None)?;
+        Ok((warnings, facts.into_left_out()))
     }
 
     /// Expand rules while retaining only successfully inserted statements.
@@ -23,16 +74,20 @@ impl CompiledShapes {
         options: Options,
     ) -> Result<RuleExpansion> {
         let mut graph = Dataset::new();
-        let recursion_warnings = self.expand_rules_inner(data, options, Some(&mut graph))?;
+        let mut facts = LiteralFacts::default();
+        let recursion_warnings =
+            self.expand_rules_inner(data, &mut facts, options, Some(&mut graph))?;
         Ok(RuleExpansion {
             graph,
             recursion_warnings,
+            left_out: facts.into_left_out(),
         })
     }
 
     pub(super) fn expand_rules_inner(
         &self,
         data: &mut (impl GraphWrite + ?Sized),
+        facts: &mut LiteralFacts,
         options: Options,
         mut delta: Option<&mut Dataset>,
     ) -> Result<Vec<String>> {
@@ -70,7 +125,8 @@ impl CompiledShapes {
                     if rule.deactivated {
                         continue;
                     }
-                    let view = UnionGraph::new(&*data);
+                    let known = facts.with(&*data);
+                    let view = UnionGraph::new(&known);
                     let focus =
                         self.selected_focus_nodes(shape, &view, &options, &mut evaluation)?;
                     // Without selected focus nodes the rule is wrong even if it
@@ -85,7 +141,7 @@ impl CompiledShapes {
                     }
                     let functions = self.evaluation_functions(&evaluation);
                     evaluation.functions = functions.clone();
-                    let mut additions = HashSet::new();
+                    let mut additions = Additions::default();
                     for node in focus {
                         let mut condition_results = Results::report();
                         for &condition in &rule.conditions {
@@ -125,15 +181,14 @@ impl CompiledShapes {
                             for s in subjects {
                                 for p in &predicates {
                                     for o in &objects {
-                                        additions.insert(Quad::new(
-                                            subject(&s)?,
-                                            crate::constraints::named(
-                                                p.clone(),
-                                                "TripleRule predicate",
-                                            )?,
-                                            o.clone(),
-                                            GraphName::DefaultGraph,
-                                        ));
+                                        let predicate = crate::constraints::named(
+                                            p.clone(),
+                                            "TripleRule predicate",
+                                        )?;
+                                        if matches!(s, Term::Triple(_)) {
+                                            subject(&s)?;
+                                        }
+                                        additions.insert(s.clone(), predicate, o.clone());
                                     }
                                 }
                             }
@@ -142,40 +197,40 @@ impl CompiledShapes {
                             for triple in
                                 self.extension_rule(shape, rule, &node, &view, &evaluation)?
                             {
-                                additions.insert(Quad::new(
-                                    triple.subject,
-                                    triple.predicate,
-                                    triple.object,
-                                    GraphName::DefaultGraph,
-                                ));
+                                additions.insert_triple(triple);
                             }
                         }
                         for query in &rule.queries {
-                            let result = query
+                            let triples = query
                                 .prepare(&functions)
                                 .on_queryable_dataset(&view)
                                 .substitute_variable(Variable::new_unchecked("this"), node.clone())
-                                .execute()?;
-                            let QueryResults::Graph(triples) = result else {
-                                return Err(Error::Invalid(
-                                    "SPARQL rule did not return CONSTRUCT triples".into(),
-                                ));
-                            };
+                                .construct()?;
                             for triple in triples {
-                                let triple = triple?;
-                                additions.insert(Quad::new(
-                                    triple.subject,
-                                    triple.predicate,
-                                    triple.object,
-                                    GraphName::DefaultGraph,
-                                ));
+                                additions.insert_triple(triple?);
                             }
                         }
                     }
                     // All focus nodes of a rule see the same phase; subsequent
                     // rules see the complete batch of additions.
                     let mut rule_changed = false;
-                    for quad in additions {
+                    for fact in additions.about_literals {
+                        // Inference can have given it too, and then the graph already has it.
+                        let present = data
+                            .matching_quads(
+                                Some(fact.subject.as_ref()),
+                                Some(fact.predicate.as_ref()),
+                                Some(fact.object.as_ref()),
+                                None,
+                            )
+                            .next()
+                            .transpose()?
+                            .is_some();
+                        if !present {
+                            rule_changed |= facts.insert(&shape.node, &rule.node, fact);
+                        }
+                    }
+                    for quad in additions.quads {
                         let present = data
                             .matching_quads(
                                 Some(quad.subject.as_ref().into()),
@@ -191,10 +246,10 @@ impl CompiledShapes {
                             if let Some(delta) = delta.as_deref_mut() {
                                 delta.insert(&quad);
                             }
-                            changed = true;
                         }
                     }
                     if rule_changed {
+                        changed = true;
                         evaluation.clear_traversals();
                         if let Some(active) = &evaluation.extensions {
                             active.host().data_changed();

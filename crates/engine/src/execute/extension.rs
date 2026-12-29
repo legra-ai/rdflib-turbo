@@ -159,7 +159,7 @@ impl CompiledShapes {
         focus: &Term,
         data: &(impl GraphRead + ?Sized),
         evaluation: &Evaluation,
-    ) -> Result<Vec<Triple>> {
+    ) -> Result<Vec<GeneralizedTriple>> {
         let claimed = match &evaluation.extensions {
             Some(active) => {
                 active

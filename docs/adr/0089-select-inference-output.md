@@ -49,6 +49,12 @@ Private native entry points used by the companions (`_capture_changes`,
 `NativeStore._infer_changes`, `NativeStore.infer`) and SHACL pre-inference keep
 generalized output unless they select otherwise.
 
+SHACL rules keep the same boundary. What a rule says about a literal is read by the
+later rules and the validation of that call, as in pySHACL, because it can decide
+whether data conforms. It is never written to the caller's graph or to the result of
+`shacl_rules`, and a warning for each rule says what was left out. These facts have a
+place of their own in the call, so rules without them read the same relation as before.
+
 ## Rollout
 
 The intended default is `ORDINARY`. Published owlrl-turbo and pyshacl-turbo

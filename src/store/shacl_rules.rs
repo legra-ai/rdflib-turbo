@@ -4,7 +4,7 @@ use oxigraph::model::{Dataset, GraphName};
 use oxigraph::store::Transaction;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
-use pyshacl_turbo_engine::{CompiledShapes, Options};
+use pyshacl_turbo_engine::{CompiledShapes, LeftOutFacts, Options};
 use std::sync::Arc;
 
 use super::NativeTransaction;
@@ -47,6 +47,7 @@ impl NativeTransaction {
                 Ok(PreparedRules {
                     session: self.session.clone(),
                     warnings: Some(output.warnings),
+                    left_out: output.left_out,
                     diagnostics: output.diagnostics,
                     revision: Some(revision),
                 })
@@ -61,6 +62,7 @@ impl NativeTransaction {
 pub(crate) struct PreparedRules {
     session: Arc<Session>,
     warnings: Option<Vec<String>>,
+    left_out: Vec<LeftOutFacts>,
     diagnostics: bool,
     revision: Option<u64>,
 }
@@ -72,7 +74,8 @@ impl PreparedRules {
         self.diagnostics
     }
 
-    fn output(&mut self) -> PyResult<Vec<String>> {
+    fn output(&mut self, py: Python<'_>) -> PyResult<Vec<String>> {
+        shacl_bindings::log_left_out_facts(py, &std::mem::take(&mut self.left_out));
         self.warnings
             .take()
             .ok_or_else(|| PyRuntimeError::new_err("Rule output was already consumed"))

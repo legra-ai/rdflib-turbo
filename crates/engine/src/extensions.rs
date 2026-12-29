@@ -15,15 +15,17 @@ use crate::{GraphRead, Result};
 
 /// The data graph a callback reads, streamed from the engine's current state.
 pub trait ExtensionGraph {
-    /// Visit every quad of the data as the evaluator currently sees it.
-    fn visit_quads(&self, visit: &mut dyn FnMut(Quad) -> Result<()>) -> Result<()>;
+    /// Visit every quad of the data as the evaluator currently sees it, except those that are not
+    /// RDF, such as a rule's fact about a literal. Return how many those are.
+    fn visit_quads(&self, visit: &mut dyn FnMut(Quad) -> Result<()>) -> Result<usize>;
 }
 
 /// Adapts any engine graph view to the object-safe callback graph.
 pub(crate) struct ExtensionGraphView<'a, G: GraphRead + ?Sized>(pub(crate) &'a G);
 
 impl<G: GraphRead + ?Sized> ExtensionGraph for ExtensionGraphView<'_, G> {
-    fn visit_quads(&self, visit: &mut dyn FnMut(Quad) -> Result<()>) -> Result<()> {
+    fn visit_quads(&self, visit: &mut dyn FnMut(Quad) -> Result<()>) -> Result<usize> {
+        let mut left_out = 0;
         for quad in self
             .0
             .matching_quads(None, None, None, Some(GraphNameRef::DefaultGraph))
@@ -33,9 +35,13 @@ impl<G: GraphRead + ?Sized> ExtensionGraph for ExtensionGraphView<'_, G> {
                 Term::NamedNode(node) => NamedOrBlankNode::from(node),
                 Term::BlankNode(node) => NamedOrBlankNode::from(node),
                 // Generalized statements have no RDF 1.1 transport to the host.
-                _ => continue,
+                _ => {
+                    left_out += 1;
+                    continue;
+                }
             };
             let Term::NamedNode(predicate) = quad.predicate else {
+                left_out += 1;
                 continue;
             };
             visit(Quad::new(
@@ -45,7 +51,7 @@ impl<G: GraphRead + ?Sized> ExtensionGraph for ExtensionGraphView<'_, G> {
                 GraphName::DefaultGraph,
             ))?;
         }
-        Ok(())
+        Ok(left_out)
     }
 }
 
@@ -114,7 +120,7 @@ pub trait ExtensionHost: Send + Sync {
         shape: &Term,
         rule: &Term,
         focus: &Term,
-    ) -> Result<Option<Vec<Triple>>>;
+    ) -> Result<Option<Vec<GeneralizedTriple>>>;
 
     /// The engine changed the data after an earlier callback read it.
     fn data_changed(&self) {}

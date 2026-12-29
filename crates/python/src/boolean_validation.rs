@@ -86,13 +86,17 @@ impl PyCompiledShapes {
                         })
                         .transpose()?,
                     report.recursion_warnings,
+                    report.left_out,
                 ))
             })
         })();
-        let (conforms, report, text, expanded, warnings) = match finish {
+        let (conforms, report, text, expanded, warnings, left_out) = match finish {
             Finish::Lexical(c) => c.finish(py, result)?,
             Finish::Selected(c) => c.finish(py, result)?,
         };
+        if expanded.is_some() {
+            super::log_left_out_facts(py, &left_out);
+        }
         Ok((
             conforms,
             report.into_python(py)?,

@@ -93,12 +93,15 @@ impl PythonExtensions {
             return Ok(data.clone_ref(py));
         }
         let mut dataset = Dataset::new();
-        graph
+        let unseen = graph
             .visit_quads(&mut |quad| {
                 dataset.insert(&quad);
                 Ok(())
             })
             .map_err(super::error)?;
+        if unseen > 0 {
+            crate::shape_warnings::log_unseen_facts(py, unseen);
+        }
         let converted = terms::Output::graph(&dataset, true)
             .map_err(super::error)?
             .into_python(py)?;
@@ -268,7 +271,7 @@ impl ExtensionHost for PythonExtensions {
         shape: &Term,
         rule: &Term,
         focus: &Term,
-    ) -> Result<Option<Vec<Triple>>> {
+    ) -> Result<Option<Vec<GeneralizedTriple>>> {
         self.call(|py| {
             let graph = self.data(py, data)?;
             let triples: Option<Vec<(Record, Record, Record)>> = self
@@ -284,16 +287,11 @@ impl ExtensionHost for PythonExtensions {
                     triples
                         .into_iter()
                         .map(|(s, p, o)| {
-                            let subject = match term(s)? {
-                                Term::NamedNode(node) => NamedOrBlankNode::from(node),
-                                Term::BlankNode(node) => NamedOrBlankNode::from(node),
-                                other => {
-                                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                                        "Rule subject {other} is not a resource"
-                                    )));
-                                }
-                            };
-                            Ok(Triple::new(subject, named(p)?, term(o)?))
+                            Ok(GeneralizedTriple {
+                                subject: term(s)?,
+                                predicate: named(p)?.into(),
+                                object: term(o)?,
+                            })
                         })
                         .collect()
                 })
