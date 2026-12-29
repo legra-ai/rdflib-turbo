@@ -132,6 +132,17 @@ missing right-side keys without restoring hidden projected keys to the domain.
 These joins stream left rows against a distinct right-hand solution set.
 Ordinary SPARQL joins retain their existing compatibility rule.
 
+# Lazy joins compare the values
+
+A lazy join gives the values of the left row, and the initial values, to the right side. BIND
+and a subquery can still return another value. Such a row is not compatible, so the join leaves
+it out (SPARQL 1.1, 18.5). Before, the left value replaced it, and an update changed every named
+graph where `GRAPH ?g` stood beside `{ BIND(<urn:g> AS ?g) }`. RDFLib's updates compare too;
+its queries return such rows. Where BIND contradicts an initial value, SPARQL has no rule, so a
+query keeps the row, as RDFLib's do, and an update (`for_update`) leaves it out. A value that
+only one side has is filled in, and exact terms are compared. OPTIONAL is unchanged: it keeps the left row and its values, as RDFLib does.
+`join_tests.rs` checks this.
+
 # RDFLib update context
 
 DELETE/INSERT preparation uses the same explicit RDFLib algebra lowering as

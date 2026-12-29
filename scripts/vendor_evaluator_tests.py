@@ -28,6 +28,8 @@ GUARDS = (
     "inference_construct_tests::inference_construct_empty_valid_graph_is_not_a_query_form_error",
     "inference_construct_tests::inference_construct_propagates_source_and_externalization_errors",
     "inference_construct_tests::inference_construct_preserves_strict_row_order_constants_and_generated_node_policy",
+    "join_tests::a_nested_group_with_another_value_gives_no_row",
+    "join_tests::an_error_of_the_nested_group_is_not_dropped",
     "order_tests::booleans_are_ordered_false_before_true",
     "order_tests::comparisons_with_nan_are_false_and_not_errors",
     "order_tests::ordering_and_extremes_put_booleans_before_numbers_and_strings",

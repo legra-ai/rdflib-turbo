@@ -19,6 +19,8 @@ mod expression;
 mod inference_construct_stats_tests;
 #[cfg(test)]
 mod inference_construct_tests;
+#[cfg(test)]
+mod join_tests;
 mod model;
 #[cfg(test)]
 mod order_tests;
@@ -1134,6 +1136,7 @@ impl PreparedDeleteInsertUpdate<'_> {
                 &HashMap::new(),
                 false,
             )?
+            .for_update()
             .evaluate_select(&pattern, []);
         Ok(DeleteInsertIter::new(
             solutions?,

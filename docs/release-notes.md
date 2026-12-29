@@ -1,5 +1,33 @@
 Functional alpha of rdflib-turbo.
 
+## Updates could delete or change too many statements
+
+**Check your data if you use `DELETE` or `INSERT` with `GRAPH ?g` and choose the graph in a nested group. Earlier versions changed every named graph, without a message.** For example:
+
+```sparql
+DELETE { GRAPH ?g { ?s ?p ?o } }
+WHERE { GRAPH ?g { ?s ?p ?o } { BIND(<urn:my-graph> AS ?g) } }
+```
+
+This deleted the statements of all named graphs. Now it deletes only those of `<urn:my-graph>`, and nothing if there is no such graph, as in RDFLib. The same goes for `{ SELECT ?g { BIND(<urn:my-graph> AS ?g) } }`, for `INSERT`, and with `WITH` or `USING`. Other variables had the same fault: a nested group that gives `?s` another value than the rows around it did not leave out those rows. The fault was in every version tried from 0.2.1 to 0.2.66.
+
+If you can't upgrade yet, choose the graph in one of these ways, which work in earlier versions too:
+
+- `GRAPH ?g { ?s ?p ?o } VALUES ?g { <urn:my-graph> }`
+- `GRAPH ?g { ?s ?p ?o } FILTER(?g = <urn:my-graph>)`
+- `BIND(<urn:my-graph> AS ?g) GRAPH ?g { ?s ?p ?o }`, with the `BIND` first
+- `GRAPH ?g { ?s ?p ?o } { SELECT ?g { GRAPH ?g { <urn:a> ?q ?x } } }`, where the graph comes from the data
+
+**Queries with such a nested group now give fewer rows, and the right ones. This differs from RDFLib's queries.** It does not need `GRAPH`:
+
+```sparql
+SELECT * { ?s :p ?x { BIND(:zz AS ?s) } }
+```
+
+This returned every row with `:p`, although `?s` was never `:zz`. RDFLib 7.6 still returns them all. Now there are none. With `SELECT ?g ?s { GRAPH ?g { ?s ?p ?o } { BIND(<urn:my-graph> AS ?g) } }` you get the rows of `<urn:my-graph>` instead of those of all named graphs. By SPARQL 1.1 (section 18.5) two rows join only if they have the same value for every variable they share. RDFLib's updates follow that already and leave the other graphs alone. `sh:sparql` constraints in SHACL shapes gave the right result already.
+
+With `initBindings` the standard says nothing, so RDFLib decides. If a nested `BIND` gives another value than `initBindings`, a query keeps the row and the given value, as before, and an update changes nothing.
+
 ## Functions registered with RDFLib are called
 
 **Queries with a function of your own lost rows without a message.** `FILTER(:twice(?v) > 2)`, with `:twice` registered through RDFLib's `register_custom_function`, gave no rows, and `BIND` gave no value. Queries, updates and prepared queries now call these functions, including `raw=True` and `CUSTOM_EVALS`.

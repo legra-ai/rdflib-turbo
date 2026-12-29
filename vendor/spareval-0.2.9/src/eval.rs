@@ -427,6 +427,20 @@ impl<T: Clone> InternalTuple<T> {
     }
 }
 
+impl<T: Eq> InternalTuple<T> {
+    /// Whether every variable that has a value in both rows has the same term in both.
+    /// Variables with a value in `ignored` do not count.
+    fn agrees_with(&self, other: &Self, ignored: &Self) -> bool {
+        self.inner
+            .iter()
+            .zip(&other.inner)
+            .enumerate()
+            .all(|(index, (own, other))| {
+                own.is_none() || other.is_none() || own == other || ignored.contains(index)
+            })
+    }
+}
+
 impl<T: Clone + Eq> InternalTuple<T> {
     fn combine_with_rdflib(&self, other: &Self, globals: &Self) -> Option<Self> {
         // FrozenBindings.compatible iterates only the left explicit domain;
@@ -529,6 +543,7 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     /// The row for which the EXISTS around this pattern is evaluated.
     outer_row: Option<OuterRow<D::InternalTerm>>,
     explain: bool,
+    is_update: bool,
 }
 
 impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
@@ -555,7 +570,14 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             substitutions: Rc::default(),
             outer_row: None,
             explain,
+            is_update: false,
         })
+    }
+
+    /// Evaluate the pattern of an update. Its joins compare initial values too, as in RDFLib.
+    pub(crate) fn for_update(mut self) -> Self {
+        self.is_update = true;
+        self
     }
 
     pub(crate) fn with_initial_bindings(
@@ -1486,20 +1508,34 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
 
                 if matches!(algorithm, JoinAlgorithm::RdfLibLazy) {
                     let globals = self.encode_bindings(encoded_variables, [])?;
+                    // BIND in a query may replace an initial value, as in RDFLib. In an update of
+                    // RDFLib such a row changes nothing.
+                    let ignored = Rc::new(if self.is_update {
+                        InternalTuple::with_capacity(0)
+                    } else {
+                        globals.clone()
+                    });
                     return Ok(Rc::new(move |from| {
                         let right = Rc::clone(&right);
                         let globals = globals.clone();
+                        let ignored = Rc::clone(&ignored);
                         Box::new(left(from).flat_map(
                             move |row| -> InternalTuplesIterator<'a, D::InternalTerm> {
                                 match row {
                                     Ok(left) => {
                                         let mut context = left.clone();
                                         context.overwrite_from(&globals);
-                                        Box::new(right(context).map(move |row| {
+                                        let ignored = Rc::clone(&ignored);
+                                        Box::new(right(context.clone()).filter_map(move |row| {
                                             row.map(|mut row| {
-                                                row.overwrite_from(&left);
-                                                row
+                                                // BIND and a subquery can give another value than
+                                                // the row has. Such rows are not compatible.
+                                                row.agrees_with(&context, &ignored).then(|| {
+                                                    row.overwrite_from(&left);
+                                                    row
+                                                })
                                             })
+                                            .transpose()
                                         }))
                                     }
                                     Err(error) => Box::new(once(Err(error))),
@@ -2734,6 +2770,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             substitutions: Rc::clone(&self.substitutions),
             outer_row: self.outer_row.clone(),
             explain: self.explain,
+            is_update: self.is_update,
         }
     }
 }
