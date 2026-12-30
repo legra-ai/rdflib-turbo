@@ -20,7 +20,7 @@ rdf-line-codec = "0.0.42"
 rdf-n3-codec = "0.0.20"
 rdf-structural-model = "0.7.51"
 rdf-turtle-codec = "0.0.67"
-rdf-xml-codec = "0.0.58"
+rdf-xml-codec = "0.0.59"
 thiserror.workspace = true
 
 [dev-dependencies]
