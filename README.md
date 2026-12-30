@@ -893,7 +893,8 @@ same graph and also with a graph of its own, because queries share a lock. The s
 
 Python wheels include RocksDB support; Store() still defaults to memory. Rust-only
 builds enable persistence with `--features persistence`. Closing a store releases
-its database handle. Store and transaction inference use the existing rdfs, owlrl
+its database handle. A directory has one open store for writing, in all processes together,
+however its path is written. Store and transaction inference use the existing rdfs, owlrl
 and both compatibility modes directly on the native transaction:
 
 ```python

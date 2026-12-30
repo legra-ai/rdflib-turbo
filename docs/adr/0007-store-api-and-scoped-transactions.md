@@ -37,6 +37,11 @@ and writer reservation release complete before returning. No Rust callback from
 that thread invokes Python. Future inference/SHACL adapters execute there against
 the same transaction.
 
+A directory has at most one writer. RocksDB remembers the open directories of a process
+by the text of their path, so it gets the real path: absolute, without links, `.` or
+`..`, and with the case that the file system has. A new directory is made first, so it has a
+real path too. Errors while opening name the path that the caller wrote.
+
 A forked child has a copy of the memory, but not of the owner thread. These
 rules follow:
 

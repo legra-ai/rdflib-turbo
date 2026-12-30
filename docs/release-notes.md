@@ -1,5 +1,11 @@
 Functional alpha of rdflib-turbo.
 
+## One directory could be opened twice, and lose statements
+
+**Check your data if a program opened one directory by two paths at the same time,** such as `Store("db")` and `Store("./db")`, an absolute path, a symbolic link, or `DB` where the file system ignores case. On Linux and macOS both opened, and statements of one of them disappeared without an error. Every version since 0.2.1 did this. Now the second one is refused, as it always was with the same path.
+
+A store that was opened by a relative path now also stays in its directory when the program changes its working directory. Before, larger writes failed after such a change (`No such file or directory`).
+
 ## A forked process could damage a store on disk
 
 **Check your data if a program opened `Store(path)`, then forked, and the child wrote to that store.** Every version since 0.2.1 let both processes write to the same files, each without knowing of the other. Statements of the parent or the child disappeared without an error, or the store couldn't be opened again (`Corruption: Sequence number is being set backwards during recovery`). A child that ended with `sys.exit()` was aborted with signal 6, even if it never used the store.

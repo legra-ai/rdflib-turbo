@@ -177,7 +177,8 @@ impl Db {
         column_families: Vec<ColumnFamilyDefinition>,
         db_options: DbOptions,
     ) -> Result<Self, StorageError> {
-        let c_path = path_to_cstring(path)?;
+        let path = DatabasePath::prepare(path);
+        let c_path = path.to_cstring()?;
         unsafe {
             let options = Self::db_options(db_options)?;
             rocksdb_options_set_create_if_missing(options, 1);
@@ -225,7 +226,7 @@ impl Db {
                 }
                 rocksdb_options_destroy(options);
                 rocksdb_block_based_options_destroy(block_based_table_options);
-                e
+                path.name_as_given(e)
             })?;
             assert!(!db.is_null(), "rocksdb_create returned null");
             for handle in &cf_handles {
@@ -287,7 +288,7 @@ impl Db {
                     column_family_names,
                     cf_handles,
                     cf_options,
-                    path: path.into(),
+                    path: path.real,
                 })),
             })
         }
@@ -1344,6 +1345,56 @@ impl SstFileWriter {
             ffi_result!(rocksdb_sstfilewriter_finish(self.writer))?;
         }
         Ok(self.path.clone())
+    }
+}
+
+/// TURBO-PATCH: the directory of a database that is opened for writing.
+///
+/// `RocksDB` remembers which directories this process has open by the text of their path, so
+/// it gets the real path. With `db` and `./db` it would open one directory twice, and the
+/// two writers would destroy each other's data. The real path also stays right when the
+/// program goes to another directory. On Windows the system refuses to open the lock file
+/// twice, whatever its path is.
+struct DatabasePath {
+    given: PathBuf,
+    real: PathBuf,
+}
+
+impl DatabasePath {
+    fn prepare(given: &Path) -> Self {
+        #[cfg(unix)]
+        let real = {
+            // As RocksDB does it: only the last directory can be a new one.
+            drop(std::fs::create_dir(given));
+            // If there is no directory now, RocksDB says why.
+            given.canonicalize()
+        };
+        #[cfg(not(unix))]
+        let real = io::Result::Ok(given.to_owned());
+        Self {
+            given: given.into(),
+            real: real.unwrap_or_else(|_| given.into()),
+        }
+    }
+
+    fn to_cstring(&self) -> Result<CString, StorageError> {
+        // The path that was given must be text, but its parents can have any name.
+        drop(path_to_cstring(&self.given)?);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            Ok(CString::new(self.real.as_os_str().as_bytes()).map_err(io::Error::from)?)
+        }
+        #[cfg(not(unix))]
+        path_to_cstring(&self.real)
+    }
+
+    /// The error of opening it, with the path as the caller wrote it.
+    fn name_as_given(&self, error: ErrorStatus) -> ErrorStatus {
+        let (Some(given), Some(real)) = (self.given.to_str(), self.real.to_str()) else {
+            return error;
+        };
+        CString::new(error.message().replace(real, given)).map_or(error, ErrorStatus)
     }
 }
 

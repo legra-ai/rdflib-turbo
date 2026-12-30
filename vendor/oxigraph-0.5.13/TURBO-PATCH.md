@@ -92,6 +92,10 @@ another process every read and write is an error before RocksDB is called, and t
 `Drop` of a database, snapshot, cursor or transaction leaks it.
 `rocksdb_wrapper_process_tests.rs` and `tests/test_forked_process.py` test this.
 
+`DatabasePath` in the same file gives RocksDB the real path of a directory that is opened for
+writing. Two spellings of one path were two writers in one process. See ADR 0007 and
+`tests/test_store_paths.py`.
+
 `Store::read_snapshot` exposes a pinned committed MVCC reader without acquiring
 the writer lock. Indexed quad and named-graph reads share that version for a
 complete SHACL validation. The view owns storage reader metadata, not a quad
