@@ -205,6 +205,12 @@ fn a_value_of_the_outer_row_does_not_make_minus_remove_more_after_a_comparison()
         (format!("MINUS {{ GRAPH :g1 {{ ?w :p ?w }} {nested} }}"), 1),
         // RDFLib shares the values of the outer row in an ordinary MINUS.
         ("MINUS { GRAPH :g1 { ?w :p ?w } }".to_owned(), 0),
+        // This group sees ?z of the row beside it, so its join does not compare either.
+        (
+            "MINUS { ?o :p ?o OPTIONAL { ?z :p ?n { BIND(IF(BOUND(?z), :zz, 1) AS ?n) } } }"
+                .to_owned(),
+            0,
+        ),
     ] {
         let pattern = format!(
             "?o :p ?o OPTIONAL {{ GRAPH :g1 {{ ?s :p ?s }} {inner} BIND(1 AS ?hit) }} FILTER(BOUND(?hit))"

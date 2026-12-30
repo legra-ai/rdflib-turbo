@@ -112,15 +112,19 @@ impl GraphPattern {
 }
 
 impl JoinAlgorithm {
+    /// Without initial values a join compares only if it has no unsafe variable.
     fn can_leave_out_rows(&self, right: &GraphPattern) -> bool {
         let Self::RdfLibLazy {
             compared_variables,
-            unsafe_variables: Some(_),
+            unsafe_variables: Some(unsafe_variables),
             ..
         } = self
         else {
             return false;
         };
+        if !unsafe_variables.is_empty() {
+            return false;
+        }
         let right = right.used_variables();
         compared_variables
             .iter()
