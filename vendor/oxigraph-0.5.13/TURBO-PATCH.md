@@ -86,6 +86,12 @@ child. Both locks are held only to copy or look up a small value. Neither is tak
 while the other is held, or twice by one thread, and no code of a caller runs under
 them. See ADR 0007 and `tests/test_forked_process.py`.
 
+A RocksDB database can be used only by the process that opened it. `Opener` in
+`src/storage/rocksdb_wrapper.rs` compares a number that changes in every forked child. In
+another process every read and write is an error before RocksDB is called, and the
+`Drop` of a database, snapshot, cursor or transaction leaks it.
+`rocksdb_wrapper_process_tests.rs` and `tests/test_forked_process.py` test this.
+
 `Store::read_snapshot` exposes a pinned committed MVCC reader without acquiring
 the writer lock. Indexed quad and named-graph reads share that version for a
 complete SHACL validation. The view owns storage reader metadata, not a quad

@@ -1,14 +1,20 @@
 Functional alpha of rdflib-turbo.
 
+## A forked process could damage a store on disk
+
+**Check your data if a program opened `Store(path)`, then forked, and the child wrote to that store.** Every version since 0.2.1 let both processes write to the same files, each without knowing of the other. Statements of the parent or the child disappeared without an error, or the store couldn't be opened again (`Corruption: Sequence number is being set backwards during recovery`). A child that ended with `sys.exit()` was aborted with signal 6, even if it never used the store.
+
+**A store on disk can now only be used by the process that opened it.** In a forked child, every read and every write raises `RuntimeError` before anything reaches the disk. Reads too, because the parent can replace files and the child can wait forever for a lock that a thread of the parent held. Closing the store in the child does nothing, and the child ends as usual. To use the store in the child, open it there after the parent has closed it. While the parent has it open, that is an error, so there is never more than one process that writes.
+
 ## Parsing works in a forked process on macOS
 
 On macOS, a forked child ended with signal 5 (`SIGTRAP`) as soon as it parsed or opened a transaction, if its parent had parsed something before. `multiprocessing` with the start method `fork` had this too. Now the child works like its parent. Linux had no such crash.
 
 Threads that shared a `Store` had the same fault without a transaction: once a thread had waited for another one, a forked child could end when its own threads shared a store.
 
-**A transaction that is open at the moment of the fork can only be used by the process that opened it.** In the child, its commands and writes to its store now raise `RuntimeError` with that message. On Linux they waited forever, and on macOS they ended the child. Leaving the `with` block in the child without an exception raises the error too, because nothing can be committed there. Reads of the committed state work, and so does everything with another graph or store.
+**A transaction that is open at the moment of the fork can only be used by the process that opened it.** In the child, its commands and writes to its store now raise `RuntimeError` with that message. On Linux they waited forever, and on macOS they ended the child. Leaving the `with` block in the child without an exception raises the error too, because nothing can be committed there. If the store is in memory, reads of the committed state work.
 
-**A child that is forked while another thread reads or writes a graph can still hang**, most often when it uses that same graph, and rarely with a graph of its own. Use the start method `spawn`, or fork before any thread starts.
+**A child that is forked while another thread reads or writes a graph can still hang**, when it uses that same graph and also with a graph of its own, because queries share a lock. Use the start method `spawn`, or fork before any thread starts.
 
 ## Updates could delete or change too many statements
 

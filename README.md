@@ -875,14 +875,20 @@ or close on the same handle fails immediately while a transaction is active.
 Store queries use the default graph unless default_union=True is requested.
 Named graphs and exact literal spelling/datatype identity survive commit and reopen.
 
-A forked child process can parse, query and open transactions of its own. A transaction
-that was open at the moment of the fork belongs to the parent: in the child, its
-commands, a commit and writes to its store raise `RuntimeError`, and reads see the committed
-state. Rolling back or closing there does nothing and raises no error, so an exception or
+A forked child process can parse, query and open transactions on graphs and stores in memory,
+its own and its copy of what its parent had. Changes to that copy stay in the child.
+A store on disk belongs to the process that opened it. In a child that is forked while it's
+open, every read and every write raises `RuntimeError` before anything reaches the disk, and
+closing it there does nothing. The child can open the same directory itself after the parent
+has closed it; until then, opening it is an error too. It can open other directories at any time.
+
+A transaction that was open at the moment of the fork belongs to the parent: in the child, its
+commands, a commit and writes to its store raise `RuntimeError`. If the store is in memory,
+reads see the committed state. Rolling back or closing there does nothing and raises no error, so an exception or
 `sys.exit()` inside the `with` block ends the child as usual.
 
-A child that is forked while another thread reads or writes a graph can hang, most often when it
-uses that same graph, and rarely with a graph of its own. The safe way is the start method
+A child that is forked while another thread reads or writes a graph can hang, when it uses that
+same graph and also with a graph of its own, because queries share a lock. The safe way is the start method
 `spawn`, or forking before any thread starts.
 
 Python wheels include RocksDB support; Store() still defaults to memory. Rust-only

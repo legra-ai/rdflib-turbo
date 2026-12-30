@@ -49,8 +49,12 @@ def never_crashes(action):
     process = os.fork()
     if not process:
         signal.alarm(3)
-        action()
-        os._exit(0)
+        code = 1
+        try:
+            action()
+            code = 0
+        finally:
+            os._exit(code)
     status = os.waitpid(process, 0)[1]
     assert status in (0, signal.SIGALRM), status
 
@@ -333,6 +337,319 @@ def test_a_forked_child_works_or_gets_an_error(name):
     source = f"{COMMON}\nCOMMON = {COMMON!r}\n{textwrap.dedent(PROGRAMS[name])}"
     ran = subprocess.run(
         [sys.executable, "-W", "ignore", "-c", source],
+        capture_output=True,
+        text=True,
+        timeout=150,
+    )
+    assert ran.returncode == 0, ran.stderr
+
+
+DISK = """
+import subprocess
+
+from rdflib_turbo import Dataset
+
+path = sys.argv[1]
+S, P = URIRef("urn:s"), URIRef("urn:p")
+SHAPES = '''
+@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <urn:> .
+ex:shape a sh:NodeShape ; sh:targetSubjectsOf ex:p ;
+    sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:q ; sh:object 1 ] .
+'''
+
+def shacl(target, inplace):
+    from rdflib_turbo._native import SharedShapes
+    from rdflib_turbo._native import shacl as native
+
+    policies = {
+        "_policy": native._REGEX_POLICY,
+        "_comparison_policy": native._VALUE_COMPARISON_POLICY,
+    }
+    with target._validate_shared_shapes(SharedShapes(SHAPES, True, [], **policies), "{}", inplace):
+        pass
+
+def insert(store, number):
+    store.update(f"INSERT DATA {{ <urn:s> <urn:p> {number} }}")
+
+def numbers(store):
+    return sorted(int(row[0]) for row in store.query("SELECT ?o { <urn:s> <urn:p> ?o }"))
+
+def elsewhere(action):
+    try:
+        found = action()
+    except Exception as error:
+        # With a transaction that is still open, the error is about that.
+        said = str(error)
+        assert "opened by another process" in said or "process that opened it" in said, repr(error)
+    else:
+        raise AssertionError(f"There was no error, but {found!r}")
+
+IN_ANOTHER_PROCESS = '''
+import sys
+from rdflib_turbo import Store
+with Store(sys.argv[1]) as store:
+    print(*sorted(int(row[0]) for row in store.query("SELECT ?o { ?s ?p ?o }")))
+'''
+
+def another_process(name):
+    "What a process that was never forked from this one finds, or None if it can't open it."
+    command = [sys.executable, "-W", "ignore", "-c", IN_ANOTHER_PROCESS, name]
+    ran = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    if ran.returncode:
+        assert "lock" in ran.stderr.lower(), ran.stderr
+        return None
+    return [int(number) for number in ran.stdout.split()]
+
+def goes_on(store, expected, name=path):
+    "After the child: the lock is still there, and the parent's statements are all there is."
+    assert another_process(name) is None
+    insert(store, 1_000_001)
+    insert(store, 1_000_002)
+    store.close()
+    found = another_process(name)
+    assert found == [*expected, 1_000_001, 1_000_002], (len(found), found[:9], found[-9:])
+
+def cannot_open(name=path):
+    try:
+        Store(name)
+    except Exception as error:
+        assert "lock" in str(error).lower(), repr(error)
+    else:
+        raise AssertionError("Two processes have opened one store")
+
+def ends(name, action):
+    "The child ends as every program does, with the store of its parent still open."
+    process = os.fork()
+    if not process:
+        signal.alarm(20)
+        action()
+        sys.exit(0)
+    status = os.waitpid(process, 0)[1]
+    assert status == 0, (name, status)
+
+def writes(store):
+    graph = Graph(store=store)
+    dataset = Dataset(store=store)
+    for write in (
+        lambda: insert(store, 9),
+        lambda: store.update("DELETE WHERE { ?s ?p ?o }"),
+        lambda: store.update("CLEAR ALL"),
+        lambda: store.parse(data=DATA),
+        lambda: store.transaction().__enter__(),
+        lambda: store.infer(),
+        lambda: shacl(store, True),
+        lambda: graph.add((S, P, Literal(9))),
+        lambda: graph.addN([(S, P, Literal(9), graph)]),
+        lambda: graph.remove((S, P, None)),
+        lambda: graph.set((S, P, Literal(9))),
+        lambda: graph.parse(data=DATA),
+        lambda: graph.update(INSERT),
+        lambda: graph.transaction().__enter__(),
+        lambda: dataset.infer(),
+        lambda: shacl(dataset, True),
+        lambda: dataset.add((S, P, Literal(9))),
+        lambda: dataset.graph(u).add((S, P, Literal(9))),
+        lambda: dataset.remove((S, P, None)),
+        lambda: dataset.remove_graph(u),
+        lambda: dataset.parse(data=DATA),
+        lambda: dataset.update(INSERT),
+    ):
+        yield write
+
+def reads(store):
+    graph = Graph(store=store)
+    dataset = Dataset(store=store)
+    for read in (
+        lambda: len(store),
+        lambda: numbers(store),
+        lambda: store.query("ASK { ?s ?p ?o }"),
+        lambda: store.serialize(),
+        lambda: shacl(store, False),
+        lambda: shacl(dataset, False),
+        lambda: len(graph),
+        lambda: list(graph),
+        lambda: (S, P, Literal(1)) in graph,
+        lambda: graph.value(S, P),
+        lambda: graph.serialize(),
+        lambda: list(graph.query("SELECT * { ?s ?p ?o }")),
+        lambda: list(dataset.quads()),
+        lambda: list(dataset.graphs()),
+    ):
+        yield read
+"""
+
+DISK_PROGRAMS = {
+    "one-update-in-the-child": """
+        for later in range(4):
+            name = f"{path}-{later}"
+            store = Store(name)
+            insert(store, 0)
+            child("update", lambda: elsewhere(lambda: insert(store, 100)))
+            for number in range(later):
+                insert(store, number + 1)
+            goes_on(store, list(range(later + 1)), name)
+        """,
+    "every-write": """
+        store = Store(path)
+        insert(store, 1)
+        def all_writes():
+            for write in writes(store):
+                # A second attempt could wait forever for the first.
+                elsewhere(write)
+                elsewhere(write)
+        ends("writes", all_writes)
+        goes_on(store, [1])
+        """,
+    "every-read": """
+        store = Store(path)
+        insert(store, 1)
+        def all_reads():
+            for read in reads(store):
+                elsewhere(read)
+        ends("reads", all_reads)
+        assert numbers(store) == [1]
+        goes_on(store, [1])
+        """,
+    "a-result-of-before": """
+        store = Store(path)
+        store.parse(data="\\n".join(f"<urn:s> <urn:p> {n} ." for n in range(5000)))
+        graph = Dataset(store=store)
+        rows = iter(store.query("SELECT ?o { <urn:s> <urn:p> ?o }"))
+        triples = graph.triples((None, None, None))
+        next(rows), next(triples)
+        def lets_go():
+            global rows, triples
+            for started in (rows, triples):
+                # What the parent has read ahead is there, and then there is an error.
+                try:
+                    assert len(list(started)) == 4999
+                except Exception as error:
+                    assert "another process" in str(error), repr(error)
+            del rows, triples, started
+            gc.collect()
+        ends("results", lets_go)
+        assert len(list(rows)) == len(list(triples)) == 4999
+        goes_on(store, list(range(5000)))
+        """,
+    "closes-or-forgets-the-store": """
+        store = Store(path)
+        insert(store, 1)
+        ends("nothing", lambda: None)
+        ends("own work", all_work)
+        ends("close", lambda: store.close())
+        def forgets():
+            global store
+            del store
+            gc.collect()
+        ends("del", forgets)
+        def with_block():
+            with store:
+                pass
+        ends("with", with_block)
+        cannot = os.fork()
+        if not cannot:
+            store.close()
+            cannot_open()
+            os._exit(0)
+        assert os.waitpid(cannot, 0)[1] == 0
+        goes_on(store, [1])
+        ends("closed", lambda: None)
+        """,
+    "one-writer": """
+        read, write = os.pipe()
+        answered, answer = os.pipe()
+        store = Store(path)
+        insert(store, 1)
+        process = os.fork()
+        if not process:
+            signal.alarm(30)
+            for name in (path, path + "/", path + "/../" + os.path.basename(path)):
+                cannot_open(name)
+            os.write(answer, b"1")
+            os.read(read, 1)
+            # The parent has closed it, so this process can open it now, and only this one.
+            with Store(path) as own:
+                assert numbers(own) == [1, 2]
+                insert(own, 3)
+                os.write(answer, b"2")
+                os.read(read, 1)
+                insert(own, 4)
+            sys.exit(0)
+        os.read(answered, 1)
+        # The child has tried it, and the lock of the parent is still there.
+        ends("another child", cannot_open)
+        assert another_process(path) is None
+        insert(store, 2)
+        store.close()
+        os.write(write, b"1")
+        os.read(answered, 1)
+        cannot_open()
+        os.write(write, b"2")
+        assert os.waitpid(process, 0)[1] == 0
+        goes_on(Store(path), [1, 2, 3, 4])
+        """,
+    "another-store-in-the-child": """
+        store = Store(path)
+        insert(store, 1)
+        def own(name):
+            # More than one buffer of RocksDB, so its background threads have work.
+            with Store(name) as own:
+                for part in range(3):
+                    lines = (f"<urn:{part}:{n}> <urn:p> '{n * 'x' }' ." for n in range(3000))
+                    own.parse(data="\\n".join(lines))
+                assert len(own) == 9000
+            with Store(name) as own:
+                assert len(own) == 9000
+        def generations():
+            own(path + "-child")
+            ends("grandchild", lambda: own(path + "-grandchild"))
+        ends("child", generations)
+        own(path + "-parent")
+        goes_on(store, [1])
+        """,
+    "in-a-transaction": """
+        store = Store(path)
+        insert(store, 1)
+        with store.transaction() as writer:
+            insert(writer, 2)
+            def leave():
+                refused(lambda: insert(writer, 3))
+                elsewhere(lambda: insert(store, 3))
+                writer._native.rollback()
+            ends("transaction", leave)
+            insert(writer, 4)
+        goes_on(store, [1, 2, 4])
+        """,
+    "while-threads-write": """
+        store = Store(path)
+        stop = threading.Event()
+        done = []
+        def work():
+            while not stop.is_set():
+                insert(store, len(done))
+                done.append(1)
+        thread = threading.Thread(target=work)
+        thread.start()
+        try:
+            for number in range(40):
+                never_crashes(lambda: elsewhere(lambda: insert(store, -1)))
+                never_crashes(lambda: elsewhere(lambda: len(store)))
+        finally:
+            stop.set()
+            thread.join()
+        goes_on(store, list(range(len(done))))
+        """,
+}
+
+
+@pytest.mark.parametrize("name", DISK_PROGRAMS)
+def test_a_store_on_disk_belongs_to_the_process_that_opened_it(name, tmp_path):
+    ran = subprocess.run(
+        [
+            *(sys.executable, "-W", "ignore", "-c"),
+            f"{COMMON}\n{DISK}\n{textwrap.dedent(DISK_PROGRAMS[name])}",
+            str(tmp_path / "database"),
+        ],
         capture_output=True,
         text=True,
         timeout=150,

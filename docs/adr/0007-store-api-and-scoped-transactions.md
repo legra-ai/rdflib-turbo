@@ -50,7 +50,23 @@ rules follow:
 - A transaction, its channels and the writer reservation know their process. In
   another process every command and every write to that store fails with an error that
   says so. Rollback, close and handle destruction do nothing there and never wait, take
-  a lock of the transaction or touch its owner. Reads of the committed state work.
+  a lock of the transaction or touch its owner. For a store in memory, reads of the
+  committed state work.
+- A database on disk belongs to the process that opened it. The wrapper of RocksDB keeps
+  the number of that process and compares it in every function that reads, writes,
+  flushes, compacts, loads files or makes a backup. In another process the function
+  returns an error before RocksDB is called. This is the only place with this rule, so
+  every route to the disk has it. The number is a count of forks in memory, so the
+  comparison makes no system call.
+- Reads of a database on disk are refused as well. A background thread of the parent can hold
+  a lock of RocksDB at the moment of the fork, and the parent can remove files
+  that the child hasn't opened yet.
+- In another process, closing or dropping a database, a snapshot or a cursor leaks it.
+  Nothing is joined, flushed or closed.
+- A forked child forgets the background threads, the timer and the list of file locks of
+  its parent. It can then open a database of its own, and end without waiting for
+  threads that it doesn't have. The system keeps file locks per process, so a directory that
+  the parent still has open is refused.
 
 The transaction retains changed data in Oxigraph's native delta. Never clone the
 base dataset for rollback. RDF parsing feeds quads incrementally to the transaction;
