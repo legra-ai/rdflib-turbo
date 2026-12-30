@@ -450,11 +450,15 @@ impl<T: Clone + Eq> InternalTuple<T> {
         }
         for (index, value) in left.inner.iter().enumerate() {
             let Some(value) = value else { continue };
-            match self.get(index) {
-                Some(own) if own == value => {}
-                Some(_) if compared.contains(&index) && !globals.contains(index) => return None,
-                _ => self.set(index, value.clone()),
+            if self.get(index).is_some_and(|own| own != value)
+                && compared.contains(&index)
+                && !globals.contains(index)
+            {
+                return None;
             }
+            // Equal terms can have a language tag in another case. RDFLib's queries return the
+            // one of the left row.
+            self.set(index, value.clone());
         }
         Some(self)
     }

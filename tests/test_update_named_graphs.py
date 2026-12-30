@@ -447,3 +447,31 @@ def test_minus_in_a_count_that_sees_the_outer_row_deletes_nothing_more(data, pat
     before = len(ours)
     ours.update(f"PREFIX : <http://e/> DELETE {{ ?y :p ?x }} WHERE {{ {where} }}")
     assert len(ours) == before
+
+
+@pytest.mark.parametrize(
+    "group",
+    [
+        '{ BIND("x"@EN-gb AS ?x) }',
+        '{ SELECT ?x { BIND("x"@EN-gb AS ?x) } }',
+        "{ ?z :q ?x BIND(1 AS ?k) }",
+        "{ ?z :q ?w BIND(?w AS ?x) }",
+    ],
+)
+def test_a_nested_group_joins_texts_whose_language_tag_has_another_case(group):
+    where = f"?y :p ?x {group}"
+    ours, reference = Dataset(), rdflib.graph.Dataset()
+    for dataset in (ours, reference):
+        data = '@prefix : <http://e/> . :a :p "x"@en-GB . :b :p "y"@en-GB . :c :q "x"@en-gb .'
+        dataset.parse(data=data, format="trig")
+    found, expected = (
+        [
+            str(row.x.language)
+            for row in dataset.query(f"PREFIX : <http://e/> SELECT ?x {{ {where} }}")
+        ]
+        for dataset in (ours, reference)
+    )
+    assert found == expected == ["en-GB"]
+    ours.update(f"PREFIX : <http://e/> DELETE {{ ?y :p ?x }} WHERE {{ {where} }}")
+    left = {(str(s), str(o)) for s, _, o, _ in ours.quads()}
+    assert left == {("http://e/b", "y"), ("http://e/c", "x")}
