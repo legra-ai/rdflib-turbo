@@ -257,6 +257,21 @@ def test_a_caller_defined_graph_reads_utf_8_by_any_name(name, mark):
     assert list(rdflib.Graph().parse(data=document, format="xml").objects()) == [Literal("é")]
 
 
+def test_a_caller_defined_graph_refuses_an_unknown_name():
+    """As RDFLib refuses a file with these bytes, and nothing is read."""
+
+    class Mine(Graph):
+        pass
+
+    document = declared("x-none").encode()
+    with pytest.raises(Exception, match="unknown encoding") as expected:
+        rdflib.Graph().parse(io.BytesIO(document), format="xml")
+    graph = Mine()
+    with pytest.raises(type(expected.value), match="unknown encoding"):
+        graph.parse(data=document, format="xml")
+    assert len(graph) == 0
+
+
 @pytest.mark.parametrize("charset", ("", "; charset=utf-8", "; charset=iso-8859-1"))
 def test_a_response_is_read_as_the_document_declares(charset):
     class Handler(BaseHTTPRequestHandler):
