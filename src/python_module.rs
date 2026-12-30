@@ -1,4 +1,5 @@
 //! The `_native` Python extension module.
+use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
 use crate::{NativeDataset, inference, regex_policy, shacl, store};
@@ -26,5 +27,9 @@ pub(crate) fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<inference::InferenceOutcome>()?;
     shacl::register(module)?;
     store::register(module)?;
-    Ok(())
+    // The first store asks the system for the number of processors, under a lock that is taken
+    // once. A child that another thread forks in that moment would wait for it forever.
+    oxigraph::store::Store::new()
+        .map(drop)
+        .map_err(|failed| PyRuntimeError::new_err(failed.to_string()))
 }

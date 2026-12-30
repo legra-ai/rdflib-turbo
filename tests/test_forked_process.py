@@ -284,6 +284,13 @@ PROGRAMS = {
             assert os.getpid() == parent
         assert len(store) == 2
         """,
+    "during-the-first-use-in-another-thread": """
+        # The import has taken the lock of a first use already, so this child doesn't wait for it.
+        thread = threading.Thread(target=transaction)
+        thread.start()
+        child("own store", transaction)
+        thread.join()
+        """,
     "while-another-thread-works": """
         transaction()
         stop = threading.Event()

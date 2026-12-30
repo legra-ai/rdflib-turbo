@@ -37,14 +37,16 @@ and writer reservation release complete before returning. No Rust callback from
 that thread invokes Python. Future inference/SHACL adapters execute there against
 the same transaction.
 
-A forked child has a copy of the memory, but not of the owner thread. Two rules
-follow:
+A forked child has a copy of the memory, but not of the owner thread. These
+rules follow:
 
 - The channels wait with a mutex and a condition variable, never by parking a thread.
   The standard library's channels park. On macOS, a thread that has parked once can't
   park again in a forked child: the system ends the child, even if it uses a new store.
   The standard library's `RwLock` parks too, so the memory store uses mutexes for its
   counts and its last statement. They are held only to copy or look up a small value.
+- Importing the module makes one empty store. That takes the lock of a first use before
+  any thread can hold it during a fork.
 - A transaction, its channels and the writer reservation know their process. In
   another process every command and every write to that store fails with an error that
   says so. Rollback, close and handle destruction do nothing there and never wait, take
