@@ -466,12 +466,14 @@ def test_a_nested_group_joins_texts_whose_language_tag_has_another_case(group):
         dataset.parse(data=data, format="trig")
     found, expected = (
         [
-            str(row.x.language)
+            (str(row.x), row.x.language)
             for row in dataset.query(f"PREFIX : <http://e/> SELECT ?x {{ {where} }}")
         ]
         for dataset in (ours, reference)
     )
-    assert found == expected == ["en-GB"]
+    assert found == [("x", "en-GB")]
+    # RDFLib's queries don't compare the two values of ?x, so "y" can stay there.
+    assert [row for row in expected if row[0] == "x"] == found
     ours.update(f"PREFIX : <http://e/> DELETE {{ ?y :p ?x }} WHERE {{ {where} }}")
     left = {(str(s), str(o)) for s, _, o, _ in ours.quads()}
     assert left == {("http://e/b", "y"), ("http://e/c", "x")}
