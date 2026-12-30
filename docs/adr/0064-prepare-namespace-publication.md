@@ -73,6 +73,44 @@ A parse for the first use of a graph also binds the initial set. That is one ent
 which is left out if the graph was used for the first time meanwhile: RDFLib would not
 bind it again. A parse and a public inference delta use the same step.
 
+## Prefixes that a reader makes up
+
+`serialize` and `qname` make up a prefix such as `ns1` for a namespace that has none.
+RDFLib looks for a prefix first and then binds `ns1` in place of any other. Another
+thread can publish a parse in between, so the prefix of the document was lost.
+
+The search and the bind are one step here, under the guard. A made-up prefix never
+replaces another one, and two threads never make up the same one. This also holds for
+the second split of an IRI, which RDF/XML needs if the local name is no XML name. A
+transaction notes such a prefix as one that replaces nothing, so at its commit a prefix
+that others gave meanwhile stays.
+
+The statements of a commit are visible just before its prefixes. A thread that then finds
+no prefix waits for the end of the commit, as a first read does, and uses the prefix of
+the document. So this holds for every format, also for RDF/XML, whose prefixes do not
+replace one that a namespace has. The thread that commits cannot wait for itself, and gets
+the error. So does a process that was forked during a commit, here and at a first read: it
+has a copy of the reservation, but not the thread that ends it. Nothing waits for the
+reading of a document.
+
+The other direction is as in RDFLib: `bind` and a Turtle document replace a made-up
+prefix, and RDF/XML, `bind(override=False)` and the `PREFIX` of an update keep it.
+
+These limits stay:
+
+- A store of a caller with its own `bind`, `prefix` or `namespace` decides about its
+  prefixes itself, and need not have them in our maps. It gets the calls of RDFLib in
+  RDFLib's order, after the end of a commit that runs. So a made-up prefix can still
+  replace one that another thread gives in between, as in RDFLib.
+- RDFLib's own `NamespaceManager` works as in RDFLib: the one that a caller makes, and that
+  of a formula (`QuotedGraph`), which TriG output also uses. N3 output uses that of the
+  document.
+- A text is not written from one moment of the prefixes. If a prefix changes meanwhile, the
+  text can use one that it does not declare.
+- `namespaces()` during a commit can lack the prefixes of statements that are visible.
+- A graph with formulas takes the statements of a document before its prefixes, without a
+  reservation. A prefix that is made up in between can stay after an RDF/XML parse.
+
 For transaction facades, metadata preparation and reservation occur inside the
 native context before its exit commits RDF. Public infer_delta finishes its
 requested result and metadata preparation before accepting pending inference.
