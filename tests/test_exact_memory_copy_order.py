@@ -142,14 +142,20 @@ def test_named_graphs_validate_as_before(kind):
     ],
     ids=["literal-subject", "blank-predicate", "literal-predicate"],
 )
-def test_generalized_rows_fail_the_same_way(row):
+def test_generalized_rows_have_the_same_outcome(row):
+    def attempt(run):
+        try:
+            return run(graph)
+        except Exception as error:
+            return type(error), str(error)
+
     graph = filled(Graph(), [*rows(), row])
-    with pytest.raises(Exception) as expected:
-        reference(graph)
+    expected = attempt(reference)
+    # As pySHACL, a newer pyshacl-turbo validates data that has a literal as subject.
+    if not isinstance(row[0], Literal):
+        assert issubclass(expected[0], Exception)
     for _ in range(2):
-        with pytest.raises(type(expected.value)) as raised:
-            outcome(graph)
-        assert str(raised.value) == str(expected.value)
+        assert attempt(outcome) == expected
     assert len(COPIES) == 0
 
 

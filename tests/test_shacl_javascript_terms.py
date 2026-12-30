@@ -131,11 +131,15 @@ MODES = [(js, advanced) for js in (False, True) for advanced in (False, True)]
 HAS_ENGINE = importlib.util.find_spec("pyduktape2") is not None
 ONE = ["C", "MinCount"]
 RUNS_VALIDATOR = hasattr(ExtensionHost, "runs_validator")
+NAMES_TARGET = importlib.util.find_spec("pyshacl_turbo._one_graph") is not None
 
 
 def differences():
     """Outcomes that differ from pySHACL's, with the reason."""
     found = {}
+    # pySHACL raises a bare KeyError. A newer pyshacl-turbo says that the target needs JavaScript.
+    if NAMES_TARGET:
+        found["target", False, True] = "ReportableRuntimeError"
     for kind in ("node", "property"):
         # pySHACL raises: "Validator must be of type sh:SPARQLSelectValidator or
         # sh:SPARQLAskValidator". A validator in JavaScript is not suitable for a processor of
