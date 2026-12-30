@@ -33,8 +33,9 @@ jobs:
     # Complete runs take 16-24 minutes on hosted runners (instrumented builds of
     # the workspace and wheel, then the Rust, Python, SHACL and OWL-RL suites);
     # a PR run was cancelled at 25 minutes while the same commit passed in 23.
-    # 45 minutes keeps a real hang bounded without cancelling slow green runs.
-    timeout-minutes: 45
+    # A run in which every step passed was cancelled at 45 minutes. The limit is
+    # against a run that hangs, and is no budget for speed.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
         with:
