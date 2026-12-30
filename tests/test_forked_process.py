@@ -406,7 +406,8 @@ def elsewhere(action):
     except Exception as error:
         # With a transaction that is still open, the error is about that.
         said = str(error)
-        assert "opened by another process" in said or "process that opened it" in said, repr(error)
+        named = "opened by another process" in said and "Store.read_only" in said
+        assert named or "process that opened it" in said, repr(error)
     else:
         raise AssertionError(f"There was no error, but {found!r}")
 
@@ -632,6 +633,75 @@ DISK_PROGRAMS = {
         ends("child", generations)
         own(path + "-parent")
         goes_on(store, [1])
+        """,
+    "read-only": """
+        store = Store(path)
+        store.parse(data="\\n".join(f"<urn:s> <urn:p> {n} ." for n in range(3000)))
+        store.close()
+        everything = list(range(3000))
+        shared = Store.read_only(path)
+        rows = Dataset(store=shared).triples((None, None, None))
+        next(rows)
+        def read_only(write):
+            try:
+                write()
+            except RuntimeError as error:
+                assert "read-only" in str(error), error
+            else:
+                raise AssertionError("There was no error")
+        def uses_it():
+            global rows
+            for read in reads(shared):
+                read()
+            for write in writes(shared):
+                read_only(write)
+            assert numbers(shared) == everything
+            assert len(list(rows)) == 2999
+            with Store.read_only(path) as own:
+                assert numbers(own) == everything
+                ends("grandchild", lambda: numbers(own) == numbers(shared) or 1 / 0)
+            del rows
+            gc.collect()
+            shared.close()
+        children = []
+        for _ in range(5):
+            children.append(os.fork())
+            if not children[-1]:
+                signal.alarm(20)
+                uses_it()
+                sys.exit(0)
+        assert numbers(shared) == everything
+        assert [os.waitpid(process, 0)[1] for process in children] == [0] * 5
+        assert numbers(shared) == everything and len(list(rows)) == 2999
+        shared.close()
+        goes_on(Store(path), everything)
+        """,
+    "read-only-while-threads-query": """
+        store = Store(path)
+        store.parse(data="\\n".join(f"<urn:s:{n}> <urn:p> {n} ." for n in range(3000)))
+        store.close()
+        shared = Store.read_only(path)
+        stop = threading.Event()
+        def ask(number):
+            assert shared.query(f"ASK {{ <urn:s:{number % 3000}> <urn:p> {number % 3000} }}")
+        def work(number):
+            while not stop.is_set():
+                number += 7919
+                ask(number)
+        threads = [threading.Thread(target=work, args=(number,)) for number in range(8)]
+        for thread in threads:
+            thread.start()
+        def reads_it():
+            for number in range(50):
+                ask(number)
+            assert len(shared) == 3000
+        try:
+            for number in range(100):
+                child(number, reads_it)
+        finally:
+            stop.set()
+            for thread in threads:
+                thread.join()
         """,
     "in-a-transaction": """
         store = Store(path)

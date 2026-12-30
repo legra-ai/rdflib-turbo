@@ -161,6 +161,17 @@ class Store(InferenceOperations):
             )
 
     @classmethod
+    def read_only(cls, path, *, conformance="current"):
+        """Opens a read-only store from disk.
+
+        Several processes can have it open at the same time. It must not be open while a
+        process writes to it: what is read then is undefined.
+        """
+        store = cls._from_native(NativeStore(fspath(path), conformance=conformance, read_only=True))
+        store._persistent = True
+        return store
+
+    @classmethod
     def _from_native(cls, native):
         instance = cls.__new__(cls)
         instance._native = native

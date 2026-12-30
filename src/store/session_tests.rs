@@ -253,7 +253,8 @@ fn implicit_mutations_commit_abort_and_release_the_writer_without_an_owner_threa
 #[test]
 fn poisoned_store_control_is_a_hard_error_at_the_native_boundary() {
     pyo3::Python::initialize();
-    let store = pyo3::Python::attach(|py| super::NativeStore::new(py, None, "current").unwrap());
+    let store =
+        pyo3::Python::attach(|py| super::NativeStore::new(py, None, "current", false).unwrap());
     let control = store.control.clone();
     assert!(
         std::thread::spawn(move || {
@@ -299,10 +300,14 @@ fn poisoned_store_control_is_a_hard_error_at_the_native_boundary() {
 fn memory_only_native_build_rejects_persistent_paths() {
     pyo3::Python::initialize();
     pyo3::Python::attach(|py| {
-        let failure =
-            super::NativeStore::new(py, Some("must-not-open-a-database".into()), "current")
-                .err()
-                .unwrap();
+        let failure = super::NativeStore::new(
+            py,
+            Some("must-not-open-a-database".into()),
+            "current",
+            false,
+        )
+        .err()
+        .unwrap();
         assert!(failure.is_instance_of::<pyo3::exceptions::PyNotImplementedError>(py));
         assert!(
             failure

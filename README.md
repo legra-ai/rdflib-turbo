@@ -866,7 +866,14 @@ with Store() as store:                 # In-memory default
 
 with Store("./database") as store:     # Persistent RocksDB directory
     store.update('INSERT DATA { <urn:alice> <urn:name> "Alice" }')
+
+with Store.read_only("./database") as store:
+    assert store.query("ASK { <urn:alice> ?p ?o }")
 ```
+
+`Store.read_only(path)` opens a store on disk that must exist already. Several processes can have it
+open at the same time, and every write raises `RuntimeError`. It must not be open while a
+process writes to the same directory: what is read then is undefined.
 
 Exceptions abort the transaction. A native operation failure also aborts it if its
 exception is caught inside the scope. Transaction handles become unusable after
@@ -879,8 +886,10 @@ A forked child process can parse, query and open transactions on graphs and stor
 its own and its copy of what its parent had. Changes to that copy stay in the child.
 A store on disk belongs to the process that opened it. In a child that is forked while it's
 open, every read and every write raises `RuntimeError` before anything reaches the disk, and
-closing it there does nothing. The child can open the same directory itself after the parent
-has closed it; until then, opening it is an error too. It can open other directories at any time.
+closing it there does nothing. If no process writes, open it with `Store.read_only`, before
+the fork or in each child: that works in all of them at the same time. To write, a child opens
+the directory itself after the parent has closed it. Until then, that is an error too. It can
+open other directories at any time.
 
 A transaction that was open at the moment of the fork belongs to the parent: in the child, its
 commands, a commit and writes to its store raise `RuntimeError`. If the store is in memory,

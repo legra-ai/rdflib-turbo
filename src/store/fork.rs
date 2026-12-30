@@ -29,6 +29,7 @@ impl NativeStore {
 
     pub(super) fn open_with_policy(
         path: Option<String>,
+        read_only: bool,
         policy: Arc<crate::conformance::Policy>,
     ) -> Result<Self> {
         let store = match path {
@@ -36,11 +37,16 @@ impl NativeStore {
             Some(path) => {
                 #[cfg(feature = "persistence")]
                 {
-                    Store::open(path).map_err(runtime)?
+                    if read_only {
+                        Store::open_read_only(path)
+                    } else {
+                        Store::open(path)
+                    }
+                    .map_err(runtime)?
                 }
                 #[cfg(not(feature = "persistence"))]
                 {
-                    let _ = path;
+                    let _ = (path, read_only);
                     return Err(crate::Error::Unsupported(
                         "This build has no RocksDB persistence support".into(),
                     ));

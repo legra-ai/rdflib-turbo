@@ -65,9 +65,10 @@ rules follow:
   returns an error before RocksDB is called. This is the only place with this rule, so
   every route to the disk has it. The number is a count of forks in memory, so the
   comparison makes no system call.
-- Reads of a database on disk are refused as well. A background thread of the parent can hold
-  a lock of RocksDB at the moment of the fork, and the parent can remove files
-  that the child hasn't opened yet.
+- Reads of a database that was opened for writing are refused as well. A background thread
+  of the parent can hold a lock of RocksDB at the moment of the fork, and the parent can
+  remove files that the child hasn't opened yet. A database that was opened read-only has
+  neither, so a child can read it.
 - In another process, closing or dropping a database, a snapshot or a cursor leaks it.
   Nothing is joined, flushed or closed.
 - A forked child forgets the background threads, the timer and the list of file locks of

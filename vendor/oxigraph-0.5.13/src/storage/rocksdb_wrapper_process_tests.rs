@@ -23,7 +23,7 @@ fn set_opener(db: &mut Db, opener: Opener) {
 }
 
 fn another() -> Opener {
-    Opener(Opener::this_process().0 + 1)
+    Opener(Opener::this_process().0.map(|number| number + 1))
 }
 
 fn refused<T>(result: Result<T, StorageError>) {
@@ -76,16 +76,24 @@ fn nothing_of_another_process_reaches_the_disk() {
 }
 
 #[test]
-fn a_read_only_database_belongs_to_its_process_too() {
+fn another_process_can_read_a_read_only_database() {
     let directory = TempDir::new().unwrap();
-    drop(open(&directory));
+    let (db, cf) = open(&directory);
+    db.insert(&cf, KEY, b"value").unwrap();
+    drop(db);
     let mut db = Db::open_read_only(directory.path(), vec![]).unwrap();
     let cf = db.column_family("default").unwrap();
     set_opener(&mut db, another());
-    reads_are_refused(&db, &cf);
+    assert_eq!(&*db.get(&cf, KEY).unwrap().unwrap(), b"value");
+    assert!(db.contains_key(&cf, KEY).unwrap());
+    let reader = db.snapshot();
+    assert_eq!(&*reader.get(&cf, KEY).unwrap().unwrap(), b"value");
+    assert_eq!(reader.len(&cf).unwrap(), 1);
     refused(db.backup(&directory.path().join("copy")));
+    let error = db.start_transaction().err().expect("There was no error");
+    assert!(error.to_string().contains("read-only"), "{error}");
     // It isn't closed here, so its memory stays.
-    drop(db);
+    drop((reader, db));
 }
 
 #[test]
