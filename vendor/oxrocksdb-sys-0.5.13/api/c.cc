@@ -3,6 +3,12 @@
 #include <rocksdb/db.h>
 #include <rocksdb/utilities/write_batch_with_index.h>
 
+#ifndef _WIN32
+#include <pthread.h>
+#include <unistd.h>
+#endif
+
+#include <atomic>
 #include <cstring>
 #include <vector>
 
@@ -18,8 +24,25 @@ using ROCKSDB_NAMESPACE::WriteBatch;
 using ROCKSDB_NAMESPACE::WriteBatchWithIndex;
 using std::vector;
 
+// The number is one read of memory, where asking the system for the process is a
+// call on Linux. Without the handler it is that call.
+static std::atomic<uint64_t> forks{0};
+#ifndef _WIN32
+static const int unwatched =
+    pthread_atfork(nullptr, nullptr, [] { forks.fetch_add(1); });
+#endif
+
 // From RocksDB
 extern "C" {
+uint64_t oxrocksdb_process_number(void) {
+#ifndef _WIN32
+  if (unwatched) {
+    return static_cast<uint64_t>(getpid());
+  }
+#endif
+  return forks.load(std::memory_order_relaxed);
+}
+
 struct rocksdb_t {
   DB* rep;
 };

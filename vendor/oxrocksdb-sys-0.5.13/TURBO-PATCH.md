@@ -14,3 +14,19 @@ or changing the runtime binding generator.
 The original `Cargo.toml.orig` remains unchanged as upstream evidence. The
 normal locked persistence build is the regression gate; no build check is
 skipped and no generated binding is substituted.
+
+# A forked child
+
+RocksDB assumes that a process never forks. A child inherits the lists of background threads and
+of locked files, but neither the threads nor the locks. At its end it joined threads that
+don't exist, and the C++ runtime aborted it. A database of its own waited forever for a flush, and
+a directory that its parent had closed stayed refused.
+
+`Env::Default` now registers a handler with `pthread_atfork`. In the child it replaces the thread
+pools (`env/env_posix.cc`), the timer (`db/periodic_task_scheduler.cc`) and the list of locked
+files (`env/fs_posix.cc`) by new, empty ones. It leaks the old ones, because another thread can
+have been changing them. Nothing changes in the parent, or without a fork.
+
+`oxrocksdb_process_number` in `api/` gives a number that changes in every forked child.
+`vendor/oxigraph-0.5.13` uses it to refuse a database of another process.
+`tests/test_forked_process.py` tests all of this.

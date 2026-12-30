@@ -6,6 +6,9 @@
 
 #include "db/periodic_task_scheduler.h"
 
+#include <atomic>
+#include <new>
+
 #include "rocksdb/system_clock.h"
 
 namespace ROCKSDB_NAMESPACE {
@@ -20,6 +23,9 @@ namespace ROCKSDB_NAMESPACE {
 // PeriodicTaskScheduler it should be okay, as the operations are called
 // infrequently.
 static port::Mutex timer_mutex;
+
+// TURBO-PATCH: the default timer, once it exists.
+static std::atomic<Timer*> default_timer{nullptr};
 
 static const std::map<PeriodicTaskType, uint64_t> kDefaultPeriodSeconds = {
     {PeriodicTaskType::kDumpStats, kInvalidPeriodSec},
@@ -103,7 +109,17 @@ Status PeriodicTaskScheduler::Unregister(PeriodicTaskType task_type) {
 
 Timer* PeriodicTaskScheduler::Default() {
   STATIC_AVOID_DESTRUCTION(Timer, timer)(SystemClock::Default().get());
+  default_timer.store(&timer, std::memory_order_release);
   return &timer;
+}
+
+// TURBO-PATCH: a forked child doesn't have the thread of this timer. It forgets
+// the thread and the tasks of its parent, and starts its own with the first task.
+void ForgetInheritedTimer() {
+  new (&timer_mutex) port::Mutex();
+  if (Timer* timer = default_timer.load(std::memory_order_acquire)) {
+    new (timer) Timer(SystemClock::Default().get());
+  }
 }
 
 #ifndef NDEBUG

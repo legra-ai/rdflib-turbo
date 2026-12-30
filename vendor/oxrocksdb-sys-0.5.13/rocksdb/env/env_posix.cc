@@ -84,6 +84,10 @@
 #endif
 
 namespace ROCKSDB_NAMESPACE {
+// TURBO-PATCH: in db/periodic_task_scheduler.cc and env/fs_posix.cc.
+void ForgetInheritedTimer();
+void ForgetInheritedFileLocks();
+
 #if defined(OS_WIN)
 static const std::string kSharedLibExt = ".dll";
 [[maybe_unused]] static const char kPathSeparator = ';';
@@ -234,6 +238,15 @@ class PosixEnv : public CompositeEnv {
     }
     PosixEnv& deflt;
   };
+
+  // TURBO-PATCH: a forked child has none of these threads, and what it has of
+  // the pools can be locked or half changed. It forgets them without any join
+  // and starts its own when it opens a database.
+  void ForgetInheritedThreads() {
+    new (&thread_pools_) std::vector<ThreadPoolImpl>(Priority::TOTAL);
+    new (&threads_to_join_) std::vector<pthread_t>();
+    PrepareThreads();
+  }
 
   void SetFD_CLOEXEC(int fd, const EnvOptions* options) {
     if ((options == nullptr || options->set_fd_cloexec) && fd > 0) {
@@ -402,6 +415,8 @@ class PosixEnv : public CompositeEnv {
   // Constructs the default Env, a singleton
   PosixEnv();
 
+  void PrepareThreads();
+
   // The below 4 members are only used by the default PosixEnv instance.
   // Non-default instances simply maintain references to the backing
   // members in te default instance
@@ -426,6 +441,11 @@ PosixEnv::PosixEnv()
       mu_(mu_storage_),
       threads_to_join_(threads_to_join_storage_),
       allow_non_owner_access_(allow_non_owner_access_storage_) {
+  PrepareThreads();
+  thread_status_updater_ = CreateThreadStatusUpdater();
+}
+
+void PosixEnv::PrepareThreads() {
   ThreadPoolImpl::PthreadCall("mutex_init", pthread_mutex_init(&mu_, nullptr));
   for (int pool_id = 0; pool_id < Env::Priority::TOTAL; ++pool_id) {
     thread_pools_[pool_id].SetThreadPriority(
@@ -433,7 +453,6 @@ PosixEnv::PosixEnv()
     // This allows later initializing the thread-local-env of each thread.
     thread_pools_[pool_id].SetHostEnv(this);
   }
-  thread_status_updater_ = CreateThreadStatusUpdater();
 }
 
 void PosixEnv::Schedule(void (*function)(void* arg1), void* arg, Priority pri,
@@ -516,6 +535,17 @@ Env* Env::Default() {
   STATIC_AVOID_DESTRUCTION(PosixEnv, default_env);
   // This destructor must be called on exit
   static PosixEnv::JoinThreadsOnExit thread_joiner(default_env);
+  // TURBO-PATCH: what a forked child can't use is replaced in the child.
+  static const bool forgets = [] {
+    ThreadPoolImpl::PthreadCall(
+        "atfork", pthread_atfork(nullptr, nullptr, [] {
+          default_env.ForgetInheritedThreads();
+          ForgetInheritedTimer();
+          ForgetInheritedFileLocks();
+        }));
+    return true;
+  }();
+  (void)forgets;
   return &default_env;
 }
 

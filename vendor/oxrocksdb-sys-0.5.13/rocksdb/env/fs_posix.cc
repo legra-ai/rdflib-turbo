@@ -1371,6 +1371,14 @@ static FactoryFunc<FileSystem> posix_filesystem_reg =
           return f->get();
         });
 
+// TURBO-PATCH: a forked child has none of the file locks of its parent, because
+// the system keeps them per process. So the list must not refuse a file that the
+// parent has closed since; while it's open, the system refuses it.
+void ForgetInheritedFileLocks() {
+  new (&mutex_locked_files) port::Mutex();
+  new (&locked_files) std::map<std::string, LockHoldingInfo>();
+}
+
 }  // namespace ROCKSDB_NAMESPACE
 
 #endif
