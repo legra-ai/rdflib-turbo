@@ -847,6 +847,7 @@ impl Optimizer {
 }
 
 /// How the right side of a join can run for every row of the left side.
+#[cfg_attr(not(feature = "sep-0006"), expect(dead_code, reason = "the loop is a LATERAL"))]
 enum LoopFit {
     /// It would have other rows than on its own.
     No,
@@ -881,6 +882,7 @@ impl LoopFit {
     }
 
     /// The right side for the loop, or the pattern itself if there can't be one.
+    #[cfg(feature = "sep-0006")]
     #[inline(never)]
     fn right_side(self, right: GraphPattern) -> Result<GraphPattern, GraphPattern> {
         match self {
