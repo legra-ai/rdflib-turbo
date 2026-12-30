@@ -101,6 +101,7 @@ impl CompiledShapes {
         evaluation.strict_recursion = self.options.conditional_shapes;
         evaluation.allowed_severities = (options.allow_infos, options.allow_warnings);
         evaluation.comparison = options.comparison.clone();
+        evaluation.functions = self.functions.with_registered(options.registered.as_ref());
         if self.has_active_rules(&options) {
             self.activate_extensions(&options, &mut evaluation)?;
         }
@@ -210,8 +211,7 @@ impl CompiledShapes {
                 link: "https://www.w3.org/TR/shacl-af/#condition",
             });
         }
-        let functions = self.evaluation_functions(evaluation);
-        evaluation.functions = functions.clone();
+        let functions = evaluation.functions.clone();
         let mut additions = Additions::default();
         for node in focus {
             let mut condition_results = Results::report();

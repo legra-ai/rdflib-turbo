@@ -22,6 +22,11 @@ mod tests;
 
 const REGEX: &str = "urn:pyshacl-turbo:internal:regex";
 const REPLACE: &str = "urn:pyshacl-turbo:internal:replace";
+/// Whether the engine put this function in a query, and not its author.
+pub(crate) fn is_internal(name: &NamedNode) -> bool {
+    [REGEX, REPLACE].contains(&name.as_str())
+}
+
 const CACHE_LIMIT: usize = 128;
 
 type PatternCache = Arc<Mutex<HashMap<(String, String), Arc<Pattern>>>>;

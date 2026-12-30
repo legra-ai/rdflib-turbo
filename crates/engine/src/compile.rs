@@ -105,6 +105,9 @@ pub struct CompiledShapes {
     /// bare SHACL function declarations.
     pub(crate) extension_functions: Vec<NamedNode>,
     calls_extension_functions: bool,
+    /// The declared `sh:JSFunction`s. SPARQL can call them, unlike the other functions of a host.
+    pub(crate) javascript_functions: Vec<NamedNode>,
+    called_functions: Vec<NamedNode>,
     shapes_with_empty_targets: Vec<Term>,
     ignored_constraints: Vec<IgnoredConstraint>,
     /// Constraints, by shape index, whose only suitable validator is in JavaScript. A host
@@ -171,7 +174,7 @@ fn query(
     construct: bool,
     given: &[Variable],
     namespaces: &[(String, String)],
-) -> Result<NativeQuery> {
+) -> Result<Query> {
     let Term::Literal(text) = declaration.text else {
         return Err(Error::Invalid(
             "SPARQL query must be a string literal".into(),
@@ -214,7 +217,7 @@ fn query(
     if construct {
         crate::functions::project_bindings(&mut parsed, &[Variable::new_unchecked("this")]);
     }
-    Ok(NativeQuery::new(parsed))
+    Ok(parsed)
 }
 
 /// Whether the target is a query that returns `?this` and can never give it a
@@ -248,7 +251,13 @@ fn lower_target(
         model::Target::SubjectsOf(predicate) => Target::Subjects(predicate),
         model::Target::ObjectsOf(predicate) => Target::Objects(predicate),
         model::Target::Sparql(target) => Target::Sparql {
-            query: Box::new(query(graph, target.select, false, &[], namespaces)?),
+            query: Box::new(NativeQuery::new(query(
+                graph,
+                target.select,
+                false,
+                &[],
+                namespaces,
+            )?)),
             bindings: Vec::new(),
         },
         model::Target::Custom(target) => {
@@ -275,7 +284,7 @@ fn lower_target(
                 }
             }
             let given: Vec<_> = bindings.iter().map(|(v, _)| v.clone()).collect();
-            let mut parsed = query(graph, definition.select, false, &given, namespaces)?.parsed;
+            let mut parsed = query(graph, definition.select, false, &given, namespaces)?;
             crate::functions::project_bindings(&mut parsed, &given);
             Target::Sparql {
                 query: Box::new(NativeQuery::new(parsed)),
@@ -296,7 +305,7 @@ fn lower_rule(
     for kind in declaration.kinds {
         match kind {
             model::RuleKind::Sparql(body) => {
-                queries.push(query(graph, body, true, &[], namespaces)?)
+                queries.push(NativeQuery::new(query(graph, body, true, &[], namespaces)?))
             }
             model::RuleKind::Triple(body) => {
                 if triple.is_some() {
@@ -380,13 +389,50 @@ fn extension_functions(
     }
     let called = !names.is_empty();
     for kind in ["JSFunction", "SHACLFunction"] {
-        for node in subjects(store, &iri(RDF, "type"), Some(&iri(SH, kind).into()))? {
-            if let Term::NamedNode(node) = node {
-                names.insert(node);
-            }
-        }
+        names.extend(declared_functions(store, kind)?);
     }
     Ok((names.into_iter().collect(), called))
+}
+
+/// The functions that the shapes graph declares with this SHACL class.
+fn declared_functions(store: &(impl GraphRead + ?Sized), kind: &str) -> Result<Vec<NamedNode>> {
+    let nodes = subjects(store, &iri(RDF, "type"), Some(&iri(SH, kind).into()))?;
+    Ok(nodes
+        .into_iter()
+        .filter_map(|node| match node {
+            Term::NamedNode(node) => Some(node),
+            _ => None,
+        })
+        .collect())
+}
+
+/// The functions that the SPARQL of the shapes calls by their IRI and that the shapes graph does
+/// not declare as a query. Only the host program can have them.
+fn called_functions(shapes: &[Shape], functions: &Functions) -> Vec<NamedNode> {
+    // bounded: the distinct names in the text of the shapes.
+    let mut names = std::collections::BTreeSet::new();
+    let mut keep = |name: &NamedNode| {
+        if !functions.contains(name) {
+            names.insert(name.clone());
+        }
+    };
+    functions.visit_called_functions(&mut keep);
+    for shape in shapes {
+        for target in &shape.targets {
+            if let Target::Sparql { query, .. } = target {
+                query.visit_called_functions(&mut keep);
+            }
+        }
+        for constraint in &shape.constraints {
+            if let Constraint::Sparql(constraint) = constraint {
+                constraint.query.visit_called_functions(&mut keep);
+            }
+        }
+        for query in shape.rules.iter().flat_map(|rule| &rule.queries) {
+            query.visit_called_functions(&mut keep);
+        }
+    }
+    names.into_iter().collect()
 }
 
 /// Every shape of the graph: by type, target, rule or incoming shape reference.
@@ -466,6 +512,18 @@ impl CompiledShapes {
                 .shapes
                 .iter()
                 .any(|shape| shape.extension_targets.iter().any(|t| t.native.is_none()))
+    }
+
+    /// The functions that the SPARQL of these shapes calls and that the shapes graph does not
+    /// declare as a query, each once. A host program that registered some of them passes them
+    /// as [`Options::registered`](crate::Options::registered).
+    pub fn called_functions(&self) -> &[NamedNode] {
+        &self.called_functions
+    }
+
+    /// Whether the shapes graph declares this function in JavaScript, for an extension host.
+    pub fn declares_in_javascript(&self, function: &NamedNode) -> bool {
+        self.javascript_functions.contains(function)
     }
 
     /// Whether this program can execute against selected ordinary Graph frames.
@@ -952,11 +1010,18 @@ impl CompiledShapes {
         } else {
             (Vec::new(), false)
         };
+        let javascript_functions = if advanced {
+            declared_functions(&store, "JSFunction")?
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             shapes_with_empty_targets,
             extension_requirement,
             extension_functions,
             calls_extension_functions,
+            javascript_functions,
+            called_functions: called_functions(&shapes, &functions),
             ignored_constraints,
             javascript_constraints,
             missing_property_shapes,

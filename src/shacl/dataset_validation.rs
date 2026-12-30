@@ -21,8 +21,7 @@ impl SharedShapes {
         if let Some(prepared) = self.infer_dataset(py, dataset, settings, inplace)? {
             return prepared.finish(py, dataset, 4);
         }
-        let (mut options, publisher) =
-            Settings::capture_rules(py, settings, self.comparison_host.as_ref())?;
+        let (mut options, publisher) = Settings::capture_rules(py, settings, self)?;
         let result = py.detach(|| -> crate::Result<Prepared<Output>> {
             if !inplace || !self.inner.has_active_rules(&options) {
                 let data = dataset
@@ -35,9 +34,10 @@ impl SharedShapes {
                         .into_output(),
                 ));
             }
+            // A registered function may read the dataset. The commit checks the revision.
             let data = dataset
                 .inner
-                .write()
+                .read()
                 .map_err(|_| crate::Error::Runtime("Dataset lock poisoned".into()))?;
             options.namespaces = data.namespaces.clone();
             data.next_revision()?;
@@ -70,8 +70,7 @@ impl SharedShapes {
         {
             return Ok(PreparedDatasetValidation::new(owner, report, pending));
         }
-        let (mut options, publisher) =
-            Settings::capture_rules(py, settings, self.comparison_host.as_ref())?;
+        let (mut options, publisher) = Settings::capture_rules(py, settings, self)?;
         let result = py.detach(|| -> crate::Result<_> {
             let data = dataset
                 .inner

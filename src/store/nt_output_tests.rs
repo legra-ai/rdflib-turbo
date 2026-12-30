@@ -53,6 +53,7 @@ fn pending_nt_bytes_keep_transaction_visibility_and_default_text_contract() {
         .execute(Operation::Update(
             "INSERT DATA { <urn:s> <urn:p> \"漢字🌍\" }".into(),
             None,
+            Default::default(),
         ))
         .unwrap();
     Python::initialize();

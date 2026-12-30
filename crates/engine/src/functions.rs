@@ -103,14 +103,40 @@ struct Function {
     output: Option<Variable>,
 }
 
+/// The functions declared in the shapes graph, those of an extension host, and those that the
+/// host program registered. For one name, the first of these is called.
 #[derive(Clone, Default)]
-pub(crate) struct Functions(Arc<HashMap<NamedNode, Function>>, Option<HostFunctions>);
+pub(crate) struct Functions(
+    Arc<HashMap<NamedNode, Function>>,
+    Option<HostFunctions>,
+    Option<crate::RegisteredFunctions>,
+);
 
 /// Functions a host claimed for one evaluation, with each parameter's optional flag.
 #[derive(Clone)]
 pub(crate) struct HostFunctions {
     host: crate::Extensions,
     claimed: Arc<HashMap<NamedNode, Vec<bool>>>,
+    /// Those that SPARQL can call too. A node expression can call all of them.
+    in_queries: Arc<[NamedNode]>,
+}
+
+/// Keep the first error of a query. After it nothing is called any more.
+fn until_error<'a>(
+    errors: &FunctionErrors,
+    call: impl Fn(&[Term]) -> Result<Option<Term>> + 'a,
+) -> ScopedCustomFunction<'a> {
+    let errors = Arc::clone(errors);
+    Rc::new(move |args: &[Term]| {
+        let kept = || errors.lock().expect("function error mutex poisoned");
+        if kept().is_some() {
+            return None;
+        }
+        call(args).unwrap_or_else(|error| {
+            *kept() = Some(error);
+            None
+        })
+    })
 }
 
 impl Functions {
@@ -197,7 +223,7 @@ impl Functions {
                 },
             );
         }
-        Ok(Self(Arc::new(functions), None))
+        Ok(Self(Arc::new(functions), None, None))
     }
 
     pub fn contains(&self, name: &NamedNode) -> bool {
@@ -205,11 +231,13 @@ impl Functions {
     }
 
     /// These native functions, plus the candidates `host` claims for this evaluation.
-    /// Asks the host once per candidate; without a host nothing is asked.
+    /// Asks the host once per candidate; without a host nothing is asked. Queries can call only
+    /// those in `in_queries`.
     pub fn with_host<'n>(
         &self,
         host: &crate::Extensions,
         candidates: impl IntoIterator<Item = &'n NamedNode>,
+        in_queries: &[NamedNode],
     ) -> Result<Self> {
         let mut claimed = HashMap::new();
         for name in candidates {
@@ -217,13 +245,32 @@ impl Functions {
                 claimed.insert(name.clone(), optionals);
             }
         }
+        let in_queries = in_queries.iter().filter(|name| claimed.contains_key(*name));
         Ok(Self(
             Arc::clone(&self.0),
             Some(HostFunctions {
                 host: host.clone(),
+                in_queries: in_queries.cloned().collect(),
                 claimed: Arc::new(claimed),
             }),
+            self.2.clone(),
         ))
+    }
+
+    /// These functions, plus those that the host program registered.
+    pub fn with_registered(&self, registered: Option<&crate::RegisteredFunctions>) -> Self {
+        Self(Arc::clone(&self.0), self.1.clone(), registered.cloned())
+    }
+
+    /// The functions that the queries of the declared functions call.
+    pub fn visit_called_functions(&self, visit: &mut dyn FnMut(&NamedNode)) {
+        for query in self
+            .0
+            .values()
+            .filter_map(|function| function.queries.last())
+        {
+            query.visit_called_functions(visit);
+        }
     }
 
     /// The optional flags of a host-claimed function, preferred in node expressions.
@@ -256,67 +303,32 @@ impl Functions {
         depth: usize,
         errors: FunctionErrors,
     ) -> HashMap<NamedNode, ScopedCustomFunction<'a>> {
-        let mut host_callbacks = Vec::new();
-        if let Some(host) = &self.1 {
-            for name in host
-                .claimed
-                .keys()
-                .filter(|name| !self.0.contains_key(*name))
-            {
-                let host = host.host.clone();
-                let errors = errors.clone();
-                let function = name.clone();
-                let callback: ScopedCustomFunction<'a> = Rc::new(move |args| {
-                    if errors
-                        .lock()
-                        .expect("function error mutex poisoned")
-                        .is_some()
-                    {
-                        return None;
-                    }
-                    let arguments: Vec<_> = args.iter().cloned().map(Some).collect();
-                    match host.call_function(
-                        &crate::extensions::ExtensionGraphView(data),
-                        &function,
-                        &arguments,
-                    ) {
-                        Ok(value) => value,
-                        Err(error) => {
-                            *errors.lock().expect("function error mutex poisoned") = Some(error);
-                            None
-                        }
-                    }
-                });
-                host_callbacks.push((name.clone(), callback));
+        // bounded: one callback for each function that the shapes name or declare.
+        let mut callbacks = HashMap::new();
+        if let Some(registered) = &self.2 {
+            for name in registered.names() {
+                let (registered, function) = (registered.clone(), name.clone());
+                let call = move |args: &[Term]| registered.call(&function, args);
+                callbacks.insert(name.clone(), until_error(&errors, call));
             }
         }
-        self.0
-            .keys()
-            .map(|name| {
-                let functions = self.clone();
-                let name = name.clone();
-                let errors = errors.clone();
-                let function = name.clone();
-                let callback: ScopedCustomFunction<'a> = Rc::new(move |args| {
-                    if errors
-                        .lock()
-                        .expect("function error mutex poisoned")
-                        .is_some()
-                    {
-                        return None;
-                    }
-                    match functions.call_inner(&function, args, data, depth + 1) {
-                        Ok(value) => value,
-                        Err(error) => {
-                            *errors.lock().expect("function error mutex poisoned") = Some(error);
-                            None
-                        }
-                    }
-                });
-                (name, callback)
-            })
-            .chain(host_callbacks)
-            .collect()
+        if let Some(host) = &self.1 {
+            for name in host.in_queries.iter() {
+                let (host, function) = (host.host.clone(), name.clone());
+                let call = move |args: &[Term]| {
+                    let arguments: Vec<_> = args.iter().cloned().map(Some).collect();
+                    let data = crate::extensions::ExtensionGraphView(data);
+                    host.call_function(&data, &function, &arguments)
+                };
+                callbacks.insert(name.clone(), until_error(&errors, call));
+            }
+        }
+        for name in self.0.keys() {
+            let (functions, function) = (self.clone(), name.clone());
+            let call = move |args: &[Term]| functions.call_inner(&function, args, data, depth + 1);
+            callbacks.insert(name.clone(), until_error(&errors, call));
+        }
+        callbacks
     }
 
     pub fn call(

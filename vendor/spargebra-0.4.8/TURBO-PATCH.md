@@ -40,3 +40,8 @@ may search all graphs (`with_default_graph_as_union` in oxigraph).
 substitutes variables fills it with those that a side does not return: the evaluator passes
 them through on both sides, so MINUS would take them as shared. The SHACL engine does this for
 `$this`, parameters and arguments. The list has no SPARQL syntax and is not printed.
+
+## Functions that a statement calls
+
+`Query`, `Update`, `GraphPattern` and `Expression` have `visit_called_functions`, for each
+call of a function by its IRI. Regression: the tests in src/called_functions.rs.

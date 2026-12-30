@@ -264,3 +264,9 @@ ends too (18.6): `src/outer_row.rs` hands them to the paths. So is the value of 
 substituted variable, such as `$this` in SHACL. A graph that does not exist has no rows.
 Oxigraph 0.5.14 has none of this. Keep
 `src/path_tests.rs`.
+
+# Registered functions replace xsd:string
+
+`xsd:string(...)` has its own path, which keeps the constructor's RDF term. A function
+registered for that IRI now goes first there too, as for the other casts, also in
+GROUP_CONCAT. Regression: tests/test_registered_functions.py::test_a_cast_can_be_replaced.

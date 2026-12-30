@@ -114,6 +114,7 @@ if TYPE_CHECKING:
     )
 
     from ._canonical import CanonicalizationBudgetExceeded, HashAlgorithm
+    from ._functions import RegisteredFunctionWarning, UnknownFunctionWarning
     from ._output import InferenceOutput
     from ._rdf12 import MAX_TRIPLE_TERM_DEPTH as MAX_TRIPLE_TERM_DEPTH
     from ._rdf12 import BaseDirection as BaseDirection
@@ -181,7 +182,9 @@ __all__ = [
     "InferenceOutput",
     "Store",
     "StoreDataset",
+    "RegisteredFunctionWarning",
     "Transaction",
+    "UnknownFunctionWarning",
     "ValidationError",
     "NORMALIZE_LITERALS",
     "inspect_conformance",
@@ -213,6 +216,10 @@ def __getattr__(name: str) -> object:
         from . import _canonical
 
         return getattr(_canonical, name)
+    if name in {"RegisteredFunctionWarning", "UnknownFunctionWarning"}:
+        from . import _functions
+
+        return getattr(_functions, name)
     if name == "InferenceOutput":
         from . import _output
 

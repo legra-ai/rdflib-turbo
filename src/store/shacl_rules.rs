@@ -35,13 +35,14 @@ impl NativeTransaction {
         ontology: Option<Arc<Dataset>>,
         inference: Option<InferenceStage>,
     ) -> Result<PreparedRules> {
-        match self.session.execute(Operation::ExpandRules {
+        let operation = |options| Operation::ExpandRules {
             shapes,
             options,
             graph,
             ontology,
             inference: inference.map(Box::new),
-        })? {
+        };
+        match self.session.execute_shapes(options, operation)? {
             Reply::PreparedRules(output) => {
                 let (output, revision) = *output;
                 Ok(PreparedRules {

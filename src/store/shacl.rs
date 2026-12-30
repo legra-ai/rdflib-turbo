@@ -143,14 +143,15 @@ impl NativeTransaction {
         ontology: Option<Arc<Dataset>>,
         inference: crate::shacl::InferenceStage,
     ) -> Result<PreparedValidation> {
-        match self.session.execute(Operation::ValidateInferred {
+        let operation = |options| Operation::ValidateInferred {
             shapes,
             options,
             inplace,
             graph,
             ontology,
             inference: Box::new(inference),
-        })? {
+        };
+        match self.session.execute_shapes(options, operation)? {
             Reply::PreparedValidation(prepared) => {
                 let (report, revision) = *prepared;
                 let diagnostics = report.has_diagnostics();
@@ -174,13 +175,14 @@ impl NativeTransaction {
         graph: Option<GraphName>,
         ontology: Option<Arc<Dataset>>,
     ) -> Result<(Report, u64)> {
-        match self.session.execute(Operation::Validate {
+        let operation = |options| Operation::Validate {
             shapes,
             options,
             inplace,
             graph,
             ontology,
-        })? {
+        };
+        match self.session.execute_shapes(options, operation)? {
             Reply::PreparedValidation(prepared) => Ok(*prepared),
             _ => unreachable!("native prepared validation reply type"),
         }

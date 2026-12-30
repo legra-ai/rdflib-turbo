@@ -10,7 +10,11 @@ fn control() -> Arc<Mutex<Control>> {
 }
 
 fn insert() -> Operation {
-    Operation::Update("INSERT DATA { <urn:s> <urn:p> <urn:o> }".into(), None)
+    Operation::Update(
+        "INSERT DATA { <urn:s> <urn:p> <urn:o> }".into(),
+        None,
+        Default::default(),
+    )
 }
 
 #[test]
@@ -20,14 +24,14 @@ fn update_initial_context_preserves_terms_overrides_and_statement_isolation() {
     let bindings = r#"{"s":{"type":"uri","value":"urn:a"},"v":{"type":"literal","value":"01","datatype":"http://www.w3.org/2001/XMLSchema#integer"}}"#;
     session.execute(Operation::Update(
         "INSERT {?s <urn:p> ?v} WHERE {}; INSERT {?s <urn:q> ?v} WHERE {BIND(<urn:b> AS ?s)}; INSERT {?s <urn:r> ?v} WHERE {}".into(),
-        Some(bindings.into()),
-    )).unwrap();
+        Some(bindings.into()), Default::default())).unwrap();
     let Reply::Query(_, result) = session
         .execute(Operation::Query(
             "ASK { <urn:a> <urn:p> ?v; <urn:r> ?v . <urn:b> <urn:q> ?v FILTER(STR(?v) = '01') }"
                 .into(),
             false,
             None,
+            Default::default(),
         ))
         .unwrap()
     else {
@@ -39,6 +43,7 @@ fn update_initial_context_preserves_terms_overrides_and_statement_isolation() {
             "INSERT {?s <urn:hidden> ?v} WHERE {{SELECT ?v WHERE {BIND('projected' AS ?v)}}}"
                 .into(),
             Some(bindings.into()),
+            Default::default(),
         ))
         .unwrap();
     let Reply::Query(_, result) = session
@@ -46,6 +51,7 @@ fn update_initial_context_preserves_terms_overrides_and_statement_isolation() {
             "ASK { <urn:a> <urn:hidden> 'projected' }".into(),
             false,
             None,
+            Default::default(),
         ))
         .unwrap()
     else {
@@ -56,6 +62,7 @@ fn update_initial_context_preserves_terms_overrides_and_statement_isolation() {
         .execute(Operation::Update(
             "DELETE WHERE {?s <urn:p> ?v}".into(),
             Some(bindings.into()),
+            Default::default(),
         ))
         .unwrap();
     assert!(matches!(
@@ -77,6 +84,7 @@ fn invalid_update_bindings_abort_prior_pending_mutations() {
                 .execute(Operation::Update(
                     "INSERT {} WHERE {}".into(),
                     Some(bindings.into()),
+                    Default::default()
                 ))
                 .is_err()
         );
@@ -115,7 +123,11 @@ fn native_operation_error_aborts_before_the_next_writer_can_start() {
     session.execute(insert()).unwrap();
     assert!(
         session
-            .execute(Operation::Update("INVALID UPDATE".into(), None))
+            .execute(Operation::Update(
+                "INVALID UPDATE".into(),
+                None,
+                Default::default()
+            ))
             .is_err()
     );
     assert_eq!(store.len().unwrap(), 0);
@@ -164,7 +176,7 @@ fn inference_uses_pending_writes_and_the_same_commit_boundary() {
     let store = control.lock().unwrap().read().unwrap();
     for commit in [false, true] {
         let session = Session::start(control.clone()).unwrap();
-        session.execute(Operation::Update("INSERT DATA { GRAPH <urn:g> { <urn:a> a <urn:C> . <urn:C> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:D> } }".into(), None)).unwrap();
+        session.execute(Operation::Update("INSERT DATA { GRAPH <urn:g> { <urn:a> a <urn:C> . <urn:C> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:D> } }".into(), None, Default::default())).unwrap();
         session
             .execute(Operation::Infer(
                 "rdfs".into(),
@@ -177,6 +189,7 @@ fn inference_uses_pending_writes_and_the_same_commit_boundary() {
                 "ASK { GRAPH <urn:inferred> { <urn:a> a <urn:D> } }".into(),
                 false,
                 None,
+                Default::default(),
             ))
             .unwrap()
         else {
@@ -221,7 +234,8 @@ fn implicit_mutations_commit_abort_and_release_the_writer_without_an_owner_threa
             control.clone(),
             Operation::Update(
                 "INSERT DATA { <urn:s2> <urn:p> <urn:o> }; INVALID".into(),
-                None
+                None,
+                Default::default()
             )
         )
         .is_err()
@@ -329,7 +343,7 @@ fn validation_additions_are_private_until_report_acceptance() {
 fn every_mutation_attempt_invalidates_prepared_validation() {
     let options = crate::inference::InferenceOptions::default();
     let mutations = [
-        Operation::Update("INSERT DATA {}".into(), None),
+        Operation::Update("INSERT DATA {}".into(), None, Default::default()),
         Operation::Load {
             source: "".into(),
             format: turbo_rdf_io::RdfSyntax::Turtle,

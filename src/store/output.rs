@@ -14,6 +14,7 @@ pub(super) fn prepare_query(
     source: &str,
     union: bool,
     rdflib_context: bool,
+    evaluator: SparqlEvaluator,
 ) -> Result<(PreparedSparqlQuery, &'static str)> {
     let parser = spargebra::SparqlParser::new();
     let parser = if rdflib_context {
@@ -27,7 +28,7 @@ pub(super) fn prepare_query(
     } else {
         "CONSTRUCT"
     };
-    let mut query = SparqlEvaluator::new().for_query(parsed);
+    let mut query = evaluator.for_query(parsed);
     if union && query.dataset().is_default_dataset() {
         query.dataset_mut().set_default_graph_as_union();
     }

@@ -17,6 +17,10 @@ mod extensions;
 #[cfg(test)]
 mod extensions_tests;
 pub use extensions::{ExtensionGraph, ExtensionHost, ExtensionResult, Extensions};
+mod registered;
+#[cfg(test)]
+mod registered_tests;
+pub use registered::{FunctionHost, RegisteredFunctions};
 mod functions;
 mod graph;
 #[cfg(test)]

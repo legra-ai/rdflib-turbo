@@ -110,6 +110,7 @@ fn failed_copy_on_transaction_worker_aborts_pending_source_writes() {
         .execute(Operation::Update(
             "INSERT DATA { <urn:s> <urn:p> <urn:o> }".into(),
             None,
+            Default::default(),
         ))
         .unwrap();
     assert!(
@@ -141,6 +142,7 @@ fn copying_pending_quads_keeps_prepared_validation_acceptable() {
         .execute(Operation::Update(
             "INSERT DATA { <urn:s> <urn:p> <urn:o> }".into(),
             None,
+            Default::default(),
         ))
         .unwrap();
     let shapes = pyshacl_turbo_engine::CompiledShapes::compile(

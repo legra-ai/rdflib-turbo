@@ -47,6 +47,8 @@ pub struct Options {
     pub comparison: crate::CoreComparisonPolicy,
     /// Host callbacks for registered extensions; `None` keeps validation native.
     pub extensions: Option<crate::Extensions>,
+    /// Functions of the host program that the SPARQL of the shapes calls.
+    pub registered: Option<crate::RegisteredFunctions>,
 }
 
 impl Default for Options {
@@ -63,6 +65,7 @@ impl Default for Options {
             namespaces: Vec::new(),
             comparison: crate::CoreComparisonPolicy::default(),
             extensions: None,
+            registered: None,
         }
     }
 }

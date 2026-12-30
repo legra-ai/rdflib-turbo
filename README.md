@@ -317,8 +317,8 @@ This is **not a complete drop-in RDFLib replacement**: unsupported RDFLib APIs
 raise explicit errors (see below). Dataset and Graph provide inference/SHACL integration over the native
 Store, which also supplies persistence, SPARQL Update and explicit transactions.
 Dataset and StoreDataset name the same RDFLib Dataset facade. Arbitrary RDFLib
-storage plugins, initial query bindings, custom functions and remote SERVICE
-execution are not provided. RDFLib conversions
+storage plugins and remote SERVICE execution are not provided. Functions of your own in SPARQL
+[are called](https://github.com/legra-ai/rdflib-turbo#functions-of-your-own-in-sparql). RDFLib conversions
 copy data and explicitly preserve caller blank-node identifiers. Query results are
 eagerly materialized. Performance results apply to their recorded versions and
 workloads; complete conformance is not claimed.
@@ -513,6 +513,73 @@ graphs and arbitrary RDFLib store plugins are unsupported. See the
 [scoped UPDATE contract](docs/adr/0051-scoped-native-graph-update.md) and
 [bounded read contract](docs/adr/0011-bounded-typed-scoped-reads.md).
 
+### Functions of your own in SPARQL
+
+Functions that you register with RDFLib's `register_custom_function` or `custom_function` are
+called in queries, updates, prepared queries and SHACL shapes, on the thread of the caller:
+
+```python
+from rdflib import Literal, URIRef
+from rdflib.plugins.sparql.operators import register_custom_function
+from rdflib_turbo import Graph
+
+register_custom_function(URIRef("urn:f:twice"), lambda value: Literal(int(value) * 2))
+
+graph = Graph().parse(data="<urn:a> <urn:p> 1, 2 .", format="turtle")
+rows = graph.query("SELECT ?v { ?s <urn:p> ?v FILTER(<urn:f:twice>(?v) > 2) }")
+[row.v.toPython() for row in rows]  # [2]
+```
+
+These points differ from RDFLib:
+
+- **Return an RDF term, such as `Literal(...)`.** `BIND(:f(?v) AS ?t)` with a function that returns
+  the Python value `2` gives `2` in the row in RDFLib. Here it gives `Literal(2)`:
+  `row.t.toPython() == 2` holds, `row.t == 2` doesn't. A `RegisteredFunctionWarning` names the
+  function once. `None` still means no value.
+- An argument with an error, such as `1/0`, makes the call an error, as in SPARQL 1.1 (section 17.2).
+  RDFLib passes the exception to the function.
+- A boolean or number with an invalid text, such as `"True"^^xsd:boolean`, is false in a condition
+  (section 17.2.2), so `FILTER(:f(?v))` leaves out the row, as `FILTER(?v)` does. RDFLib takes it for
+  true. The term itself never changes: a function that returns its argument gives back that very term.
+- A function without arguments, `:f()`, is called. In RDFLib 7.6.0 that is always an error.
+- An exception comes from `query()` itself, not while you read the rows. A [prepared
+  query](#prepared-queries) with a function is evaluated as you read, so there it comes later, as in
+  RDFLib. An update with such an exception changes nothing; RDFLib keeps the operations before it.
+  In an explicit transaction it ends the transaction, without changes.
+- A `KeyError` in a function always reaches you. RDFLib loses it if the call is part of another
+  expression: `STR(:f(1))` then gives `"None"`.
+- In an update a function can read the graph, as it was before the update, but not change it. A
+  function can't use the transaction that calls it. Both give a `RuntimeError`.
+- How often and in which order a function is called isn't fixed. A call that can't change the result,
+  as in `FILTER(:f(?v) || true)`, may be left out.
+
+As in RDFLib, a `SPARQLError` or `TypeError` in a function is an error in the expression, so `BIND`
+gives no value and `FILTER` leaves the row out. Any other exception stops the query and reaches you.
+A function that isn't registered is also an error in the expression, without a message.
+
+A statement that calls a function registered with `raw=True` is evaluated by RDFLib's own engine,
+because the function needs its expressions. So is every statement while `CUSTOM_EVALS` has an
+entry, which installed packages can add too. This is slower, the rows are RDFLib's, and exceptions
+of a query can come while you read them. `SERVICE` is refused there. The low-level `Store` raises
+`NotImplementedError` for a `raw=True` function and doesn't use `CUSTOM_EVALS`.
+
+**In SHACL shapes**, all SPARQL calls these functions: constraints, validators, targets, rules and the
+functions that the shapes graph declares. The rules above hold there too. Compiled shapes see each
+later change of the registration.
+
+- A function that the shapes graph declares itself (`sh:SPARQLFunction`, with `advanced=True`) comes
+  first. pySHACL then also removes yours from RDFLib; here it stays.
+- An exception comes out of `validate()`, and rules then change nothing. pySHACL loses a `KeyError` in
+  some validators.
+- `sh:expression` can't name such a function, as in pySHACL. It can call a declared function that
+  calls yours.
+- A shape that calls a function registered with `raw=True` gives a `NotImplementedError`.
+- `CUSTOM_EVALS` has no effect on shapes.
+- A function that doesn't exist gives an `UnknownFunctionWarning` with its name, once. pySHACL says
+  nothing. In both, the call is an error in the expression, so a `FILTER` with it finds nothing.
+- `ShapesGraph.add_shacl_function` makes a function known to `sh:expression` and rules, and not to
+  SPARQL, as in pySHACL. For SPARQL, register it with RDFLib.
+
 ### Prepared queries
 
 The native engine runs a query from `prepareQuery` if it has only graph patterns, `OPTIONAL`,
@@ -526,12 +593,13 @@ Pass the query as text to run it natively:
 |---|---|
 | `graph.query(prepareQuery("SELECT (COUNT(*) AS ?n) { ?s ?p ?o }"))` | `graph.query("SELECT (COUNT(*) AS ?n) { ?s ?p ?o }")` |
 
-Such a prepared query gives RDFLib's results. Threads can share a prepared query on our graph
+Such a prepared query gives RDFLib's results, except that [functions of your
+own](#functions-of-your-own-in-sparql) have the same rules as in text. Threads can share a prepared query on our graph
 classes. RDFLib's own `Graph`, `Dataset` and `ConjunctiveGraph` on our store evaluate such a query
 themselves, and can then lose rows or mix up values, as in RDFLib. Give each thread its own
 prepared query there.
 
-These are the main cases in which RDFLib's results differ from the native ones:
+These are the main other cases in which RDFLib's results differ from the native ones:
 
 | Query | Native | In RDFLib's evaluator |
 |---|---|---|
@@ -540,14 +608,17 @@ These are the main cases in which RDFLib's results differ from the native ones:
 | `SUM` with a value that is not a number | No value | Raises an exception |
 | `GRAPH` on a `Graph`, not a `Dataset` | No row | Raises an exception |
 | `GROUP BY` when nothing matches | No row | One empty row, which a loop skips |
+| `ORDER BY` an expression with an error in several rows, such as `ABS(?v)` for texts | Those rows come first | Raises a `TypeError` |
+| A condition on a boolean with an invalid text, such as `"True"^^xsd:boolean` | False | True |
+| `sameTerm` of an expression with an error, such as `1/0` | No value | False |
 | `COUNT(DISTINCT ?x)` with `VALUES ?x { 1 01 1.0 }` | 3 | 2: RDFLib's parser reads `01` as `1` |
 
 Without `ORDER BY`, a `SELECT` in RDFLib's evaluator finds its rows while you read them. If its
 transaction has closed by then, reading them raises an error.
 
-`CUSTOM_EVALS` has no effect on a query that runs natively. `SERVICE` raises `RuntimeError`, and
-`FROM` chooses graphs of the dataset and opens no address. Prepared updates raise `TypeError`:
-pass the text. See [ADR 0046](docs/adr/0046-owned-prepared-query-algebra.md).
+While `CUSTOM_EVALS` has an entry, every prepared query runs in RDFLib's evaluator. `SERVICE`
+raises `RuntimeError`, and `FROM` chooses graphs of the dataset and opens no address. Prepared
+updates raise `TypeError`: pass the text. See [ADR 0046](docs/adr/0046-owned-prepared-query-algebra.md).
 
 ### N3 formulas and variables
 

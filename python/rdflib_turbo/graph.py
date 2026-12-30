@@ -30,6 +30,7 @@ from ._formulas import (
     holds_formulas,
     move_to_memory,
 )
+from ._functions import evaluates_in_rdflib, registered, update_in_rdflib
 from ._ignored import log_ignored
 from ._inference import GraphInference, _change_rows
 from ._namespaces import NamespaceBindings, StagedBindings
@@ -277,10 +278,10 @@ class RDFLibStore(ReferenceStore):
             graph = None if union else "" if queryGraph is None else self._graph(queryGraph)
             kind, payload = self.backend._native.query_prepared(source, graph, union, bindings)
         elif queryGraph == "__UNION__":
-            kind, payload = self.backend._native.query(source, True, bindings)
+            kind, payload = self.backend._native.query(source, True, bindings, registered())
         else:
             graph = "" if queryGraph is None else self._graph(queryGraph)
-            kind, payload = self.backend._native.query_graph(source, graph, bindings)
+            kind, payload = self.backend._native.query_graph(source, graph, bindings, registered())
         result = Result(kind)
         result.conformance = self.backend.conformance
         if kind == "ASK":
@@ -344,7 +345,9 @@ class RDFLibStore(ReferenceStore):
             if isinstance(self.backend, Transaction):
                 self.backend._native.rollback()
             raise
-        self.backend._native.update(source, bindings, graph, queryGraph == "__UNION__")
+        self.backend._native.update(
+            source, bindings, graph, queryGraph == "__UNION__", registered()
+        )
 
     def commit(self):
         raise RuntimeError("Use Graph.transaction() or StoreDataset.transaction() scoped context")
@@ -417,7 +420,7 @@ class Graph(
         conformance=_UNSET,
         **kwargs,
     ):
-        if holds_formulas(self):
+        if evaluates_in_rdflib(self, query_object, processor, initNs):
             self.store.backend._require_conformance(conformance)
             if processor == "sparql":
                 # RDFLib's engine takes a while to load, and few graphs need it.
@@ -449,16 +452,9 @@ class Graph(
         conformance=_UNSET,
         **kwargs,
     ):
-        if holds_formulas(self):
+        if evaluates_in_rdflib(self, update_object, processor, initNs):
             self.store.backend._require_conformance(conformance)
-            if processor == "sparql":
-                # RDFLib's engine takes a while to load, and few graphs need it.
-                from ._formula_sparql import LocalUpdateProcessor
-
-                processor = LocalUpdateProcessor(self)
-            return RDFLibGraph.update(
-                self, update_object, processor, initNs, initBindings, False, **kwargs
-            )
+            return update_in_rdflib(self, update_object, processor, initNs, initBindings, **kwargs)
         try:
             self.store.backend._require_conformance(conformance)
             if processor != "sparql" or not use_store_provided:
@@ -895,7 +891,7 @@ class StoreDataset(
         conformance=_UNSET,
         **kwargs,
     ):
-        if holds_formulas(self):
+        if evaluates_in_rdflib(self, query_object, processor, initNs):
             self.store.backend._require_conformance(conformance)
             if processor == "sparql":
                 # RDFLib's engine takes a while to load, and few graphs need it.
@@ -928,16 +924,9 @@ class StoreDataset(
         conformance=_UNSET,
         **kwargs,
     ):
-        if holds_formulas(self):
+        if evaluates_in_rdflib(self, update_object, processor, initNs):
             self.store.backend._require_conformance(conformance)
-            if processor == "sparql":
-                # RDFLib's engine takes a while to load, and few graphs need it.
-                from ._formula_sparql import LocalUpdateProcessor
-
-                processor = LocalUpdateProcessor(self)
-            return RDFLibGraph.update(
-                self, update_object, processor, initNs, initBindings, False, **kwargs
-            )
+            return update_in_rdflib(self, update_object, processor, initNs, initBindings, **kwargs)
         try:
             self.store.backend._require_conformance(conformance)
             if processor != "sparql" or not use_store_provided:

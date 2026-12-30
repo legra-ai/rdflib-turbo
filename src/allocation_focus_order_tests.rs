@@ -36,7 +36,7 @@ fn focus_identifier_ordering_has_linear_payload_allocation() {
     let reader = store.read_snapshot();
     let (actual, allocated) = super::current_thread::measure_allocated(|| {
         program
-            .shape_focus_nodes("<urn:Shape>", &reader, false)
+            .shape_focus_nodes("<urn:Shape>", &reader, false, None)
             .unwrap()
     });
     // Preserve the old formatted-term ordering, independently of the implementation.
@@ -71,7 +71,7 @@ fn targeting_index_shape_order_has_linear_payload_allocation() {
     let reader = store.read_snapshot();
     let skip = std::collections::HashSet::new();
     let (actual, allocated) = super::current_thread::measure_allocated(|| {
-        program.targeting_index(&reader, &skip).unwrap()
+        program.targeting_index(&reader, &skip, None).unwrap()
     });
     expected.sort_by_key(ToString::to_string);
     assert_eq!(actual.len(), 1);
@@ -117,7 +117,7 @@ fn focus_literal_ordering_has_linear_payload_allocation() {
     let reader = store.read_snapshot();
     let (actual, allocated) = super::current_thread::measure_allocated(|| {
         program
-            .shape_focus_nodes("<urn:Shape>", &reader, false)
+            .shape_focus_nodes("<urn:Shape>", &reader, false, None)
             .unwrap()
     });
     expected.sort_by_key(ToString::to_string);
@@ -161,7 +161,7 @@ fn focus_literal_ordering_has_bounded_scratch_peak() {
     let ((actual, allocated), observed) = super::measure_requested(|| {
         super::current_thread::measure_allocated(|| {
             program
-                .shape_focus_nodes("<urn:Shape>", &reader, false)
+                .shape_focus_nodes("<urn:Shape>", &reader, false, None)
                 .unwrap()
         })
     });

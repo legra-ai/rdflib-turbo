@@ -157,7 +157,7 @@ impl SharedShapes {
             self.conformance.request(),
             store.policy().map_err(crate::error)?.request(),
         )?;
-        let captured = Settings::capture(py, settings, self.comparison_host.as_ref())?;
+        let captured = Settings::capture(py, settings, self)?;
         let graph = graph
             .map(crate::store::parse_graph_scope)
             .transpose()
@@ -223,7 +223,7 @@ impl SharedShapes {
             self.conformance.request(),
             &transaction.conformance_request(),
         )
-        .and_then(|_| Settings::capture(py, settings, self.comparison_host.as_ref()))
+        .and_then(|_| Settings::capture(py, settings, self))
         .and_then(|captured| {
             graph
                 .map(crate::store::parse_graph_scope)
@@ -268,7 +268,7 @@ impl SharedShapes {
             self.conformance.request(),
             &transaction.conformance_request(),
         )
-        .and_then(|_| Settings::capture(py, settings, self.comparison_host.as_ref()))
+        .and_then(|_| Settings::capture(py, settings, self))
         .and_then(|captured| {
             graph
                 .map(crate::store::parse_graph_scope)

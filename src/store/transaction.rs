@@ -6,6 +6,7 @@ use pyo3::prelude::*;
 use std::sync::Arc;
 
 use super::canonical::CanonicalCall;
+use super::functions::Registered;
 use super::import::Batch;
 use super::nt_python_output::nt_python_output;
 use super::operations::{Operation, Reply};
@@ -313,7 +314,7 @@ impl NativeTransaction {
         publisher.complete(py, result)
     }
 
-    #[pyo3(signature = (source, bindings=None, graph=None, union=false))]
+    #[pyo3(signature = (source, bindings=None, graph=None, union=false, functions=None))]
     fn update(
         &self,
         py: Python<'_>,
@@ -321,17 +322,14 @@ impl NativeTransaction {
         bindings: Option<String>,
         graph: Option<String>,
         union: bool,
+        functions: Option<Registered>,
     ) -> PyResult<()> {
-        py.detach(|| {
-            self.session
-                .execute(match graph {
-                    Some(graph) => Operation::UpdateGraph(source, graph, bindings),
-                    None if union => Operation::UpdateUnion(source, bindings),
-                    None => Operation::Update(source, bindings),
-                })
-                .map(|_| ())
+        Registered::run_in(functions, py, &self.session, |functions| match graph {
+            Some(graph) => Operation::UpdateGraph(source, graph, bindings, functions),
+            None if union => Operation::UpdateUnion(source, bindings, functions),
+            None => Operation::Update(source, bindings, functions),
         })
-        .map_err(error)
+        .map(|_| ())
     }
 
     #[pyo3(signature = (source, graph=None, union=false, bindings=None))]
@@ -343,36 +341,34 @@ impl NativeTransaction {
         union: bool,
         bindings: Option<String>,
     ) -> PyResult<(String, String)> {
-        py.detach(|| {
-            match self
-                .session
-                .execute(Operation::QueryPrepared(source, graph, union, bindings))?
-            {
-                Reply::Query(kind, text) => Ok((kind, text)),
-                _ => unreachable!("native prepared query reply type"),
-            }
-        })
-        .map_err(error)
+        let reply = py
+            .detach(|| {
+                self.session
+                    .execute(Operation::QueryPrepared(source, graph, union, bindings))
+            })
+            .map_err(error)?;
+        match reply {
+            Reply::Query(kind, text) => Ok((kind, text)),
+            _ => unreachable!("native prepared query reply type"),
+        }
     }
 
-    #[pyo3(signature = (source, default_union=false, bindings=None))]
+    #[pyo3(signature = (source, default_union=false, bindings=None, functions=None))]
     fn query(
         &self,
         py: Python<'_>,
         source: String,
         default_union: bool,
         bindings: Option<String>,
+        functions: Option<Registered>,
     ) -> PyResult<(String, String)> {
-        py.detach(|| {
-            match self
-                .session
-                .execute(Operation::Query(source, default_union, bindings))?
-            {
-                Reply::Query(kind, text) => Ok((kind, text)),
-                _ => unreachable!("native transaction reply type"),
-            }
-        })
-        .map_err(error)
+        let reply = Registered::run_in(functions, py, &self.session, |functions| {
+            Operation::Query(source, default_union, bindings, functions)
+        })?;
+        match reply {
+            Reply::Query(kind, text) => Ok((kind, text)),
+            _ => unreachable!("native transaction reply type"),
+        }
     }
 
     fn _canonical(
@@ -442,23 +438,21 @@ impl NativeTransaction {
         .map_err(error)
     }
 
-    #[pyo3(signature = (source, graph, bindings=None))]
+    #[pyo3(signature = (source, graph, bindings=None, functions=None))]
     fn query_graph(
         &self,
         py: Python<'_>,
         source: String,
         graph: String,
         bindings: Option<String>,
+        functions: Option<Registered>,
     ) -> PyResult<(String, String)> {
-        py.detach(|| {
-            match self
-                .session
-                .execute(Operation::QueryGraph(source, graph, bindings))?
-            {
-                Reply::Query(kind, text) => Ok((kind, text)),
-                _ => unreachable!("native graph query reply type"),
-            }
-        })
-        .map_err(error)
+        let reply = Registered::run_in(functions, py, &self.session, |functions| {
+            Operation::QueryGraph(source, graph, bindings, functions)
+        })?;
+        match reply {
+            Reply::Query(kind, text) => Ok((kind, text)),
+            _ => unreachable!("native graph query reply type"),
+        }
     }
 }

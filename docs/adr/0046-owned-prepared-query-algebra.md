@@ -38,8 +38,8 @@ such a query over our graph.
    algebra. It raises `UnsupportedPrepared` for a part without a translation, and
    nothing else raises that type. No registered function and no entry of
    `CUSTOM_EVALS` has been called by then. An error of the native engine, a wrong
-   initial binding or an interruption never starts a second evaluation. `CUSTOM_EVALS`
-   has no effect on a query that the native engine translates.
+   initial binding or an interruption never starts a second evaluation. While
+   `CUSTOM_EVALS` has an entry, RDFLib evaluates every query (ADR 0098).
 2. **RDFLib gets the prepared algebra**, with the changes that a caller made to it, and
    never the text. Each evaluation has its own copy. RDFLib keeps the current row in an
    expression while it evaluates it, so threads that share a prepared query would lose
@@ -47,7 +47,8 @@ such a query over our graph.
 3. **The results are RDFLib's**, also where the native engine differs from it; the README
    lists the main cases. Without `ORDER BY`, the rows of a `SELECT` are found while the
    caller reads them, so errors can come then too, also because the transaction has
-   closed. A result graph is a graph of ours. Registered functions follow RDFLib's rules.
+   closed. A result graph is a graph of ours. Registered functions
+   follow the rules of ADR 0098, as in the text of a query.
 4. **No address is opened.** A `SERVICE` at any depth raises `RuntimeError`, as in the
    text of a query, also if a caller put it into the algebra. RDFLib's own graph classes
    would take a `NotImplementedError` as a reason to evaluate the query themselves, and
