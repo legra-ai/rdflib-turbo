@@ -160,6 +160,8 @@ of MINUS therefore do not compare, as in RDFLib's queries. Without them SPARQL 1
 as a join on the right of MINUS compares: the right side does not see the outer row, except in
 EXISTS, and MINUS only looks at variables that both sides use. An outer value would leave out the
 rows that MINUS needs: `given_in_minus.rs` in sparopt. Such a right side is read once.
+A subquery that sees outer values of variables that it does not return keeps the old MINUS: its left
+side has too few rows, so the right rows of SPARQL would remove too many.
 
 # RDFLib update context
 

@@ -33,6 +33,7 @@ GUARDS = (
     "join_tests::a_value_of_the_outer_row_does_not_make_minus_remove_more_after_a_comparison",
     "join_tests::an_error_of_the_nested_group_is_not_dropped",
     "join_tests::an_unused_initial_value_does_not_make_minus_remove_more_after_a_comparison",
+    "join_tests::minus_in_a_subquery_that_sees_the_outer_row_does_not_remove_more",
     "join_tests::minus_in_optional_compares_with_the_nested_value_and_not_with_the_outer_one",
     "join_tests::minus_in_optional_does_not_see_the_outer_value_in_an_expression",
     "join_tests::minus_in_optional_finds_the_rows_of_every_graph",

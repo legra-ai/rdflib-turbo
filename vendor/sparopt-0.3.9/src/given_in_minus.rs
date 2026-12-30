@@ -32,18 +32,37 @@ impl GraphPattern {
         )
     }
 
+    /// Whether this pattern of a subquery that returns `variables` uses one of `outside` that it
+    /// does not return.
+    pub fn hides_one_of(&self, variables: &[Variable], outside: &[Variable]) -> bool {
+        let mut names = self.used_variables();
+        let mut pattern = self;
+        while let Self::Extend { inner, .. }
+        | Self::Filter { inner, .. }
+        | Self::RdfLibFilter { inner, .. }
+        | Self::OrderBy { inner, .. }
+        | Self::Distinct { inner }
+        | Self::Reduced { inner }
+        | Self::Slice { inner, .. }
+        | Self::Group { inner, .. } = pattern
+        {
+            pattern = inner;
+            names.extend(pattern.used_variables());
+        }
+        outside
+            .iter()
+            .any(|name| names.contains(name) && !variables.contains(name))
+    }
+
     /// Whether a row of this pattern can have another value than the row that it starts with. A
-    /// plain pattern only finds what fits that row.
+    /// plain pattern only finds what fits that row, also in a subquery.
     fn can_give_another_value(&self) -> bool {
         match self {
             Self::Values { .. }
             | Self::QuadPattern { .. }
             | Self::Path { .. }
             | Self::Graph { .. } => false,
-            Self::Extend { .. }
-            | Self::Group { .. }
-            | Self::Project { .. }
-            | Self::Service { .. } => true,
+            Self::Extend { .. } | Self::Group { .. } | Self::Service { .. } => true,
             Self::Join { left, right, .. } | Self::LeftJoin { left, right, .. } => {
                 left.can_give_another_value() || right.can_give_another_value()
             }
@@ -53,6 +72,7 @@ impl GraphPattern {
             }
             Self::Union { inner } => inner.iter().any(Self::can_give_another_value),
             Self::Minus { left: inner, .. }
+            | Self::Project { inner, .. }
             | Self::Filter { inner, .. }
             | Self::RdfLibFilter { inner, .. }
             | Self::OrderBy { inner, .. }

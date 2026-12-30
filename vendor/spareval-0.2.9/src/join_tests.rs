@@ -205,7 +205,11 @@ fn a_value_of_the_outer_row_does_not_make_minus_remove_more_after_a_comparison()
         (format!("MINUS {{ GRAPH :g1 {{ ?w :p ?w }} {nested} }}"), 1),
         // RDFLib shares the values of the outer row in an ordinary MINUS.
         ("MINUS { GRAPH :g1 { ?w :p ?w } }".to_owned(), 0),
-        // This group cannot give another value, so nothing changes for it.
+        // These cannot give another value, so nothing changes for them.
+        (
+            "MINUS { GRAPH :g1 { ?w :p ?w { SELECT ?w { ?w :p ?w } } } }".to_owned(),
+            0,
+        ),
         (
             "MINUS { GRAPH :g1 { ?w :p ?w { ?w :p ?z } } }".to_owned(),
             0,
@@ -260,4 +264,15 @@ fn minus_in_optional_does_not_see_the_outer_value_in_an_expression() {
             "{minus}"
         );
     }
+}
+
+#[test]
+fn minus_in_a_subquery_that_sees_the_outer_row_does_not_remove_more() {
+    // The subquery should count the rows of every ?n, so never 0. It only sees those of one.
+    let pattern = "GRAPH ?g { ?n :p ?n } OPTIONAL { SELECT (COUNT(*) AS ?s) { GRAPH ?h { ?n :p ?v } \
+        MINUS { GRAPH :g2 { ?w :p ?v } \
+            MINUS { GRAPH ?i { ?n :p ?n } { SELECT ?n { BIND(:b AS ?n) } } } } } }";
+    let rows = rows(pattern, &[]).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row.contains("\"1\"")), "{rows:?}");
 }

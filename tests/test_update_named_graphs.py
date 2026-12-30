@@ -408,3 +408,28 @@ def test_a_value_from_two_levels_further_out_is_not_compared(pattern, unused):
         copy.update(update, initBindings=unused)
         deleted = before - {(s, o) for s, _, o, _ in copy.quads()}
         assert deleted == {tuple(row)[columns] for row in expected} - {(None, None)}, update
+
+
+@pytest.mark.parametrize(
+    ("data", "pattern"),
+    [
+        (
+            ":c :p :a . :b :q :b . :b :p :b . :b :q :c",
+            "?y :p ?v MINUS { ?w :q ?v MINUS { ?y :p ?y { SELECT ?y { BIND(:a AS ?y) } } } }",
+        ),
+        (
+            ":b :p :b . :c :q :c . :a :q :b",
+            """{ ?y :q ?y } UNION
+               { ?v :p ?w MINUS { ?y :q ?w { SELECT ?y { BIND(:a AS ?y) } } } }""",
+        ),
+    ],
+)
+def test_minus_in_a_count_that_sees_the_outer_row_deletes_nothing_more(data, pattern):
+    ours, reference = Dataset(), rdflib.graph.Dataset()
+    where = f"?y :p ?x OPTIONAL {{ {{ SELECT (COUNT(*) AS ?n) {{ {pattern} }} }} }} FILTER(?n = 0)"
+    for dataset in (ours, reference):
+        dataset.parse(data=f"@prefix : <http://e/> . {data} .", format="trig")
+    assert not list(reference.query(f"PREFIX : <http://e/> SELECT * {{ {where} }}"))
+    before = len(ours)
+    ours.update(f"PREFIX : <http://e/> DELETE {{ ?y :p ?x }} WHERE {{ {where} }}")
+    assert len(ours) == before

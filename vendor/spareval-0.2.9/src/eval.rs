@@ -562,6 +562,8 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     is_update: bool,
     /// Whether the pattern being prepared is on the right of a MINUS of a query with initial values.
     in_given_minus: Cell<bool>,
+    /// While the pattern of a subquery is prepared that sees outer values which it should not.
+    in_correlated_subquery: Cell<bool>,
 }
 
 impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
@@ -590,6 +592,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             explain,
             is_update: false,
             in_given_minus: Cell::new(false),
+            in_correlated_subquery: Cell::new(false),
         })
     }
 
@@ -1743,7 +1746,9 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 algorithm,
                 unshared,
             } => {
-                let given = self.has_initial_values();
+                // A subquery that sees outer values has other rows on the left than SPARQL. Rows
+                // of SPARQL on the right would remove too many of them, so there nothing changes.
+                let given = self.has_initial_values() || self.in_correlated_subquery.get();
                 // The patterns to the left of this one already have their variables here.
                 let ignored = (!given)
                     .then(|| {
@@ -2118,8 +2123,13 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 {
                     encode_variable(&mut inner_encoded_variables, variable);
                 }
+                let correlated = self.in_correlated_subquery.replace(
+                    self.in_correlated_subquery.get()
+                        || inner.hides_one_of(variables, encoded_variables),
+                );
                 let (child, child_stats) =
                     self.graph_pattern_evaluator(inner, &mut inner_encoded_variables);
+                self.in_correlated_subquery.set(correlated);
                 stat_children.push(child_stats);
                 let child = child?;
                 let mapping = variables
@@ -2826,6 +2836,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             explain: self.explain,
             is_update: self.is_update,
             in_given_minus: self.in_given_minus.clone(),
+            in_correlated_subquery: self.in_correlated_subquery.clone(),
         }
     }
 }
@@ -4190,15 +4201,15 @@ pub fn are_compatible_and_not_disjointed<T: Clone + Eq>(
     ignored: &[usize],
 ) -> bool {
     let mut found_intersection = false;
-    for (position, (a_value, b_value)) in a.iter().zip(b.iter()).enumerate() {
-        if ignored.contains(&position) {
-            continue;
-        }
+    // This runs for every pair of rows if there is no key, so it copies no value.
+    for (position, (a_value, b_value)) in a.inner.iter().zip(&b.inner).enumerate() {
         if let (Some(a_value), Some(b_value)) = (a_value, b_value) {
-            if a_value != b_value {
+            if a_value == b_value {
+                found_intersection |=
+                    !unshared.contains(&position) && !ignored.contains(&position);
+            } else if !ignored.contains(&position) {
                 return false;
             }
-            found_intersection |= !unshared.contains(&position);
         }
     }
     found_intersection
