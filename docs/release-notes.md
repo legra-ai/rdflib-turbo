@@ -60,6 +60,32 @@ DELETE { ?y :p ?x } WHERE { ?y :p ?x { BIND(COALESCE(?y, :zz) AS ?x) } }
 
 This still deletes every `:p`, as in earlier versions, where RDFLib deletes nothing. By the standard `?y` has no value inside the braces, but rdflib-turbo sees the outer one there. Such a group, also with `FILTER`, `EXISTS` or `MINUS`, therefore works as before: an update can change too much, or too little inside `MINUS`, and a query can return the wrong rows. If you mean the outer `?y`, write it without the inner braces and with a new name: `?y :p ?x BIND(COALESCE(?y, :zz) AS ?v) FILTER(sameTerm(?x, ?v))`. A variable that has a value from `initBindings` is no problem: `{ BIND(?target AS ?g) }` works with `initBindings={"target": ...}`.
 
+**Such a group can now delete more than in 0.2.77 if a repaired one stands beside it.** Two faults could hide each other there:
+
+```sparql
+DELETE { ?s ?p ?o }
+WHERE { ?s ?p ?o { BIND(COALESCE(?x, :c) AS ?s) } MINUS { ?s ?p ?o { BIND(1 AS ?o) } } }
+```
+
+This should delete the statements of `:c`, except those with the value 1. Version 0.2.77 deleted nothing, because the `MINUS` removed every row. The `MINUS` is right now, but the first group still does not leave out the other subjects, so the update deletes every statement without the value 1. The next releases repair this. Until then, write the value outside the inner braces, in a `FILTER`: `?s ?p ?o FILTER(sameTerm(?s, COALESCE(?x, :c)))`. Without a `MINUS` like this one, that is right in 0.2.77 too.
+
+**Not repaired yet: a group inside `OPTIONAL` that gives a value to a variable from before the `OPTIONAL`.** This update deletes too much, as in 0.2.77:
+
+```sparql
+DELETE { ?y :p ?w }
+WHERE { ?y :r ?x OPTIONAL { ?w :p ?v { BIND(:zz AS ?x) } } }
+```
+
+If no `?x` is `:zz`, it should delete nothing, as in RDFLib. The same goes for a group in an `OPTIONAL` inside another one. A group that gives a value to a variable of the pattern beside it, such as `?w` here, is right. Compare the value outside the `OPTIONAL` instead, which is right in 0.2.77 too: `?y :r ?x OPTIONAL { ?w :p ?v } FILTER(sameTerm(?x, :zz))`.
+
+**Not repaired yet: a subquery in `MINUS` or `OPTIONAL` that uses a variable of the outer row without returning it.** For example, with the data `:a :p :b . :a :q :g1 .`:
+
+```sparql
+DELETE { ?y ?r ?x } WHERE { ?y ?r ?x MINUS { ?y :q ?x { SELECT ?g { ?y :p ?x } } } }
+```
+
+By the standard the subquery has its own `?y` and `?x`, so the `MINUS` keeps `:a :q :g1`. It is deleted, as in 0.2.77. Give the variables that the subquery does not return names of their own: `{ SELECT ?g { ?y2 :p ?x2 } }`. That is right in 0.2.77 too. Do not return `?y` and `?x` instead: that is another question, and then deleting `:a :q :g1` is right.
+
 With `initBindings` the standard says nothing, so RDFLib decides. If a nested `BIND` gives another value than `initBindings`, a query keeps the row and the given value, as before, and an update changes nothing. One exception: inside `OPTIONAL`, if the group also uses variables without an initial value, an update keeps the row too, as before. Inside `MINUS`, queries and updates with `initBindings` answer as before, like RDFLib's queries.
 
 ## Functions registered with RDFLib are called
