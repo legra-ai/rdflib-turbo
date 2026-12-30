@@ -12,6 +12,8 @@ Validate your data again if all of this is true:
 
 All earlier versions of pyshacl-turbo have this fault. RDF has no literals as subjects, so your graph with `inplace=True` and the result of `shacl_rules` don't get these facts. A warning in the log `rdflib_turbo.shacl` says so, once for each rule. Functions and rules in JavaScript or Python get the data without them; one warning for each validation says so. Unlike with pySHACL, they also don't see what inference says about literals, such as `"x" a rdfs:Resource`; that gives no warning.
 
+**A `sh:SPARQLTargetType` with `REGEX` or `REPLACE` found no nodes.** So its shapes checked nothing, and the data conformed. Validate again if you declare such a target type.
+
 **`sh:class` accepted literals after inference, so violations were missed.** `rdfs:range` says that every value of a property is an instance of a class. With `inference="rdfs"`, `"owlrl"` or `"both"`, the text `"x"` in `ex:a ex:p "x"` then became an instance of the range of `ex:p`, and `sh:class` was satisfied. By the SHACL standard (section 4.1.1) a literal never satisfies `sh:class`, and pySHACL reports it too. Inside `sh:not`, `sh:xone` or `sh:qualifiedMaxCount` it was the other way around: violations were reported that did not exist.
 
 Validate your data again if all of this is true:

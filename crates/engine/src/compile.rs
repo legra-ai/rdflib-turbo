@@ -171,7 +171,7 @@ fn query(
     construct: bool,
     given: &[Variable],
     namespaces: &[(String, String)],
-) -> Result<NativeQuery> {
+) -> Result<Query> {
     let Term::Literal(text) = declaration.text else {
         return Err(Error::Invalid(
             "SPARQL query must be a string literal".into(),
@@ -214,7 +214,7 @@ fn query(
     if construct {
         crate::functions::project_bindings(&mut parsed, &[Variable::new_unchecked("this")]);
     }
-    Ok(NativeQuery::new(parsed))
+    Ok(parsed)
 }
 
 /// Whether the target is a query that returns `?this` and can never give it a
@@ -248,7 +248,13 @@ fn lower_target(
         model::Target::SubjectsOf(predicate) => Target::Subjects(predicate),
         model::Target::ObjectsOf(predicate) => Target::Objects(predicate),
         model::Target::Sparql(target) => Target::Sparql {
-            query: Box::new(query(graph, target.select, false, &[], namespaces)?),
+            query: Box::new(NativeQuery::new(query(
+                graph,
+                target.select,
+                false,
+                &[],
+                namespaces,
+            )?)),
             bindings: Vec::new(),
         },
         model::Target::Custom(target) => {
@@ -275,7 +281,7 @@ fn lower_target(
                 }
             }
             let given: Vec<_> = bindings.iter().map(|(v, _)| v.clone()).collect();
-            let mut parsed = query(graph, definition.select, false, &given, namespaces)?.parsed;
+            let mut parsed = query(graph, definition.select, false, &given, namespaces)?;
             crate::functions::project_bindings(&mut parsed, &given);
             Target::Sparql {
                 query: Box::new(NativeQuery::new(parsed)),
@@ -296,7 +302,7 @@ fn lower_rule(
     for kind in declaration.kinds {
         match kind {
             model::RuleKind::Sparql(body) => {
-                queries.push(query(graph, body, true, &[], namespaces)?)
+                queries.push(NativeQuery::new(query(graph, body, true, &[], namespaces)?))
             }
             model::RuleKind::Triple(body) => {
                 if triple.is_some() {
