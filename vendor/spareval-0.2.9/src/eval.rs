@@ -14,6 +14,7 @@ use crate::expression::{
     build_expression_evaluator, can_return_exact_term, try_build_internal_expression_evaluator,
 };
 use crate::model::{QuerySolutionIter, QueryTripleIter};
+use crate::outer_row::OuterRow;
 use crate::service::ServiceHandlerRegistry;
 use crate::term_constructors;
 use crate::{
@@ -522,6 +523,10 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     custom_aggregate_functions: Rc<CustomAggregateFunctionRegistry>,
     run_stats: bool,
     initial_bindings: Option<Arc<HashMap<Variable, Term>>>,
+    /// The values that take the place of variables in the whole query.
+    substitutions: Rc<[(Variable, D::InternalTerm)]>,
+    /// The row for which the EXISTS around this pattern is evaluated.
+    outer_row: Option<OuterRow<D::InternalTerm>>,
     explain: bool,
 }
 
@@ -546,6 +551,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             custom_aggregate_functions,
             run_stats,
             initial_bindings: None,
+            substitutions: Rc::default(),
+            outer_row: None,
             explain,
         })
     }
@@ -556,6 +563,17 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
     ) -> Self {
         self.initial_bindings = bindings;
         self
+    }
+
+    pub(crate) fn with_substitutions(
+        mut self,
+        substitutions: &HashMap<Variable, Term>,
+    ) -> Result<Self, QueryEvaluationError> {
+        self.substitutions = substitutions
+            .iter()
+            .map(|(variable, value)| Ok((variable.clone(), self.encode_term(value.clone())?)))
+            .collect::<Result<_, QueryEvaluationError>>()?;
+        Ok(self)
     }
 
     fn encode_bindings(
@@ -1069,6 +1087,30 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 } else {
                     None
                 };
+                let given = self.encode_bindings(encoded_variables, [])?;
+                let fixed_ends = [&subject_selector, &object_selector]
+                    .into_iter()
+                    .filter_map(|end| match end {
+                        TupleSelector::Constant(term) => Some(term.clone()),
+                        TupleSelector::Variable(variable) => given.get(*variable).cloned(),
+                        #[cfg(feature = "sparql-12")]
+                        TupleSelector::TriplePattern(_) => None,
+                    })
+                    .chain(self.substitutions.iter().filter_map(|(variable, value)| {
+                        [subject, object]
+                            .into_iter()
+                            .any(|end| {
+                                matches!(end, GroundTermPattern::Variable(name) if name == variable)
+                            })
+                            .then(|| value.clone())
+                    }))
+                    .collect::<Rc<[_]>>();
+                let outer_ends = self.outer_row.as_ref().map(|outer| {
+                    outer.values_of([subject, object].into_iter().filter_map(|end| match end {
+                        GroundTermPattern::Variable(variable) => Some(variable),
+                        _ => None,
+                    }))
+                });
                 let dataset = self.dataset.clone();
                 Rc::new(move |from| {
                     let input_subject = match subject_selector.get_pattern_value(
@@ -1081,6 +1123,10 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     };
                     let path_eval = PathEvaluator {
                         dataset: dataset.clone(),
+                        fixed_ends: outer_ends.as_ref().map_or_else(
+                            || Rc::clone(&fixed_ends),
+                            |outer| outer.with(&fixed_ends),
+                        ),
                     };
                     let input_object = match object_selector.get_pattern_value(
                         &from,
@@ -2684,6 +2730,8 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             custom_aggregate_functions: Rc::clone(&self.custom_aggregate_functions),
             run_stats: self.run_stats,
             initial_bindings: self.initial_bindings.clone(),
+            substitutions: Rc::clone(&self.substitutions),
+            outer_row: self.outer_row.clone(),
             explain: self.explain,
         }
     }
@@ -2722,15 +2770,28 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
         &mut self,
         plan: &GraphPattern,
     ) -> Result<impl Fn(&InternalTuple<D::InternalTerm>) -> bool + 'a, QueryEvaluationError> {
-        let (eval, stats) = self
-            .evaluator
-            .graph_pattern_evaluator(plan, self.encoded_variables);
+        let outer_row = OuterRow::default();
+        let evaluator = SimpleEvaluator {
+            outer_row: Some(outer_row.clone()),
+            ..self.evaluator.clone()
+        };
+        let (eval, stats) = evaluator.graph_pattern_evaluator(plan, self.encoded_variables);
         self.stat_children.push(stats);
         let eval = eval?;
+        let positions = outer_row
+            .variables()
+            .iter()
+            .map(|variable| encode_variable(self.encoded_variables, variable))
+            .collect::<Vec<_>>();
         let globals = self.evaluator.encode_bindings(self.encoded_variables, [])?;
         Ok(move |tuple: &InternalTuple<D::InternalTerm>| {
             let mut context = tuple.clone();
             context.overwrite_from(&globals);
+            outer_row.enter(
+                positions
+                    .iter()
+                    .map(|position| context.get(*position).cloned()),
+            );
             eval(context).next().is_some()
         })
     }
@@ -4059,6 +4120,8 @@ pub enum PropertyPath<T> {
 
 struct PathEvaluator<'a, D: QueryableDataset<'a>> {
     dataset: EvalDataset<'a, D>,
+    /// The fixed ends of the path, which reach themselves without being in the graph.
+    fixed_ends: Rc<[D::InternalTerm]>,
 }
 
 impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
@@ -4096,7 +4159,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
             }
             PropertyPath::ZeroOrMore(p) => {
                 if start == end {
-                    self.is_subject_or_object_in_graph(start, graph_name)?
+                    self.reaches_itself_in_graph(start, graph_name)?
                 } else {
                     look_in_transitive_closure(
                         self.eval_from_in_graph(p, start, graph_name),
@@ -4112,7 +4175,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
             )?,
             PropertyPath::ZeroOrOne(p) => {
                 if start == end {
-                    self.is_subject_or_object_in_graph(start, graph_name)
+                    self.reaches_itself_in_graph(start, graph_name)
                 } else {
                     self.eval_closed_in_graph(p, start, end, graph_name)
                 }?
@@ -4169,7 +4232,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                 let start2 = start.clone();
                 let end = end.clone();
                 let p = Rc::clone(p);
-                self.run_if_term_is_a_dataset_node(start, move |graph_name| {
+                self.run_in_graphs_where_term_reaches_itself(start, move |graph_name| {
                     look_in_transitive_closure(
                         Some(Ok(start2.clone())),
                         |e| eval.eval_from_in_graph(&p, &e, graph_name.as_ref()),
@@ -4200,13 +4263,15 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
             }
             PropertyPath::ZeroOrOne(p) => {
                 if start == end {
-                    self.run_if_term_is_a_dataset_node(start, |graph_name| Some(Ok(graph_name)))
+                    self.run_in_graphs_where_term_reaches_itself(start, |graph_name| {
+                        Some(Ok(graph_name))
+                    })
                 } else {
                     let eval = self.clone();
                     let start2 = start.clone();
                     let end = end.clone();
                     let p = Rc::clone(p);
-                    self.run_if_term_is_a_dataset_node(start, move |graph_name| {
+                    self.run_in_graphs_where_term_reaches_itself(start, move |graph_name| {
                         eval.eval_closed_in_graph(&p, &start2, &end, graph_name.as_ref())
                             .map(|is_found| is_found.then_some(graph_name))
                             .transpose()
@@ -4262,7 +4327,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                     .chain(self.eval_from_in_graph(b, start, graph_name)),
             )),
             PropertyPath::ZeroOrMore(p) => {
-                self.run_if_term_is_a_graph_node(start, graph_name, || {
+                self.run_if_term_reaches_itself_in_graph(start, graph_name, || {
                     let eval = self.clone();
                     let p = Rc::clone(p);
                     let graph_name2 = graph_name.cloned();
@@ -4281,7 +4346,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                 ))
             }
             PropertyPath::ZeroOrOne(p) => {
-                self.run_if_term_is_a_graph_node(start, graph_name, || {
+                self.run_if_term_reaches_itself_in_graph(start, graph_name, || {
                     hash_deduplicate(
                         once(Ok(start.clone()))
                             .chain(self.eval_from_in_graph(p, start, graph_name)),
@@ -4345,7 +4410,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                 let start2 = start.clone();
                 let eval = self.clone();
                 let p = Rc::clone(p);
-                self.run_if_term_is_a_dataset_node(start, move |graph_name| {
+                self.run_in_graphs_where_term_reaches_itself(start, move |graph_name| {
                     let eval = eval.clone();
                     let p = Rc::clone(&p);
                     let graph_name2 = graph_name.clone();
@@ -4370,7 +4435,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                 let eval = self.clone();
                 let start2 = start.clone();
                 let p = Rc::clone(p);
-                self.run_if_term_is_a_dataset_node(start, move |graph_name| {
+                self.run_in_graphs_where_term_reaches_itself(start, move |graph_name| {
                     hash_deduplicate(once(Ok(start2.clone())).chain(eval.eval_from_in_graph(
                         &p,
                         &start2,
@@ -4428,7 +4493,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                     .chain(self.eval_to_in_graph(b, end, graph_name)),
             )),
             PropertyPath::ZeroOrMore(p) => {
-                self.run_if_term_is_a_graph_node(end, graph_name, || {
+                self.run_if_term_reaches_itself_in_graph(end, graph_name, || {
                     let eval = self.clone();
                     let p = Rc::clone(p);
                     let graph_name2 = graph_name.cloned();
@@ -4446,11 +4511,13 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                     move |e| eval.eval_to_in_graph(&p, &e, graph_name2.as_ref()),
                 ))
             }
-            PropertyPath::ZeroOrOne(p) => self.run_if_term_is_a_graph_node(end, graph_name, || {
-                hash_deduplicate(
-                    once(Ok(end.clone())).chain(self.eval_to_in_graph(p, end, graph_name)),
-                )
-            }),
+            PropertyPath::ZeroOrOne(p) => {
+                self.run_if_term_reaches_itself_in_graph(end, graph_name, || {
+                    hash_deduplicate(
+                        once(Ok(end.clone())).chain(self.eval_to_in_graph(p, end, graph_name)),
+                    )
+                })
+            }
             PropertyPath::NegatedPropertySet(ps) => {
                 let ps = Rc::clone(ps);
                 Box::new(
@@ -4508,7 +4575,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                 let end2 = end.clone();
                 let eval = self.clone();
                 let p = Rc::clone(p);
-                self.run_if_term_is_a_dataset_node(end, move |graph_name| {
+                self.run_in_graphs_where_term_reaches_itself(end, move |graph_name| {
                     let eval = eval.clone();
                     let p = Rc::clone(&p);
                     let graph_name2 = graph_name.clone();
@@ -4533,7 +4600,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                 let eval = self.clone();
                 let end2 = end.clone();
                 let p = Rc::clone(p);
-                self.run_if_term_is_a_dataset_node(end, move |graph_name| {
+                self.run_in_graphs_where_term_reaches_itself(end, move |graph_name| {
                     hash_deduplicate(once(Ok(end2.clone())).chain(eval.eval_to_in_graph(
                         &p,
                         &end2,
@@ -4762,7 +4829,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
             })
     }
 
-    fn run_if_term_is_a_graph_node<
+    fn run_if_term_reaches_itself_in_graph<
         T: 'a,
         I: Iterator<Item = Result<T, QueryEvaluationError>> + 'a,
     >(
@@ -4771,7 +4838,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
         graph_name: Option<&D::InternalTerm>,
         f: impl FnOnce() -> I,
     ) -> Box<dyn Iterator<Item = Result<T, QueryEvaluationError>> + 'a> {
-        match self.is_subject_or_object_in_graph(term, graph_name) {
+        match self.reaches_itself_in_graph(term, graph_name) {
             Ok(true) => Box::new(f()),
             Ok(false) => {
                 Box::new(empty()) // Not in the database
@@ -4780,11 +4847,17 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
         }
     }
 
-    fn is_subject_or_object_in_graph(
+    fn reaches_itself_in_graph(
         &self,
         term: &D::InternalTerm,
         graph_name: Option<&D::InternalTerm>,
     ) -> Result<bool, QueryEvaluationError> {
+        if self.fixed_ends.contains(term) {
+            // A graph that does not exist has no rows at all (SPARQL 1.1, 18.6).
+            return graph_name.map_or(Ok(true), |graph| {
+                self.dataset.contains_internal_graph_name(graph)
+            });
+        }
         Ok(self
             .dataset
             .internal_quads_for_pattern(Some(term), None, None, Some(graph_name))
@@ -4799,7 +4872,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                 .is_some())
     }
 
-    fn run_if_term_is_a_dataset_node<
+    fn run_in_graphs_where_term_reaches_itself<
         T: 'a,
         I: IntoIterator<Item = Result<T, QueryEvaluationError>> + 'a,
     >(
@@ -4808,7 +4881,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
         f: impl FnMut(Option<D::InternalTerm>) -> I + 'a,
     ) -> Box<dyn Iterator<Item = Result<T, QueryEvaluationError>> + 'a> {
         match self
-            .find_graphs_where_the_node_is_in(term)
+            .graphs_where_term_reaches_itself(term)
             .collect::<Result<FxHashSet<_>, _>>()
         {
             Ok(graph_names) => Box::new(graph_names.into_iter().flat_map(f)),
@@ -4816,18 +4889,26 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
         }
     }
 
-    fn find_graphs_where_the_node_is_in(
+    fn graphs_where_term_reaches_itself(
         &self,
         term: &D::InternalTerm,
-    ) -> impl Iterator<Item = Result<Option<D::InternalTerm>, QueryEvaluationError>> + use<'a, D>
-    {
-        self.dataset
-            .internal_quads_for_pattern(Some(term), None, None, None)
-            .chain(
+    ) -> Box<dyn Iterator<Item = Result<Option<D::InternalTerm>, QueryEvaluationError>> + 'a> {
+        if self.fixed_ends.contains(term) {
+            return Box::new(
                 self.dataset
-                    .internal_quads_for_pattern(None, None, Some(term), None),
-            )
-            .map(|q| Ok(q?.graph_name))
+                    .internal_named_graphs()
+                    .map(|name| name.map(Some)),
+            );
+        }
+        Box::new(
+            self.dataset
+                .internal_quads_for_pattern(Some(term), None, None, None)
+                .chain(
+                    self.dataset
+                        .internal_quads_for_pattern(None, None, Some(term), None),
+                )
+                .map(|q| Ok(q?.graph_name)),
+        )
     }
 }
 
@@ -4835,6 +4916,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for PathEvaluator<'a, D> {
     fn clone(&self) -> Self {
         Self {
             dataset: self.dataset.clone(),
+            fixed_ends: Rc::clone(&self.fixed_ends),
         }
     }
 }

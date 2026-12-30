@@ -254,3 +254,13 @@ MD5, the SHA functions and LANGMATCHES accept a text with a language. The value 
 must be a text without a language, and an empty language in STRLANG is an error: the W3C
 tests strdt01, strdt03-rdf11 and lang-basedir/strlang want that, and RDFLib fails them. A text with a space or another character that no IRI has is still an
 error, where RDFLib returns an IRI that cannot be written. See `src/term_constructors.rs`.
+
+# Paths of length zero
+
+A fixed or given end of `p*` or `p?` reaches itself, also when it is not in the graph
+(SPARQL 1.1, 18.4), and in every named graph for `GRAPH ?g`. The end of a path that gets
+its value from a join must be in the graph. In EXISTS the values of the outer row are fixed
+ends too (18.6): `src/outer_row.rs` hands them to the paths. So is the value of a
+substituted variable, such as `$this` in SHACL. A graph that does not exist has no rows.
+Oxigraph 0.5.14 has none of this. Keep
+`src/path_tests.rs`.
