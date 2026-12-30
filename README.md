@@ -493,6 +493,9 @@ graph is for writing only. `Store.parse` doesn't use the current folder: there a
 without `publicID` is an error. **In JSON-LD, `Store.parse` drops every statement with such a
 name, without a message**, as the JSON-LD standard says and pyoxigraph does: give `publicID`.
 SPARQL without `BASE` keeps relative names as they are.
+For N-Triples and N-Quads, `bnode_context` and `skolemize` select RDFLib's parser. The dictionary
+is used and filled as in RDFLib, also if the document has an error later. The graph then
+stays as it was, as with every format.
 Options such as `context`, `skolemize`, `encoding`, `extract_all_scripts`, and
 version 1.0 execute the selected RDFLib JSON-LD parser directly into the same
 native transaction. Plugin errors abort its writes and namespace changes.

@@ -514,7 +514,7 @@ class Graph(
                     format=format,
                 )
                 try:
-                    reader = Reader.of(format, input_source)
+                    reader = Reader.of(format, input_source).with_options(args.keys())
                     if reader.native is None:
                         with self._sink() as (sink, home):
                             reader.parse(input_source, sink, args, home)

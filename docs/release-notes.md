@@ -362,7 +362,7 @@ RDF/XML as text without a base is still an error: RDFLib keeps `#a` as it is, wh
 
 ## Reading with more options
 
-RDF/XML bytes that call UTF-8 `utf_8`, `U8` or another name that Python has are read. Only `utf8` and `UTF-8` worked.
+RDF/XML bytes that call UTF-8 `utf_8`, `U8` or another name that Python has are read. Only `utf8` and `UTF-8` worked. `bnode_context` and `skolemize` work for N-Triples and N-Quads, so several documents can share their blank nodes.
 
 ## Corrections in writing graphs
 
