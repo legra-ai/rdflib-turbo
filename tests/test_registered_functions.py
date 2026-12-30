@@ -859,3 +859,28 @@ def test_rdf_12_terms_go_in_and_out_of_a_function():
     )
     rows = answers(source, "SELECT ?t { ?s <urn:p> ?o BIND(:same(?o) AS ?t) }")
     assert {row[0] for row in rows} == set(source.objects()) == set(seen)
+
+
+@pytest.mark.parametrize("factory", [OriginalGraph, Graph])
+def test_a_function_gets_and_gives_language_tags_as_written(factory):
+    seen = []
+    register("same", lambda value: seen.append(str(value.language)) or value)
+    source = factory()
+    for number, tag in enumerate(("en-GB", "en-gb", "EN-GB")):
+        source.add((URIRef(f"urn:{number}"), RDFS.label, Literal("colour", lang=tag)))
+    rows = source.query(PREFIX + "SELECT ?s (:same(?o) AS ?r) { ?s ?p ?o }")
+    assert {str(row.s): str(row.r.language) for row in rows} == {
+        "urn:0": "en-GB",
+        "urn:1": "en-gb",
+        "urn:2": "EN-GB",
+    }
+    assert sorted(seen) == ["EN-GB", "en-GB", "en-gb"]
+
+
+@pytest.mark.parametrize("factory", [OriginalGraph, Graph])
+def test_order_by_puts_equal_texts_in_the_order_of_their_tags(factory):
+    source = factory()
+    for number, tag in enumerate(("de", "Fr", "es")):
+        source.add((URIRef(f"urn:{number}"), RDFS.label, Literal("x", lang=tag)))
+    found = [str(row.o.language) for row in source.query("SELECT ?o { ?s ?p ?o } ORDER BY ?o")]
+    assert found == (["Fr", "de", "es"] if factory is OriginalGraph else ["de", "es", "Fr"])

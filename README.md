@@ -609,6 +609,7 @@ These are the main other cases in which RDFLib's results differ from the native 
 | `GRAPH` on a `Graph`, not a `Dataset` | No row | Raises an exception |
 | `GROUP BY` when nothing matches | No row | One empty row, which a loop skips |
 | `ORDER BY` an expression with an error in several rows, such as `ABS(?v)` for texts | Those rows come first | Raises a `TypeError` |
+| `ORDER BY` equal texts with different language tags | Without regard to the case of the tag: `@de` before `@Fr`. SPARQL leaves this order open | By the text of the tag, so capitals come first: `@Fr` before `@de` |
 | A condition on a boolean with an invalid text, such as `"True"^^xsd:boolean` | False | True |
 | `sameTerm` of an expression with an error, such as `1/0` | No value | False |
 | `COUNT(DISTINCT ?x)` with `VALUES ?x { 1 01 1.0 }` | 3 | 2: RDFLib's parser reads `01` as `1` |
