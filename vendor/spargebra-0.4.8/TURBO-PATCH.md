@@ -29,7 +29,8 @@ continues to emit ordinary Project. Scoped pretty-printing retains wildcard
 syntax; lowering consumes the annotation into an ordinary execution projection.
 
 The same option keeps a relative IRI without a base as it is, as RDFLib does. The default parser
-refuses it, as upstream. Regression: tests/test_relative_names.py of rdflib-turbo.
+refuses it, as upstream. Only a relative IRI goes through `Iri::parse_unchecked`, because that
+reads the text a second time. Regression: tests/test_relative_names.py of rdflib-turbo.
 
 ## The copies of ADD, COPY and MOVE
 

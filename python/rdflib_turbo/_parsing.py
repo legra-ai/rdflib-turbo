@@ -105,7 +105,11 @@ def document_base(source: InputSource, native_format: str) -> str | None:
             return Path(name).absolute().as_uri()
     if native_format == "xml":
         return name
-    return urldefrag(urljoin(f"{Path.cwd().as_uri()}/", name))[0]
+    # Asking for the folder takes longer than reading a small document. Two IRIs with
+    # different schemes don't join, so only a "file" IRI and a relative name need it.
+    if not _is_absolute(name) or urlsplit(name).scheme == "file":
+        name = urljoin(f"{Path.cwd().as_uri()}/", name)
+    return urldefrag(name)[0]
 
 
 def _is_absolute(place: str) -> bool:

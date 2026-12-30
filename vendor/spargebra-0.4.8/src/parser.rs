@@ -1009,10 +1009,12 @@ impl ParserState {
 
     /// In a query of RDFLib, a relative IRI without a base stays as it is (Turbo patch).
     fn without_base(&self, iri: String) -> Result<Iri<String>, IriParseError> {
-        if self.keep_relative_iris {
-            IriRef::parse(iri).map(|iri| Iri::parse_unchecked(iri.into_inner()))
+        let iri = IriRef::parse(iri)?;
+        if self.keep_relative_iris && !iri.is_absolute() {
+            // This reads the text again, so only a relative IRI pays for it.
+            Ok(Iri::parse_unchecked(iri.into_inner()))
         } else {
-            Iri::parse(iri)
+            iri.try_into()
         }
     }
 
