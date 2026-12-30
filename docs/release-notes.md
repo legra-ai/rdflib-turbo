@@ -78,15 +78,53 @@ WHERE { ?y :r ?x OPTIONAL { ?w :p ?v { BIND(:zz AS ?x) } } }
 
 If no `?x` is `:zz`, it should delete nothing, as in RDFLib. The same goes for a group in an `OPTIONAL` inside another one. A group that gives a value to a variable of the pattern beside it, such as `?w` here, is right. Compare the value outside the `OPTIONAL` instead, which is right in 0.2.77 too: `?y :r ?x OPTIONAL { ?w :p ?v } FILTER(sameTerm(?x, :zz))`.
 
-**Not repaired yet: a subquery in `MINUS` or `OPTIONAL` that uses a variable of the outer row without returning it.** For example, with the data `:a :p :b . :a :q :g1 .`:
+**Not repaired yet: a subquery that uses a variable of the pattern beside it without returning it, often in `MINUS` or `OPTIONAL`.** For example, with the data `:a :p :b . :a :q :g1 .`:
 
 ```sparql
 DELETE { ?y ?r ?x } WHERE { ?y ?r ?x MINUS { ?y :q ?x { SELECT ?g { ?y :p ?x } } } }
 ```
 
-By the standard the subquery has its own `?y` and `?x`, so the `MINUS` keeps `:a :q :g1`. It is deleted, as in 0.2.77. Give the variables that the subquery does not return names of their own: `{ SELECT ?g { ?y2 :p ?x2 } }`. That is right in 0.2.77 too. Do not return `?y` and `?x` instead: that is another question, and then deleting `:a :q :g1` is right.
+By the standard the subquery has its own `?y` and `?x`, so the `MINUS` keeps `:a :q :g1`. It is deleted, as in 0.2.77. Give the variables that the subquery does not return names of their own: `{ SELECT ?g { ?y2 :p ?x2 } }`. That is right in 0.2.77 too. Do not return `?y` and `?x` instead: that is another question, and then deleting `:a :q :g1` is right. Without the `MINUS`, as in `?y :q ?x { SELECT ?g { ?y :p ?x } }`, an update deletes too little.
 
 With `initBindings` the standard says nothing, so RDFLib decides. If a nested `BIND` gives another value than `initBindings`, a query keeps the row and the given value, as before, and an update changes nothing. One exception: inside `OPTIONAL`, if the group also uses variables without an initial value, an update keeps the row too, as before. Inside `MINUS`, queries and updates with `initBindings` answer as before, like RDFLib's queries.
+
+## GRAPH ?g reads one graph at a time
+
+**Queries and updates with `GRAPH ?g { ... }` could read the wrong graphs, and updates could delete or add the wrong statements.** This affects every version up to 0.2.81. The most common form has a subquery that doesn't return `?g`. It read all named graphs instead of the one of its group:
+
+```sparql
+# Data: :g1 { :a :q 1 } and :g2 { :a :p 2 }
+DELETE { GRAPH ?g { ?v :q ?z } }
+WHERE { GRAPH ?g { ?v :q ?z { SELECT ?v { ?v :p ?x } } } }
+# Before: deletes the statement in :g1. Now: deletes nothing, because no graph has both.
+```
+
+The group is now evaluated for one named graph at a time, as SPARQL 1.1 says and as RDFLib does. The rows can change if the braces of `GRAPH ?g` contain:
+
+- a subquery that doesn't return `?g`, above all with `DISTINCT`, `LIMIT`, `OFFSET` or an aggregate;
+- `MINUS`. It could also keep statements that had to be deleted;
+- `?g` itself, in a pattern, `FILTER`, `BIND` or `OPTIONAL`. For example, `GRAPH ?g { OPTIONAL { ?o :p ?g } }` could give a row, and so delete, where it now gives none;
+- an ordinary `OPTIONAL`, in a `Graph` or dataset. `GRAPH ?g { ?s :p ?o OPTIONAL { ?s :q ?x } }` left out a row if only another graph has `?s :q ?x`, so queries showed too little and updates changed too little. The same goes for `FILTER NOT EXISTS` if a pattern before `GRAPH ?g` gives `?g` its value. A `Store` was right;
+- no pattern that every row needs, but only `VALUES`, `BIND`, another `GRAPH` or `{} MINUS { ... }`.
+
+Two answers for a subquery with `GROUP BY` differ from RDFLib, because SPARQL 1.1 is clear there:
+
+- It finds no row in the graph, as in `{ SELECT ?v { ?v :p ?x } GROUP BY ?v }` for a graph without `:p`. Then there is no group, and nothing is deleted. RDFLib 7.6 makes one group and deletes.
+- It finds rows, but the variable of `GROUP BY` has no value in them, as in `{ SELECT ?v { ?w :p ?x } GROUP BY ?v }`. Then there is one group, which fits every row. RDFLib 7.6 gives no row that fits. So an update can delete or insert more than in RDFLib, and inside `GRAPH ?g` also more than in earlier versions.
+
+What to do: if you ran an update with such a group, check the graphs that it changed.
+
+Look for this form in your queries, because its result changes: `?g` has no value inside the braces.
+
+```sparql
+# Gave the rows of <http://example/g1> before, gives no rows now:
+SELECT * { GRAPH ?g { ?s ?p ?o FILTER(?g = <http://example/g1>) } }
+
+# Write the filter after the closing brace. It reads only that graph:
+SELECT * { GRAPH ?g { ?s ?p ?o } FILTER(?g = <http://example/g1>) }
+```
+
+In the same way, `BIND(?g AS ?name)` inside the braces gives no value. `GRAPH <x> { ... }` has no rows if the dataset has no graph `<x>`, also with only `VALUES` or a `COUNT` in it. `FROM NAMED <x>` written twice no longer gives each row twice.
 
 ## Functions registered with RDFLib are called
 

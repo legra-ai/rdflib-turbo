@@ -57,3 +57,21 @@ join puts the left values back. If the right side may have that variable itself,
 Evaluating such a group once instead would be right too, but a SHACL constraint runs its query for
 every focus node, and took more than 60 times as long for 10,000. The tests are
 `crates/engine/src/exists_in_group_tests.rs`, because that crate turns the loop on.
+
+A loop join hands each row of its left side to its right side. That is wrong if an OPTIONAL
+in the right side binds a variable of that row, and upstream checks it, but not for an
+OPTIONAL inside the right side of another one. `?w :r ?y OPTIONAL { ?n :r :a OPTIONAL
+{ ?z :q ?y } } VALUES ?y { :c }` so gave `?n` a value (18.5, LeftJoin). Now both sides are
+checked. See `test_an_optional_in_an_optional_beside_another_join` in the Python tests.
+
+# GRAPH groups
+
+Upstream writes the graph name of `GRAPH ?g { ... }` into every pattern of the group.
+`src/graph_scope.rs` decides for which groups this gives the rows of SPARQL 1.1; the
+others become `GraphPattern::PerGraph`. It also adds the check that a graph exists
+where no pattern makes it, and lets a filter `?g = <x>` outside the group select the
+graph. A SERVICE pattern keeps its own `GRAPH ?g` groups as they are written, without
+the graph in use. The estimates for a bound and an unbound graph check were swapped
+upstream. A join no longer passes a value into the expressions of an OPTIONAL that must
+not see it. `graph_scope.rs` ignores the list `unshared` of a MINUS when it looks for a
+variable that both sides share. The feature `per-graph-only` is for tests. See rdflib-turbo ADR 0100.

@@ -8,12 +8,15 @@ pub use crate::optimizer::Optimizer;
 
 pub mod algebra;
 mod given_in_minus;
+mod graph_scope;
 mod optimizer;
 mod rdflib;
 mod rdflib_names;
 mod scope;
 mod type_inference;
 
+#[cfg(test)]
+mod graph_scope_tests;
 #[cfg(test)]
 mod rdflib_lowering_tests;
 

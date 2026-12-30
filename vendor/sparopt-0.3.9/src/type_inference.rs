@@ -45,6 +45,19 @@ pub fn infer_graph_pattern_types(
             }
             types
         }
+        GraphPattern::PerGraph {
+            variable,
+            graph,
+            hidden,
+            inner,
+        } => {
+            // Inside the group the graph is fixed, but its variable is not bound.
+            let mut inside = infer_graph_pattern_types(inner, types.within_graph(graph, hidden));
+            inside.inner.remove(graph);
+            types.intersect_with(inside);
+            types.intersect_variable_with(variable.clone(), VariableType::NAMED_NODE);
+            types
+        }
         GraphPattern::Join { left, right, .. } => {
             let mut output_types = infer_graph_pattern_types(left, types.clone());
             output_types.intersect_with(infer_graph_pattern_types(right, types));
@@ -391,6 +404,14 @@ impl VariableTypes {
                     t
                 });
         }
+    }
+
+    /// The types inside a group that is evaluated for one graph at a time.
+    pub fn within_graph(&self, graph: &Variable, hidden: &[Variable]) -> Self {
+        let mut types = self.clone();
+        types.inner.retain(|variable, _| !hidden.contains(variable));
+        types.intersect_variable_with(graph.clone(), VariableType::NAMED_NODE);
+        types
     }
 
     fn intersect_variable_with(&mut self, variable: Variable, t: VariableType) {

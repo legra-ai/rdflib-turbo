@@ -747,6 +747,8 @@ nothing for `IRI(12)`, `IRI("abc")` without a `BASE`, `BNODE(12)`, `STRDT("a", "
 `STRLANG("a", "nl"@en)` or `MD5("a"@en)`. SPARQL 1.1 allows such values in section 17.6. It
 also leaves open how `ORDER BY`, `MIN` and `MAX` sort values of different types: as in RDFLib
 they follow each other by the IRI of their datatype, and all numbers stand where `xsd:integer` does.
+`MIN`, `MAX`, `SUM` and `AVG` leave out a solution in which their variable has no value. Another
+engine may give no result for such a group.
 
 JSON-LD differs from releases up to 0.2.37 where an object repeats a member. The
 last one counts, as in RDFLib. Those releases raised an error for a repeated

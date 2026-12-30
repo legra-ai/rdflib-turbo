@@ -11,6 +11,12 @@ retain their existing projection semantics. The native
 RDF1 allocation regression runs in the isolated allocation-budget inventory;
 SELECT bag, variable-order and correlated-binding controls cover the same path.
 
+`GraphPattern::PerGraph` evaluates a `GRAPH ?g` group for one named graph at a time,
+in `src/per_graph.rs`. The patterns of the group read the graph from a shared cell,
+which is not part of any row. A subquery in EXISTS that uses the name without returning it
+gives it to the group through `hidden_value`, as to a pattern. A repeated `FROM NAMED` counts once. See rdflib-turbo
+ADR 0100, `src/per_graph_tests.rs` and `tests/test_graph_variable.py`.
+
 Upstream Oxigraph revision: `0e81a29d27575ab69e7f85ea9c7f1058b277fcd0`.
 MIT and Apache-2.0 license texts and original archive provenance are retained.
 

@@ -75,6 +75,11 @@ GUARDS = (
     "dataset::scope_tests::graph_modes_and_all_term_masks_preserve_exact_results",
     "dataset::scope_tests::owned_call_patterns_can_drop_before_results_are_consumed",
     "dataset::scope_tests::invalid_statement_positions_stay_empty",
+    "per_graph_tests::every_group_is_evaluated_for_each_named_graph",
+    "per_graph_tests::a_bound_name_and_a_limit_leave_the_other_graphs_unread",
+    "per_graph_tests::a_subquery_in_exists_uses_the_values_and_the_graph_of_its_row",
+    "per_graph_tests::the_check_for_a_graph_does_not_bring_back_a_given_value",
+    "per_graph_tests::minus_shares_neither_the_graph_name_nor_what_its_caller_excludes",
 )
 DEFAULT_GUARD = "tests::custom_function_upstream_terms_default"
 UNION_ERROR_GUARD = (
@@ -100,6 +105,39 @@ ALL_GUARDS = (
 )
 
 
+# The engine's features, then the same with every GRAPH group evaluated per graph.
+ENGINE_FEATURES = "exact-term-builtins,rdf-set-union,sparql-12,sep-0006,cached-query-plans"
+OPTIMIZER_GUARDS = (
+    "graph_scope_tests::groups_with_another_answer_are_evaluated_per_graph",
+    "graph_scope_tests::a_named_graph_has_to_exist_for_rows_that_need_no_triple",
+    "graph_scope_tests::a_filter_outside_the_group_selects_one_graph",
+)
+
+
+def run_optimizer(root):
+    """The optimizer is not a workspace of its own, so the evaluator's manifest runs it."""
+    arguments = [
+        "cargo",
+        *patch_arguments(root),
+        "test",
+        "--locked",
+        "--manifest-path",
+        str(root / "vendor/spareval-0.2.9/Cargo.toml"),
+        "--package",
+        "sparopt",
+        "--lib",
+    ]
+    listing = subprocess.run(
+        [*arguments, "--", "--list"], cwd=root, check=True, stdout=subprocess.PIPE, text=True
+    ).stdout
+    available = {
+        line.removesuffix(": test") for line in listing.splitlines() if line.endswith(": test")
+    }
+    if missing := set(OPTIMIZER_GUARDS) - available:
+        raise RuntimeError(f"Missing optimizer regressions: {sorted(missing)}")
+    subprocess.run(arguments, cwd=root, check=True)
+
+
 def run(root):
     modes = (
         (None, (DEFAULT_GUARD,)),
@@ -121,6 +159,8 @@ def run(root):
                 PLAN_CACHE_GUARD,
             ),
         ),
+        (ENGINE_FEATURES, (EXACT_GUARD, UNION_ERROR_GUARD, RDF12_GUARD)),
+        (f"{ENGINE_FEATURES},sparopt/per-graph-only", (EXACT_GUARD, UNION_ERROR_GUARD)),
     )
     for features, guards in modes:
         arguments = [
@@ -148,4 +188,6 @@ def run(root):
 
 
 if __name__ == "__main__":
-    run(Path(__file__).resolve().parents[1])
+    root = Path(__file__).resolve().parents[1]
+    run(root)
+    run_optimizer(root)

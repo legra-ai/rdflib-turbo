@@ -65,6 +65,7 @@ impl GraphPattern {
             }
             Self::Union { inner } => inner.iter().any(Self::can_give_another_value),
             Self::Minus { left: inner, .. }
+            | Self::PerGraph { inner, .. }
             | Self::Project { inner, .. }
             | Self::Filter { inner, .. }
             | Self::RdfLibFilter { inner, .. }
@@ -132,7 +133,8 @@ impl GraphPattern {
                         AggregateExpression::CountSolutions { .. } => false,
                     })
             }
-            Self::Project { inner, .. }
+            Self::PerGraph { inner, .. }
+            | Self::Project { inner, .. }
             | Self::Distinct { inner }
             | Self::Reduced { inner }
             | Self::Slice { inner, .. } => inner.compares(),

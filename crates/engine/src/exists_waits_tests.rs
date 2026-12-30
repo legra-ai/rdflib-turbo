@@ -40,6 +40,7 @@ fn visit(plan: &GraphPattern, found: &mut Vec<String>) {
         GraphPattern::Project { inner, .. } | GraphPattern::Extend { inner, .. } => {
             visit(inner, found);
         }
+        GraphPattern::PerGraph { inner, .. } => visit(inner, found),
         _ => (),
     }
 }
@@ -57,6 +58,7 @@ fn predicates(plan: &GraphPattern, names: &mut Vec<String>) {
         }
         GraphPattern::Project { inner, .. }
         | GraphPattern::Filter { inner, .. }
+        | GraphPattern::PerGraph { inner, .. }
         | GraphPattern::Extend { inner, .. } => predicates(inner, names),
         _ => (),
     }
@@ -79,6 +81,37 @@ fn a_condition_waits_for_a_value_that_its_subquery_does_not_return() {
             ("?s :t :D . { SELECT ?s ?o { ?s :q ?o } }", "q"),
         ] {
             let pattern = format!("{outer} FILTER EXISTS {{ {subquery} }}");
+            assert_eq!(conditions(&pattern, &[]), [under], "{pattern}");
+        }
+    }
+}
+
+#[test]
+fn a_condition_waits_for_its_values_inside_and_outside_a_graph_group() {
+    // LIMIT makes the group one that is evaluated for each graph.
+    for limit in ["", "LIMIT 1"] {
+        let subquery = format!("SELECT ?s {{ ?o :left ?y }} {limit}");
+        for (pattern, under) in [
+            (
+                format!("GRAPH ?g {{ ?s :t :D . ?s :q ?o FILTER EXISTS {{ {subquery} }} }}"),
+                "q t",
+            ),
+            (
+                format!(
+                    "GRAPH ?g {{ ?s :t :D . ?s :q ?o }} \
+                     FILTER EXISTS {{ GRAPH ?g {{ {subquery} }} }}"
+                ),
+                "q t",
+            ),
+            // The name of the graph is such a value too.
+            (
+                format!(
+                    "?s :t :D . ?s :q ?g FILTER EXISTS {{ SELECT ?s {{ GRAPH ?g {{ \
+                     SELECT ?s {{ ?x :left ?y }} {limit} }} }} }}"
+                ),
+                "q t",
+            ),
+        ] {
             assert_eq!(conditions(&pattern, &[]), [under], "{pattern}");
         }
     }

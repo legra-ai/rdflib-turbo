@@ -1,6 +1,7 @@
 //! Original-node eligibility mirrors RDFLib's post-order algebra analysis.
 use crate::rdflib_names::QueryNames;
 use spargebra::algebra::{AggregateExpression, Expression, GraphPattern, OrderExpression};
+use spargebra::term::NamedNodePattern;
 
 /// Independent switches avoid applying query-level lazy analysis to EXISTS.
 #[derive(Clone, Copy)]
@@ -13,6 +14,8 @@ pub(crate) struct Lowering<'a> {
     pub in_optional: bool,
     /// The names of the whole query, for the check of its lazy joins.
     pub names: Option<&'a QueryNames<'a>>,
+    /// Inside a SERVICE: the pattern is sent, not evaluated here.
+    pub remote: bool,
 }
 
 impl<'a> Lowering<'a> {
@@ -23,6 +26,7 @@ impl<'a> Lowering<'a> {
         exists_root: false,
         in_optional: false,
         names: None,
+        remote: false,
     };
 
     pub const fn rdf_lib(optimize_bgp: bool, names: &'a QueryNames<'a>) -> Self {
@@ -33,6 +37,7 @@ impl<'a> Lowering<'a> {
             exists_root: false,
             in_optional: false,
             names: Some(names),
+            remote: false,
         }
     }
 
@@ -46,6 +51,13 @@ impl<'a> Lowering<'a> {
     pub const fn optional(self) -> Self {
         Self {
             in_optional: true,
+            ..self
+        }
+    }
+
+    pub const fn remote(self) -> Self {
+        Self {
+            remote: true,
             ..self
         }
     }
@@ -155,6 +167,25 @@ pub(crate) fn variables(pattern: &GraphPattern) -> Vec<oxrdf::Variable> {
     variables.into_iter().collect()
 }
 
+/// The variables that RDFLib keeps of a row when it evaluates a part of the query again, if the
+/// query was analysed. RDFLib keeps the graph in use beside the row. Here it can be a variable of
+/// the patterns, so that has to stay too, or the part would read every graph.
+pub(crate) fn kept_variables(
+    mode: Lowering<'_>,
+    pattern: &GraphPattern,
+    graph_name: Option<&NamedNodePattern>,
+) -> Option<Vec<oxrdf::Variable>> {
+    mode.analyse_joins.then(|| {
+        let mut kept = variables(pattern);
+        if let Some(NamedNodePattern::Variable(graph)) = graph_name
+            && !kept.contains(graph)
+        {
+            kept.push(graph.clone());
+        }
+        kept
+    })
+}
+
 pub(crate) type Variables = std::collections::BTreeSet<oxrdf::Variable>;
 
 fn graph_variables(pattern: &GraphPattern, output: &mut Variables, raw_exists: bool) {
@@ -222,7 +253,7 @@ fn graph_variables(pattern: &GraphPattern, output: &mut Variables, raw_exists: b
         }
         GraphPattern::Graph { inner, name } | GraphPattern::Service { inner, name, .. } => {
             graph_variables(inner, output, raw_exists);
-            if let spargebra::term::NamedNodePattern::Variable(variable) = name {
+            if let NamedNodePattern::Variable(variable) = name {
                 output.insert(variable.clone());
             }
         }
