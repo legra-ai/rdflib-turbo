@@ -121,13 +121,9 @@ def test_persistent_pending_copy_survives_source_rollback_and_database_reopen(tm
 
 
 WAYS = {
-    "copy": (Dataset, lambda dataset: dataset.copy()),
-    "pickle": (Dataset, lambda dataset: pickle.loads(pickle.dumps(dataset))),
-    "deepcopy": (Dataset, copy.deepcopy),
-    "from native": (Dataset, Dataset.from_rdflib),
-    "from RDFLib": (ReferenceDataset, Dataset.from_rdflib),
-    "to RDFLib": (Dataset, lambda dataset: dataset.to_rdflib()),
-    "there and back": (ReferenceDataset, lambda d: Dataset.from_rdflib(d).to_rdflib()),
+    "copy": lambda dataset: dataset.copy(),
+    "pickle": lambda dataset: pickle.loads(pickle.dumps(dataset)),
+    "deepcopy": copy.deepcopy,
 }
 
 
@@ -135,12 +131,8 @@ WAYS = {
 @pytest.mark.parametrize("name", [EX.mine, BNode("mine")])
 @pytest.mark.parametrize("way", WAYS)
 def test_the_default_graph_that_a_program_chose_stays(way, name, formula):
-    """`Dataset.from_rdflib` lost the statements of the unnamed graph. RDFLib's own pickle
-    keeps all statements, but makes the unnamed graph the default again."""
-    kind, take = WAYS[way]
-    if formula and kind is ReferenceDataset:
-        pytest.skip("from_rdflib refuses RDFLib's formulas")
-    source = kind(default_graph_base="http://b/")
+    """RDFLib's own pickle keeps all statements, but makes the unnamed graph the default again."""
+    source = Dataset(default_graph_base="http://b/")
     source.add((EX.unnamed, EX.p, EX.o))
     source.graph(EX.other).add((EX.other, EX.p, EX.o))
     source.graph(EX.empty)
@@ -148,7 +140,7 @@ def test_the_default_graph_that_a_program_chose_stays(way, name, formula):
         source.graph(EX.n3).parse(data="{ <urn:a> <urn:b> <urn:c> } <urn:p> <urn:o> .", format="n3")
     source.default_graph = source.graph(name, base="http://mine/")
     source.add((EX.mine, EX.p, EX.o))
-    result = take(source)
+    result = WAYS[way](source)
 
     def rows(dataset):
         return {row for row in dataset.quads() if row[0] in {EX.unnamed, EX.other, EX.mine}}
@@ -162,3 +154,26 @@ def test_the_default_graph_that_a_program_chose_stays(way, name, formula):
     result.add((EX.later, EX.p, EX.o))
     assert (EX.later, EX.p, EX.o) in result.graph(name)
     assert len(source.default_graph) == 1
+
+
+@pytest.mark.parametrize("name", [EX.mine, BNode("mine")])
+def test_queries_after_from_rdflib_read_the_default_graph_that_a_program_chose(name):
+    """SPARQL reads the unnamed graph of our store, so from_rdflib moves the chosen one there."""
+    source = ReferenceDataset()
+    source.add((EX.unnamed, EX.p, EX.o))
+    source.graph(EX.other).add((EX.other, EX.p, EX.o))
+    source.default_graph = source.graph(name)
+    source.add((EX.mine, EX.p, EX.o))
+    result = Dataset.from_rdflib(source)
+    for query in (
+        "SELECT ?s { ?s ?p ?o }",
+        "SELECT ?s { GRAPH ?g { ?s ?p ?o } }",
+        "SELECT ?s { GRAPH <urn:x-rdflib:default> { ?s ?p ?o } }",
+    ):
+        assert set(result.query(query)) == set(source.query(query)) != set()
+    native = Dataset.from_rdflib(result)
+    assert set(native.quads()) == set(result.quads())
+    native.default_graph = native.graph(EX.other)
+    again = Dataset.from_rdflib(native)
+    assert again.default_graph.identifier == Dataset().default_graph.identifier
+    assert set(again.query("SELECT ?s { ?s ?p ?o }")) == {(EX.mine,)}
