@@ -16,27 +16,22 @@ fn unsafe_variables(outer: &str, nested: &str) -> String {
         panic!("projection")
     };
     let GraphPattern::Join {
-        algorithm: JoinAlgorithm::RdfLibLazy {
-            unsafe_variables, ..
-        },
+        algorithm: JoinAlgorithm::RdfLibLazy(join),
         left,
         right,
     } = *inner
     else {
         panic!("no lazy join: {query}")
     };
-    let Some(unsafe_variables) = unsafe_variables else {
+    let Some(unsafe_variables) = join.unsafe_variables else {
         return "never".to_owned();
     };
     // A prepared plan knows less, so it never calls more variables safe.
-    let JoinAlgorithm::RdfLibLazy {
-        unsafe_variables: prepared,
-        ..
-    } = JoinAlgorithm::prepared_rdflib_lazy(&left, &right)
+    let JoinAlgorithm::RdfLibLazy(prepared) = JoinAlgorithm::prepared_rdflib_lazy(&left, &right)
     else {
         panic!("lazy join")
     };
-    let prepared = prepared.unwrap();
+    let prepared = prepared.unsafe_variables.unwrap();
     assert!(
         unsafe_variables.iter().all(|name| prepared.contains(name)),
         "{query}"
@@ -187,12 +182,9 @@ fn a_join_in_optional_knows_the_variables_of_its_expressions() {
                 GraphPattern::Project { inner, .. } => *inner,
                 GraphPattern::LeftJoin { right, .. } | GraphPattern::Minus { right, .. } => *right,
                 GraphPattern::Join {
-                    algorithm:
-                        JoinAlgorithm::RdfLibLazy {
-                            optional_variables, ..
-                        },
+                    algorithm: JoinAlgorithm::RdfLibLazy(join),
                     ..
-                } => break optional_variables,
+                } => break join.optional_variables,
                 other => panic!("{other:?}"),
             };
         };
@@ -221,13 +213,12 @@ fn a_prepared_plan_can_hold_joins_and_limits_inside_the_group() {
         ("SELECT DISTINCT * { ?y :q ?w BIND(?y AS ?x) }", vec![]),
         ("SELECT * { ?w :q ?v BIND(?y AS ?x) } LIMIT 1", vec!["y"]),
     ] {
-        let JoinAlgorithm::RdfLibLazy {
-            unsafe_variables, ..
-        } = JoinAlgorithm::prepared_rdflib_lazy(&left, &plan(right))
+        let JoinAlgorithm::RdfLibLazy(join) =
+            JoinAlgorithm::prepared_rdflib_lazy(&left, &plan(right))
         else {
             panic!("lazy join")
         };
-        let found = unsafe_variables.unwrap();
+        let found = join.unsafe_variables.unwrap();
         let names = found.iter().map(|name| name.as_str()).collect::<Vec<_>>();
         assert_eq!(names, expected, "{right}");
     }

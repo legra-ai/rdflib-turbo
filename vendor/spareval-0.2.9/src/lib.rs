@@ -33,6 +33,7 @@ mod service;
 mod source_identity;
 mod term_constructors;
 mod update;
+mod used_names;
 
 mod prepared_algebra;
 pub use crate::construct_projection::InferenceProjection;
@@ -1125,7 +1126,10 @@ impl PreparedDeleteInsertUpdate<'_> {
                     variables.push(variable.clone());
                 }
             });
-            pattern = Arc::new(GraphPattern::project((*pattern).clone(), variables));
+            pattern = Arc::new(GraphPattern::project(
+                Arc::unwrap_or_clone(pattern),
+                variables,
+            ));
         }
         let (solutions, _) = self
             .evaluator

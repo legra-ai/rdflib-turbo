@@ -148,7 +148,7 @@ the left row and its values, as RDFLib does. `join_tests.rs` checks this.
 The right side sees the left values also where SPARQL gives a variable no value, so its own
 values can be wrong. `?y :p ?x { BIND(?y AS ?x) }` has another `?x` than SPARQL, and leaving that
 row out would be a new fault: inside MINUS an update would then change more. So the join only
-compares if every name in `JoinAlgorithm::RdfLibLazy::unsafe_variables` has an initial value.
+compares if every name in `LazyJoin::unsafe_variables` has an initial value.
 Otherwise, and if that list is `None`, it puts the left values back as before. See `rdflib_names.rs` in sparopt.
 
 Inside OPTIONAL or MINUS the left row also has the values of the row outside, which SPARQL joins
@@ -160,6 +160,10 @@ of MINUS therefore do not compare, as in RDFLib's queries. Without them SPARQL 1
 as a join on the right of MINUS compares: the right side does not see the outer row, except in
 EXISTS, and MINUS only looks at variables that both sides use. An outer value would leave out the
 rows that MINUS needs: `given_in_minus.rs` in sparopt. Such a right side is read once.
+Each MINUS hands the names of its two sides to the one around it (`used_names.rs`), so many of them
+in one statement do not take the square of their number to prepare. `lazy_join` and `minus` are not
+part of `build_graph_pattern_evaluator`, because that calls itself for every level of a query: a
+larger stack frame there would lower the number of levels that a query can have.
 A subquery that sees outer values of variables that it does not return keeps the old MINUS: its left
 side has too few rows, so the right rows of SPARQL would remove too many.
 

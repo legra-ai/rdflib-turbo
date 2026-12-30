@@ -13,23 +13,10 @@ use oxrdf::Variable;
 use std::collections::HashSet;
 
 impl GraphPattern {
-    /// The variables from `outside` that `left MINUS right` does not look at, or `None` if the
+    /// Whether SPARQL 1.1 decides what `... MINUS self` does with values from outside. If not, the
     /// outer row counts as in RDFLib.
-    pub fn ignored_in_minus<'a>(
-        left: &Self,
-        right: &Self,
-        outside: impl Iterator<Item = &'a Variable>,
-    ) -> Option<Vec<Variable>> {
-        if !right.compares() {
-            return None;
-        }
-        let (left, right) = (left.used_variables(), right.used_variables());
-        Some(
-            outside
-                .filter(|name| !(left.contains(name) && right.contains(name)))
-                .cloned()
-                .collect(), // bounded: the variables of one query.
-        )
+    pub fn ignores_outer_values(&self) -> bool {
+        self.compares()
     }
 
     /// Whether this pattern of a subquery that returns `variables` uses one of `outside` that it
@@ -88,6 +75,7 @@ impl GraphPattern {
         }
     }
 
+    /// The variables that this pattern uses, without those that a subquery in it does not return.
     // bounded: the variables of one query.
     fn used_variables(&self) -> HashSet<&Variable> {
         let mut variables = HashSet::new();
@@ -155,21 +143,22 @@ impl GraphPattern {
 impl JoinAlgorithm {
     /// Without initial values a join compares only if it has no unsafe variable.
     fn can_leave_out_rows(&self, right: &GraphPattern) -> bool {
-        let Self::RdfLibLazy {
-            compared_variables,
-            unsafe_variables: Some(unsafe_variables),
-            ..
-        } = self
-        else {
+        let Self::RdfLibLazy(join) = self else {
             return false;
         };
-        if !unsafe_variables.is_empty() || !right.can_give_another_value() {
+        if join
+            .unsafe_variables
+            .as_ref()
+            .is_none_or(|names| !names.is_empty())
+            || !right.can_give_another_value()
+        {
             return false;
         }
-        let right = right.used_variables();
-        compared_variables
-            .iter()
-            .any(|variable| right.contains(variable))
+        let mut found = false;
+        right.lookup_used_variables(&mut |variable| {
+            found = found || join.compared_variables.contains(variable);
+        });
+        found
     }
 }
 

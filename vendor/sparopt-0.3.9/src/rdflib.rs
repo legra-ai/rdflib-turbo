@@ -1,5 +1,5 @@
 //! Original-node eligibility mirrors RDFLib's post-order algebra analysis.
-use crate::rdflib_names::Names;
+use crate::rdflib_names::QueryNames;
 use spargebra::algebra::{AggregateExpression, Expression, GraphPattern, OrderExpression};
 
 /// Independent switches avoid applying query-level lazy analysis to EXISTS.
@@ -12,7 +12,7 @@ pub(crate) struct Lowering<'a> {
     /// Whether this is the right side of an OPTIONAL, or part of it.
     pub in_optional: bool,
     /// The names of the whole query, for the check of its lazy joins.
-    pub names: Option<&'a Names>,
+    pub names: Option<&'a QueryNames<'a>>,
 }
 
 impl<'a> Lowering<'a> {
@@ -25,7 +25,7 @@ impl<'a> Lowering<'a> {
         names: None,
     };
 
-    pub const fn rdf_lib(optimize_bgp: bool, names: &'a Names) -> Self {
+    pub const fn rdf_lib(optimize_bgp: bool, names: &'a QueryNames<'a>) -> Self {
         Self {
             rdflib: true,
             analyse_joins: true,

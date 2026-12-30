@@ -38,7 +38,7 @@ neither the value nor the error, so those are still sorted.
 
 `GraphPattern::Minus` carries spargebra's list `unshared` through all optimizer passes.
 
-`JoinAlgorithm::RdfLibLazy` carries `unsafe_variables`. These are the variables that an
+`JoinAlgorithm::RdfLibLazy` carries a `LazyJoin` with `unsafe_variables`. These are the variables that an
 expression of the two sides uses although not every row of its input has a value for them, the
 names on the right side of MINUS that not every row of the left side has a value for, and the
 hidden names of a subquery or EXISTS. A name that occurs nowhere outside the subquery, EXISTS or

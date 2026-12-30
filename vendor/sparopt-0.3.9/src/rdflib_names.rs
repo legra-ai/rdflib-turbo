@@ -4,32 +4,54 @@
 //! gives a variable no value. `?y :p ?x { BIND(?y AS ?x) }` then makes another `?x` than
 //! SPARQL, which has none there. So a row may only be left out for its values if no part of
 //! the join uses a variable that can have a value only because of that.
-use crate::rdflib::Variables;
 use oxrdf::Variable;
 use spargebra::algebra::{
     AggregateExpression, AggregateFunction, Expression, GraphPattern, OrderExpression,
 };
 use spargebra::term::NamedNodePattern;
-use std::collections::BTreeMap;
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, BTreeSet};
+
+type Variables<'a> = BTreeSet<&'a Variable>;
 
 /// How often each name occurs in a pattern.
 #[derive(Default)]
-pub(crate) struct Names {
-    counts: BTreeMap<Variable, usize>, // bounded: the variables of one query.
-    in_expressions: Variables,         // bounded: the same variables.
+pub(crate) struct Names<'a> {
+    counts: BTreeMap<&'a Variable, usize>, // bounded: the variables of one query.
+    in_expressions: Variables<'a>,         // bounded: the same variables.
+}
+
+/// The names of the whole query. Most queries have no lazy join, so this waits for the first one.
+pub(crate) struct QueryNames<'a> {
+    pattern: &'a GraphPattern,
+    names: OnceCell<Names<'a>>,
+}
+
+impl<'a> QueryNames<'a> {
+    pub fn new(pattern: &'a GraphPattern) -> Self {
+        Self {
+            pattern,
+            names: OnceCell::new(),
+        }
+    }
+
+    fn count(&self, name: &Variable) -> Option<&usize> {
+        let names = self.names.get_or_init(|| Names::of(self.pattern));
+        names.counts.get(name)
+    }
 }
 
 /// The variables that the expressions of these two patterns use, also inside EXISTS.
 pub(crate) fn expression_variables(left: &GraphPattern, right: &GraphPattern) -> Vec<Variable> {
     let mut names = Names::of(left);
     names.add_pattern(right);
-    names.in_expressions.into_iter().collect()
+    names.in_expressions.into_iter().cloned().collect()
 }
 
 /// What makes the comparison of a join unreliable.
 #[derive(Default)]
-struct Unsafe {
-    variables: Variables, // bounded: the variables of one query.
+struct Unsafe<'a> {
+    variables: Variables<'a>, // bounded: the variables of one query.
     /// Whether a part of the join sees every value of the outer row, whatever its name.
     always: bool,
 }
@@ -37,36 +59,36 @@ struct Unsafe {
 /// Finds the unsafe variables of a join.
 pub(crate) struct Safety<'a> {
     /// The names of the whole query, if it is known.
-    pub query: Option<&'a Names>,
+    pub query: Option<&'a QueryNames<'a>>,
     /// Whether the pattern still has its `GRAPH` groups. A prepared plan only has the graph of
     /// each statement, so there the name of a graph never counts as certain.
     pub has_graph_groups: bool,
 }
 
-impl Names {
-    pub fn of(pattern: &GraphPattern) -> Self {
+impl<'a> Names<'a> {
+    pub fn of(pattern: &'a GraphPattern) -> Self {
         let mut names = Self::default();
         names.add_pattern(pattern);
         names
     }
 
-    fn add(&mut self, variable: &Variable) {
-        *self.counts.entry(variable.clone()).or_default() += 1;
+    fn add(&mut self, variable: &'a Variable) {
+        *self.counts.entry(variable).or_default() += 1;
     }
 
-    fn add_all(&mut self, variables: &[Variable]) {
+    fn add_all(&mut self, variables: &'a [Variable]) {
         for variable in variables {
             self.add(variable);
         }
     }
 
-    fn add_name(&mut self, name: &NamedNodePattern) {
+    fn add_name(&mut self, name: &'a NamedNodePattern) {
         if let NamedNodePattern::Variable(variable) = name {
             self.add(variable);
         }
     }
 
-    fn add_pattern(&mut self, pattern: &GraphPattern) {
+    fn add_pattern(&mut self, pattern: &'a GraphPattern) {
         match pattern {
             GraphPattern::Bgp { .. } | GraphPattern::Path { .. } => {
                 pattern.on_in_scope_variable(|variable| self.add(variable));
@@ -144,11 +166,11 @@ impl Names {
         }
     }
 
-    fn add_expression(&mut self, expression: &Expression) {
+    fn add_expression(&mut self, expression: &'a Expression) {
         parts(expression, &mut |part| match part {
             Part::Variable(variable) => {
                 self.add(variable);
-                self.in_expressions.insert(variable.clone());
+                self.in_expressions.insert(variable);
             }
             Part::Exists(pattern) => {
                 self.add_pattern(pattern);
@@ -170,20 +192,21 @@ impl Safety<'_> {
         right: &GraphPattern,
     ) -> (Vec<Variable>, Option<Vec<Variable>>) {
         let mut found = Unsafe::default();
-        let compared = self.check(left, &mut found).into_iter().collect();
+        let compared = self.check(left, &mut found).into_iter().cloned().collect();
         self.check(right, &mut found);
-        let unsafe_variables = (!found.always).then(|| found.variables.into_iter().collect());
+        let unsafe_variables =
+            (!found.always).then(|| found.variables.into_iter().cloned().collect());
         (compared, unsafe_variables)
     }
 
     /// Adds the unsafe variables of this pattern to `found`, and returns the variables that have
     /// a value in each of its rows.
-    fn check(&self, pattern: &GraphPattern, found: &mut Unsafe) -> Variables {
+    fn check<'p>(&self, pattern: &'p GraphPattern, found: &mut Unsafe<'p>) -> Variables<'p> {
         match pattern {
             GraphPattern::Bgp { .. } | GraphPattern::Path { .. } => {
                 let mut certain = Variables::new(); // bounded: the variables of one pattern.
                 pattern.on_in_scope_variable(|variable| {
-                    certain.insert(variable.clone());
+                    certain.insert(variable);
                 });
                 certain
             }
@@ -194,7 +217,7 @@ impl Safety<'_> {
                 .iter()
                 .enumerate()
                 .filter(|(index, _)| bindings.iter().all(|row| row[*index].is_some()))
-                .map(|(_, variable)| variable.clone())
+                .map(|(_, variable)| variable)
                 .collect(),
             GraphPattern::Join { left, right } => {
                 let mut certain = self.check(left, found);
@@ -210,7 +233,7 @@ impl Safety<'_> {
             GraphPattern::Union { left, right } => {
                 let left = self.check(left, found);
                 let right = self.check(right, found);
-                left.intersection(&right).cloned().collect()
+                left.intersection(&right).copied().collect()
             }
             GraphPattern::Minus { left, right, .. } => {
                 let certain = self.check(left, found);
@@ -231,7 +254,7 @@ impl Safety<'_> {
             } => {
                 let left = self.check(left, found);
                 let mut both = self.check(right, found);
-                both.extend(left.iter().cloned());
+                both.extend(&left);
                 if let Some(expression) = expression {
                     self.check_expression(expression, &both, found);
                 }
@@ -256,7 +279,7 @@ impl Safety<'_> {
                     _ => false,
                 };
                 if has_value {
-                    certain.insert(variable.clone());
+                    certain.insert(variable);
                 }
                 certain
             }
@@ -266,7 +289,7 @@ impl Safety<'_> {
                 if let NamedNodePattern::Variable(variable) = name
                     && self.has_graph_groups
                 {
-                    certain.insert(variable.clone());
+                    certain.insert(variable);
                 }
                 certain
             }
@@ -276,7 +299,7 @@ impl Safety<'_> {
                 silent,
             } => {
                 if let NamedNodePattern::Variable(variable) = name {
-                    found.variables.insert(variable.clone());
+                    found.variables.insert(variable);
                 }
                 let certain = self.check(inner, found);
                 if *silent { Variables::new() } else { certain }
@@ -311,8 +334,8 @@ impl Safety<'_> {
                 let mut certain = input
                     .iter()
                     .filter(|variable| variables.contains(variable))
-                    .cloned()
-                    .collect::<Variables>();
+                    .copied()
+                    .collect::<Variables<'_>>();
                 for (variable, aggregate) in aggregates {
                     let counts = match aggregate {
                         AggregateExpression::CountSolutions { .. } => true,
@@ -323,7 +346,7 @@ impl Safety<'_> {
                     };
                     // Every other aggregate can have an error, and then there is no value.
                     if counts {
-                        certain.insert(variable.clone());
+                        certain.insert(variable);
                     }
                 }
                 certain
@@ -331,11 +354,16 @@ impl Safety<'_> {
         }
     }
 
-    fn check_expression(&self, expression: &Expression, certain: &Variables, found: &mut Unsafe) {
+    fn check_expression<'p>(
+        &self,
+        expression: &'p Expression,
+        certain: &Variables<'p>,
+        found: &mut Unsafe<'p>,
+    ) {
         parts(expression, &mut |part| match part {
             Part::Variable(variable) => {
                 if !certain.contains(variable) {
-                    found.variables.insert(variable.clone());
+                    found.variables.insert(variable);
                 }
             }
             Part::Exists(pattern) => {
@@ -345,18 +373,19 @@ impl Safety<'_> {
     }
 
     /// Names that only occur inside a subquery, EXISTS or MINUS cannot get a value from outside.
-    fn check_hidden(
+    fn check_hidden<'p>(
         &self,
-        inside: &Names,
+        inside: &Names<'p>,
         is_visible: impl Fn(&Variable) -> bool,
-        found: &mut Unsafe,
+        found: &mut Unsafe<'p>,
     ) {
         for (name, count) in &inside.counts {
-            let only_inside = self
-                .query
-                .is_some_and(|query| query.counts.get(name) == Some(count));
-            if !only_inside && !is_visible(name) {
-                found.variables.insert(name.clone());
+            let only_inside = || {
+                self.query
+                    .is_some_and(|query| query.count(name) == Some(count))
+            };
+            if !is_visible(name) && !only_inside() {
+                found.variables.insert(name);
             }
         }
     }

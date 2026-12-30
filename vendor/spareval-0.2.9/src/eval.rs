@@ -17,6 +17,7 @@ use crate::model::{QuerySolutionIter, QueryTripleIter};
 use crate::outer_row::OuterRow;
 use crate::service::ServiceHandlerRegistry;
 use crate::term_constructors;
+use crate::used_names::UsedNames;
 use crate::{
     AggregateFunctionAccumulator, CustomAggregateFunctionRegistry, QueryDatasetSpecification,
 };
@@ -41,7 +42,7 @@ use spargebra::term::{
     GroundTerm, GroundTermPattern, NamedNodePattern, TermPattern, TriplePattern,
 };
 use sparopt::algebra::{
-    AggregateExpression, Expression, GraphPattern, JoinAlgorithm, LeftJoinAlgorithm,
+    AggregateExpression, Expression, GraphPattern, JoinAlgorithm, LazyJoin, LeftJoinAlgorithm,
     MinusAlgorithm, OrderExpression,
 };
 use std::cell::{Cell, OnceCell};
@@ -564,6 +565,8 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     in_given_minus: Cell<bool>,
     /// While the pattern of a subquery is prepared that sees outer values which it should not.
     in_correlated_subquery: Cell<bool>,
+    /// The names of the last MINUS, for one around it.
+    used_names: Cell<Option<UsedNames>>,
 }
 
 impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
@@ -593,6 +596,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             is_update: false,
             in_given_minus: Cell::new(false),
             in_correlated_subquery: Cell::new(false),
+            used_names: Cell::new(None),
         })
     }
 
@@ -1534,69 +1538,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 let left = left?;
                 let right = right?;
 
-                if let JoinAlgorithm::RdfLibLazy {
-                    compared_variables,
-                    unsafe_variables,
-                    optional_variables,
-                } = algorithm
-                {
-                    let compared = compared_variables
-                        .iter()
-                        .map(|variable| encode_variable(encoded_variables, variable))
-                        .collect::<Rc<[_]>>(); // bounded: the variables of one query.
-                    let globals = Rc::new(self.encode_bindings(encoded_variables, [])?);
-                    let are_initial = |variables: &[Variable]| {
-                        variables.iter().all(|variable| {
-                            self.initial_bindings
-                                .as_ref()
-                                .is_some_and(|initial| initial.contains_key(variable))
-                        })
-                    };
-                    let compares_globals = self.is_update && are_initial(optional_variables);
-                    // The values of the right side are only certain to be those of SPARQL if it
-                    // uses no variable that has a value because of the left row alone.
-                    // SPARQL has no initial values. Both sides of MINUS share them in RDFLib,
-                    // whose queries do not compare, so there we do not either.
-                    let compares = !self.in_given_minus.get()
-                        && unsafe_variables
-                            .as_ref()
-                            .is_some_and(|variables| are_initial(variables));
-                    return Ok(Rc::new(move |from| {
-                        let right = Rc::clone(&right);
-                        let globals = Rc::clone(&globals);
-                        let compared = Rc::clone(&compared);
-                        Box::new(left(from).flat_map(
-                            move |row| -> InternalTuplesIterator<'a, D::InternalTerm> {
-                                match row {
-                                    Ok(left) => {
-                                        let mut context = left.clone();
-                                        context.overwrite_from(&globals);
-                                        let globals = Rc::clone(&globals);
-                                        let compared = Rc::clone(&compared);
-                                        Box::new(right(context).filter_map(move |row| {
-                                            row.map(|mut row| {
-                                                if compares {
-                                                    // BIND and a subquery can give another value
-                                                    // than the left row has.
-                                                    row.join_with_left(
-                                                        &left,
-                                                        &compared,
-                                                        &globals,
-                                                        compares_globals,
-                                                    )
-                                                } else {
-                                                    row.overwrite_from(&left);
-                                                    Some(row)
-                                                }
-                                            })
-                                            .transpose()
-                                        }))
-                                    }
-                                    Err(error) => Box::new(once(Err(error))),
-                                }
-                            },
-                        ))
-                    }));
+                if let JoinAlgorithm::RdfLibLazy(join) = algorithm {
+                    return self.lazy_join(left, right, join, encoded_variables);
                 }
 
                 match algorithm {
@@ -1740,79 +1683,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     }))
                 })
             }
-            GraphPattern::Minus {
-                left,
-                right,
-                algorithm,
-                unshared,
-            } => {
-                // A subquery that sees outer values has other rows on the left than SPARQL. Rows
-                // of SPARQL on the right would remove too many of them, so there nothing changes.
-                let given = self.has_initial_values() || self.in_correlated_subquery.get();
-                // The patterns to the left of this one already have their variables here.
-                let ignored = (!given)
-                    .then(|| {
-                        GraphPattern::ignored_in_minus(left, right, encoded_variables.iter())
-                    })
-                    .flatten();
-                // EXISTS puts the values of its row into the pattern, so there they stay.
-                let sees_outside = ignored.is_none() || self.outer_row.is_some();
-                let [unshared, ignored] =
-                    [unshared, &ignored.unwrap_or_default()].map(|names| {
-                        names
-                            .iter()
-                            .map(|v| encode_variable(encoded_variables, v))
-                            .collect::<Rc<[_]>>() // bounded: the variables of one query.
-                    });
-                let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
-                stat_children.push(left_stats);
-                let outside = self
-                    .in_given_minus
-                    .replace(self.in_given_minus.get() || given);
-                let (right, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
-                self.in_given_minus.set(outside);
-                stat_children.push(right_stats);
-                let left = left?;
-                let right = right?;
-
-                let MinusAlgorithm::HashBuildRightProbeLeft { keys } = algorithm;
-                let keys = keys
-                    .iter()
-                    .map(|v| encode_variable(encoded_variables, v))
-                    .collect::<Vec<_>>();
-                // Without the outer row, the right side has the same rows for every outer row.
-                let remembered = OnceCell::new();
-                Rc::new(move |from| {
-                    let build = |start| {
-                        let mut rows = InternalTupleSet::new(keys.clone());
-                        rows.extend(right(start).filter_map(Result::ok));
-                        Rc::new(rows)
-                    };
-                    let right_values = if sees_outside {
-                        build(from.clone())
-                    } else {
-                        let nothing = InternalTuple::with_capacity(from.capacity());
-                        Rc::clone(remembered.get_or_init(|| build(nothing)))
-                    };
-                    if right_values.is_empty() {
-                        return left(from);
-                    }
-                    let (unshared, ignored) = (Rc::clone(&unshared), Rc::clone(&ignored));
-                    Box::new(left(from).filter(move |left_tuple| {
-                        if let Ok(left_tuple) = left_tuple {
-                            !right_values.get(left_tuple).iter().any(|right_tuple| {
-                                are_compatible_and_not_disjointed(
-                                    left_tuple,
-                                    right_tuple,
-                                    &unshared,
-                                    &ignored,
-                                )
-                            })
-                        } else {
-                            true
-                        }
-                    }))
-                })
+            GraphPattern::Minus { left, right, .. } => {
+                return self.minus(pattern, left, right, encoded_variables, stat_children);
             }
             GraphPattern::LeftJoin {
                 left,
@@ -2350,6 +2222,176 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             }
         })
     }
+    // These are not part of the function above, because that calls itself for every level of a
+    // query and so has to use little of the stack.
+    #[inline(never)]
+    fn lazy_join(
+        &self,
+        left: InternalTupleEvaluator<'a, D::InternalTerm>,
+        right: InternalTupleEvaluator<'a, D::InternalTerm>,
+        join: &LazyJoin,
+        encoded_variables: &mut Vec<Variable>,
+    ) -> Result<InternalTupleEvaluator<'a, D::InternalTerm>, QueryEvaluationError> {
+        let compared = join
+            .compared_variables
+            .iter()
+            .map(|variable| encode_variable(encoded_variables, variable))
+            .collect::<Rc<[_]>>(); // bounded: the variables of one query.
+        let globals = Rc::new(self.encode_bindings(encoded_variables, [])?);
+        let are_initial = |variables: &[Variable]| {
+            variables.iter().all(|variable| {
+                self.initial_bindings
+                    .as_ref()
+                    .is_some_and(|initial| initial.contains_key(variable))
+            })
+        };
+        let compares_globals = self.is_update && are_initial(&join.optional_variables);
+        // The values of the right side are only certain to be those of SPARQL if it
+        // uses no variable that has a value because of the left row alone.
+        // SPARQL has no initial values. Both sides of MINUS share them in RDFLib,
+        // whose queries do not compare, so there we do not either.
+        let compares = !self.in_given_minus.get()
+            && join
+                .unsafe_variables
+                .as_ref()
+                .is_some_and(|variables| are_initial(variables));
+        Ok(Rc::new(move |from| {
+            let right = Rc::clone(&right);
+            let globals = Rc::clone(&globals);
+            let compared = Rc::clone(&compared);
+            Box::new(left(from).flat_map(
+                move |row| -> InternalTuplesIterator<'a, D::InternalTerm> {
+                    match row {
+                        Ok(left) => {
+                            let mut context = left.clone();
+                            context.overwrite_from(&globals);
+                            let globals = Rc::clone(&globals);
+                            let compared = Rc::clone(&compared);
+                            Box::new(right(context).filter_map(move |row| {
+                                row.map(|mut row| {
+                                    if compares {
+                                        // BIND and a subquery can give another value
+                                        // than the left row has.
+                                        row.join_with_left(
+                                            &left,
+                                            &compared,
+                                            &globals,
+                                            compares_globals,
+                                        )
+                                    } else {
+                                        row.overwrite_from(&left);
+                                        Some(row)
+                                    }
+                                })
+                                .transpose()
+                            }))
+                        }
+                        Err(error) => Box::new(once(Err(error))),
+                    }
+                },
+            ))
+        }))
+    }
+
+    #[inline(never)]
+    fn minus(
+        &self,
+        pattern: &GraphPattern,
+        left: &GraphPattern,
+        right: &GraphPattern,
+        encoded_variables: &mut Vec<Variable>,
+        stat_children: &mut Vec<Rc<EvalNodeWithStats>>,
+    ) -> Result<InternalTupleEvaluator<'a, D::InternalTerm>, QueryEvaluationError> {
+        // A subquery that sees outer values has other rows on the left than SPARQL. Rows
+        // of SPARQL on the right would remove too many of them, so there nothing changes.
+        let given = self.has_initial_values() || self.in_correlated_subquery.get();
+        self.used_names.take();
+        let (left_evaluator, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
+        stat_children.push(left_stats);
+        let left_names = UsedNames::take(&self.used_names, left);
+        let outside = self
+            .in_given_minus
+            .replace(self.in_given_minus.get() || given);
+        let (right_evaluator, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
+        self.in_given_minus.set(outside);
+        stat_children.push(right_stats);
+        let sides = (left_evaluator?, right_evaluator?);
+        Ok(self.minus_rows(pattern, sides, left_names, given, encoded_variables))
+    }
+
+    /// Leaves out the rows of the left side that a row of the right side fits.
+    #[inline(never)]
+    fn minus_rows(
+        &self,
+        pattern: &GraphPattern,
+        (left, right): (
+            InternalTupleEvaluator<'a, D::InternalTerm>,
+            InternalTupleEvaluator<'a, D::InternalTerm>,
+        ),
+        left_names: Option<UsedNames>,
+        given: bool,
+        encoded_variables: &mut Vec<Variable>,
+    ) -> InternalTupleEvaluator<'a, D::InternalTerm> {
+        let GraphPattern::Minus {
+            left: left_pattern,
+            right: right_pattern,
+            algorithm: MinusAlgorithm::HashBuildRightProbeLeft { keys },
+            unshared,
+        } = pattern
+        else {
+            unreachable!("only called for MINUS")
+        };
+        let mut column = |name: &Variable| encode_variable(encoded_variables, name);
+        let right_names = UsedNames::take(&self.used_names, right_pattern);
+        // The columns that both sides use, if MINUS only looks at those. Then the right side does
+        // not see the outer row.
+        let shared = (!given && (right_names.is_some() || right_pattern.ignores_outer_values()))
+            .then(|| {
+                let left = left_names.unwrap_or_else(|| UsedNames::of(left_pattern, &mut column));
+                let right =
+                    right_names.unwrap_or_else(|| UsedNames::of(right_pattern, &mut column));
+                let shared = left.shared_with(&right).collect::<Rc<[_]>>(); // bounded: the variables of one query.
+                self.used_names.set(Some(left.with(right, pattern)));
+                shared
+            });
+        let unshared = unshared.iter().map(&mut column).collect::<Rc<[_]>>();
+        let keys = keys.iter().map(&mut column).collect::<Vec<_>>();
+        // EXISTS puts the values of its row into the pattern, so there they stay.
+        let sees_outside = shared.is_none() || self.outer_row.is_some();
+        // Without the outer row, the right side has the same rows for every outer row.
+        let remembered = OnceCell::new();
+        Rc::new(move |from| {
+            let build = |start| {
+                let mut rows = InternalTupleSet::new(keys.clone());
+                rows.extend(right(start).filter_map(Result::ok));
+                Rc::new(rows)
+            };
+            let right_values = if sees_outside {
+                build(from.clone())
+            } else {
+                let nothing = InternalTuple::with_capacity(from.capacity());
+                Rc::clone(remembered.get_or_init(|| build(nothing)))
+            };
+            if right_values.is_empty() {
+                return left(from);
+            }
+            let (unshared, shared) = (Rc::clone(&unshared), shared.clone());
+            Box::new(left(from).filter(move |left_tuple| {
+                if let Ok(left_tuple) = left_tuple {
+                    !right_values.get(left_tuple).iter().any(|right_tuple| {
+                        are_compatible_and_not_disjointed(
+                            left_tuple,
+                            right_tuple,
+                            &unshared,
+                            shared.as_deref(),
+                        )
+                    })
+                } else {
+                    true
+                }
+            }))
+        })
+    }
 
     fn evaluate_service(
         &self,
@@ -2838,6 +2880,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             is_update: self.is_update,
             in_given_minus: self.in_given_minus.clone(),
             in_correlated_subquery: self.in_correlated_subquery.clone(),
+            used_names: Cell::new(None),
         }
     }
 }
@@ -4195,20 +4238,22 @@ fn put_pattern_value<'a, D: QueryableDataset<'a>>(
     })
 }
 
+/// Whether MINUS leaves out a row. If `shared` is given, it only looks at those variables.
 pub fn are_compatible_and_not_disjointed<T: Clone + Eq>(
     a: &InternalTuple<T>,
     b: &InternalTuple<T>,
     unshared: &[usize],
-    ignored: &[usize],
+    shared: Option<&[usize]>,
 ) -> bool {
     let mut found_intersection = false;
     // This runs for every pair of rows if there is no key, so it copies no value.
     for (position, (a_value, b_value)) in a.inner.iter().zip(&b.inner).enumerate() {
-        if let (Some(a_value), Some(b_value)) = (a_value, b_value) {
+        if let (Some(a_value), Some(b_value)) = (a_value, b_value)
+            && shared.is_none_or(|shared| shared.contains(&position))
+        {
             if a_value == b_value {
-                found_intersection |=
-                    !unshared.contains(&position) && !ignored.contains(&position);
-            } else if !ignored.contains(&position) {
+                found_intersection |= !unshared.contains(&position);
+            } else {
                 return false;
             }
         }
@@ -5896,10 +5941,13 @@ impl<T: Hash> Extend<InternalTuple<T>> for InternalTupleSet<T> {
         let iter = iter.into_iter();
         if self.key.is_empty() {
             // Without a key all rows are together, so they need one lookup.
-            let rows = self.map.entry(FxHasher::default().finish()).or_default();
-            let before = rows.len();
-            rows.extend(iter);
-            self.len += rows.len() - before;
+            let mut iter = iter.peekable();
+            if iter.peek().is_some() {
+                let rows = self.map.entry(FxHasher::default().finish()).or_default();
+                let before = rows.len();
+                rows.extend(iter);
+                self.len += rows.len() - before;
+            }
             return;
         }
         self.map.reserve(iter.size_hint().0);
