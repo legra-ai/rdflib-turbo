@@ -367,8 +367,10 @@ impl Optimizer {
                 let mut right_filters = Vec::new();
                 let mut final_filters = Vec::new();
                 for filter in filters {
-                    let push_left = are_all_expression_variables_bound(&filter, &left_types);
-                    let push_right = are_all_expression_variables_bound(&filter, &right_types);
+                    let push_left = are_all_expression_variables_bound(&filter, &left_types)
+                        && !needs_other_side(&filter, &left_types, &right_types);
+                    let push_right = are_all_expression_variables_bound(&filter, &right_types)
+                        && !needs_other_side(&filter, &right_types, &left_types);
                     if push_left {
                         if push_right {
                             left_filters.push(filter.clone());
@@ -397,7 +399,8 @@ impl Optimizer {
                 let mut left_filters = Vec::new();
                 let mut right_filters = Vec::new();
                 for filter in filters {
-                    let push_left = are_all_expression_variables_bound(&filter, &left_types);
+                    let push_left = are_all_expression_variables_bound(&filter, &left_types)
+                        && !needs_right_side(&filter, &left_types, &right);
                     if push_left {
                         left_filters.push(filter);
                     } else {
@@ -429,7 +432,8 @@ impl Optimizer {
                 let mut right_filters = Vec::new();
                 let mut final_filters = Vec::new();
                 for filter in filters {
-                    let push_left = are_all_expression_variables_bound(&filter, &left_types);
+                    let push_left = are_all_expression_variables_bound(&filter, &left_types)
+                        && !needs_other_side(&filter, &left_types, &right_types);
                     if push_left {
                         left_filters.push(filter);
                     } else {
@@ -439,6 +443,7 @@ impl Optimizer {
                 let expression = if expression.effective_boolean_value().is_none()
                     && (are_all_expression_variables_bound(&expression, &right_types)
                         || are_no_expression_variables_bound(&expression, &left_types))
+                    && !needs_other_side(&expression, &right_types, &left_types)
                 {
                     right_filters.push(expression);
                     true.into()
@@ -475,9 +480,7 @@ impl Optimizer {
                 let mut inner_filters = Vec::new();
                 let mut final_filters = Vec::new();
                 for filter in filters {
-                    let extend_variable_used =
-                        filter.used_variables().into_iter().any(|v| *v == variable);
-                    if extend_variable_used {
+                    if uses_variable(&filter, &variable) {
                         final_filters.push(filter);
                     } else {
                         inner_filters.push(filter);
@@ -531,6 +534,7 @@ impl Optimizer {
                         .used_variables()
                         .into_iter()
                         .all(|variable| variables.contains(variable))
+                        && !sees_a_difference_inside(&filter, &inner, &variables, input_types)
                     {
                         inner_filters.push(filter);
                     } else {
@@ -993,6 +997,66 @@ fn are_all_expression_variables_bound(
         .used_variables()
         .into_iter()
         .all(|v| !variable_types.get(v).undef)
+}
+
+/// Whether an EXISTS in this condition on a join can see a value that `side` doesn't always have and
+/// `other` can have. Such a condition has to wait for the whole row, also if only a subquery in the
+/// EXISTS uses the variable and doesn't return it.
+// The helpers of `push_filters` are not part of it, because it calls itself for every level.
+#[inline(never)]
+fn needs_other_side(condition: &Expression, side: &VariableTypes, other: &VariableTypes) -> bool {
+    let mut needs = false;
+    condition.lookup_all_variables(&mut |variable| {
+        needs = needs || side.get(variable).undef && other.get(variable) != VariableType::UNDEF;
+    });
+    needs
+}
+
+/// `needs_other_side` for the right side of a loop.
+#[cfg(feature = "sep-0006")]
+#[inline(never)]
+fn needs_right_side(condition: &Expression, left: &VariableTypes, right: &GraphPattern) -> bool {
+    let mut open = false;
+    condition.lookup_all_variables(&mut |variable| open = open || left.get(variable).undef);
+    open && needs_other_side(
+        condition,
+        left,
+        &infer_graph_pattern_types(right, left.clone()),
+    )
+}
+
+/// Whether the condition uses the variable, also if only a subquery in an EXISTS does.
+#[inline(never)]
+fn uses_variable(condition: &Expression, name: &Variable) -> bool {
+    let mut uses = false;
+    condition.lookup_all_variables(&mut |variable| uses = uses || variable == name);
+    uses
+}
+
+/// Whether an EXISTS in this condition on a subquery uses a variable that the subquery doesn't
+/// return, and that can have a value on one side of its border.
+#[inline(never)]
+fn sees_a_difference_inside(
+    condition: &Expression,
+    inner: &GraphPattern,
+    returned: &[Variable],
+    input_types: &VariableTypes,
+) -> bool {
+    let mut hidden = Vec::new(); // bounded: the variables of one query.
+    let mut differs = false;
+    condition.lookup_all_variables(&mut |variable| {
+        if !returned.contains(variable) {
+            differs = differs || input_types.get(variable) != VariableType::UNDEF;
+            hidden.push(variable);
+        }
+    });
+    if hidden.is_empty() || differs {
+        return differs;
+    }
+    // This doesn't look into subqueries of the subquery. Inferring the types would, and so take the
+    // square of the time for nested ones.
+    inner.lookup_used_variables(&mut |variable| differs = differs || hidden.contains(&variable));
+    differs
 }
 
 fn are_no_expression_variables_bound(
