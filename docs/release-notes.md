@@ -52,22 +52,56 @@ The `MINUS` is about `:a`, but it only looked at the `?y` of the row before `OPT
 
 In a subquery that uses a variable of the outer row without returning it, `MINUS` works as before.
 
-**Not repaired yet: a nested group that uses a variable from outside its braces.** For example:
+**An update no longer changes rows that a nested group rejects without the values around it.** For example:
 
 ```sparql
-DELETE { ?y :p ?x } WHERE { ?y :p ?x { BIND(COALESCE(?y, :zz) AS ?x) } }
+DELETE { ?y :p ?x } WHERE { ?y :p ?x { BIND(COALESCE(?none, :c) AS ?y) } }
 ```
 
-This still deletes every `:p`, as in earlier versions, where RDFLib deletes nothing. By the standard `?y` has no value inside the braces, but rdflib-turbo sees the outer one there. Such a group, also with `FILTER`, `EXISTS` or `MINUS`, therefore works as before: an update can change too much, or too little inside `MINUS`, and a query can return the wrong rows. If you mean the outer `?y`, write it without the inner braces and with a new name: `?y :p ?x BIND(COALESCE(?y, :zz) AS ?v) FILTER(sameTerm(?x, ?v))`. A variable that has a value from `initBindings` is no problem: `{ BIND(?target AS ?g) }` works with `initBindings={"target": ...}`.
+This deleted every `:p`. Now it deletes only those of `:c`, as SPARQL 1.1 and RDFLib do. The same goes for a group with only a filter: `{ FILTER(BOUND(?y)) }` deleted everything too. By the standard `?y` has no value inside the inner braces, so the group finds nothing, and now nothing is deleted. In earlier versions, write both without the inner braces, and with a new name after `BIND`:
 
-**Such a group can now delete more than in 0.2.77 if a repaired one stands beside it.** Two faults could hide each other there:
+- `?y :p ?x BIND(COALESCE(?none, :c) AS ?v) FILTER(sameTerm(?y, ?v))`
+- `?y :p ?x FILTER(BOUND(?y))`, if you mean the outer `?y`; this deletes every `:p`
+
+An update with such a group looks up its rows twice, so that part can take up to about twice as long. If the group has nothing but an `OPTIONAL`, it is read once in full, even if there is only one row outside it: 2 milliseconds instead of 0.4 for 10,000 nodes.
+
+**This is about updates. A `SELECT` with the same `WHERE` still shows all those rows, as in RDFLib.** So you can try the `WHERE` of an update as a `SELECT` first. In rdflib-turbo the `SELECT` shows at least what the update touches; in RDFLib it can show less. There is one exception: if a nested `COUNT` counts fewer rows in the update, a condition such as `FILTER(?n = 1)` can be true only there.
+
+**Not repaired yet: an update can still change too little.** `{ FILTER(!BOUND(?y)) }` should delete every `:p` in the example, as in RDFLib, but it deletes nothing. If you mean every row, leave the group out. Inside `OPTIONAL`, `MINUS` and `EXISTS` a group that uses a variable from outside its braces works as before, so an update can change too much or too little there. So does a group with a `MINUS` inside a `COUNT` or another aggregate, unless the sides of that `MINUS` share a variable that always has a value. The same goes for a group with `UUID`, `STRUUID`, `RAND`, `BNODE`, `SAMPLE`, `GROUP_CONCAT` or a function that you registered yourself. A variable that has a value from `initBindings` is no problem: `{ BIND(?target AS ?g) }` works with `initBindings={"target": ...}`.
+
+**Not repaired yet: seven forms of an update that delete too much. With `GRAPH ?g { ... OPTIONAL { ... } }` they can now delete more than before, so check them before you upgrade.** Earlier versions have the same fault, but could lose rows of such a pattern, and then it did not show. RDFLib keeps these statements. Use the form on the right. Except for the last two, it works in earlier versions too:
+
+| Deletes too much | Write instead |
+| --- | --- |
+| `?s ?p ?o { BIND(COALESCE(?o, :c) AS ?x) }`, with `?x` in the `DELETE` | The group first: `{ BIND(COALESCE(?o, :c) AS ?x) } ?s ?p ?o` |
+| `MINUS { ?o :q ?y { BIND(COALESCE(?o, :b) AS ?s) } }` | The group first: `MINUS { { BIND(COALESCE(?o, :b) AS ?s) } ?o :q ?y }` |
+| `MINUS { VALUES ?s { :b } OPTIONAL { ?s :no ?z } }` | `BIND` instead of `VALUES`: `MINUS { BIND(:b AS ?s) OPTIONAL { ?s :no ?z } }`. Or a filter without `MINUS`: `FILTER(?s NOT IN (:b))` |
+| `{ VALUES ?y { :b } GRAPH ?g { OPTIONAL { ?y ?p ?x } } }` | `VALUES` last in the group: `{ GRAPH ?g { OPTIONAL { ?y ?p ?x } } VALUES ?y { :b } }` |
+| `MINUS { VALUES ?o { :b } { SELECT ?y { ?y :q ?o } } }` | A name of its own in the subquery: `{ SELECT ?y { ?y :q ?v } }` |
+| `{ OPTIONAL { ?o :p ?z } { OPTIONAL { ?s :q ?o } } }` | Two groups side by side: `{ OPTIONAL { ?o :p ?z } } { OPTIONAL { ?s :q ?o } }` |
+| `{ SELECT (COUNT(*) AS ?n) { ?a :p ?b { ?a :p ?w MINUS { ?b :q ?z } } } } FILTER(?n = 0)` | The group first: `{ SELECT (COUNT(*) AS ?n) { { ?a :p ?w MINUS { ?b :q ?z } } ?a :p ?b } } FILTER(?n = 0)` |
+
+The last form goes for every aggregate, and for `FILTER EXISTS` instead of `MINUS` too. If groups are nested more than once, put the inner one first at each level. With `GRAPH ?g` the form on the right needs this version.
+
+**One update of the last form was right by luck, and now adds statements it shouldn't:**
 
 ```sparql
-DELETE { ?s ?p ?o }
-WHERE { ?s ?p ?o { BIND(COALESCE(?x, :c) AS ?s) } MINUS { ?s ?p ?o { BIND(1 AS ?o) } } }
+INSERT { ?y :new ?x }
+WHERE {
+  GRAPH ?g { ?y :p ?x }
+  { SELECT (COUNT(*) AS ?n) {
+      GRAPH ?g { ?y :p ?x }
+      { GRAPH ?g { ?y :p ?w BIND(:g2 AS ?g) } MINUS { ?x :q ?z } }
+  } }
+  FILTER(?n = 0)
+}
 ```
 
-This should delete the statements of `:c`, except those with the value 1. Version 0.2.77 deleted nothing, because the `MINUS` removed every row. The `MINUS` is right now, but the first group still does not leave out the other subjects, so the update deletes every statement without the value 1. The next releases repair this. Until then, write the value outside the inner braces, in a `FILTER`: `?s ?p ?o FILTER(sameTerm(?s, COALESCE(?x, :c)))`. Without a `MINUS` like this one, that is right in 0.2.77 too.
+Take the default graph `:a :q :b`, `:g1 { :c :p :c }` and `:g2 { :c :p :a }`. The count should be 1, so nothing should be added, as in RDFLib. The `MINUS` wrongly removes the one right row. Earlier versions also counted a wrong row from `:g1`, so the count was still 1. That row is gone now, so the count is 0, and the update adds two statements. With the group first it is right.
+
+Don't just remove the braces around a `BIND`: it then uses the outer value, and that deletes the statements in RDFLib too.
+
+**One form can now change too little:** `VALUES` before an `OPTIONAL` in a subquery. `DELETE { ?s :p ?o } WHERE { ?s :p ?o { SELECT * { VALUES ?x { :k } OPTIONAL { ?x :no ?s } } } }` should delete every `:p` if `:k` has no `:no`. It now deletes nothing if another node has a `:no`. Write `BIND(:k AS ?x)` instead of the `VALUES`. Without the `SELECT` it is right.
 
 **Not repaired yet: a group inside `OPTIONAL` that gives a value to a variable from before the `OPTIONAL`.** This update deletes too much, as in 0.2.77:
 
@@ -90,7 +124,7 @@ With `initBindings` the standard says nothing, so RDFLib decides. If a nested `B
 
 ## GRAPH ?g reads one graph at a time
 
-**Queries and updates with `GRAPH ?g { ... }` could read the wrong graphs, and updates could delete or add the wrong statements.** This affects every version up to 0.2.81. The most common form has a subquery that doesn't return `?g`. It read all named graphs instead of the one of its group:
+**Queries and updates with `GRAPH ?g { ... }` could read the wrong graphs, and updates could delete or add the wrong statements.** This affects every earlier version. The most common form has a subquery that doesn't return `?g`. It read all named graphs instead of the one of its group:
 
 ```sparql
 # Data: :g1 { :a :q 1 } and :g2 { :a :p 2 }
@@ -113,6 +147,8 @@ Two answers for a subquery with `GROUP BY` differ from RDFLib, because SPARQL 1.
 - It finds rows, but the variable of `GROUP BY` has no value in them, as in `{ SELECT ?v { ?w :p ?x } GROUP BY ?v }`. Then there is one group, which fits every row. RDFLib 7.6 gives no row that fits. So an update can delete or insert more than in RDFLib, and inside `GRAPH ?g` also more than in earlier versions.
 
 What to do: if you ran an update with such a group, check the graphs that it changed.
+
+**A subquery with `COUNT` or `LIMIT`, or a group with only `VALUES`, now runs once for each named graph.** `GRAPH ?g { SELECT (COUNT(*) AS ?n) { ?s :p ?o } }` gives a row for each graph, where it gave one row for all graphs together. So it takes longer with thousands of graphs: about 30 to 90 milliseconds for 5,000 graphs, instead of about 1. If you know the graph, name it: `GRAPH <x> { ... }`, or `VALUES ?g { <x> } GRAPH ?g { ... }`. Then only that graph is read.
 
 Look for this form in your queries, because its result changes: `?g` has no value inside the braces.
 
@@ -205,7 +241,7 @@ One listed owner was enough to hide every violation. With `EXISTS` instead, the 
 - `query` and `update` of `Graph`, `Dataset` and `StoreDataset` follow RDFLib, as before: `?o` has no value in the condition, so the subquery finds nothing.
 - SHACL shapes follow pySHACL, which does the same as RDFLib. Before, the condition saw what the pattern found. Return `?o` from the subquery if a condition in it needs the value.
 
-**`EXISTS` or `NOT EXISTS` inside braces used values from outside them, in a `Store` and in SHACL.** An update of a `Store` could delete too much, and a shape could hide a violation or report a false one. Example: `?x :s ?k . ?y :q ?k . { ?z :q ?k . FILTER NOT EXISTS { ?w :t ?y } }`. The braces do not give `?y` a value, so any `?w :t` makes the condition false (SPARQL 1.1, section 18.5). It only looked for the `?y` of the row outside. This happened if the braces share a variable with the patterns before them. Validate such shapes again. pySHACL has the same fault, so its results can now differ from ours. `query` and `update` of `Graph` and `Dataset` do as before, so there such an update can still change too much. If the condition must see `?y`, put it outside the braces. A constraint can become much slower if the braces may give such a variable a value themselves, because they then run on their own for each focus node. This one takes 3.8 seconds for 2,000 focus nodes instead of 0.1, and more than 10 seconds for 10,000:
+**`EXISTS` or `NOT EXISTS` inside braces used values from outside them, in a `Store` and in SHACL.** An update of a `Store` could delete too much, and a shape could hide a violation or report a false one. Example: `?x :s ?k . ?y :q ?k . { ?z :q ?k . FILTER NOT EXISTS { ?w :t ?y } }`. The braces do not give `?y` a value, so any `?w :t` makes the condition false (SPARQL 1.1, section 18.5). It only looked for the `?y` of the row outside. This happened if the braces share a variable with the patterns before them. Validate such shapes again. pySHACL has the same fault, so its results can now differ from ours. `query` and `update` of `Graph` and `Dataset` do as before, so there such an update can still change too much. If the condition must see `?y`, put it outside the braces. A constraint can become much slower if the braces may give such a variable a value themselves, because they then run on their own for each focus node. The time grows with the square of the number of focus nodes. This one takes almost 4 seconds for 2,000 focus nodes instead of 0.1, and almost two minutes for 10,000 instead of 0.6 seconds:
 
 ```sparql
 { { ?z :r ?k } UNION { ?y :none ?k } FILTER NOT EXISTS { ?z :u ?y } }
@@ -217,7 +253,7 @@ Write the condition in each branch, with a new name where the branch gives `?y` 
 { { ?z :r ?k FILTER NOT EXISTS { ?z :u ?v } } UNION { ?y :none ?k FILTER NOT EXISTS { ?z :u ?y } } }
 ```
 
-The same goes for a condition in only one branch, if another branch gives the variable a value. This also takes 3 to 4 seconds for 2,000 focus nodes instead of 0.1:
+The same goes for a condition in only one branch, if another branch gives the variable a value. This also takes almost 4 seconds for 2,000 focus nodes instead of 0.1, and grows in the same way:
 
 ```sparql
 { { ?z :r ?k FILTER NOT EXISTS { ?z :u ?y } } UNION { ?y :none ?k } }

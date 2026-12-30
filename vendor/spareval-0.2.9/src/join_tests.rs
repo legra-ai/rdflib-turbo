@@ -276,3 +276,124 @@ fn minus_in_a_subquery_that_sees_the_outer_row_does_not_remove_more() {
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|row| row.contains("\"1\"")), "{rows:?}");
 }
+
+#[test]
+fn an_update_evaluates_a_nested_group_without_the_outer_row() {
+    let data = [("a", "b"), ("c", "d")]
+        .map(|(from, to)| Quad::new(iri(from), iri("p"), iri(to), GraphName::DefaultGraph))
+        .into_iter()
+        .collect::<Dataset>();
+    let changed = |pattern: &str| {
+        let query = SparqlParser::new()
+            .with_rdflib_query_context()
+            .parse_query(&format!(
+                "PREFIX : <urn:> SELECT * {{ ?y :p ?x {pattern} }}"
+            ))
+            .unwrap();
+        let evaluator = QueryEvaluator::new().with_initial_bindings([]);
+        let QueryResults::Solutions(found) = evaluator.prepare(&query).execute(&data).unwrap()
+        else {
+            panic!("expected SELECT solutions")
+        };
+        let found = found.map(Result::unwrap).count();
+        let Query::Select { pattern, .. } = query else {
+            panic!("expected a SELECT")
+        };
+        let insert = vec![QuadPattern {
+            subject: Variable::new("y").unwrap().into(),
+            predicate: iri("new").into(),
+            object: iri("a").into(),
+            graph_name: GraphNamePattern::DefaultGraph,
+        }];
+        let evaluator = QueryEvaluator::new().with_initial_bindings([]);
+        let changes = evaluator
+            .prepare_delete_insert(Vec::new(), insert, None, None, &pattern)
+            .execute(&data)
+            .unwrap();
+        (changes.map(Result::unwrap).count(), found)
+    };
+    let absent = "FILTER(!BOUND(?hit))";
+    // How many rows an update uses, and how many a query with the same pattern finds.
+    for (group, expected) in [
+        ("{ BIND(COALESCE(?none, :c) AS ?y) }", (1, 2)),
+        ("{ BIND(:c AS ?z) FILTER(BOUND(?x)) }", (0, 2)),
+        ("{ FILTER(BOUND(?y)) }", (0, 2)),
+        // The OPTIONAL finds b on its own, and nothing with the ?x of the other row.
+        ("{ OPTIONAL { :a :p ?x } }", (1, 2)),
+        // The first OPTIONAL gives no ?w, so the second one reads every :p.
+        (
+            "{ ?y :p ?v OPTIONAL { :zz :p ?w } OPTIONAL { ?w :p ?x FILTER(?x = :b) } }",
+            (1, 1),
+        ),
+        ("{ ?y :p ?v OPTIONAL { ?w :p ?x } }", (2, 2)),
+        ("{ ?y :p ?v OPTIONAL { ?w :p ?x FILTER(?x = :b) } }", (1, 1)),
+        (
+            "{ ?y :p ?v OPTIONAL { ?w :p ?x FILTER(?x = :none) } }",
+            (2, 2),
+        ),
+        ("{ VALUES ?w { :none } OPTIONAL { ?w :p ?y } }", (2, 2)),
+        // No value inside, so every row fits.
+        ("{ BIND(STR(?y) AS ?x) }", (2, 2)),
+        // A group with a new value each time works as before.
+        ("{ BIND(UUID() AS ?id) FILTER(BOUND(?x)) }", (2, 2)),
+        // Fewer matches would change more here, so the group works as before.
+        (
+            &format!(
+                "OPTIONAL {{ ?y :p ?z {{ BIND(COALESCE(?none, :zz) AS ?y) }} \
+                 BIND(1 AS ?hit) }} {absent}"
+            ),
+            (0, 0),
+        ),
+        ("MINUS { ?y :p ?z { ?y :p ?v FILTER(BOUND(?z)) } }", (0, 0)),
+    ] {
+        assert_eq!(changed(group), expected, "{group}");
+    }
+}
+
+#[test]
+fn an_optional_of_a_nested_group_keeps_the_initial_values() {
+    let data = [("a", "b"), ("c", "d")]
+        .map(|(from, to)| Quad::new(iri(from), iri("p"), iri(to), GraphName::DefaultGraph))
+        .into_iter()
+        .collect::<Dataset>();
+    let changed = |group: &str, name: &str, value: &str| {
+        let query = SparqlParser::new()
+            .with_rdflib_query_context()
+            .parse_query(&format!("PREFIX : <urn:> SELECT * {{ ?y :p ?x {group} }}"))
+            .unwrap();
+        let Query::Select { pattern, .. } = query else {
+            panic!("expected a SELECT")
+        };
+        let insert = vec![QuadPattern {
+            subject: Variable::new("y").unwrap().into(),
+            predicate: iri("new").into(),
+            object: iri("a").into(),
+            graph_name: GraphNamePattern::DefaultGraph,
+        }];
+        QueryEvaluator::new()
+            .with_initial_bindings([(Variable::new(name).unwrap(), Term::from(iri(value)))])
+            .prepare_delete_insert(Vec::new(), insert, None, None, &pattern)
+            .execute(&data)
+            .unwrap()
+            .map(Result::unwrap)
+            .count()
+    };
+    // The rows of a subquery only have the variables that it returns.
+    for before in ["?y :p ?k", "{ SELECT ?y { ?y :p ?k } }"] {
+        for (optional, name, value, expected) in [
+            // Nothing has this ?z, so the OPTIONAL gives no ?x and every row fits.
+            ("?z :p ?x", "z", "none", 2),
+            ("?z :p ?x", "z", "a", 1),
+            ("?z :p ?x FILTER(?z = ?c)", "c", "none", 2),
+            ("?z :p ?x FILTER(?z = ?c)", "c", "a", 1),
+            ("?z :p ?x FILTER(!BOUND(?c))", "c", "a", 2),
+        ] {
+            let group = format!("{{ {before} OPTIONAL {{ {optional} }} }}");
+            assert_eq!(
+                changed(&group, name, value),
+                expected,
+                "{group} with ?{name} = :{value}"
+            );
+        }
+    }
+}

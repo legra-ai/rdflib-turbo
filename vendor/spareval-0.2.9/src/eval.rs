@@ -56,6 +56,9 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, atomic};
 use std::{fmt, io};
+#[path = "group_alone.rs"]
+mod group_alone;
+use group_alone::{Wanted, WantedCell, WantedOptional, WantedValues};
 #[path = "inference_template.rs"]
 mod inference_template;
 use inference_template::internal as get_internal_inference_template_value;
@@ -454,13 +457,7 @@ impl<T: Clone + Eq> InternalTuple<T> {
         globals: &Self,
         compares_globals: bool,
     ) -> Option<Self> {
-        if compares_globals
-            && self
-                .inner
-                .iter()
-                .zip(&globals.inner)
-                .any(|(own, global)| own.is_some() && global.is_some() && own != global)
-        {
+        if compares_globals && self.contradicts(globals) {
             return None;
         }
         for (index, value) in left.inner.iter().enumerate() {
@@ -476,6 +473,14 @@ impl<T: Clone + Eq> InternalTuple<T> {
             self.set(index, value.clone());
         }
         Some(self)
+    }
+
+    /// Whether this row has another value than an initial one.
+    fn contradicts(&self, globals: &Self) -> bool {
+        self.inner
+            .iter()
+            .zip(&globals.inner)
+            .any(|(own, global)| own.is_some() && global.is_some() && own != global)
     }
 
     fn combine_with_rdflib(&self, other: &Self, globals: &Self) -> Option<Self> {
@@ -586,11 +591,15 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     is_update: bool,
     /// Whether the pattern being prepared is on the right of a MINUS of a query with initial values.
     in_given_minus: Cell<bool>,
+    /// Whether it is on the right of any MINUS.
+    in_minus: Cell<bool>,
     /// While the pattern of a subquery is prepared that sees outer values which it should not.
     in_correlated_subquery: Cell<bool>,
     /// The names of the last MINUS, for one around it.
     used_names: Cell<Option<UsedNames>>,
     active_graphs: ActiveGraphs<D::InternalTerm>,
+    /// While the OPTIONALs of a nested group are prepared that an update also evaluates alone.
+    wanted: WantedCell<D::InternalTerm>,
 }
 
 impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
@@ -621,9 +630,11 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             explain,
             is_update: false,
             in_given_minus: Cell::new(false),
+            in_minus: Cell::new(false),
             in_correlated_subquery: Cell::new(false),
             used_names: Cell::new(None),
             active_graphs: ActiveGraphs::default(),
+            wanted: WantedCell::default(),
         })
     }
 
@@ -1002,6 +1013,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         Rc<EvalNodeWithStats>,
     ) {
         let mut stat_children = Vec::new();
+        self.leave_wanted(pattern);
         let evaluator =
             self.build_graph_pattern_evaluator(pattern, encoded_variables, &mut stat_children);
         let stats = Rc::new(EvalNodeWithStats {
@@ -1679,13 +1691,14 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             } => {
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
+                let wanted = self.enter_wanted(algorithm, encoded_variables);
                 let (right, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
                 stat_children.push(right_stats);
                 let left = left?;
                 let right = right?;
 
                 if let JoinAlgorithm::RdfLibLazy(join) = algorithm {
-                    return self.lazy_join(left, right, join, encoded_variables);
+                    return self.lazy_join((left, right), join, wanted, encoded_variables);
                 }
 
                 match algorithm {
@@ -1838,6 +1851,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 expression,
                 algorithm,
             } => {
+                let wanted = self.wanted_of_optional(right, encoded_variables);
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
                 let (right, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
@@ -1871,6 +1885,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                 parent: from,
                                 globals: globals.clone(),
                                 variables: variables.clone(),
+                                wanted: wanted.as_ref().and_then(WantedOptional::current),
                             })
                         })
                     }
@@ -2399,9 +2414,12 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
     #[inline(never)]
     fn lazy_join(
         &self,
-        left: InternalTupleEvaluator<'a, D::InternalTerm>,
-        right: InternalTupleEvaluator<'a, D::InternalTerm>,
+        (left, right): (
+            InternalTupleEvaluator<'a, D::InternalTerm>,
+            InternalTupleEvaluator<'a, D::InternalTerm>,
+        ),
         join: &LazyJoin,
+        wanted: Option<Rc<Wanted<D::InternalTerm>>>,
         encoded_variables: &mut Vec<Variable>,
     ) -> Result<InternalTupleEvaluator<'a, D::InternalTerm>, QueryEvaluationError> {
         let compared = join
@@ -2427,8 +2445,15 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 .unsafe_variables
                 .as_ref()
                 .is_some_and(|variables| are_initial(variables));
+        let alone = if compares && !join.has_optional_values {
+            None
+        } else {
+            self.group_alone(&right, join, wanted, &globals, encoded_variables)
+        }
+        .map(Rc::new);
         Ok(Rc::new(move |from| {
             let right = Rc::clone(&right);
+            let alone = alone.clone();
             let globals = Rc::clone(&globals);
             let compared = Rc::clone(&compared);
             Box::new(left(from).flat_map(
@@ -2437,6 +2462,9 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         Ok(left) => {
                             let mut context = left.clone();
                             context.overwrite_from(&globals);
+                            if alone.as_ref().is_some_and(|group| !group.fits(&context)) {
+                                return Box::new(empty());
+                            }
                             let globals = Rc::clone(&globals);
                             let compared = Rc::clone(&compared);
                             Box::new(right(context).filter_map(move |row| {
@@ -2484,8 +2512,10 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         let outside = self
             .in_given_minus
             .replace(self.in_given_minus.get() || given);
+        let in_minus = self.in_minus.replace(true);
         let (right_evaluator, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
         self.in_given_minus.set(outside);
+        self.in_minus.set(in_minus);
         stat_children.push(right_stats);
         let sides = (left_evaluator?, right_evaluator?);
         Ok(self.minus_rows(pattern, sides, left_names, given, encoded_variables))
@@ -3072,9 +3102,11 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             explain: self.explain,
             is_update: self.is_update,
             in_given_minus: self.in_given_minus.clone(),
+            in_minus: self.in_minus.clone(),
             in_correlated_subquery: self.in_correlated_subquery.clone(),
             used_names: Cell::new(None),
             active_graphs: self.active_graphs.clone(),
+            wanted: WantedCell::default(),
         }
     }
 }
@@ -5501,6 +5533,8 @@ struct RdfLibLeftJoinIterator<'a, T> {
     parent: InternalTuple<T>,
     globals: InternalTuple<T>,
     variables: Option<Rc<[usize]>>,
+    /// While the nested group around it is evaluated alone, to check an outer row.
+    wanted: Option<WantedValues<T>>,
 }
 
 impl<T: Clone> Iterator for RdfLibLeftJoinIterator<'_, T> {
@@ -5522,6 +5556,14 @@ impl<T: Clone> Iterator for RdfLibLeftJoinIterator<'_, T> {
             if let Some(left) = self.left.take()
                 && !self.matched
             {
+                if let Some(wanted) = &self.wanted {
+                    let mut context = left.clone();
+                    context.overwrite_from(&self.globals);
+                    if wanted.finds_other(&context, &self.right_evaluator, &self.expression) {
+                        continue;
+                    }
+                    return Some(Ok(left));
+                }
                 let Some(variables) = &self.variables else {
                     // RDFLib does not analyse the separately translated EXISTS
                     // graph. Its absent _vars scope skips the OPTIONAL retry.
@@ -5560,6 +5602,9 @@ impl<T: Clone> Iterator for RdfLibLeftJoinIterator<'_, T> {
             };
             let mut context = left.clone();
             context.overwrite_from(&self.globals);
+            if let Some(wanted) = &self.wanted {
+                wanted.add_to(&mut context);
+            }
             self.current_right = (self.right_evaluator)(context);
             self.left = Some(left);
             self.matched = false;

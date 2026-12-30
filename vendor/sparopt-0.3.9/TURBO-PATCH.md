@@ -47,7 +47,11 @@ certain to share a variable: both sides see the outer row, so MINUS would find o
 on the algebra, where the braces of GRAPH are still known. In doubt a variable is unsafe, and then
 the join works as before. A prepared plan has no braces and no view of the whole query, so there
 more variables are unsafe. Its
-`optional_variables` are the variables that the expressions of a join inside OPTIONAL use.
+`optional_variables` are the variables that the expressions of a join inside OPTIONAL use. `given_variables`
+are the compared variables that the right side gives a value in every row and uses nowhere without
+it. The list is `None` inside OPTIONAL, inside an aggregate if a MINUS of the
+join sees the whole outer row, because a count that is too low can make an update change more, and if the right side can give
+something else the next time, as with UUID or SERVICE.
 
 A join can run its right side for every row of the left side, if that gives the same rows as the
 right side on its own. An EXISTS there used to see the whole left row, because upstream only looks

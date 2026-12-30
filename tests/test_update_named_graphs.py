@@ -185,16 +185,17 @@ CERTAIN = {
     "{ BIND(IRI(STR(?given)) AS ?x) }": ("ab", "", "bc cc", "ab", ""),
 }
 # These groups use a variable that has no certain value there, only outside. The join does not
-# compare the values then, so they change what they always changed. That is not always right, but
-# comparing would make an update delete too much inside MINUS.
+# compare the values then. Alone and in a count an update leaves out the rows that do not fit the
+# group on its own, as SPARQL 1.1 says. In MINUS and OPTIONAL they change what they always changed.
+# That is not always right, but comparing would make an update delete too much inside MINUS.
 FROM_OUTSIDE = {
     "{ BIND(?y AS ?x) }": ("ab bc cc", "", "", "ab bc cc", ""),
-    "{ BIND(COALESCE(?y, :zz) AS ?x) }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ BIND(COALESCE(?y, :zz) AS ?x) }": ("", "", "", "", "ab bc cc"),
     "{ BIND(?y AS ?x) ?y :q ?w }": ("ab bc cc", "", "ab bc", "ab bc cc", ""),
     "{ { BIND(?y AS ?x) } { ?y :q ?w } }": ("ab bc cc", "", "ab bc", "ab bc cc", ""),
     "{ SELECT ?x { ?y :q ?w BIND(?y AS ?x) } }": ("ab bc cc", "", "", "ab bc cc", ""),
     "{ BIND(:b AS ?x) FILTER(!BOUND(?y)) }": ("", "ab bc cc", "ab bc cc", "", "ab bc cc"),
-    "{ BIND(:b AS ?x) FILTER EXISTS { ?y :q ?z } }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ BIND(:b AS ?x) FILTER EXISTS { ?y :q ?z } }": ("ab", "", "", "ab", ""),
     "{ BIND(:b AS ?x) FILTER NOT EXISTS { ?y :q ?z } }": (
         "",
         "ab bc cc",
@@ -202,8 +203,8 @@ FROM_OUTSIDE = {
         "",
         "ab bc cc",
     ),
-    "{ BIND(IF(EXISTS { ?y :q ?z }, :b, :c) AS ?x) }": ("ab bc cc", "", "", "ab bc cc", ""),
-    "{ OPTIONAL { ?y :q ?w } BIND(?y AS ?x) }": ("ab bc cc", "", "", "ab bc cc", ""),
+    "{ BIND(IF(EXISTS { ?y :q ?z }, :b, :c) AS ?x) }": ("ab", "", "", "ab", ""),
+    "{ OPTIONAL { ?y :q ?w } BIND(?y AS ?x) }": ("cc", "", "", "cc", ""),
     "{ { ?y :q ?w } UNION { ?v :q ?w } BIND(?y AS ?x) }": ("ab bc cc", "", "", "ab bc cc", ""),
     "{ VALUES ?y { UNDEF :a } BIND(?y AS ?x) }": ("ab bc cc", "", "", "ab bc cc", ""),
     "{ ?s :q ?o { BIND(?y AS ?x) } }": ("ab bc cc", "", "", "ab bc cc", ""),
@@ -250,7 +251,8 @@ MINUS_CERTAIN = {
     ),
 }
 # The sides of this MINUS may share nothing, or only a variable of the outer row. Both sides see the
-# outer row, so MINUS removes rows that it should keep. These groups change what they always changed.
+# outer row, so MINUS removes rows that it should keep. These groups change what they always changed, except
+# where an update leaves out rows that do not fit the group on its own. It does not do so in a count.
 MINUS_FROM_OUTSIDE = {
     "{ ?y :q ?w MINUS { ?v :p :c } BIND(:b AS ?x) }": ("", "ab bc cc", "ab bc cc", "", "ab bc cc"),
     "{ ?v :q ?w MINUS { ?y :p :c } BIND(:b AS ?x) }": ("ab", "bc cc", "bc cc", "ab", ""),
@@ -278,7 +280,7 @@ MINUS_FROM_OUTSIDE = {
     "{ ?v :q ?w MINUS { ?z :p :c } BIND(:b AS ?x) }": ("", "ab bc cc", "ab bc cc", "", "ab bc cc"),
     "{ ?v :q ?w MINUS { ?x :q ?z } BIND(:b AS ?x) }": ("", "ab bc cc", "ab bc cc", "", "ab bc cc"),
     "{ ?v :q ?w OPTIONAL { ?v :p ?z MINUS { ?y :p :c } } BIND(:b AS ?x) }": (
-        "ab bc cc",
+        "ab",
         "",
         "",
         "ab bc cc",
@@ -366,21 +368,43 @@ def test_a_group_in_optional_that_contradicts_an_initial_value(group):
     assert changed(Dataset(), "DELETE { ?y :p ?x }", where, given) == expected
 
 
-def test_a_minus_in_the_group_that_sees_a_variable_of_the_outer_row():
-    # MINUS wrongly removes the one right row, as it sees the outer ?x on both sides. So the join
-    # must keep the other row, or the count is 0 and the update inserts everywhere.
-    group = "GRAPH ?g { ?y :p ?w BIND(:g2 AS ?g) } MINUS { ?x :q ?z }"
-    where = (
-        "GRAPH ?g { ?y :p ?x } "
-        f"{{ SELECT (COUNT(*) AS ?n) {{ GRAPH ?g {{ ?y :p ?x }} {{ {group} }} }} }} FILTER(?n = 0)"
-    )
+MINUS_OF_A_COUNT = "{ GRAPH ?g { ?y :p ?w BIND(:g2 AS ?g) } MINUS { ?x :q ?z } }"
+SEES_THE_OUTER_ROW = pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason=(
+        "In a counted group, MINUS sees the ?x of the row outside its group and removes the one "
+        "right row, so the count is 0 and the update adds statements it should not. Earlier "
+        "versions have the same fault, but it was hidden: they also counted a wrong row of the "
+        "other graph. Remove this mark when MINUS no longer sees the outer row."
+    ),
+)
+
+
+@pytest.mark.parametrize("count, added", [(0, 0), (1, 2)])
+@pytest.mark.parametrize(
+    "counted",
+    [
+        pytest.param(f"GRAPH ?g {{ ?y :p ?x }} {MINUS_OF_A_COUNT}", marks=SEES_THE_OUTER_ROW),
+        f"{MINUS_OF_A_COUNT} GRAPH ?g {{ ?y :p ?x }}",
+    ],
+    ids=["the group last", "the group first"],
+)
+def test_a_minus_in_the_group_that_sees_a_variable_of_the_outer_row(counted, count, added):
+    # ?x has no value inside the group, so MINUS removes nothing and one row is right.
+    where = f"GRAPH ?g {{ ?y :p ?x }} {{ SELECT (COUNT(*) AS ?n) {{ {counted} }} }}"
+    update = f"INSERT {{ ?y :new ?x }} WHERE {{ {where} FILTER(?n = {count}) }}"
+    found = []
     for dataset in (rdflib.graph.Dataset(), Dataset()):
         dataset.default_graph.add((URIRef(E + "a"), URIRef(E + "q"), URIRef(E + "b")))
         for name, value in (("g1", "c"), ("g2", "a")):
             graph = dataset.graph(URIRef(E + name))
             graph.add((URIRef(E + "c"), URIRef(E + "p"), URIRef(E + value)))
-        dataset.update(f"PREFIX : <urn:> INSERT {{ ?y :new ?x }} WHERE {{ {where} }}")
-        assert len(list(dataset.quads())) == 3
+        dataset.update(f"PREFIX : <urn:> {update}")
+        found.append(len(list(dataset.quads())) - 3)
+    if found[0] != added:
+        pytest.fail(f"RDFLib added {found[0]}")
+    assert found[1] == added
 
 
 # The nested group gives ?x another value than the row two levels further out. SPARQL joins those

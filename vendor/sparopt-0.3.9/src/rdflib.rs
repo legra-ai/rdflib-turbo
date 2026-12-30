@@ -12,6 +12,8 @@ pub(crate) struct Lowering<'a> {
     pub exists_root: bool,
     /// Whether this is the right side of an OPTIONAL, or part of it.
     pub in_optional: bool,
+    /// Whether the rows of this pattern are counted, or go into another aggregate.
+    pub in_aggregate: bool,
     /// The names of the whole query, for the check of its lazy joins.
     pub names: Option<&'a QueryNames<'a>>,
     /// Inside a SERVICE: the pattern is sent, not evaluated here.
@@ -25,6 +27,7 @@ impl<'a> Lowering<'a> {
         optimize_bgp: false,
         exists_root: false,
         in_optional: false,
+        in_aggregate: false,
         names: None,
         remote: false,
     };
@@ -36,6 +39,7 @@ impl<'a> Lowering<'a> {
             optimize_bgp,
             exists_root: false,
             in_optional: false,
+            in_aggregate: false,
             names: Some(names),
             remote: false,
         }
@@ -51,6 +55,13 @@ impl<'a> Lowering<'a> {
     pub const fn optional(self) -> Self {
         Self {
             in_optional: true,
+            ..self
+        }
+    }
+
+    pub const fn aggregate(self) -> Self {
+        Self {
+            in_aggregate: true,
             ..self
         }
     }

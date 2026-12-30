@@ -1301,7 +1301,7 @@ impl GraphPattern {
                     && crate::rdflib::lazy_eligible(left)
                     && crate::rdflib::lazy_eligible(right)
                 {
-                    JoinAlgorithm::rdflib_lazy(mode, left, right)
+                    JoinAlgorithm::rdflib_lazy(mode, left, right, graph_name)
                 } else if mode.rdflib {
                     JoinAlgorithm::RdfLibIndependent
                 } else {
@@ -1520,7 +1520,7 @@ impl GraphPattern {
                 aggregates,
             } => Self::Group {
                 inner: Box::new(Self::from_sparql_algebra(
-                    mode,
+                    mode.aggregate(),
                     inner,
                     graph_name,
                     blank_nodes,
@@ -1842,6 +1842,17 @@ pub struct LazyJoin {
     /// those later, so another value for them is no reason to leave a row out here.
     pub compared_variables: Vec<Variable>,
     pub unsafe_variables: Option<Vec<Variable>>,
+    /// The variables for which the right side has the same rows whether it starts with the value
+    /// of the left row or is joined with it afterwards. An update uses them to evaluate the right
+    /// side on its own. `None` if it must not: inside OPTIONAL, where the left row stays if its
+    /// match goes, inside an aggregate if a MINUS of the join sees the whole outer row, and if the
+    /// right side can give something else the next time.
+    pub given_variables: Option<Vec<Variable>>,
+    /// Whether an OPTIONAL of the right side gives a compared variable its value. With the value of
+    /// the left row it can find nothing and keep its row, where it finds another value on its own.
+    pub has_optional_values: bool,
+    /// The name of the graph around the join, which both sides read.
+    pub graph: Option<Variable>,
     /// Inside OPTIONAL, the variables that the expressions of both sides use. RDFLib has no
     /// value for such a variable if the row before OPTIONAL has it. Its BIND then gives no
     /// value either, and so none that contradicts an initial value. An update therefore only
@@ -1852,37 +1863,42 @@ pub struct LazyJoin {
 impl JoinAlgorithm {
     // Not inlined: its caller calls itself for every level of the query.
     #[inline(never)]
-    fn rdflib_lazy(mode: Lowering<'_>, left: &AlGraphPattern, right: &AlGraphPattern) -> Self {
-        let (compared_variables, unsafe_variables) = Safety {
+    fn rdflib_lazy(
+        mode: Lowering<'_>,
+        left: &AlGraphPattern,
+        right: &AlGraphPattern,
+        graph_name: Option<&NamedNodePattern>,
+    ) -> Self {
+        let mut join = Safety {
             query: mode.names,
             has_graph_groups: true,
         }
         .comparison(left, right);
-        Self::RdfLibLazy(Box::new(LazyJoin {
-            compared_variables,
-            unsafe_variables,
-            optional_variables: if mode.in_optional {
-                expression_variables(left, right)
-            } else {
-                Vec::new() // bounded: empty.
-            },
-        }))
+        if mode.in_optional {
+            join.optional_variables = expression_variables(left, right);
+            join.given_variables = None;
+        }
+        // Such a MINUS can remove a right row for a value of the outer row. If the check then also
+        // leaves out the wrong rows, a count is too low, and an update can change more.
+        if mode.in_aggregate && join.unsafe_variables.is_none() {
+            join.given_variables = None;
+        }
+        if let Some(NamedNodePattern::Variable(graph)) = graph_name {
+            join.graph = Some(graph.clone());
+        }
+        Self::RdfLibLazy(Box::new(join))
     }
 
     /// A lazy join of two sides of a prepared plan. Such a plan does not show where the braces
     /// of `GRAPH` were, nor the names in the rest of the query, so more variables are unsafe.
     pub fn prepared_rdflib_lazy(left: &GraphPattern, right: &GraphPattern) -> Self {
-        let (compared_variables, unsafe_variables) = Safety {
+        let join = Safety {
             query: None,
             has_graph_groups: false,
         }
         .comparison(&left.into(), &right.into());
-        Self::RdfLibLazy(Box::new(LazyJoin {
-            compared_variables,
-            unsafe_variables,
-            // Only an update uses these, and an update cannot be prepared.
-            optional_variables: Vec::new(), // bounded: empty.
-        }))
+        // Only an update uses the other lists, and an update cannot be prepared.
+        Self::RdfLibLazy(Box::new(join))
     }
 }
 
