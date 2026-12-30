@@ -160,6 +160,8 @@ In SHACL, `$this :p* ?value` in the SPARQL of a shape now finds a target node th
 
 **Prefixes that another thread binds no longer stop a `parse`, inference, a transaction or a validation.** These raised `Namespace bindings changed during transaction preparation` or `Graph namespaces changed while processing validation output`, even if the other thread only read the prefixes of a new graph for the first time, or committed a transaction. One thread was enough: the first query of a new graph outside its open transaction made the commit fail. Now all prefixes stay. If both bind the same prefix to different namespaces, the result is that of RDFLib for the same calls after each other, with those of the transaction last: normally its prefix gets a number. A validation report uses the prefixes of its start.
 
+**A prefix of a document could be lost while another thread wrote the graph.** `serialize` and `qname` make up a prefix such as `ns1` for a namespace without one. If a parse ended at that moment, `ns1` took the place of the prefix in the document. A made-up prefix now never replaces one that a document or your program gave. At the end of a parse or transaction in another thread, `serialize` could also write full IRIs, and RDF/XML output and `qname` could raise `Namespace bindings are busy during mutation or publication`. They now wait for that short moment. A process that was forked at that moment gets this error; its first read of the prefixes waited forever before. The statements were always right. A store of your own with its own `bind`, `prefix` or `namespace` still works as in RDFLib, also in this respect.
+
 ## N3 formulas in a Dataset have changed
 
 A `Dataset` that reads an N3 formula (`{ ... }`) now gives what RDFLib gives. The

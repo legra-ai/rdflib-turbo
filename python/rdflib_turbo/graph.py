@@ -214,6 +214,16 @@ class RDFLibStore(ReferenceStore):
     def bind(self, prefix, namespace, override=True):
         self._namespaces.bind(prefix, namespace, override)
 
+    def _has_own_names(self):
+        """Whether a caller has put something in the place of a method for prefixes."""
+        own, kind = self.__dict__, type(self)
+        return (
+            "bind" in own
+            or "prefix" in own
+            or "namespace" in own
+            or (kind.bind, kind.prefix, kind.namespace) != _NAME_METHODS
+        )
+
     def prefix(self, namespace):
         return self._namespaces.prefix(namespace)
 
@@ -361,6 +371,9 @@ class RDFLibStore(ReferenceStore):
         if isinstance(self.backend, Transaction):
             raise RuntimeError("Close the enclosing transaction context")
         self.backend.close()
+
+
+_NAME_METHODS = RDFLibStore.bind, RDFLibStore.prefix, RDFLibStore.namespace
 
 
 class Graph(

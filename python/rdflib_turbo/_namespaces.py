@@ -1,11 +1,17 @@
 """Store-owned namespace metadata with constant-time lookup in both directions."""
 
 from functools import cache, wraps
+from os import getpid
 from threading import Condition, RLock, get_ident
 from types import SimpleNamespace
 
 from rdflib import URIRef
-from rdflib.namespace import NamespaceManager
+from rdflib.namespace import (
+    NAME_START_CATEGORIES,
+    NamespaceManager,
+    get_longest_namespace,
+    split_uri,
+)
 
 _MANAGER = "_Graph__namespace_manager"
 _NAMED_SETS = frozenset(("rdflib", "core"))
@@ -57,7 +63,7 @@ class NamespaceBindings:
     def __init__(self, source=()):
         self.revision = 0
         self._guard = RLock()
-        self._publication = None  # The staged bindings, the thread and the new maps.
+        self._publication = None  # The staged bindings, the new maps, the process and thread.
         self._published = None  # A Condition, once a thread has had to wait.
         if isinstance(source, NamespaceBindings):
             self._namespaces, self._prefixes = source._snapshot_maps()
@@ -108,6 +114,28 @@ class NamespaceBindings:
             self._prefixes[key] = value
             self._namespaces[value] = key
 
+    @_guarded(change=True)
+    def make_up(self, namespace):
+        """The prefix of `namespace`: the present one, or else a new `ns` with a number.
+
+        If there is none, a commit of another thread may be about to give one. This waits
+        for it, as `manage` does.
+        """
+        if self._prefixes.get(namespace) is None:
+            self._settle()
+        prefix = self._prefixes.get(namespace)
+        if prefix is not None:
+            return prefix
+        number = 1
+        while self._namespaces.get(f"ns{number}"):
+            number += 1
+        prefix = f"ns{number}"
+        self.revision += 1
+        # A caller can have bound this prefix to an empty namespace.
+        self._prefixes.pop(self._namespaces.get(prefix), None)
+        self._prefixes[namespace], self._namespaces[prefix] = prefix, namespace
+        return prefix
+
     def copy(self):
         return NamespaceBindings(self)
 
@@ -132,7 +160,7 @@ class NamespaceBindings:
 
     def manager(self, graph, names="none"):
         """RDFLib's manager for a graph on this index."""
-        return NamespaceManager(graph, names)
+        return _Manager(graph, names)
 
     def _bind_set(self, names, graph=None):
         """Bind a named set as RDFLib's manager does, in full or not at all."""
@@ -150,10 +178,33 @@ class NamespaceBindings:
     def _settle(self):
         """Wait, under the guard, for the end of a commit."""
         while self._publication is not None:
-            if self._publication[1] == get_ident():
+            if self._never_ends_here():
                 raise _busy()
-            self._published = self._published or Condition(self._guard)
-            self._published.wait()
+            self._wait_for_end()
+
+    def _never_ends_here(self):
+        """Whether this thread would wait forever for the commit.
+
+        This thread cannot end its own commit meanwhile. A process that was forked during a
+        commit has a copy of the reservation, but not the thread that ends it.
+        """
+        process, thread = self._publication[2]
+        return process != getpid() or thread == get_ident()
+
+    def wait_for_commit(self):
+        """Wait for the commit of another thread, if there is one that ends."""
+        # Not inside a change of this thread, as in a signal handler: the wait would free it.
+        if self._publication is not None and not self._guard._is_owned():
+            self._wait_for_commit()
+
+    @_guarded(change=False)
+    def _wait_for_commit(self):
+        while self._publication is not None and not self._never_ends_here():
+            self._wait_for_end()
+
+    def _wait_for_end(self):
+        self._published = self._published or Condition(self._guard)
+        self._published.wait()
 
     @_guarded(change=False)
     def _snapshot_maps(self):
@@ -173,7 +224,7 @@ class NamespaceBindings:
         """
         if self._publication is not None:
             raise _busy()
-        self._publication = staged, get_ident(), self._maps_with(staged)
+        self._publication = staged, self._maps_with(staged), (getpid(), get_ident())
 
     def _maps_with(self, staged):
         if self.revision == staged.base:
@@ -187,7 +238,7 @@ class NamespaceBindings:
         """Take the reserved maps. All that can fail has happened in `reserve`."""
         if self._publication is None or self._publication[0] is not staged:
             raise RuntimeError("Namespace publication does not own this reservation")
-        self._take(staged, self._publication[2])
+        self._take(staged, self._publication[1])
         self._end_publication()
 
     def release(self, staged):
@@ -294,7 +345,67 @@ class _InitialSet:
         return self.target is None or self.target.__dict__[_MANAGER] is None
 
 
-class _StagedManager(NamespaceManager):
+class _Manager(NamespaceManager):
+    """RDFLib's manager, but a prefix that it makes up never replaces a given one.
+
+    RDFLib looks for a prefix, and binds `ns1` if there is none. Another thread can give the
+    prefix in between, and `ns1` would then take its place.
+
+    A store of a caller with names of its own decides about them itself. It gets RDFLib's
+    calls in RDFLib's order, and keeps this gap.
+    """
+
+    def compute_qname(self, uri, generate=True):
+        known = self._NamespaceManager__cache
+        if uri in known:
+            return known[uri]
+        if self._leaves_names_to_store():
+            return super().compute_qname(uri, generate)
+        try:
+            return super().compute_qname(uri, False)
+        except KeyError:
+            if not generate:
+                raise
+        namespace = split_uri(uri)[0]
+        namespaces = self._NamespaceManager__strie[namespace]
+        namespace = URIRef(get_longest_namespace(namespaces, uri) or namespace)
+        known[uri] = self._make_up(namespace), namespace, uri[len(namespace) :]
+        return known[uri]
+
+    def compute_qname_strict(self, uri, generate=True):
+        """RDFLib splits an IRI again if XML does not allow the local name."""
+        if self._leaves_names_to_store():
+            return super().compute_qname_strict(uri, generate)
+        try:
+            return super().compute_qname_strict(uri, False)
+        except KeyError:
+            if not generate:
+                raise
+        self.compute_qname(uri)  # As RDFLib, which also binds a prefix for the first split.
+        try:
+            return super().compute_qname_strict(uri, False)
+        except KeyError:
+            namespace, name = split_uri(uri, NAME_START_CATEGORIES)
+        namespace = URIRef(namespace)
+        known = self._NamespaceManager__cache_strict
+        known[uri] = self._make_up(namespace), namespace, name
+        return known[uri]
+
+    def _leaves_names_to_store(self):
+        """Whether the store has names of its own. The prefixes of a commit are then there."""
+        own = self.store._has_own_names()
+        if own:
+            self.store._namespaces.wait_for_commit()
+        return own
+
+    def _make_up(self, namespace):
+        prefix = self.store._namespaces.make_up(namespace)
+        # Changes no prefix: it tells RDFLib's index and a transaction about this one.
+        self.bind(prefix, namespace, override=False)
+        return prefix
+
+
+class _StagedManager(_Manager):
     """RDFLib's manager for the graph of a transaction: it notes the calls."""
 
     def bind(self, prefix, namespace, override=True, replace=False):

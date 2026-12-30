@@ -1,5 +1,7 @@
 """Prepare namespace allocations and reserve publication before native commit."""
 
+import os
+import subprocess
 import sys
 from io import BytesIO
 from itertools import product
@@ -11,8 +13,10 @@ from rdflib import BNode, Literal, URIRef, plugin
 from rdflib import Graph as ReferenceGraph
 from rdflib.namespace import NamespaceManager
 from rdflib.parser import Parser
+from rdflib.plugins.stores.memory import Memory
 from rdflib_turbo import Graph, StoreDataset
 from rdflib_turbo._namespaces import NamespaceBindings
+from rdflib_turbo.graph import RDFLibStore
 
 
 def source(factory):
@@ -490,6 +494,461 @@ def test_threads_can_read_and_bind_during_a_parse(factory, data, quick_switches)
         }
 
 
+@pytest.mark.parametrize("factory", (Graph, StoreDataset))
+@pytest.mark.parametrize(
+    "use",
+    (
+        lambda graph: graph.serialize(format="turtle"),
+        lambda graph: graph.serialize(format="xml"),
+        lambda graph: graph.serialize(format="pretty-xml"),
+        lambda graph: graph.serialize(format="longturtle"),
+        lambda graph: graph.serialize(format="n3"),
+        lambda graph: graph.serialize(format="trig"),
+        lambda graph: graph.compute_qname("urn:own:p"),
+        lambda graph: graph.namespace_manager.qname("urn:own:p"),
+        lambda graph: graph.namespace_manager.curie("urn:own:p"),
+        lambda graph: graph.namespace_manager.qname_strict("urn:own:p"),
+    ),
+)
+@pytest.mark.parametrize("bind", ("parse", "bind"))
+def test_a_made_up_prefix_never_replaces_one_that_was_given(factory, use, bind, monkeypatch):
+    """Another thread gives the prefix after a reader has found none."""
+    graph = factory()
+    given = dict(graph.namespaces())
+    graph.add((URIRef("urn:s"), URIRef("urn:own:p"), Literal(1)))
+    names = graph.store._namespaces
+    find, threads = names.prefix, []
+
+    def give():
+        if bind == "parse":
+            graph.parse(data="@prefix own: <urn:own:> . own:s own:p 1 .", format="turtle")
+        else:
+            graph.bind("own", "urn:own:")
+
+    def prefix(namespace):
+        found = find(namespace)
+        if str(namespace) == "urn:own:" and found is None and not threads:
+            threads.append(Thread(target=give))
+            threads[0].start()
+            threads[0].join(30)
+            assert not threads[0].is_alive()
+        return found
+
+    monkeypatch.setattr(names, "prefix", prefix)
+    text = use(graph)
+    assert threads
+    assert dict(graph.namespaces()) == {**given, "own": URIRef("urn:own:")}
+    assert "ns1" not in str(text)
+
+
+@pytest.mark.parametrize("name", ("urn:own:1p", "urn:own:1:2p"))
+def test_a_made_up_prefix_for_xml_never_replaces_one_that_was_given(name, monkeypatch):
+    """XML allows no local name such as `1p`, so RDFLib splits the IRI a second time."""
+    graph, reference = Graph(), ReferenceGraph()
+    expected = reference.namespace_manager.compute_qname_strict(name)
+    assert graph.namespace_manager.compute_qname_strict(name) == expected
+    assert dict(graph.namespaces()) == dict(reference.namespaces())
+    graph, namespace = Graph(), expected[1]
+    names = graph.store._namespaces
+    find, threads = names.prefix, []
+
+    def prefix(searched):
+        found = find(searched)
+        if searched == namespace and found is None and not threads:
+            threads.append(Thread(target=graph.bind, args=("own", namespace)))
+            threads[0].start(), threads[0].join(30)
+        return found
+
+    monkeypatch.setattr(names, "prefix", prefix)
+    assert graph.namespace_manager.compute_qname_strict(name) == ("own", namespace, "p")
+    assert dict(graph.namespaces())["own"] == namespace
+
+
+@pytest.mark.parametrize("method", ("compute_qname", "compute_qname_strict"))
+@pytest.mark.parametrize("name", ("urn:own:p", "urn:own:1p"))
+@pytest.mark.parametrize("known", (False, True))
+def test_a_name_that_must_not_be_made_up_is_not(method, name, known):
+    found = []
+    for target in (Graph(), ReferenceGraph()):
+        if known:
+            target.bind("own", "urn:own:")
+        try:
+            found.append(getattr(target.namespace_manager, method)(name, generate=False))
+        except KeyError as cause:
+            found.append(str(cause))
+        assert not [prefix for prefix, _ in target.namespaces() if prefix.startswith("ns")]
+    assert found[0] == found[1]
+
+
+class _AtCommit:
+    """The native owner, or its transaction, that calls `act` just after a commit."""
+
+    def __init__(self, native, act):
+        self._own, self._act = native, act
+
+    def __getattr__(self, name):
+        return getattr(self._own, name)
+
+    def transaction(self):
+        return _AtCommit(self._own.transaction(), self._act)
+
+    def commit(self):
+        self._own.commit()
+        self._act()
+
+
+RDF_NAMESPACE = URIRef("http://www.w3.org/1999/02/22-rdf-syntax-ns#")
+OWN_XML = (
+    '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:own="urn:own:">'
+    '<rdf:Description rdf:about="urn:own:s"><own:p>1</own:p></rdf:Description></rdf:RDF>'
+)
+OWN_DOCUMENTS = {
+    "turtle": "@prefix own: <urn:own:> . own:s own:p 1 .",
+    "n3": "@prefix own: <urn:own:> . own:s own:p 1 .",
+    "trig": "@prefix own: <urn:own:> . own:s own:p 1 .",
+    "json-ld": '{"@context": {"own": "urn:own:"}, "@id": "own:s", "own:p": 1}',
+    "xml": OWN_XML,
+}
+
+
+@pytest.mark.parametrize("factory", (Graph, StoreDataset))
+@pytest.mark.parametrize("format", OWN_DOCUMENTS)
+@pytest.mark.parametrize("transaction", (False, True))
+def test_a_reader_never_makes_up_a_prefix_that_a_commit_is_about_to_give(
+    factory, format, transaction, monkeypatch
+):
+    """The statements are visible before the prefixes: a reader waits for those."""
+    graph = factory()
+    dict(graph.namespaces())
+    texts, threads, waited = [], [], []
+
+    def read():
+        for output in ("turtle", "xml"):
+            threads.append(Thread(target=lambda f=output: texts.append(graph.serialize(format=f))))
+            threads[-1].start(), threads[-1].join(0.05)
+            waited.append(threads[-1].is_alive())
+
+    with monkeypatch.context() as patch:
+        native = graph.store.backend._native
+        patch.setattr(graph.store.backend, "_native", _AtCommit(native, read))
+        if transaction:
+            with graph.transaction() as pending:
+                pending.parse(data=OWN_DOCUMENTS[format], format=format)
+        else:
+            graph.parse(data=OWN_DOCUMENTS[format], format=format)
+        for thread in threads:
+            thread.join(30)
+    assert waited == [True, True]
+    assert len(texts) == 2 and all("own:p" in text and "ns1" not in text for text in texts)
+    names = dict(graph.namespaces())
+    assert names["own"] == URIRef("urn:own:") and "ns1" not in names
+
+
+def test_a_thread_does_not_wait_for_its_own_commit_to_make_up_a_prefix(monkeypatch):
+    graph, errors = Graph(), []
+    dict(graph.namespaces())
+
+    def read():
+        with pytest.raises(RuntimeError, match="busy") as caught:
+            graph.namespace_manager.qname("urn:own:p")
+        errors.append(caught)
+
+    with monkeypatch.context() as patch:
+        native = graph.store.backend._native
+        patch.setattr(graph.store.backend, "_native", _AtCommit(native, read))
+        graph.parse(data=OWN_DOCUMENTS["turtle"], format="turtle")
+    assert len(errors) == 1
+    assert graph.namespace_manager.qname("urn:own:p") == "own:p"
+
+
+def own_store(base, call):
+    """A store of a caller that passes each use of its prefixes to `call`."""
+
+    class OwnStore(base):
+        pass
+
+    for name in ("bind", "prefix", "namespace"):
+        original = getattr(base, name)
+        setattr(
+            OwnStore,
+            name,
+            lambda self, *arguments, name=name, original=original, **options: call(
+                name, lambda: original(self, *arguments, **options), arguments, options
+            ),
+        )
+    return OwnStore
+
+
+@pytest.mark.parametrize("hook", ("prefix", "namespace", "bind"))
+@pytest.mark.parametrize("elsewhere", (False, True))
+def test_a_store_of_a_caller_can_use_the_graph_in_its_hooks(hook, elsewhere):
+    """No lock is held while it is called."""
+    inside, ready = [], []
+
+    def use():
+        graph.bind("called", "urn:called:")
+        other.namespace_manager.qname("urn:back:p")
+        graph.serialize(format="turtle")
+        with (Graph() if elsewhere else graph).transaction() as pending:
+            pending.namespace_manager.qname("urn:pending:p")
+        beside.namespace_manager.qname("urn:beside:p")
+
+    def call(name, original, *_):
+        if name == hook and ready and not inside:
+            inside.append(name)
+            if elsewhere:
+                assert in_threads(use) == []
+            else:
+                use()
+        return original()
+
+    graph, beside = Graph(own_store(RDFLibStore, call)()), ReferenceGraph()
+    other = Graph(graph.store, "urn:other")
+    graph.add((URIRef("urn:s"), URIRef("urn:own:p"), Literal(1)))
+    for target in (graph, other, beside):
+        dict(target.namespaces())
+    ready.append(True)
+    assert graph.namespace_manager.qname("urn:own:p").endswith(":p")
+    assert inside == [hook]
+    names = {str(namespace): prefix for prefix, namespace in graph.namespaces()}
+    assert names["urn:called:"] == "called" and "urn:own:" in names
+
+
+USES_OF_NAMES = (
+    lambda graph: graph.namespace_manager.qname("urn:own:p"),
+    lambda graph: graph.namespace_manager.curie("urn:given:p"),
+    lambda graph: graph.namespace_manager.compute_qname_strict("urn:own:1p"),
+    lambda graph: graph.namespace_manager.normalizeUri("urn:given:p"),
+    lambda graph: graph.serialize(format="turtle"),
+    lambda graph: graph.serialize(format="xml"),
+)
+
+
+@pytest.mark.parametrize("use", USES_OF_NAMES)
+def test_a_store_of_a_caller_gets_the_calls_of_rdflib(use):
+    """The same ones, with the same arguments, in the same order."""
+    found = []
+    for graph_type, base in ((Graph, RDFLibStore), (ReferenceGraph, Memory)):
+        calls = []
+
+        def call(name, original, arguments, options, calls=calls):
+            calls.append((name, tuple(map(str, arguments)), options))
+            return original()
+
+        graph = graph_type(own_store(base, call)(), bind_namespaces="none")
+        graph.bind("ns1", "urn:given:")
+        graph.add((URIRef("urn:given:s"), URIRef("urn:own:p"), URIRef("urn:given:o")))
+        calls.clear()
+        result = use(graph)
+        found.append((result, calls, dict(graph.namespaces())))
+    assert found[0][1]
+    assert found[0] == found[1]
+
+
+class OwnNames(RDFLibStore):
+    """Keeps its prefixes elsewhere, and has RDFLib's older `bind` without `override`."""
+
+    def __init__(self):
+        self.names = {}
+        super().__init__()
+
+    def bind(self, prefix, namespace):
+        self.names[prefix] = namespace
+
+    def prefix(self, namespace):
+        return next((name for name, bound in self.names.items() if bound == namespace), None)
+
+    def namespace(self, prefix):
+        return self.names.get(prefix)
+
+    def namespaces(self):
+        return iter(tuple(self.names.items()))
+
+
+@pytest.mark.parametrize("format", ("turtle", "longturtle", "n3", "xml", "pretty-xml"))
+def test_a_store_that_keeps_its_prefixes_elsewhere_gets_the_right_text(format):
+    graph = Graph(OwnNames(), bind_namespaces="none")
+    graph.bind("rdf", RDF_NAMESPACE), graph.bind("ns1", "urn:given:")
+    graph.add((URIRef("urn:given:s"), URIRef("urn:own:p"), URIRef("urn:given:o")))
+    text = graph.serialize(format=format)
+    read = {"longturtle": "turtle", "pretty-xml": "xml"}.get(format, format)
+    assert set(Graph().parse(data=text, format=read)) == set(graph)
+    assert graph.store.names == {
+        "rdf": RDF_NAMESPACE,
+        "ns1": URIRef("urn:given:"),
+        "ns2": URIRef("urn:own:"),
+    }
+
+
+@pytest.mark.parametrize("name", ("bind", "prefix", "namespace"))
+@pytest.mark.parametrize("on_instance", (False, True))
+def test_one_changed_method_is_enough_for_a_store_of_a_caller(name, on_instance):
+    store = RDFLibStore()
+    if on_instance:
+        setattr(store, name, getattr(store, name))
+    else:
+        kind = type("Own", (RDFLibStore,), {name: lambda *arguments, **options: None})
+        store = kind()
+    assert store._has_own_names() and not RDFLibStore()._has_own_names()
+
+
+def test_an_error_of_the_store_of_a_caller_binds_nothing():
+    class Refusing(RDFLibStore):
+        def bind(self, prefix, namespace, override=True):
+            raise ValueError("No")
+
+    graph = Graph(Refusing(), bind_namespaces="none")
+    with pytest.raises(ValueError, match="No"):
+        graph.namespace_manager.qname("urn:own:p")
+    assert dict(graph.namespaces()) == {}
+
+
+@pytest.mark.parametrize("same_thread", (False, True))
+def test_a_store_of_a_caller_waits_for_a_commit_that_can_end(same_thread, monkeypatch):
+    calls, texts, threads = [], [], []
+
+    def call(name, original, *_):
+        calls.append(name)
+        return original()
+
+    graph = Graph(own_store(RDFLibStore, call)())
+    dict(graph.namespaces())
+
+    def read():
+        if same_thread:
+            texts.append(graph.namespace_manager.qname("http://www.w3.org/2002/07/owl#Class"))
+            return
+        reader = Thread(target=lambda: texts.append(graph.namespace_manager.qname("urn:own:p")))
+        threads.append(reader)
+        calls.clear()
+        reader.start(), reader.join(0.05)
+        assert reader.is_alive() and calls == []
+
+    with monkeypatch.context() as patch:
+        native = graph.store.backend._native
+        patch.setattr(graph.store.backend, "_native", _AtCommit(native, read))
+        graph.parse(data=OWN_DOCUMENTS["turtle"], format="turtle")
+    for thread in threads:
+        thread.join(30)
+    assert texts == ["owl:Class" if same_thread else "own:p"]
+
+
+FORKED = """
+import os, sys
+from rdflib import URIRef
+from rdflib_turbo import Graph
+from rdflib_turbo.graph import RDFLibStore
+
+class Own(RDFLibStore):
+    def prefix(self, namespace):
+        return super().prefix(namespace)
+
+def child(use):
+    # Ends by itself: a child that waits forever is stopped by the alarm.
+    import signal
+    process = os.fork()
+    if process:
+        return os.waitpid(process, 0)[1]
+    signal.alarm(10)
+    try:
+        use()
+    except RuntimeError as cause:
+        os._exit(7 if "busy" in str(cause) else 8)
+    except BaseException:
+        os._exit(9)
+    os._exit(0)
+
+from threading import Thread
+for store in (RDFLibStore, Own):
+    for first in (False, True):
+        graph = Graph(store())
+        if not first:
+            dict(graph.namespaces())
+        bindings = graph.store._namespaces
+        staged = bindings.stage()
+        thread = Thread(target=bindings.reserve, args=(staged,))
+        thread.start(), thread.join()
+        found = [
+            child(lambda: graph.namespace_manager.qname("urn:own:p")),
+            child(lambda: graph.namespace_manager.compute_qname_strict("urn:own:1p")),
+            child(lambda: dict(graph.namespaces())),
+        ]
+        bindings.release(staged)
+        busy = 7 << 8
+        assert found == [busy, busy, busy if first else 0], (store, first, found)
+        assert graph.namespace_manager.qname("urn:own:p") == "ns1:p"
+"""
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="Only where a process can fork")
+def test_a_process_that_is_forked_during_a_commit_does_not_wait_for_it():
+    """The thread that ends the commit does not exist there."""
+    subprocess.run([sys.executable, "-W", "ignore", "-c", FORKED], check=True, timeout=120)
+
+
+@pytest.mark.parametrize("kind", ("xml", "bind", "update"))
+def test_what_keeps_a_made_up_prefix_in_rdflib_keeps_it_here(kind):
+    found = []
+    for target in (Graph(), ReferenceGraph()):
+        assert target.namespace_manager.qname("urn:own:p") == "ns1:p"
+        if kind == "xml":
+            target.parse(data=OWN_XML, format="xml")
+        elif kind == "bind":
+            target.bind("own", "urn:own:", override=False)
+        else:
+            target.update("PREFIX own: <urn:own:> INSERT DATA { own:s own:p 1 }")
+        found.append(dict(target.namespaces()))
+    assert found[0] == found[1]
+    assert found[0]["ns1"] == URIRef("urn:own:") and "own" not in found[0]
+
+
+def test_a_made_up_prefix_in_a_transaction_never_replaces_one_that_was_given():
+    graph = Graph()
+    with graph.transaction() as transaction:
+        assert transaction.namespace_manager.qname("urn:own:p") == "ns1:p"
+        assert transaction.namespace_manager.qname("urn:mine:p") == "ns2:p"
+        graph.bind("own", "urn:own:")
+    names = dict(graph.namespaces())
+    assert names["own"] == URIRef("urn:own:") and "ns1" not in names
+    assert names["ns2"] == URIRef("urn:mine:")
+
+
+def test_two_threads_do_not_make_up_the_same_prefix(monkeypatch):
+    graph = Graph()
+    bindings = graph.store._namespaces
+    find, others = bindings.namespace, []
+
+    def namespace(prefix):
+        found = find(prefix)
+        if prefix == "ns1" and not others:
+            others.append(None)
+            others.append(graph.namespace_manager.compute_qname("urn:b:p"))
+        return found
+
+    monkeypatch.setattr(bindings, "namespace", namespace)
+    made = graph.namespace_manager.compute_qname("urn:a:p"), others[1]
+    names = dict(graph.namespaces())
+    for prefix, namespace, _ in made:
+        assert names[prefix] == namespace
+
+
+@pytest.mark.parametrize("bind", ("bind", "parse"))
+def test_a_given_prefix_replaces_a_made_up_one(bind):
+    """RDFLib does so too: a prefix of a caller or of a Turtle document wins."""
+    graph, reference = Graph(), ReferenceGraph()
+    for target in (graph, reference):
+        assert target.namespace_manager.qname("urn:own:p") == "ns1:p"
+        assert target.namespace_manager.qname("urn:ns:p") == "ns2:p"
+        if bind == "bind":
+            target.bind("own", "urn:own:")
+        else:
+            target.parse(data="@prefix own: <urn:own:> .", format="turtle")
+        target.bind("ns2", "urn:other:")
+    names = dict(graph.namespaces())
+    assert names == dict(reference.namespaces())
+    assert names["own"] == URIRef("urn:own:") and "ns1" not in names
+
+
 CALLS = tuple(
     (prefix, namespace, override, replace)
     for prefix in ("a", "owl")
@@ -695,12 +1154,18 @@ def first_read(graph):
     graph.namespace_manager
 
 
+def make_up(graph):
+    graph.namespace_manager.compute_qname_strict("urn:own:1p")
+
+
 def bind_and_read(graph):
     graph.store.bind("own", URIRef("urn:own:"))
     dict(graph.store.namespaces())
 
 
-@pytest.mark.parametrize("run", (commit, commit_and_merge, parse, first_read, bind_and_read))
+@pytest.mark.parametrize(
+    "run", (commit, commit_and_merge, parse, first_read, make_up, bind_and_read)
+)
 def test_an_interrupt_leaves_nothing_that_others_wait_for(run):
     def interrupt():
         raise KeyboardInterrupt

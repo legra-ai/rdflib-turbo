@@ -132,7 +132,6 @@ def test_live_authority_remains_where_it_is_observable(live_reads, variant):
 @pytest.mark.parametrize(
     ("row", "message"),
     [
-        ((Literal("s"), URIRef("urn:p"), Literal(1)), "RDF subjects must be IRIs or blank nodes"),
         ((URIRef("urn:s"), BNode(), Literal(1)), "RDF predicates must be IRIs"),
         ((URIRef("urn:s"), URIRef("urn:p"), URIRef("urn:not an iri")), "Invalid"),
     ],
@@ -147,3 +146,17 @@ def test_exact_memory_graph_rejects_rows_like_any_ordinary_graph(row, message):
         failures.append(str(failure.value))
     assert failures[0] == failures[1]
     assert message.lower() in failures[0].lower()
+
+
+def test_exact_memory_graph_treats_a_literal_subject_like_any_ordinary_graph():
+    outcomes = []
+    for container in (Graph, Subclass):
+        graph = data(container())
+        graph.add((Literal("s"), URIRef("urn:p"), Literal(1)))
+        # As pySHACL, a newer pyshacl-turbo validates it.
+        try:
+            outcomes.append(outcome(turbo.validate(graph, shacl_graph=shapes())))
+        except ValueError as error:
+            assert "subjects must be iris or blank nodes" in str(error).lower()
+            outcomes.append(str(error))
+    assert outcomes[0] == outcomes[1]
