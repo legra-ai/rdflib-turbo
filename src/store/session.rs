@@ -2,12 +2,14 @@
 #[cfg(all(test, feature = "allocation-profiling"))]
 use crate::allocation_tests::trace;
 use std::sync::{Arc, Mutex, mpsc};
-use std::thread::{self, JoinHandle};
+use std::thread::{self, JoinHandle, ThreadId};
 
 use oxigraph::store::{Store, Transaction};
+use pyshacl_turbo_engine::Options;
 
 use crate::{Error, Result};
 
+use super::functions::{Request, Route, Stopped};
 use super::operations::{Operation, Reply};
 
 pub(super) struct Control {
@@ -107,13 +109,24 @@ impl Connection {
         &mut self,
         command: impl FnOnce(mpsc::SyncSender<Result<Reply>>) -> Command,
     ) -> Result<Reply> {
+        self.call_serving(command, || ())
+    }
+
+    fn call_serving(
+        &mut self,
+        command: impl FnOnce(mpsc::SyncSender<Result<Reply>>) -> Command,
+        serve: impl FnOnce(),
+    ) -> Result<Reply> {
         let sender = self.sender.as_ref().ok_or_else(closed)?;
         // bounded: one synchronous request and one response per caller, no queued jobs.
         let (reply, receiver) = mpsc::sync_channel(0);
         let result = sender
             .send(command(reply))
             .map_err(|_| failed())
-            .and_then(|()| receiver.recv().map_err(|_| failed())?);
+            .and_then(|()| {
+                serve();
+                receiver.recv().map_err(|_| failed())?
+            });
         if result.is_err() {
             self.join()?;
         }
@@ -128,7 +141,12 @@ impl Drop for Connection {
     }
 }
 
-pub(super) struct Session(Mutex<Connection>, Arc<crate::conformance::Policy>);
+pub(super) struct Session {
+    connection: Mutex<Connection>,
+    policy: Arc<crate::conformance::Policy>,
+    /// The thread that runs a registered function for the current operation.
+    calling: Mutex<Option<ThreadId>>,
+}
 
 fn reserve_writer(control: &Arc<Mutex<Control>>) -> Result<(Store, WriterPermit)> {
     let store = {
@@ -145,32 +163,49 @@ fn reserve_writer(control: &Arc<Mutex<Control>>) -> Result<(Store, WriterPermit)
 
 impl Session {
     pub(super) fn policy(&self) -> Arc<crate::conformance::Policy> {
-        self.1.clone()
+        self.policy.clone()
     }
+
+    /// The connection, unless a function that this transaction calls asks for it: the
+    /// transaction waits for that function, so both would wait forever.
+    fn connection(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {
+        if *lock(&self.calling)? == Some(thread::current().id()) {
+            return Err(Error::Runtime(
+                "A registered function cannot use the transaction that calls it".into(),
+            ));
+        }
+        lock(&self.connection)
+    }
+
     pub fn prepare_changes(&self) -> Result<()> {
-        lock(&self.0)?.call(Command::PrepareChanges).map(|_| ())
+        self.connection()?.call(Command::PrepareChanges).map(|_| ())
     }
 
     pub fn read_changes(&self, added: bool) -> Result<(Vec<oxigraph::store::LexicalQuad>, bool)> {
-        match lock(&self.0)?.call(|reply| Command::ReadChanges(added, reply))? {
+        match self
+            .connection()?
+            .call(|reply| Command::ReadChanges(added, reply))?
+        {
             Reply::ChangeBatch(batch) => Ok(*batch),
             _ => unreachable!("prepared changed batch reply"),
         }
     }
 
     pub fn discard_removals(&self) -> Result<()> {
-        lock(&self.0)?.call(Command::DiscardRemovals).map(|_| ())
+        self.connection()?
+            .call(Command::DiscardRemovals)
+            .map(|_| ())
     }
 
     pub fn accept_changes(&self) -> Result<()> {
-        let mut connection = lock(&self.0)?;
+        let mut connection = self.connection()?;
         let result = connection.call(Command::AcceptChanges);
         connection.join()?;
         result.map(|_| ())
     }
 
     pub fn finish_changes(&self) -> Result<oxigraph::store::CommittedChanges> {
-        let mut connection = lock(&self.0)?;
+        let mut connection = self.connection()?;
         let result = connection.call(Command::FinishChanges);
         connection.join()?;
         match result? {
@@ -227,29 +262,68 @@ impl Session {
                 }
             })
             .map_err(|e| Error::Runtime(e.to_string()))?;
-        let session = Self(
-            Mutex::new(Connection {
+        let session = Self {
+            connection: Mutex::new(Connection {
                 sender: Some(sender),
                 worker: Some(worker),
             }),
             policy,
-        );
+            calling: Mutex::new(None),
+        };
         started.recv().map_err(|_| failed())??;
         Ok(session)
     }
 
     pub fn execute(&self, operation: Operation) -> Result<Reply> {
-        lock(&self.0)?.call(|reply| Command::Execute(Box::new(operation), reply))
+        self.connection()?
+            .call(|reply| Command::Execute(Box::new(operation), reply))
+    }
+
+    /// Execute an operation that calls registered functions, which run on this thread.
+    pub fn execute_with_calls(
+        &self,
+        operation: Operation,
+        requests: mpsc::Receiver<Request>,
+        serve: impl Fn(Request),
+    ) -> Result<Reply> {
+        let mut connection = self.connection()?;
+        *lock(&self.calling)? = Some(thread::current().id());
+        let result = connection.call_serving(
+            |reply| Command::Execute(Box::new(operation), reply),
+            // The senders are part of the operation, so this ends with it.
+            move || requests.into_iter().for_each(serve),
+        );
+        *lock(&self.calling)? = None;
+        result
+    }
+
+    /// Execute an operation on shapes. The functions that their SPARQL calls run on this thread.
+    pub fn execute_shapes(
+        &self,
+        mut options: Options,
+        operation: impl FnOnce(Options) -> Operation,
+    ) -> Result<Reply> {
+        let Some(registered) = options.registered.take() else {
+            return self.execute(operation(options));
+        };
+        // bounded: the evaluation waits for each answer.
+        let (sender, requests) = mpsc::sync_channel(0);
+        options.registered = Some(registered.through(Arc::new(Route::Caller(sender))));
+        self.execute_with_calls(operation(options), requests, |request| {
+            request.answer_with(|name, arguments| {
+                registered.call(name, arguments).map_err(|_| Stopped)
+            });
+        })
     }
 
     pub fn accept_validation(&self, revision: u64) -> Result<()> {
-        lock(&self.0)?
+        self.connection()?
             .call(|reply| Command::AcceptValidation(revision, reply))
             .map(|_| ())
     }
 
     pub fn finish(&self, commit: bool) -> Result<()> {
-        let mut connection = lock(&self.0)?;
+        let mut connection = self.connection()?;
         if connection.sender.is_none() && !commit {
             return Ok(());
         }

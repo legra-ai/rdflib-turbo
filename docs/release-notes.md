@@ -1,5 +1,15 @@
 Functional alpha of rdflib-turbo.
 
+## Functions registered with RDFLib are called
+
+**Queries with a function of your own lost rows without a message.** `FILTER(:twice(?v) > 2)`, with `:twice` registered through RDFLib's `register_custom_function`, gave no rows, and `BIND` gave no value. Queries, updates and prepared queries now call these functions, including `raw=True` and `CUSTOM_EVALS`.
+
+**SHACL shapes with such a function missed violations.** With `FILTER(:f($this))` in `sh:sparql`, a target or a rule, the call was an error without a message, so the shape found nothing. An ASK validator reported violations that did not exist. All SPARQL in shapes now calls the functions, as in pySHACL. Validate again if your shapes call a function that you register with RDFLib.
+
+A function that doesn't exist, in SPARQL of a shape, now gives an `UnknownFunctionWarning` with its name. A function of `ShapesGraph.add_shacl_function` is one for `sh:expression` and rules only, as in pySHACL. SPARQL could call it if an expression in the same shapes graph used it too. Now that call is an error, which can turn a result around: a shape can miss violations, or report ones that do not exist. If SPARQL in your shapes calls such a function, register it with RDFLib and validate again.
+
+Let such a function return an RDF term: `return Literal(2)`, not `return 2`. A Python value becomes a `Literal`, with a `RegisteredFunctionWarning`, while RDFLib puts the value itself in the row. The README has [all differences](https://github.com/legra-ai/rdflib-turbo#functions-of-your-own-in-sparql).
+
 ## Corrections in SHACL
 
 **A rule that says something about a literal could leave validation with "conforms" where there are violations.** Example: a rule on the values of `ex:p` adds `$this a ex:Known`, and `ex:a ex:p "x"` is in the data. pySHACL then takes `"x"` as an `ex:Known`, so a shape with `sh:targetClass ex:Known` checks it, and a later rule for that class runs for it. With a `sh:SPARQLRule` this fact was lost without a message; a `sh:TripleRule` or `sh:JSRule` stopped with a `ValueError`. Later rules and validation now use such facts, for every kind of rule.

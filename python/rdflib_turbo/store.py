@@ -113,8 +113,15 @@ class Transaction(InferenceOperations):
     def update(self, source, *, conformance=_UNSET):
         """Execute SPARQL Update inside the current transaction."""
         _require(self._native, conformance)
-        self._native.update(source)
+        _update(self._native, source)
         return self
+
+
+def _update(native, source):
+    from ._functions import refuse_raw, registered
+
+    refuse_raw(source)
+    native.update(source, functions=registered())
 
 
 class Store(InferenceOperations):
@@ -167,7 +174,7 @@ class Store(InferenceOperations):
     def update(self, source, *, conformance=_UNSET):
         """Commit a SPARQL Update atomically, or abort it on error."""
         _require(self._native, conformance)
-        self._native.update(source)
+        _update(self._native, source)
         return self
 
     @contextmanager

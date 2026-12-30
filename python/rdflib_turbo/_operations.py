@@ -108,7 +108,10 @@ class GraphOperations:
     def query(self, query: str, *, default_union: bool = False, conformance=_UNSET) -> Result:
         """Execute SELECT, ASK, CONSTRUCT or DESCRIBE; return an RDFLib Result."""
         _require(self._native, conformance)
-        kind, payload = self._native.query(query, default_union)
+        from ._functions import refuse_raw, registered
+
+        refuse_raw(query)
+        kind, payload = self._native.query(query, default_union, functions=registered())
         result = Result(kind)
         result.conformance = self.conformance
         if kind == "ASK":

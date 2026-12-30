@@ -1,5 +1,5 @@
 use oxigraph::model::Dataset;
-use oxigraph::sparql::SparqlEvaluator;
+use oxigraph::sparql::CancellationToken;
 use oxigraph::store::Transaction;
 use pyshacl_turbo_engine::{CompiledShapes, Options};
 use std::sync::Arc;
@@ -9,6 +9,7 @@ use crate::document::Document;
 use crate::rdf12::Nesting;
 use crate::{Error, Result};
 
+use super::functions::Functions;
 use super::output::{dump, prepare_query, query_output};
 use super::pattern::{self, Pattern};
 use super::typed::{self, QuadInput, TermTuple};
@@ -43,7 +44,7 @@ pub(super) enum Operation {
     Match(String),
     MatchContexts(String),
     Count(String),
-    QueryGraph(String, String, Option<String>),
+    QueryGraph(String, String, Option<String>, Functions),
     QueryPrepared(String, Option<String>, bool, Option<String>),
     LoadGraph {
         source: Document,
@@ -62,9 +63,9 @@ pub(super) enum Operation {
         format: RdfSyntax,
         base: Option<String>,
     },
-    Update(String, Option<String>),
-    UpdateGraph(String, String, Option<String>),
-    UpdateUnion(String, Option<String>),
+    Update(String, Option<String>, Functions),
+    UpdateGraph(String, String, Option<String>, Functions),
+    UpdateUnion(String, Option<String>, Functions),
     Infer(String, Option<String>, crate::inference::InferenceRequest),
     InferGraph {
         mode: String,
@@ -72,7 +73,7 @@ pub(super) enum Operation {
         destination: String,
         request: crate::inference::InferenceRequest,
     },
-    Query(String, bool, Option<String>),
+    Query(String, bool, Option<String>, Functions),
     Dump(RdfSyntax),
     DumpGraphNt(Option<TermTuple>),
     CanonicalForm(
@@ -152,7 +153,29 @@ impl Operation {
         }
     }
 
+    fn stop_signal(&self) -> Option<CancellationToken> {
+        match self {
+            Self::Query(.., functions)
+            | Self::QueryGraph(.., functions)
+            | Self::Update(.., functions)
+            | Self::UpdateGraph(.., functions)
+            | Self::UpdateUnion(.., functions) => functions.stop_signal(),
+            _ => None,
+        }
+    }
+
+    /// The evaluation looks at the stop signal only when it reads data. So an operation whose
+    /// function raised at the last row must fail here, before a commit.
     pub fn execute(self, transaction: &mut Transaction<'_>) -> Result<Reply> {
+        let stop = self.stop_signal();
+        let reply = self.evaluate(transaction)?;
+        if stop.is_some_and(|stop| stop.is_cancelled()) {
+            return Err(Error::Runtime("A registered function raised".into()));
+        }
+        Ok(reply)
+    }
+
+    fn evaluate(self, transaction: &mut Transaction<'_>) -> Result<Reply> {
         match self {
             Self::BeginChanges => transaction
                 .begin_memory_changes()
@@ -350,8 +373,9 @@ impl Operation {
                     query_output(query.on_transaction(transaction).execute()?, kind)?;
                 Ok(Reply::Query(kind, output))
             }
-            Self::QueryGraph(source, graph, bindings) => {
-                let (mut query, kind) = prepare_query(&source, false, bindings.is_some())?;
+            Self::QueryGraph(source, graph, bindings, functions) => {
+                let (mut query, kind) =
+                    prepare_query(&source, false, bindings.is_some(), functions.evaluator())?;
                 if query.dataset().is_default_dataset() {
                     query
                         .dataset_mut()
@@ -404,21 +428,28 @@ impl Operation {
                 crate::inference::expand_transaction(transaction, &mode, destination, request)
                     .map(Reply::Inference)
             }
-            Self::Update(source, bindings) => {
-                execute_update(transaction, source, bindings, UpdateScope::Default)?;
+            Self::Update(source, bindings, functions) => {
+                execute_update(
+                    transaction,
+                    source,
+                    bindings,
+                    UpdateScope::Default,
+                    functions,
+                )?;
                 Ok(Reply::Done)
             }
-            Self::UpdateUnion(source, bindings) => {
-                execute_update(transaction, source, bindings, UpdateScope::Union)?;
+            Self::UpdateUnion(source, bindings, functions) => {
+                execute_update(transaction, source, bindings, UpdateScope::Union, functions)?;
                 Ok(Reply::Done)
             }
-            Self::UpdateGraph(source, graph, bindings) => {
+            Self::UpdateGraph(source, graph, bindings, functions) => {
                 let graph = UpdateScope::Graph(pattern::graph(&graph)?);
-                execute_update(transaction, source, bindings, graph)?;
+                execute_update(transaction, source, bindings, graph, functions)?;
                 Ok(Reply::Done)
             }
-            Self::Query(source, union, bindings) => {
-                let (query, kind) = prepare_query(&source, union, bindings.is_some())?;
+            Self::Query(source, union, bindings, functions) => {
+                let (query, kind) =
+                    prepare_query(&source, union, bindings.is_some(), functions.evaluator())?;
                 let query = super::bindings::apply(query, bindings.as_deref())?;
                 let results = query.on_transaction(transaction).execute()?;
                 let (kind, output) = query_output(results, kind)?;
@@ -497,11 +528,13 @@ fn execute_update(
     source: String,
     bindings: Option<String>,
     scope: UpdateScope,
+    functions: Functions,
 ) -> Result<()> {
+    let evaluator = functions.evaluator();
     let evaluator = if bindings.is_some() {
-        SparqlEvaluator::new().with_rdflib_query_context()
+        evaluator.with_rdflib_query_context()
     } else {
-        SparqlEvaluator::new()
+        evaluator
     };
     let mut update = evaluator.parse_update(&source).map_err(invalid)?;
     if let Some(bindings) = bindings {

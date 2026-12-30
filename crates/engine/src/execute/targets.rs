@@ -21,13 +21,21 @@ impl CompiledShapes {
         node: &str,
         data: &(impl GraphRead + ?Sized),
         advanced: bool,
+        registered: Option<&crate::RegisteredFunctions>,
     ) -> Result<Vec<Term>> {
         let shape = self
             .shapes
             .iter()
             .find(|shape| shape.node.to_string() == node)
             .ok_or_else(|| Error::Invalid(format!("Unknown shape: {node}")))?;
-        self.focus_nodes_with_advanced(shape, data, advanced, &mut Evaluation::new(15))
+        self.focus_nodes_with_advanced(shape, data, advanced, &mut self.inspection(registered))
+    }
+
+    /// The state for a question about targets, outside a validation.
+    fn inspection(&self, registered: Option<&crate::RegisteredFunctions>) -> Evaluation {
+        let mut evaluation = Evaluation::new(15);
+        evaluation.functions = self.functions.with_registered(registered);
+        evaluation
     }
 
     pub(super) fn focus_nodes(
@@ -45,8 +53,9 @@ impl CompiledShapes {
         &self,
         data: &(impl GraphRead + ?Sized),
         skip: &HashSet<Term>,
+        registered: Option<&crate::RegisteredFunctions>,
     ) -> Result<HashMap<Term, Vec<Term>>> {
-        let mut evaluation = Evaluation::new(15);
+        let mut evaluation = self.inspection(registered);
         let mut index: HashMap<Term, Vec<Term>> = HashMap::new();
         for shape in &self.shapes {
             if shape.deactivated || shape.path.is_some() || skip.contains(&shape.node) {
@@ -126,8 +135,9 @@ impl CompiledShapes {
         evaluation: &Evaluation,
         mut visit: impl FnMut(&Term),
     ) -> Result<()> {
-        let functions = self.evaluation_functions(evaluation);
-        let mut evaluation = query.prepare(&functions).on_queryable_dataset(data);
+        let mut evaluation = query
+            .prepare(&evaluation.functions)
+            .on_queryable_dataset(data);
         for (variable, value) in bindings {
             evaluation = evaluation.substitute_variable(variable.clone(), value.clone());
         }

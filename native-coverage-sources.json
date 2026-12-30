@@ -1,6 +1,6 @@
 {
   "crates/engine/src/lib.rs": {
-    "sha256": "60b168770ae9f4da53affcbfa815008aab5966909168b93dd2cdb0a4472f5715",
+    "sha256": "a03421799a2e6ea2689060bb11c7cf80c3cf09cc73848911efa6b7be82264958",
     "reason": "Module declarations, re-exports, type aliases and derived errors only; no executable item. The current change re-exports the RDF syntax type of turbo-rdf-io; the shape_selection module and CompileOptions are measured in their own files; the html_fragment module's rdf:HTML strict-parse predicate is measured in its own files; the extension host interface and its evaluator hooks are measured in their own files. The production uniqueness evaluator and revision implementation remain measured. Executable-item and missing-source mapping checks remain enforced."
   },
   "crates/engine/src/model.rs": {
@@ -100,7 +100,7 @@
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/store/mod.rs": {
-    "sha256": "c9777d258bcbe62128912c0cb0d0203d84c26d266809115dafdb493424af70e1",
+    "sha256": "90ba33edbd47abf255819587f77b86f0d7eb758deddd963cca257aadb5497016",
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/store/nt_format.rs": {

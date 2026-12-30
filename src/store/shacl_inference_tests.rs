@@ -131,7 +131,7 @@ fn pending_transaction_inference_accepts_only_derived_output_and_cas_failure_rol
         let store = Store::new().unwrap();
         let control = Arc::new(Mutex::new(Control::new(store.clone())));
         let session = Session::start(control).unwrap();
-        session.execute(Operation::Update("INSERT DATA {<urn:s> <urn:child> <urn:o>. <urn:child> <http://www.w3.org/2000/01/rdf-schema#subPropertyOf> <urn:parent>}".into(), None)).unwrap();
+        session.execute(Operation::Update("INSERT DATA {<urn:s> <urn:child> <urn:o>. <urn:child> <http://www.w3.org/2000/01/rdf-schema#subPropertyOf> <urn:parent>}".into(), None, Default::default())).unwrap();
         let Reply::PreparedValidation(output) = session
             .execute(Operation::ValidateInferred {
                 shapes: shapes(),
@@ -157,6 +157,7 @@ fn pending_transaction_inference_accepts_only_derived_output_and_cas_failure_rol
                 .execute(Operation::Update(
                     "INSERT DATA {<urn:mutation> <urn:p> <urn:o>}".into(),
                     None,
+                    Default::default(),
                 ))
                 .unwrap();
             assert!(session.accept_validation(revision).is_err());

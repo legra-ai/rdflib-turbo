@@ -26,6 +26,15 @@ impl NativeQuery {
         }
     }
 
+    /// Each function that the query calls by its IRI, once for each call.
+    pub fn visit_called_functions(&self, visit: &mut dyn FnMut(&NamedNode)) {
+        self.parsed.visit_called_functions(&mut |name| {
+            if !crate::sparql_regex::is_internal(name) {
+                visit(name);
+            }
+        });
+    }
+
     pub fn prepare(&self, functions: &Functions) -> NativePrepared {
         let errors = Arc::new(Mutex::new(None));
         NativePrepared {

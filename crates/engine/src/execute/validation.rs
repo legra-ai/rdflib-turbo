@@ -97,7 +97,7 @@ impl CompiledShapes {
         evaluation.abort = options
             .abort_on_first
             .then_some((options.allow_infos, options.allow_warnings));
-        evaluation.functions = self.functions.clone();
+        evaluation.functions = self.functions.with_registered(options.registered.as_ref());
         self.activate_extensions(&options, &mut evaluation)?;
         let log = std::cell::RefCell::new(super::description_log::DescriptionLog::default());
         let mut violations = Results::logged(&log);

@@ -48,22 +48,17 @@ impl CompiledShapes {
                 unsupported.push((*shape, component.clone()));
             }
         }
-        evaluation.functions = self.functions.with_host(host, &self.extension_functions)?;
+        evaluation.functions = evaluation.functions.with_host(
+            host,
+            &self.extension_functions,
+            &self.javascript_functions,
+        )?;
         evaluation.extensions = Some(Active {
             host: host.clone(),
             constrained,
             unsupported,
         });
         Ok(())
-    }
-
-    /// Native functions, with the host's for an evaluation that has one.
-    pub(super) fn evaluation_functions(&self, evaluation: &Evaluation) -> Functions {
-        if evaluation.extensions.is_some() {
-            evaluation.functions.clone()
-        } else {
-            self.functions.clone()
-        }
     }
 
     /// Add the focus nodes of `shape`'s extension targets. Returns the native

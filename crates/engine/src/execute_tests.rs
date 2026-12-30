@@ -117,7 +117,7 @@ fn membership_traversal_handles_cycles_literals_and_missing_classes() {
     assert!(!is_instance(&data, &Literal::from(1).into(), &iri("urn:", "A").into()).unwrap());
     assert!(
         rules()
-            .shape_focus_nodes("<urn:missing>", &data, true)
+            .shape_focus_nodes("<urn:missing>", &data, true, None)
             .unwrap_err()
             .to_string()
             .contains("Unknown shape")

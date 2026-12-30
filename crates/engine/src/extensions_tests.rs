@@ -484,6 +484,31 @@ fn host_functions_are_called_from_sparql() {
     );
 }
 
+/// Whatever else the shapes contain: a host function that is not declared in JavaScript is one
+/// for node expressions only, as in pySHACL.
+#[test]
+fn host_functions_for_expressions_are_unknown_in_sparql() {
+    let query = "ex:S sh:targetNode ex:a ; sh:sparql [ sh:select \
+                 'SELECT $this { FILTER(<urn:ex:f>($this)) }' ] .";
+    let expression = "ex:E sh:targetNode ex:a ; sh:expression [ ex:f ( sh:this ) ] .";
+    for (shapes, calls) in [(query.to_owned(), 0), (format!("{query} {expression}"), 1)] {
+        let host = Arc::new(Host {
+            function_result: Some(Literal::from(true).into()),
+            ..Host::default()
+        });
+        let report = program(&shapes, true)
+            .validate(&mut data(), options(&host))
+            .unwrap();
+        assert!(report.conforms, "{shapes}");
+        let called = host
+            .calls()
+            .iter()
+            .filter(|call| call.starts_with("call "))
+            .count();
+        assert_eq!(called, calls, "{shapes}");
+    }
+}
+
 /// A query that selects the focus nodes can call the same functions as a constraint.
 #[test]
 fn host_functions_are_called_from_target_queries() {

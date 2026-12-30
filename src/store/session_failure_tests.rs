@@ -7,7 +7,11 @@ use super::{Command, Connection, Control, Session, lock, reserve_writer};
 use crate::store::operations::Operation;
 
 fn insert() -> Operation {
-    Operation::Update("INSERT DATA { <urn:s> <urn:p> <urn:o> }".into(), None)
+    Operation::Update(
+        "INSERT DATA { <urn:s> <urn:p> <urn:o> }".into(),
+        None,
+        Default::default(),
+    )
 }
 
 fn owner_failure_aborts_and_releases_writer(panic_after_write: bool) {
@@ -32,13 +36,14 @@ fn owner_failure_aborts_and_releases_writer(panic_after_write: bool) {
         // Returning without a reply models an unexpected owner disconnection.
         // The transaction and real writer permit must still unwind normally.
     });
-    let session = Session(
-        Mutex::new(Connection {
+    let session = Session {
+        connection: Mutex::new(Connection {
             sender: Some(sender),
             worker: Some(worker),
         }),
-        Arc::default(),
-    );
+        policy: Arc::default(),
+        calling: Mutex::new(None),
+    };
     let error = session.execute(insert()).err().unwrap();
     assert!(
         error
@@ -46,7 +51,7 @@ fn owner_failure_aborts_and_releases_writer(panic_after_write: bool) {
             .contains("Native transaction worker failed")
     );
     assert_eq!(observed.recv().unwrap(), 1);
-    let connection = lock(&session.0).unwrap();
+    let connection = lock(&session.connection).unwrap();
     assert!(connection.sender.is_none());
     assert!(connection.worker.is_none());
     drop(connection);

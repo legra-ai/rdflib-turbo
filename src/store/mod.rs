@@ -6,6 +6,7 @@ mod changes;
 mod changes_tests;
 mod context_read;
 mod fork;
+mod functions;
 mod import;
 #[cfg(test)]
 mod import_tests;

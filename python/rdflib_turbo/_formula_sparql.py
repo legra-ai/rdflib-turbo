@@ -1,5 +1,6 @@
 """SPARQL as RDFLib evaluates it: on a graph that its Memory holds (ADR 0094), and for
-prepared queries that the native engine cannot translate (ADR 0046).
+prepared queries that the native engine cannot translate (ADR 0046), and for functions that
+need its own expressions or algebra (ADR 0098).
 
 LOAD opens addresses and files, as in RDFLib. FROM and USING do not: they choose
 graphs of the dataset, as on a native graph. SERVICE is refused, because RDFLib's
@@ -29,6 +30,8 @@ from rdflib.plugins.sparql.update import (
     evalMove,
     evalUpdate,
 )
+
+from ._functions import as_native, own_exceptions
 
 # The updates without a pattern. RDFLib takes the whole dataset for its default
 # graph in them, and so changes the other graphs too.
@@ -61,7 +64,8 @@ def asks_a_service(part):
 def _refuse_services(part):
     if asks_a_service(part):
         raise RuntimeError(
-            "SPARQL SERVICE is not supported on a graph with N3 formulas or variables"
+            "SPARQL SERVICE is not supported on a graph with N3 formulas or variables, or with "
+            "a raw=True function or CUSTOM_EVALS of RDFLib"
         )
 
 
@@ -70,6 +74,7 @@ def _own(part):
 
     RDFLib keeps the current row in an expression while it evaluates it, so threads that
     share a prepared query would read each other's rows. Terms and paths are shared.
+    A registered function is called by the rules of a native call.
     """
     if isinstance(part, (list, tuple)):
         return type(part)([_own(item) for item in part])
@@ -82,7 +87,7 @@ def _own(part):
         if name == "ctx":
             continue  # The row of an evaluation that is still going on.
         if isinstance(value, MethodType) and value.__self__ is part:
-            value = MethodType(value.__func__, copy)
+            value = MethodType(as_native(value.__func__), copy)
         vars(copy)[name] = _own(value)
     return copy
 
@@ -122,7 +127,16 @@ class LocalQueryProcessor(SPARQLProcessor):
         algebra = _own(query.algebra)
         _refuse_services(algebra)
         context = _context(self.graph, query.prologue, initBindings, algebra.datasetClause)
-        return evalPart(context, algebra)
+        with own_exceptions():
+            result = evalPart(context, algebra)
+        if "bindings" in result:
+            result["bindings"] = _read(result["bindings"])
+        return result
+
+
+def _read(rows):
+    with own_exceptions():
+        yield from rows
 
 
 def evaluate_prepared(graph, query, bindings):
@@ -145,16 +159,21 @@ class LocalUpdateProcessor(SPARQLUpdateProcessor):
         update = strOrQuery
         if isinstance(update, str):
             update = translateUpdate(parseUpdate(update), initNs=initNs)
-        for operation in update.algebra:
+        operations = _own(update.algebra)
+        for operation in operations:
             _refuse_services(operation)
-        for operation in update.algebra:
+        with own_exceptions():
+            self._run(update.prologue, operations, initBindings)
+
+    def _run(self, prologue, operations, initBindings):
+        for operation in operations:
             if operation.name in ("Modify", "DeleteWhere"):
                 self._modify(operation, initBindings)
             elif operation.name != "Load" and isinstance(self.graph, Dataset):
                 self._change_graphs(operation)
             else:
                 graph = self._reader if operation.name == "Load" else self.graph
-                evalUpdate(graph, Update(update.prologue, [operation]), initBindings)
+                evalUpdate(graph, Update(prologue, [operation]), initBindings)
 
     def _modify(self, operation, bindings):
         """Delete for all solutions, then insert. RDFLib does both for each solution,

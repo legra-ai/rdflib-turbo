@@ -1,4 +1,5 @@
 //! Strict validation settings and caller-thread inference configuration capture.
+use super::SharedShapes;
 use crate::inference::{InferenceOptions, InferenceRequest, SignalPublisher};
 use oxigraph::model::Term;
 use pyo3::exceptions::{PyNotImplementedError, PyValueError};
@@ -6,7 +7,7 @@ use pyo3::prelude::*;
 use pyshacl_turbo_engine::Options;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer};
-use shacl_bindings::{Selected, selected_terms};
+use shacl_bindings::{FoundFunctions, Selected, selected_terms};
 use std::fmt;
 
 #[derive(Clone, Copy, Deserialize)]
@@ -43,6 +44,7 @@ pub(super) struct Captured {
 pub(super) struct Publisher {
     inference: Option<SignalPublisher>,
     comparison: shacl_bindings::ComparisonInvocation,
+    functions: FoundFunctions,
 }
 
 impl Captured {
@@ -55,6 +57,7 @@ impl Captured {
             inference.publish(py)?;
         }
         publisher.comparison.publisher.publish(py)?;
+        publisher.functions.raised()?;
         result.map_err(crate::error)
     }
 }
@@ -120,6 +123,8 @@ impl Settings {
             // Borrowed dataset validation is fully native; Python extensions
             // validate through the standalone bindings' host.
             extensions: None,
+            // Set by the callers that have the shapes.
+            registered: None,
         })
     }
 }
@@ -165,16 +170,19 @@ impl Settings {
     pub(super) fn capture_rules(
         py: Python<'_>,
         source: &str,
-        host: &dyn shacl_bindings::ComparisonHost,
+        shapes: &SharedShapes,
     ) -> PyResult<(Options, Publisher)> {
         let mut options = Self::parse(source)?;
-        let comparison = host.capture(py)?;
+        let comparison = shapes.comparison_host.capture(py)?;
         options.comparison = comparison.authority();
+        let functions = FoundFunctions::find(py, &shapes.inner)?;
+        options.registered = functions.registered();
         Ok((
             options,
             Publisher {
                 inference: None,
                 comparison,
+                functions,
             },
         ))
     }
@@ -182,15 +190,17 @@ impl Settings {
     pub(super) fn capture(
         py: Python<'_>,
         source: &str,
-        host: &dyn shacl_bindings::ComparisonHost,
+        shapes: &SharedShapes,
     ) -> PyResult<Captured> {
         let settings = Self::decode(source)?;
         let mode = settings
             .inference
             .filter(|mode| !matches!(mode, Mode::None));
         let mut options = settings.options()?;
-        let comparison = host.capture(py)?;
+        let comparison = shapes.comparison_host.capture(py)?;
         options.comparison = comparison.authority();
+        let functions = FoundFunctions::find(py, &shapes.inner)?;
+        options.registered = functions.registered();
         let (inference, publisher) = match mode {
             Some(mode) => {
                 let (request, publisher) =
@@ -205,6 +215,7 @@ impl Settings {
             publisher: Publisher {
                 inference: publisher,
                 comparison,
+                functions,
             },
         })
     }

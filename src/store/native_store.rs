@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use oxigraph::model::GraphNameRef;
 use oxigraph::store::Store;
 
+use super::functions::Functions;
 use super::operations::{Operation, Reply, runtime};
 use super::session::{Control, Session, lock};
 use super::typed::{self, TermTuple};
@@ -59,9 +60,15 @@ impl NativeStore {
         source: &str,
         default_union: bool,
         bindings: Option<&str>,
+        functions: Functions,
     ) -> crate::Result<(String, String)> {
         let store = self.snapshot()?;
-        let (query, kind) = output::prepare_query(source, default_union, bindings.is_some())?;
+        let (query, kind) = output::prepare_query(
+            source,
+            default_union,
+            bindings.is_some(),
+            functions.evaluator(),
+        )?;
         let query = bindings::apply(query, bindings)?;
         output::query_output(query.on_store(&store).execute()?, kind)
     }
@@ -71,9 +78,11 @@ impl NativeStore {
         source: &str,
         graph: &str,
         bindings: Option<&str>,
+        functions: Functions,
     ) -> crate::Result<(String, String)> {
         let store = self.snapshot()?;
-        let (mut query, kind) = output::prepare_query(source, false, bindings.is_some())?;
+        let (mut query, kind) =
+            output::prepare_query(source, false, bindings.is_some(), functions.evaluator())?;
         if query.dataset().is_default_dataset() {
             query
                 .dataset_mut()

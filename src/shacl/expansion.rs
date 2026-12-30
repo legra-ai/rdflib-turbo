@@ -20,14 +20,14 @@ impl SharedShapes {
         inplace: bool,
     ) -> PyResult<Output> {
         self.require_dataset_policy(py, dataset)?;
-        let (mut options, publisher) =
-            Settings::capture_rules(py, settings, self.comparison_host.as_ref())?;
+        let (mut options, publisher) = Settings::capture_rules(py, settings, self)?;
         let mut left_out = Vec::new();
         let result = py.detach(|| -> crate::Result<Prepared<Output>> {
             if inplace {
+                // A registered function may read the dataset. The commit checks the revision.
                 let current = dataset
                     .inner
-                    .write()
+                    .read()
                     .map_err(|_| crate::Error::Runtime("Dataset lock poisoned".into()))?;
                 current.next_revision()?;
                 let expected_revision = current.revision;

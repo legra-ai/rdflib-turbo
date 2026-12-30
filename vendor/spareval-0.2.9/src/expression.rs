@@ -1676,7 +1676,8 @@ pub fn try_build_string_cast<'a, C: ExpressionEvaluatorContext<'a>>(
     let [parameter] = parameters.as_slice() else {
         return Ok(None);
     };
-    if *name != xsd::STRING {
+    // A registered function replaces the cast.
+    if *name != xsd::STRING || context.custom_function(name).is_some() {
         return Ok(None);
     }
     let term = build_term_evaluator(parameter, context)?;
@@ -1812,7 +1813,9 @@ pub fn try_build_internal_expression_evaluator<'a, C: ExpressionEvaluatorContext
             })
         }
         #[cfg(feature = "exact-custom-function-terms")]
-        Expression::FunctionCall(Function::Custom(name), _) if *name == xsd::STRING => {
+        Expression::FunctionCall(Function::Custom(name), _)
+            if *name == xsd::STRING && context.custom_function(name).is_none() =>
+        {
             let Some(text) = try_build_string_cast(expression, context)? else {
                 return Ok(None);
             };

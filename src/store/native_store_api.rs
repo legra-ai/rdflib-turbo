@@ -5,6 +5,7 @@ use std::sync::Arc;
 use pyo3::prelude::*;
 
 use super::canonical::CanonicalCall;
+use super::functions::Registered;
 use super::native_store::NativeStore;
 use super::nt_python_output::nt_python_output;
 use super::operations::{Operation, runtime};
@@ -329,7 +330,7 @@ impl NativeStore {
         )
     }
 
-    #[pyo3(signature = (source, bindings=None, graph=None, union=false))]
+    #[pyo3(signature = (source, bindings=None, graph=None, union=false, functions=None))]
     fn update(
         &self,
         py: Python<'_>,
@@ -337,15 +338,15 @@ impl NativeStore {
         bindings: Option<String>,
         graph: Option<String>,
         union: bool,
+        functions: Option<Registered>,
     ) -> PyResult<()> {
-        py.detach(|| {
+        Registered::run(functions, py, |functions| {
             self.mutate(match graph {
-                Some(graph) => Operation::UpdateGraph(source, graph, bindings),
-                None if union => Operation::UpdateUnion(source, bindings),
-                None => Operation::Update(source, bindings),
+                Some(graph) => Operation::UpdateGraph(source, graph, bindings, functions),
+                None if union => Operation::UpdateUnion(source, bindings, functions),
+                None => Operation::Update(source, bindings, functions),
             })
         })
-        .map_err(error)
     }
 
     #[pyo3(signature = (source, graph=None, union=false, bindings=None))]
@@ -361,16 +362,18 @@ impl NativeStore {
             .map_err(error)
     }
 
-    #[pyo3(signature = (source, default_union=false, bindings=None))]
+    #[pyo3(signature = (source, default_union=false, bindings=None, functions=None))]
     fn query(
         &self,
         py: Python<'_>,
         source: &str,
         default_union: bool,
         bindings: Option<&str>,
+        functions: Option<Registered>,
     ) -> PyResult<(String, String)> {
-        py.detach(|| self.query_text_output(source, default_union, bindings))
-            .map_err(error)
+        Registered::run(functions, py, |functions| {
+            self.query_text_output(source, default_union, bindings, functions)
+        })
     }
 
     fn dump(&self, py: Python<'_>, rdf_format: &str) -> PyResult<String> {
@@ -436,15 +439,17 @@ impl NativeStore {
         py.detach(|| self.pattern_count(source)).map_err(error)
     }
 
-    #[pyo3(signature = (source, graph, bindings=None))]
+    #[pyo3(signature = (source, graph, bindings=None, functions=None))]
     fn query_graph(
         &self,
         py: Python<'_>,
         source: &str,
         graph: &str,
         bindings: Option<&str>,
+        functions: Option<Registered>,
     ) -> PyResult<(String, String)> {
-        py.detach(|| self.graph_query_output(source, graph, bindings))
-            .map_err(error)
+        Registered::run(functions, py, |functions| {
+            self.graph_query_output(source, graph, bindings, functions)
+        })
     }
 }

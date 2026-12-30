@@ -19,6 +19,8 @@ mod regex_policy;
 #[cfg(test)]
 mod regex_policy_tests;
 mod selected_report;
+mod shape_functions;
+pub use shape_functions::{FoundFunctions, PythonCalls, ShapeFunctions};
 mod shape_terms;
 mod shape_warnings;
 pub use shape_warnings::{log_left_out_facts, log_shape_warnings};
@@ -483,7 +485,8 @@ impl PyCompiledShapes {
         skip: Vec<String>,
     ) -> PyResult<String> {
         conformance::require_match(&self.conformance, &data.conformance)?;
-        py.detach(|| {
+        let functions = FoundFunctions::find(py, &self.inner)?;
+        let result = py.detach(|| {
             let skip: std::collections::HashSet<_> = skip.into_iter().collect();
             let skipped = self
                 .inner
@@ -491,7 +494,11 @@ impl PyCompiledShapes {
                 .filter(|node| skip.contains(&node.to_string()))
                 .cloned()
                 .collect();
-            let index = self.inner.targeting_index(&data.inner, &skipped)?;
+            let index = self.inner.targeting_index(
+                &data.inner,
+                &skipped,
+                functions.registered().as_ref(),
+            )?;
             let mut output = Dataset::new();
             for (focus, shapes) in index {
                 for shape in shapes {
@@ -513,8 +520,9 @@ impl PyCompiledShapes {
                 }
             }
             serialize_graph(&output)
-        })
-        .map_err(error)
+        });
+        functions.raised()?;
+        result.map_err(error)
     }
 
     fn focus_nodes(
@@ -525,8 +533,12 @@ impl PyCompiledShapes {
         advanced: bool,
     ) -> PyResult<String> {
         conformance::require_match(&self.conformance, &data.conformance)?;
-        py.detach(|| {
-            let nodes = self.inner.shape_focus_nodes(node, &data.inner, advanced)?;
+        let functions = FoundFunctions::find(py, &self.inner)?;
+        let result = py.detach(|| {
+            let registered = functions.registered();
+            let nodes =
+                self.inner
+                    .shape_focus_nodes(node, &data.inner, advanced, registered.as_ref())?;
             let mut output = Dataset::new();
             for node in nodes {
                 output.insert(&Quad::new(
@@ -537,8 +549,9 @@ impl PyCompiledShapes {
                 ));
             }
             serialize_graph(&output)
-        })
-        .map_err(error)
+        });
+        functions.raised()?;
+        result.map_err(error)
     }
 
     /// Whether validation needs an extension host (SHACL-JS, unresolved
@@ -575,6 +588,7 @@ impl PyCompiledShapes {
         extensions: Option<Py<PyAny>>,
     ) -> PyResult<ReportOutput> {
         let extensions = extension_host::PythonExtensions::new(extensions);
+        let functions = FoundFunctions::find(py, &self.inner)?;
         let direct = rdf_format == "terms";
         let input = terms::Input::read(source, rdf_format, base)?;
         if let terms::Input::Boolean(data, source) = input {
@@ -606,9 +620,11 @@ impl PyCompiledShapes {
                     focus_nodes: selected_terms(focus_nodes)?,
                     use_shapes: selected_terms(use_shapes)?,
                     extensions: extensions.as_ref().map(|e| e.handle()),
+                    registered: functions.registered(),
                 })
             })();
             let result = self.validate_boolean(py, data, source, options, include_data, comparison);
+            functions.raised()?;
             return match (result, &extensions) {
                 (Err(error), Some(extensions)) => Err(extensions.python_error(py, error)),
                 (result, _) => result,
@@ -634,6 +650,7 @@ impl PyCompiledShapes {
                     focus_nodes: selected_terms(focus_nodes)?,
                     use_shapes: selected_terms(use_shapes)?,
                     extensions: extensions.as_ref().map(|e| e.handle()),
+                    registered: functions.registered(),
                 },
             )?;
             Ok((
@@ -649,6 +666,10 @@ impl PyCompiledShapes {
                 report.left_out,
             ))
         });
+        if let Err(raised) = functions.raised() {
+            comparison.publisher.publish(py)?;
+            return Err(raised);
+        }
         let (conforms, report, text, expanded, warnings, left_out) = match (result, &extensions) {
             (Err(error), Some(extensions)) => {
                 comparison.publisher.publish(py)?;
@@ -686,6 +707,7 @@ impl PyCompiledShapes {
         extensions: Option<Py<PyAny>>,
     ) -> PyResult<(Py<PyAny>, Vec<String>)> {
         let extensions = extension_host::PythonExtensions::new(extensions);
+        let functions = FoundFunctions::find(py, &self.inner)?;
         let direct = rdf_format == "terms";
         let input = terms::Input::read(source, rdf_format, base)?;
         let comparison = capture_comparison(py, _comparison_policy)?;
@@ -700,6 +722,7 @@ impl PyCompiledShapes {
                 focus_nodes: selected_terms(focus_nodes)?,
                 use_shapes: selected_terms(use_shapes)?,
                 extensions: extensions.as_ref().map(|e| e.handle()),
+                registered: functions.registered(),
                 ..Options::default()
             };
             if additions_only {
@@ -714,6 +737,10 @@ impl PyCompiledShapes {
                 Ok((terms::Output::graph(&data, direct)?, warnings, left_out))
             }
         });
+        if let Err(raised) = functions.raised() {
+            comparison.publisher.publish(py)?;
+            return Err(raised);
+        }
         let (output, warnings, left_out) = match (result, &extensions) {
             (Err(error), Some(extensions)) => {
                 comparison.publisher.publish(py)?;

@@ -189,6 +189,7 @@ pub const SOURCES: &[(&str, &[u8])] = &[
     ("query_graph.rs", include_bytes!("query_graph.rs")),
     ("rdf11_store.rs", include_bytes!("rdf11_store.rs")),
     ("regex_policy.rs", include_bytes!("regex_policy.rs")),
+    ("registered.rs", include_bytes!("registered.rs")),
     ("revision.rs", include_bytes!("revision.rs")),
     ("rule_delta.rs", include_bytes!("rule_delta.rs")),
     ("selected_focus.rs", include_bytes!("selected_focus.rs")),
