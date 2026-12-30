@@ -550,6 +550,8 @@ These points differ from RDFLib:
   expression: `STR(:f(1))` then gives `"None"`.
 - In an update a function can read the graph, as it was before the update, but not change it. A
   function can't use the transaction that calls it. Both give a `RuntimeError`.
+  A function that starts a thread and waits for it, while that thread uses this transaction, waits
+  forever.
 - How often and in which order a function is called isn't fixed. A call that can't change the result,
   as in `FILTER(:f(?v) || true)`, may be left out.
 

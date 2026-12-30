@@ -884,3 +884,32 @@ def test_order_by_puts_equal_texts_in_the_order_of_their_tags(factory):
         source.add((URIRef(f"urn:{number}"), RDFS.label, Literal("x", lang=tag)))
     found = [str(row.o.language) for row in source.query("SELECT ?o { ?s ?p ?o } ORDER BY ?o")]
     assert found == (["Fr", "de", "es"] if factory is OriginalGraph else ["de", "es", "Fr"])
+
+
+@pytest.mark.parametrize(
+    ("minus", "inline"),
+    [
+        ("?y :p ?v { BIND(:next(:c) AS ?y) }", "?y :p ?v { BIND(:a AS ?y) }"),
+        (
+            "?y :p ?v { BIND(:a AS ?y) } FILTER(:is_a(?v))",
+            "?y :p ?v { BIND(:a AS ?y) } FILTER(?v = :a)",
+        ),
+        # By the standard and in RDFLib the FILTER does not see ?x of the row before OPTIONAL.
+        ("?y :p ?v { BIND(:a AS ?y) } FILTER(:is_a(?x))", "?y :p ?v FILTER(false)"),
+        ("?y :p ?v FILTER(:is_a(?y))", "?y :p ?v FILTER(?y = :a)"),
+    ],
+)
+def test_a_function_in_minus_gives_the_same_as_its_value(minus, inline):
+    a = URIRef("urn:f:a")
+    register("next", lambda node: a)
+    register("is_a", lambda node: Literal(node == a))
+    data = "@prefix : <urn:f:> . :a :p :a . :a :p :b . :b :p :c . :c :p :a ."
+    results = []
+    for right in (minus, inline):
+        where = f"?y :p ?x OPTIONAL {{ ?v :p ?w MINUS {{ {right} }} BIND(1 AS ?hit) }}"
+        dataset = StoreDataset()
+        dataset.parse(data=data, format="turtle")
+        rows = answers(dataset, f"SELECT * {{ {where} }}")
+        dataset.update(f"{PREFIX} DELETE {{ ?v :p ?w }} WHERE {{ {where} }}")
+        results.append((rows, sorted(dataset.quads())))
+    assert results[0] == results[1]

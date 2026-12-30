@@ -35,6 +35,14 @@ impl GraphPattern {
     /// Whether this pattern of a subquery that returns `variables` uses one of `outside` that it
     /// does not return.
     pub fn hides_one_of(&self, variables: &[Variable], outside: &[Variable]) -> bool {
+        // This runs whenever a query starts, so first what costs no memory.
+        let mut hidden = outside
+            .iter()
+            .filter(|name| !variables.contains(name))
+            .peekable();
+        if hidden.peek().is_none() {
+            return false;
+        }
         let mut names = self.used_variables();
         let mut pattern = self;
         while let Self::Extend { inner, .. }
@@ -49,9 +57,7 @@ impl GraphPattern {
             pattern = inner;
             names.extend(pattern.used_variables());
         }
-        outside
-            .iter()
-            .any(|name| names.contains(name) && !variables.contains(name))
+        hidden.any(|name| names.contains(name))
     }
 
     /// Whether a row of this pattern can have another value than the row that it starts with. A

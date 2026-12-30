@@ -2125,7 +2125,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 }
                 let correlated = self.in_correlated_subquery.replace(
                     self.in_correlated_subquery.get()
-                        || inner.hides_one_of(variables, encoded_variables),
+                        || !self.has_initial_values()
+                            && inner.hides_one_of(variables, encoded_variables),
                 );
                 let (child, child_stats) =
                     self.graph_pattern_evaluator(inner, &mut inner_encoded_variables);
