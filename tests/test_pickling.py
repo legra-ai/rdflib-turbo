@@ -3,6 +3,7 @@
 import copy
 import multiprocessing
 import pickle
+import random
 import subprocess
 import sys
 from pathlib import Path
@@ -118,6 +119,30 @@ def test_rdf12_terms_come_back(again):
     graph.add((S, P, TripleTerm(S, P, inner)))
     graph.add((S, P, DirectionalLiteral("x", lang="ar", direction="ltr")))
     assert n3(again(graph)) == n3(graph)
+
+
+def spelled(source):
+    """A literal that often differs from another one only in the capitals of its language tag."""
+    text = source.choice("xy")
+    tag = source.choice(["en", "EN", "En", "en-US", "en-us", "EN-US"])
+    match source.randrange(4):
+        case 0 | 1:
+            return Literal(text, lang=tag)
+        case 2:
+            return DirectionalLiteral(text, lang=tag, direction=source.choice(["ltr", "rtl"]))
+    return TripleTerm(S, P, spelled(source))
+
+
+@pytest.mark.parametrize("kind", [Graph, Dataset])
+def test_language_tags_that_differ_only_in_capitals_keep_them(kind, again):
+    for seed in range(60):
+        source = random.Random(seed)
+        graph = kind()
+        targets = [graph.default_graph, graph.graph(S)] if kind is Dataset else [graph]
+        for _ in range(12):
+            subject = URIRef(f"urn:{source.randrange(5)}")
+            source.choice(targets).add((subject, P, spelled(source)))
+        assert n3(again(graph)) == n3(graph)
 
 
 def test_graphs_of_one_store_still_share_it(again):

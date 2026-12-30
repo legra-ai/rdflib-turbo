@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use oxigraph::model::{
     BaseDirection, BlankNode, GeneralizedQuadRef, GraphName, GraphNameRef, Literal, NamedNode,
-    NamedOrBlankNode, NamedOrBlankNodeRef, Term, Triple,
+    NamedOrBlankNode, NamedOrBlankNodeRef, SpelledTerm, Term, Triple,
 };
 use oxigraph::store::Store;
 use pyshacl_turbo_engine::GraphRead;
@@ -46,7 +46,8 @@ fn damaged() -> Error {
 struct Writer {
     bytes: Vec<u8>,
     // bounded: each different term of the store once, as the store itself holds them.
-    numbers: HashMap<Term, u64>,
+    // Equal terms can spell a language tag in two ways, and each keeps its own.
+    numbers: HashMap<SpelledTerm<Term>, u64>,
 }
 
 /// All statements and named graphs of `source`, for a store with the profile `conformance`.
@@ -116,11 +117,12 @@ impl Writer {
     }
 
     fn term(&mut self, term: Term) {
+        let term = SpelledTerm(term);
         if let Some(number) = self.numbers.get(&term) {
             self.number(KNOWN + number);
             return;
         }
-        self.in_full(&term);
+        self.in_full(&term.0);
         self.numbers.insert(term, self.numbers.len() as u64);
     }
 

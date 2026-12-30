@@ -95,6 +95,37 @@ fn every_term_and_graph_comes_back() {
 }
 
 #[test]
+fn equal_literals_keep_the_capitals_of_their_language_tags() {
+    let store = Store::new().unwrap();
+    let mut output = store.start_transaction().unwrap();
+    for (number, tag) in ["en-us", "en-US", "EN-us"].into_iter().enumerate() {
+        let plain: Term = Literal::new_language_tagged_literal("x", tag)
+            .unwrap()
+            .into();
+        let directed: Term =
+            Literal::new_directional_language_tagged_literal("x", tag, BaseDirection::Ltr)
+                .unwrap()
+                .into();
+        let inner: Term = Triple::new(node("urn:s"), node("urn:p"), plain.clone()).into();
+        let outer: Term = Triple::new(node("urn:s"), node("urn:p"), inner.clone()).into();
+        for object in [plain, directed, inner, outer] {
+            output.insert_generalized(&GeneralizedQuad::new(
+                node(&format!("urn:{number}")),
+                node("urn:p"),
+                object,
+                GraphName::DefaultGraph,
+            ));
+        }
+    }
+    output.commit().unwrap();
+    // Rows are compared by `Debug`, which shows the tags as they are.
+    let expected = rows(&store);
+    let with_capitals = |row: &&String| row.contains("EN-us");
+    assert_eq!(expected.iter().filter(with_capitals).count(), 4);
+    assert_eq!(rows(&read(&written(&store)).unwrap().0), expected);
+}
+
+#[test]
 fn more_terms_than_a_byte_can_number_come_back() {
     let store = Store::new().unwrap();
     let mut output = store.start_transaction().unwrap();
