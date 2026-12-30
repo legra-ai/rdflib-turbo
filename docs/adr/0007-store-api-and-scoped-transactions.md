@@ -29,13 +29,24 @@ immediately while a writer is active; they never wait for a caller-held writer.
 
 Oxigraph's transaction borrows storage and may retain thread-affine lock guards.
 Keep it on a dedicated Rust owner thread for its complete lifetime. The Python
-handle owns rendezvous channels and a join handle, not a borrowed pointer, unsafe
+handle owns channels for one value and a join handle, not a borrowed pointer, unsafe
 lifetime extension or independently loaded extension object. Each call releases
 the GIL while waiting. There is no background command queue. Terminal errors,
 commit, abort and handle destruction disconnect/join the owner, ensuring rollback
 and writer reservation release complete before returning. No Rust callback from
 that thread invokes Python. Future inference/SHACL adapters execute there against
 the same transaction.
+
+A forked child has a copy of the memory, but not of the owner thread. Two rules
+follow:
+
+- The channels wait with a mutex and a condition variable, never by parking a thread.
+  The standard library's channels park. On macOS, a thread that has parked once can't
+  park again in a forked child: the system ends the child, even if it uses a new store.
+- A transaction, its channels and the writer reservation know their process. In
+  another process every command and every write to that store fails with an error that
+  says so. Rollback, close and handle destruction do nothing there and never wait, take
+  a lock of the transaction or touch its owner. Reads of the committed state work.
 
 The transaction retains changed data in Oxigraph's native delta. Never clone the
 base dataset for rollback. RDF parsing feeds quads incrementally to the transaction;

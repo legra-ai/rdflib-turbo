@@ -4,7 +4,7 @@
 //! thread that asked for the statement, as in RDFLib: a transaction has its own native thread,
 //! which passes its calls back and waits for the answer.
 
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
 
 use oxigraph::model::{NamedNode, Term};
 use oxigraph::sparql::{CancellationToken, SparqlEvaluator};
@@ -13,6 +13,7 @@ use pyshacl_turbo_engine::FunctionHost;
 use shacl_bindings::{PythonCalls, ShapeFunctions};
 use spargebra::SparqlParser;
 
+use super::channel::{Ended, Sender, channel};
 use super::operations::{Operation, Reply};
 use super::output::OwnedTermOutput;
 use super::session::Session;
@@ -42,7 +43,7 @@ pub(super) type Answer = std::result::Result<Option<Term>, Stopped>;
 pub(super) struct Request {
     name: NamedNode,
     arguments: Vec<Term>,
-    answer: mpsc::SyncSender<Answer>,
+    answer: Sender<Answer>,
 }
 
 impl Request {
@@ -144,7 +145,7 @@ fn argument(term: &Term) -> PyResult<Argument> {
 #[derive(Clone)]
 pub(super) enum Route {
     Here(Arc<Callee>),
-    Caller(mpsc::SyncSender<Request>),
+    Caller(Arc<Sender<Request>>),
 }
 
 impl Route {
@@ -153,15 +154,15 @@ impl Route {
             Self::Here(callee) => callee.call(name, arguments),
             Self::Caller(requests) => {
                 // bounded: one call at a time, for which the evaluation waits.
-                let (answer, answered) = mpsc::sync_channel(0);
+                let (answer, answered) = channel();
                 requests
                     .send(Request {
                         name: name.clone(),
                         arguments: arguments.to_vec(),
                         answer,
                     })
-                    .map_err(|_| Stopped)?;
-                answered.recv().map_err(|_| Stopped)?
+                    .map_err(|Ended| Stopped)?;
+                answered.recv().map_err(|Ended| Stopped)?
             }
         }
     }
@@ -289,8 +290,8 @@ impl Registered {
         };
         let callee = Callee::new(registered.2.clone_ref(py));
         // bounded: the transaction waits for each answer.
-        let (sender, requests) = mpsc::sync_channel(0);
-        let operation = operation(registered.with(|_| Route::Caller(sender)));
+        let (sender, requests) = channel();
+        let operation = operation(registered.with(|_| Route::Caller(Arc::new(sender))));
         callee.finish(py.detach(|| {
             session.execute_with_calls(operation, requests, |request| {
                 request.answer_with(|name, arguments| callee.call(name, arguments));

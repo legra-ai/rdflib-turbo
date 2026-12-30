@@ -1,5 +1,13 @@
 Functional alpha of rdflib-turbo.
 
+## Parsing works in a forked process on macOS
+
+On macOS, a forked child ended with signal 5 (`SIGTRAP`) as soon as it parsed or opened a transaction, if its parent had parsed something before. `multiprocessing` with the start method `fork` had this too. Now the child works like its parent. Linux had no such crash.
+
+**A transaction that is open at the moment of the fork can only be used by the process that opened it.** In the child, its commands and writes to its store now raise `RuntimeError` with that message. On Linux they waited forever, and on macOS they ended the child. Leaving the `with` block in the child without an exception raises the error too, because nothing can be committed there. Reads of the committed state work, and so does everything with another graph or store.
+
+**A process that is forked while another thread reads or writes a graph can still hang when the child uses that graph.** Use the start method `spawn`, or fork before any thread starts.
+
 ## Updates could delete or change too many statements
 
 **Check your data if you use `DELETE` or `INSERT` with `GRAPH ?g` and choose the graph in a nested group. Earlier versions changed every named graph, without a message.** For example:

@@ -4,6 +4,7 @@ mod canonical;
 mod changes;
 #[cfg(test)]
 mod changes_tests;
+mod channel;
 mod context_read;
 mod fork;
 mod functions;

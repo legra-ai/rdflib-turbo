@@ -875,6 +875,15 @@ or close on the same handle fails immediately while a transaction is active.
 Store queries use the default graph unless default_union=True is requested.
 Named graphs and exact literal spelling/datatype identity survive commit and reopen.
 
+A forked child process can parse, query and open transactions of its own. A transaction
+that was open at the moment of the fork belongs to the parent: in the child, its
+commands, a commit and writes to its store raise `RuntimeError`, and reads see the committed
+state. Rolling back or closing there does nothing and raises no error, so an exception or
+`sys.exit()` inside the `with` block ends the child as usual.
+
+A process that is forked while another thread reads or writes a graph can hang when the child
+uses that graph. The safe way is the start method `spawn`, or forking before any thread starts.
+
 Python wheels include RocksDB support; Store() still defaults to memory. Rust-only
 builds enable persistence with `--features persistence`. Closing a store releases
 its database handle. Store and transaction inference use the existing rdfs, owlrl
