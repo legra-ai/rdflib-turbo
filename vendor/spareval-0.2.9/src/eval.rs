@@ -42,7 +42,7 @@ use spargebra::term::{
 };
 use sparopt::algebra::{
     AggregateExpression, Expression, GraphPattern, JoinAlgorithm, LeftJoinAlgorithm,
-    MinusAlgorithm, OrderExpression,
+    MinusAlgorithm, OrderExpression, OutsideInMinus,
 };
 use std::cell::{Cell, OnceCell};
 use std::cmp::Ordering;
@@ -416,6 +416,15 @@ impl<T: Clone> InternalTuple<T> {
             self.inner.resize(index + 1, None);
         }
         self.inner[index] = Some(value);
+    }
+
+    fn without(mut self, positions: &[usize]) -> Self {
+        for position in positions {
+            if let Some(value) = self.inner.get_mut(*position) {
+                *value = None;
+            }
+        }
+        self
     }
 
     fn overwrite_from(&mut self, other: &Self) {
@@ -1745,16 +1754,24 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             } => {
                 let given = self.has_initial_values();
                 // The patterns to the left of this one already have their variables here.
-                let unshared_outside_values = if given {
-                    Vec::new() // bounded: empty.
+                let outside_values = if given {
+                    OutsideInMinus::default()
                 } else {
-                    GraphPattern::unshared_outside_values(left, right, encoded_variables.iter())
+                    OutsideInMinus::new(left, right, encoded_variables.iter())
                 };
-                let unshared = unshared
+                // EXISTS puts the values of its row into the pattern, so there they stay.
+                let hidden = outside_values
+                    .hidden
                     .iter()
-                    .chain(&unshared_outside_values)
-                    .map(|v| encode_variable(encoded_variables, v))
-                    .collect::<Rc<[_]>>();
+                    .filter(|_| self.outer_row.is_none())
+                .map(|v| encode_variable(encoded_variables, v))
+                .collect::<Rc<[_]>>(); // bounded: the variables of one query.
+                let [unshared, ignored] = [unshared, &outside_values.ignored].map(|names| {
+                    names
+                        .iter()
+                        .map(|v| encode_variable(encoded_variables, v))
+                        .collect::<Rc<[_]>>() // bounded: the variables of one query.
+                });
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
                 let outside = self
@@ -1770,9 +1787,9 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     MinusAlgorithm::HashBuildRightProbeLeft { keys } => {
                         if keys.is_empty() {
                             Rc::new(move |from| {
-                                let unshared = Rc::clone(&unshared);
+                                let (unshared, ignored) = (Rc::clone(&unshared), Rc::clone(&ignored));
                                 let right: Vec<_> =
-                                    right(from.clone()).filter_map(Result::ok).collect();
+                                    right(from.clone().without(&hidden)).filter_map(Result::ok).collect();
                                 if right.is_empty() {
                                     return left(from);
                                 }
@@ -1783,6 +1800,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                                 left_tuple,
                                                 right_tuple,
                                                 &unshared,
+                                                &ignored,
                                             )
                                         })
                                     } else {
@@ -1796,9 +1814,9 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                 .map(|v| encode_variable(encoded_variables, v))
                                 .collect::<Vec<_>>();
                             Rc::new(move |from| {
-                                let unshared = Rc::clone(&unshared);
+                                let (unshared, ignored) = (Rc::clone(&unshared), Rc::clone(&ignored));
                                 let mut right_values = InternalTupleSet::new(keys.clone());
-                                right_values.extend(right(from.clone()).filter_map(Result::ok));
+                                right_values.extend(right(from.clone().without(&hidden)).filter_map(Result::ok));
                                 if right_values.is_empty() {
                                     return left(from);
                                 }
@@ -1809,6 +1827,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                                 left_tuple,
                                                 right_tuple,
                                                 &unshared,
+                                                &ignored,
                                             )
                                         })
                                     } else {
@@ -4198,9 +4217,13 @@ pub fn are_compatible_and_not_disjointed<T: Clone + Eq>(
     a: &InternalTuple<T>,
     b: &InternalTuple<T>,
     unshared: &[usize],
+    ignored: &[usize],
 ) -> bool {
     let mut found_intersection = false;
     for (position, (a_value, b_value)) in a.iter().zip(b.iter()).enumerate() {
+        if ignored.contains(&position) {
+            continue;
+        }
         if let (Some(a_value), Some(b_value)) = (a_value, b_value) {
             if a_value != b_value {
                 return false;

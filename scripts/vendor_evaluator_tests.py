@@ -33,6 +33,7 @@ GUARDS = (
     "join_tests::a_value_of_the_outer_row_does_not_make_minus_remove_more_after_a_comparison",
     "join_tests::an_error_of_the_nested_group_is_not_dropped",
     "join_tests::an_unused_initial_value_does_not_make_minus_remove_more_after_a_comparison",
+    "join_tests::minus_in_optional_compares_with_the_nested_value_and_not_with_the_outer_one",
     "order_tests::booleans_are_ordered_false_before_true",
     "order_tests::comparisons_with_nan_are_false_and_not_errors",
     "order_tests::ordering_and_extremes_put_booleans_before_numbers_and_strings",

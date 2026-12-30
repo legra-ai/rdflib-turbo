@@ -218,3 +218,15 @@ fn a_value_of_the_outer_row_does_not_make_minus_remove_more_after_a_comparison()
         assert_eq!(rows(&pattern, &[]).unwrap().len(), expected, "{pattern}");
     }
 }
+
+#[test]
+fn minus_in_optional_compares_with_the_nested_value_and_not_with_the_outer_one() {
+    // The right side has the row ?n = :b, ?s = :b, also if the row before OPTIONAL has ?n = :c.
+    for other in ["BIND(:b AS ?n)", "SELECT ?n { BIND(:b AS ?n) }"] {
+        let pattern = format!(
+            "GRAPH :g2 {{ ?n :p ?n }} OPTIONAL {{ GRAPH :g1 {{ ?s :p ?s }} \
+             MINUS {{ GRAPH :g1 {{ ?n :p ?s }} {{ {other} }} }} }}"
+        );
+        assert_eq!(rows(&pattern, &[]).unwrap(), ["- - c"], "{pattern}");
+    }
+}

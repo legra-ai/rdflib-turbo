@@ -377,6 +377,10 @@ VALUE_FROM_FURTHER_OUT = [
     """?y :p ?x OPTIONAL { ?w :p ?v MINUS {
         ?w :p ?u OPTIONAL { ?w :p ?u { BIND(:a AS ?x) } BIND(1 AS ?hit) } FILTER(!BOUND(?hit)) } }""",
     "?y :p ?x OPTIONAL { ?w :p ?v MINUS { ?w :p ?u MINUS { ?w :p ?u { BIND(:a AS ?x) } } } }",
+    # MINUS shares ?w here, so it needs the rows with the nested value, whatever the outer row has.
+    "?y :p ?x OPTIONAL { ?w :p ?v MINUS { ?x :p ?w { BIND(:c AS ?x) } } }",
+    "?y :p ?x OPTIONAL { ?w :p ?v MINUS { ?x :p ?w { SELECT ?x { BIND(:c AS ?x) } } } }",
+    "?y :p ?x OPTIONAL { { ?w :q ?v } UNION { ?w :p ?v MINUS { ?x :p ?w { BIND(:c AS ?x) } } } }",
     # No variable is shared, so by the standard this MINUS removes nothing.
     "?y :p ?x MINUS { ?w :p ?v MINUS { ?w :p ?v { BIND(:a AS ?w) } } }",
     "?y :p ?x MINUS { ?w :p ?v OPTIONAL { ?w :p ?v { BIND(:a AS ?w) } BIND(1 AS ?hit) } }",
