@@ -55,7 +55,7 @@ the rdflib-turbo package, loaded only by programs that import rdflib.
 installs, beside the `rdflib_turbo` package:
 
 - `rdflib_turbo_alias.py`, a standard-library-only module with an
-  `AliasFinder` for the single name `rdflib`, and
+  `AliasFinder` for the names `rdflib` and `rdflib.compare`, and
 - `rdflib_turbo_alias.pth`, whose single line
   `import rdflib_turbo_alias; rdflib_turbo_alias.install()` runs when `site`
   processes `site-packages`.
@@ -65,8 +65,9 @@ it asks the path finder for the real package spec and wraps its loader: the
 real `rdflib/__init__.py` executes under its own name, then
 `rdflib_turbo._alias.apply` rebinds the two top-level names `rdflib.Graph`
 and `rdflib.Dataset` and sets `rdflib.__turbo__ = True` and
-`rdflib.__turbo_version__`. Nothing else changes: every `rdflib.<sub>`
-module, `rdflib.graph.Graph`, `rdflib.ConjunctiveGraph`, terms, namespaces,
+`rdflib.__turbo_version__`. Nothing else in the package changes: apart from
+`rdflib.compare`, described below, every `rdflib.<sub>` module,
+`rdflib.graph.Graph`, `rdflib.ConjunctiveGraph`, terms, namespaces,
 plugins and `rdflib.__version__` stay the real rdflib's. `rdflib.graph.Graph`
 is deliberately not rebound: rdflib's own `Dataset` and `ConjunctiveGraph`
 construct it over arbitrary stores, which the native class refuses.
@@ -89,6 +90,29 @@ are `rdflib_turbo._alias.Graph`/`Dataset`, whose metaclass `OverlayType`
   rdflib's internals (pySHACL's `RdfLibDataGraph` overrides `Dataset`
   properties); rebasing them onto the native class broke 418 pyshacl-turbo
   cases in a trial.
+
+**`rdflib.compare` ignores the case of language tags in our own graphs.** RDF
+compares language tags without regard to case, and rdflib-turbo keeps each tag as
+written ([ADR 0097](0097-keep-the-spelling-of-language-tags.md)). RDFLib's comparison
+functions hash and sort the text of terms, so they take `"x"@en-GB` and `"x"@en-gb`
+for different values, and can call an exact copy of a graph with both spellings
+different. The finder therefore wraps the loader of `rdflib.compare` too, and
+`rdflib_turbo._compare.apply` adjusts the executed module:
+
+- If one of the compared graphs is ours, RDFLib's algorithm reads both with their
+  tags in lower case. This holds for `isomorphic`, `similar`, `graph_diff`,
+  `to_canonical_graph`, and the equality and hashes of the `IsomorphicGraph` that
+  `to_isomorphic` makes of our graph. Reading both the same way makes a comparison
+  with an RDFLib graph right as well.
+- The graphs that these functions return keep the tags as written. Only labels,
+  hashes and comparisons use lower case.
+- Graphs that are all RDFLib's own go through RDFLib's code unchanged. Names,
+  signatures, result types, statistics and blank-node labels are RDFLib's in every
+  case.
+
+`rdflib.compare` is the only submodule with an overlay. It decides whether two graphs
+are the same, so there the text of a tag gives a wrong answer, not only another
+spelling.
 
 **Native imports may come first.** The overlay resolves native constructors when
 called, rather than importing the native graph/store modules while installing
@@ -157,4 +181,11 @@ Risks:
 - Interpreters started with `-S`, embedded interpreters without `site`, and
   environments that skip executable `.pth` lines do not install the alias.
 - `from rdflib.graph import Graph` is the real rdflib class. Only the
-  top-level names are overlaid.
+  top-level names and the functions of `rdflib.compare` are overlaid.
+- The overlay of `rdflib.compare` uses RDFLib's internal class
+  `_TripleCanonicalizer`. The tests compare its labels, hashes and statistics with
+  RDFLib's, so an RDFLib release that changes them is noticed.
+- With the alias off, `rdflib.compare` compares the text of tags in our graphs too.
+  `rdflib_turbo.compare.isomorphic`, `to_canonical_graph` and `graph_diff` ignore the
+  case either way; `similar` and `to_isomorphic` there are the functions of
+  `rdflib.compare`.

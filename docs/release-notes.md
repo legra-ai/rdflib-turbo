@@ -252,7 +252,9 @@ SELECT DISTINCT ?cell WHERE {
 
 A program that compares `literal.language` with a text in lower case may have to change: use `literal.language.lower()`, as with RDFLib.
 
-`rdflib_turbo.compare` and `Graph.isomorphic` ignore the case too. `rdflib.compare` is RDFLib's own module, also with the alias on, and it does not: it calls graphs different that differ only in case, and sometimes an exact copy of a graph that has one tag in two spellings. Use `rdflib_turbo.compare` for such graphs.
+`rdflib_turbo.compare` and `Graph.isomorphic` ignore the case too. With the alias on, `rdflib.compare` does the same if at least one of the graphs is native, and the graphs that it returns keep the tags as written. For graphs of RDFLib alone it answers as before. With the alias off it is RDFLib's own module and compares the text of tags: it can then call graphs different that differ only in case, and even an exact copy of a graph that has one tag in two spellings. Use `rdflib_turbo.compare.isomorphic` there.
+
+Two triple terms that differ only in the case of a language tag are now equal in Python, as they already were in a graph.
 
 Databases on disk need no conversion. What an older version wrote stays in lower case until the statement is removed and added again. An older version can still open a database that this one wrote, and shows lower case.
 

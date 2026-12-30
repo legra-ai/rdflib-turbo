@@ -167,6 +167,19 @@ class TripleTerm(Identifier):
         term._depth = depth
         return term
 
+    def __eq__(self, other: object) -> bool:
+        # The text has the tags as written; the components compare them without case.
+        return isinstance(other, TripleTerm) and self._components() == other._components()
+
+    def __ne__(self, other: object) -> bool:
+        return not self.__eq__(other)
+
+    def __hash__(self) -> int:
+        return hash((TripleTerm, *self._components()))
+
+    def _components(self) -> tuple[Identifier, Identifier, Identifier]:
+        return self._subject, self._predicate, self._object
+
     @property
     def subject(self) -> URIRef | BNode:
         return self._subject
