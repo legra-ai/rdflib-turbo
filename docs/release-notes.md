@@ -165,7 +165,17 @@ One listed owner was enough to hide every violation. With `EXISTS` instead, the 
 - `query` and `update` of `Graph`, `Dataset` and `StoreDataset` follow RDFLib, as before: `?o` has no value in the condition, so the subquery finds nothing.
 - SHACL shapes follow pySHACL, which does the same as RDFLib. Before, the condition saw what the pattern found. Return `?o` from the subquery if a condition in it needs the value.
 
-**`EXISTS` or `NOT EXISTS` inside braces used values from outside them, in a `Store` and in SHACL.** An update of a `Store` could delete too much, and a shape could hide a violation or report a false one. Example: `?x :s ?k . ?y :q ?k . { ?z :q ?k . FILTER NOT EXISTS { ?w :t ?y } }`. The braces do not give `?y` a value, so any `?w :t` makes the condition false (SPARQL 1.1, section 18.5). It only looked for the `?y` of the row outside. This happened if the braces share a variable with the patterns before them. Validate such shapes again. pySHACL has the same fault, so its results can now differ from ours. `query` and `update` of `Graph` and `Dataset` do as before, so there such an update can still change too much. If the condition must see `?y`, put it outside the braces. A constraint can become much slower if the braces may give such a variable a value themselves, as with `{ { ?z :r ?k } UNION { ?y :u ?k } FILTER NOT EXISTS { ?z :t ?y } }`: with 2,000 focus nodes it takes 3.8 seconds instead of 0.1. The braces then run on their own for each focus node.
+**`EXISTS` or `NOT EXISTS` inside braces used values from outside them, in a `Store` and in SHACL.** An update of a `Store` could delete too much, and a shape could hide a violation or report a false one. Example: `?x :s ?k . ?y :q ?k . { ?z :q ?k . FILTER NOT EXISTS { ?w :t ?y } }`. The braces do not give `?y` a value, so any `?w :t` makes the condition false (SPARQL 1.1, section 18.5). It only looked for the `?y` of the row outside. This happened if the braces share a variable with the patterns before them. Validate such shapes again. pySHACL has the same fault, so its results can now differ from ours. `query` and `update` of `Graph` and `Dataset` do as before, so there such an update can still change too much. If the condition must see `?y`, put it outside the braces. A constraint can become much slower if the braces may give such a variable a value themselves, because they then run on their own for each focus node. This one takes 3.8 seconds for 2,000 focus nodes instead of 0.1, and more than 10 seconds for 10,000:
+
+```sparql
+{ { ?z :r ?k } UNION { ?y :none ?k } FILTER NOT EXISTS { ?z :u ?y } }
+```
+
+Write the condition in each branch, with a new name where the branch gives `?y` no value. That means the same, and is as fast as before:
+
+```sparql
+{ { ?z :r ?k FILTER NOT EXISTS { ?z :u ?v } } UNION { ?y :none ?k FILTER NOT EXISTS { ?z :u ?y } } }
+```
 
 **SPARQL queries and SHACL shapes that compare booleans gave wrong results in earlier versions.** `true > false` was an error, so `FILTER(?v > false)` found nothing, and SHACL constraints with such a filter reported no violation. `sh:minInclusive`, `sh:maxExclusive`, `sh:lessThan` and the like reported violations that did not exist. `false` is now smaller than `true`, as in SPARQL 1.1 and RDFLib. Validate again if your shapes compare booleans.
 
