@@ -141,7 +141,7 @@ DELETE { ?s :owner ?o }
 WHERE { ?s :owner ?o FILTER EXISTS { SELECT ?x { ?x :left ?o } } }
 ```
 
-This should delete the owners who left. The subquery uses `?o` but does not return it, so it looked for any `?x` that left anything. If there was one, the update deleted every owner. With `NOT EXISTS` it could delete too little, and `Store.query` returned the wrong rows. Now such a subquery uses the value of the row outside, as SPARQL 1.1 says (section 18.6) and RDFLib does. `query` and `update` of `Graph`, `Dataset` and `StoreDataset` were right already. The fault is in every version tried, from 0.2.1 to 0.2.78.
+This should delete the owners who left. The subquery uses `?o` but does not return it, so it looked for any `?x` that left anything. If there was one, the update deleted every owner. With `NOT EXISTS` it could delete too little, and `Store.query` returned the wrong rows. Now such a subquery uses the value of the row outside, as SPARQL 1.1 says (section 18.6) and RDFLib does. `query` and `update` of `Graph`, `Dataset` and `StoreDataset` were right already. The fault is in every version tried, from 0.2.1 to 0.2.79.
 
 If you can't upgrade yet:
 
@@ -157,7 +157,7 @@ SELECT $this WHERE {
 }
 ```
 
-One listed owner was enough to hide every violation. With `EXISTS` instead, the shape reported too many. Targets and rules had the same fault, a target also for `?this`. Validate again if the SPARQL in your shapes has a `SELECT` inside `EXISTS` or `NOT EXISTS` that uses a variable from outside without returning it. All versions of pyshacl-turbo from 0.10.34 to 0.10.54 have this fault. It is repaired in rdflib-turbo, so upgrade that. `$this` in a constraint or rule always had its value.
+One listed owner was enough to hide every violation. With `EXISTS` instead, the shape reported too many. Targets and rules had the same fault, a target also for `?this`. Validate again if the SPARQL in your shapes has a `SELECT` inside `EXISTS` or `NOT EXISTS` that uses a variable from outside without returning it. All versions of pyshacl-turbo from 0.10.34 to 0.10.55 have this fault. It is repaired in rdflib-turbo, so upgrade that. `$this` in a constraint or rule always had its value.
 
 **What a condition in such a subquery sees.** In `EXISTS { SELECT ?x { ?x :q ?o FILTER(?o = 1) } }` the subquery does not return `?o`.
 
@@ -165,7 +165,7 @@ One listed owner was enough to hide every violation. With `EXISTS` instead, the 
 - `query` and `update` of `Graph`, `Dataset` and `StoreDataset` follow RDFLib, as before: `?o` has no value in the condition, so the subquery finds nothing.
 - SHACL shapes follow pySHACL, which does the same as RDFLib. Before, the condition saw what the pattern found. Return `?o` from the subquery if a condition in it needs the value.
 
-**`EXISTS` or `NOT EXISTS` inside braces used values from outside them, in a `Store` and in SHACL.** An update of a `Store` could delete too much, and a shape could hide a violation or report a false one. Example: `?x :s ?k . ?y :q ?k . { ?z :q ?k . FILTER NOT EXISTS { ?w :t ?y } }`. The braces do not give `?y` a value, so any `?w :t` makes the condition false (SPARQL 1.1, section 18.5). It only looked for the `?y` of the row outside. This happened if the braces share a variable with the patterns before them. Validate such shapes again. pySHACL has the same fault, so its results can now differ from ours. `query` and `update` of `Graph` and `Dataset` do as before, so there such an update can still change too much. If the condition must see `?y`, put it outside the braces.
+**`EXISTS` or `NOT EXISTS` inside braces used values from outside them, in a `Store` and in SHACL.** An update of a `Store` could delete too much, and a shape could hide a violation or report a false one. Example: `?x :s ?k . ?y :q ?k . { ?z :q ?k . FILTER NOT EXISTS { ?w :t ?y } }`. The braces do not give `?y` a value, so any `?w :t` makes the condition false (SPARQL 1.1, section 18.5). It only looked for the `?y` of the row outside. This happened if the braces share a variable with the patterns before them. Validate such shapes again. pySHACL has the same fault, so its results can now differ from ours. `query` and `update` of `Graph` and `Dataset` do as before, so there such an update can still change too much. If the condition must see `?y`, put it outside the braces. A constraint can become much slower if the braces may give such a variable a value themselves, as with `{ { ?z :r ?k } UNION { ?y :u ?k } FILTER NOT EXISTS { ?z :t ?y } }`: with 2,000 focus nodes it takes 3.8 seconds instead of 0.1. The braces then run on their own for each focus node.
 
 **SPARQL queries and SHACL shapes that compare booleans gave wrong results in earlier versions.** `true > false` was an error, so `FILTER(?v > false)` found nothing, and SHACL constraints with such a filter reported no violation. `sh:minInclusive`, `sh:maxExclusive`, `sh:lessThan` and the like reported violations that did not exist. `false` is now smaller than `true`, as in SPARQL 1.1 and RDFLib. Validate again if your shapes compare booleans.
 
