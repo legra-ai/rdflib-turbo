@@ -1,11 +1,11 @@
-//! Which initial values count as shared in `MINUS`.
+//! Which values from outside count as shared in `MINUS`.
 //!
-//! RDFLib gives every pattern the initial values, so both sides of its `MINUS` share them, also
-//! a value that neither side uses. Then `MINUS` removes every compatible row. We do the same,
-//! except where the right side has more rows because a lazy join inside its `MINUS`, `OPTIONAL`
-//! or `EXISTS` leaves out a row with another value. There RDFLib's query and its update disagree
-//! about the rows, and a value that not both sides use would remove rows that nobody removes.
-//! So SPARQL 1.1 decides there (section 18.5): such a value is not shared.
+//! Inside `OPTIONAL`, RDFLib gives every pattern the values of the outer row. So both sides of
+//! its `MINUS` share them, also a value that neither side uses, and `MINUS` removes every
+//! compatible row. We do the same, except where the right side has more rows because a lazy join
+//! inside its `MINUS`, `OPTIONAL` or `EXISTS` leaves out a row with another value. There such a
+//! value would remove rows that nobody removes, so SPARQL 1.1 decides (section 18.5): a value
+//! that not both sides use is not shared.
 use crate::algebra::{
     AggregateExpression, Expression, GraphPattern, JoinAlgorithm, OrderExpression,
 };
@@ -13,20 +13,20 @@ use oxrdf::Variable;
 use std::collections::HashSet;
 
 impl GraphPattern {
-    /// The initial values that do not count as shared in `left MINUS right`.
-    pub fn unshared_initial_values<'a>(
+    /// The values from `outside` that do not count as shared in `left MINUS right`.
+    pub fn unshared_outside_values<'a>(
         left: &Self,
         right: &Self,
-        initial: impl Iterator<Item = &'a Variable>,
+        outside: impl Iterator<Item = &'a Variable>,
     ) -> Vec<Variable> {
         if !right.has_rows_by_comparison(false) {
             return Vec::new(); // bounded: empty.
         }
         let (left, right) = (left.used_variables(), right.used_variables());
-        initial
+        outside
             .filter(|name| !(left.contains(name) && right.contains(name)))
             .cloned()
-            .collect() // bounded: the initial values of one query.
+            .collect() // bounded: the variables of one query.
     }
 
     // bounded: the variables of one query.

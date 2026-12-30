@@ -154,9 +154,11 @@ Otherwise, and if that list is `None`, it puts the left values back as before. S
 Inside OPTIONAL or MINUS the left row also has the values of the row outside, which SPARQL joins
 later. So a join only compares `compared_variables`: those that its own left side has in every row.
 
-An initial value counts as shared in MINUS, also if the query does not use it, as in RDFLib. If
-such a comparison inside MINUS, OPTIONAL or EXISTS gives the right side of an outer MINUS more
-rows, an initial value that not both sides use is no longer shared: `given_in_minus.rs` in sparopt.
+A value from outside counts as shared in MINUS, also if neither side uses it, as in RDFLib: an
+initial value, or inside OPTIONAL one of the outer row. With initial values the joins on the right
+of MINUS therefore do not compare, as in RDFLib's queries. Without them, if a comparison inside
+MINUS, OPTIONAL or EXISTS gives the right side of an outer MINUS more rows, a value that not both
+sides use is no longer shared: `given_in_minus.rs` in sparopt.
 
 # RDFLib update context
 

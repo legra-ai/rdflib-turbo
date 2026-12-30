@@ -367,3 +367,40 @@ def test_a_minus_in_the_group_that_sees_a_variable_of_the_outer_row():
             graph.add((URIRef(E + "c"), URIRef(E + "p"), URIRef(E + value)))
         dataset.update(f"PREFIX : <urn:> INSERT {{ ?y :new ?x }} WHERE {{ {where} }}")
         assert len(list(dataset.quads())) == 3
+
+
+# The nested group gives ?x another value than the row two levels further out. SPARQL joins those
+# rows only later, and by then MINUS has used the match or OPTIONAL has kept its row.
+VALUE_FROM_FURTHER_OUT = [
+    "?y :p ?x OPTIONAL { ?w :p ?v MINUS { ?w :p ?v { BIND(:a AS ?x) } } }",
+    "?y :p ?x OPTIONAL { ?w :p ?v MINUS { ?w :p ?v { SELECT ?x { BIND(:a AS ?x) } } } }",
+    """?y :p ?x OPTIONAL { ?w :p ?v MINUS {
+        ?w :p ?u OPTIONAL { ?w :p ?u { BIND(:a AS ?x) } BIND(1 AS ?hit) } FILTER(!BOUND(?hit)) } }""",
+    "?y :p ?x OPTIONAL { ?w :p ?v MINUS { ?w :p ?u MINUS { ?w :p ?u { BIND(:a AS ?x) } } } }",
+    # No variable is shared, so by the standard this MINUS removes nothing.
+    "?y :p ?x MINUS { ?w :p ?v MINUS { ?w :p ?v { BIND(:a AS ?w) } } }",
+    "?y :p ?x MINUS { ?w :p ?v OPTIONAL { ?w :p ?v { BIND(:a AS ?w) } BIND(1 AS ?hit) } }",
+    # With an initial value RDFLib's MINUS always shares a variable, so this one removes all rows.
+    "?y :p ?x . ?w :p ?v . MINUS { OPTIONAL { BIND(?x AS ?k) } }",
+]
+
+
+@pytest.mark.parametrize("unused", [None, {"unused": URIRef("http://e/b")}])
+@pytest.mark.parametrize("pattern", VALUE_FROM_FURTHER_OUT)
+def test_a_value_from_two_levels_further_out_is_not_compared(pattern, unused):
+    ours, reference = Dataset(), rdflib.graph.Dataset()
+    for data in (ours, reference):
+        data.parse(data="@prefix : <http://e/> . :b :p :c . :c :p :d .", format="trig")
+    query = f"PREFIX : <http://e/> SELECT ?y ?x ?w ?v {{ {pattern} }}"
+    rows, expected = (list(data.query(query, initBindings=unused)) for data in (ours, reference))
+    assert sorted(map(str, rows)) == sorted(map(str, expected))
+
+    # RDFLib's update finds other rows than its query. SPARQL 1.1 agrees with the query.
+    before = {(s, o) for s, _, o, _ in ours.quads()}
+    for template, columns in (("?w :p ?v", slice(2, 4)), ("?y :p ?x", slice(0, 2))):
+        copy = Dataset()
+        copy += ours
+        update = f"PREFIX : <http://e/> DELETE {{ {template} }} WHERE {{ {pattern} }}"
+        copy.update(update, initBindings=unused)
+        deleted = before - {(s, o) for s, _, o, _ in copy.quads()}
+        assert deleted == {tuple(row)[columns] for row in expected} - {(None, None)}, update

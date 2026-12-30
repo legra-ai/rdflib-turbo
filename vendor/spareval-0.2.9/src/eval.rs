@@ -560,6 +560,8 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     outer_row: Option<OuterRow<D::InternalTerm>>,
     explain: bool,
     is_update: bool,
+    /// Whether the pattern being prepared is on the right of a MINUS of a query with initial values.
+    in_given_minus: Cell<bool>,
 }
 
 impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
@@ -587,6 +589,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             outer_row: None,
             explain,
             is_update: false,
+            in_given_minus: Cell::new(false),
         })
     }
 
@@ -613,6 +616,12 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             .map(|(variable, value)| Ok((variable.clone(), self.encode_term(value.clone())?)))
             .collect::<Result<_, QueryEvaluationError>>()?;
         Ok(self)
+    }
+
+    fn has_initial_values(&self) -> bool {
+        self.initial_bindings
+            .as_ref()
+            .is_some_and(|initial| !initial.is_empty())
     }
 
     fn encode_bindings(
@@ -1543,9 +1552,12 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     let compares_globals = self.is_update && are_initial(optional_variables);
                     // The values of the right side are only certain to be those of SPARQL if it
                     // uses no variable that has a value because of the left row alone.
-                    let compares = unsafe_variables
-                        .as_ref()
-                        .is_some_and(|variables| are_initial(variables));
+                    // SPARQL has no initial values. Both sides of MINUS share them in RDFLib,
+                    // whose queries do not compare, so there we do not either.
+                    let compares = !self.in_given_minus.get()
+                        && unsafe_variables
+                            .as_ref()
+                            .is_some_and(|variables| are_initial(variables));
                     return Ok(Rc::new(move |from| {
                         let right = Rc::clone(&right);
                         let globals = Rc::clone(&globals);
@@ -1731,20 +1743,25 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 algorithm,
                 unshared,
             } => {
-                let unshared_initial_values = self
-                    .initial_bindings
-                    .as_ref()
-                    .map_or_else(Vec::new, |initial| {
-                        GraphPattern::unshared_initial_values(left, right, initial.keys())
-                    });
+                let given = self.has_initial_values();
+                // The patterns to the left of this one already have their variables here.
+                let unshared_outside_values = if given {
+                    Vec::new() // bounded: empty.
+                } else {
+                    GraphPattern::unshared_outside_values(left, right, encoded_variables.iter())
+                };
                 let unshared = unshared
                     .iter()
-                    .chain(&unshared_initial_values)
+                    .chain(&unshared_outside_values)
                     .map(|v| encode_variable(encoded_variables, v))
                     .collect::<Rc<[_]>>();
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
+                let outside = self
+                    .in_given_minus
+                    .replace(self.in_given_minus.get() || given);
                 let (right, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
+                self.in_given_minus.set(outside);
                 stat_children.push(right_stats);
                 let left = left?;
                 let right = right?;
@@ -2819,6 +2836,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             outer_row: self.outer_row.clone(),
             explain: self.explain,
             is_update: self.is_update,
+            in_given_minus: self.in_given_minus.clone(),
         }
     }
 }

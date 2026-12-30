@@ -196,3 +196,19 @@ fn an_unused_initial_value_does_not_make_minus_remove_more_after_a_comparison() 
         format!("?s :p ?s MINUS {{ GRAPH :g1 {{ ?o :p ?o }} BIND(?unused AS ?n) {nested} }}");
     assert_eq!(rows(&both, given).unwrap().len(), 1, "{both}");
 }
+
+#[test]
+fn a_value_of_the_outer_row_does_not_make_minus_remove_more_after_a_comparison() {
+    let nested = "MINUS { ?z :p ?w { BIND(:zz AS ?w) } }";
+    for (inner, expected) in [
+        // Only the outer row has ?o, so the two sides of the outer MINUS share nothing.
+        (format!("MINUS {{ GRAPH :g1 {{ ?w :p ?w }} {nested} }}"), 1),
+        // RDFLib shares the values of the outer row in an ordinary MINUS.
+        ("MINUS { GRAPH :g1 { ?w :p ?w } }".to_owned(), 0),
+    ] {
+        let pattern = format!(
+            "?o :p ?o OPTIONAL {{ GRAPH :g1 {{ ?s :p ?s }} {inner} BIND(1 AS ?hit) }} FILTER(BOUND(?hit))"
+        );
+        assert_eq!(rows(&pattern, &[]).unwrap().len(), expected, "{pattern}");
+    }
+}

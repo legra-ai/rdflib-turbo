@@ -30,6 +30,7 @@ GUARDS = (
     "inference_construct_tests::inference_construct_preserves_strict_row_order_constants_and_generated_node_policy",
     "join_tests::a_nested_group_with_another_value_gives_no_row",
     "join_tests::a_value_from_outside_an_optional_or_minus_is_not_compared_in_it",
+    "join_tests::a_value_of_the_outer_row_does_not_make_minus_remove_more_after_a_comparison",
     "join_tests::an_error_of_the_nested_group_is_not_dropped",
     "join_tests::an_unused_initial_value_does_not_make_minus_remove_more_after_a_comparison",
     "order_tests::booleans_are_ordered_false_before_true",
