@@ -123,7 +123,9 @@ def document_base(
     if not isinstance(name, str):
         name = ""
     if native_format == "xml":
-        return name if given or _is_absolute(name) else own_base
+        if given or _is_absolute(name):
+            return name
+        return own_base if own_base and _is_absolute(own_base) else None
     # A full IRI doesn't need the folder, which takes longer than reading a short document.
     if _is_absolute(name) and not re.match("file:(?!/)", name, re.IGNORECASE):
         return urldefrag(urljoin("file:///", name))[0]

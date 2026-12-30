@@ -223,6 +223,18 @@ def test_rdf_xml_uses_the_base_of_the_graph_if_it_has_no_other(folder):
     )
 
 
+def test_rdf_xml_does_not_use_a_relative_base_of_the_graph(folder):
+    for start in ('xml:base="http://t.example/"', ""):
+        text = XML.format(start=start)
+        if not start:
+            text = text.replace('"#a"', '"urn:a"').replace('"c"', '"urn:c"')
+            text = text.replace("../é", "urn:e").replace("d?q=1", "urn:d")
+        expected = rows(rdflib.Graph(base="rel/").parse(data=text, format="xml"))
+        assert rows(Graph(base="rel/").parse(data=text, format="xml")) == expected
+    with pytest.raises(ValueError, match="relative IRI <#a> without a base"):
+        Graph(base="rel/").parse(data=XML.format(start=""), format="xml")
+
+
 ABSOLUTE = {
     "turtle": '@prefix e: <urn:e:> . <http://a/> e:p <urn:x>, "a", e:c .',
     "trig": '<urn:g> { <http://a/> <urn:p> "a" }',
@@ -265,6 +277,31 @@ def test_a_document_can_be_read_when_the_folder_is_gone(syntax, size, folder):
             with pytest.raises(FileNotFoundError):
                 graph.parse(data=data, format="json-ld", publicID=public_id)
             assert len(graph) == 0
+
+
+@pytest.mark.parametrize("name", (None, "rel/x"))
+def test_a_folder_that_cannot_be_read_is_an_error_only_if_it_is_needed(name, folder, monkeypatch):
+    """As the test above, also on Windows, which does not remove a folder that is in use."""
+
+    def gone():
+        raise FileNotFoundError("the folder is gone")
+
+    long = " " * 10_000
+    read_well = [(ABSOLUTE[syntax] + long, syntax) for syntax in ("turtle", "json-ld")]
+    expected = [
+        rows(rdflib.Dataset().parse(data=text, format=syntax)) for text, syntax in read_well
+    ]
+    monkeypatch.setattr(Path, "cwd", gone)
+    monkeypatch.setattr(os, "getcwd", gone)
+    found = [
+        rows(Dataset().parse(data=text, format=syntax, publicID=name)) for text, syntax in read_well
+    ]
+    assert found == expected
+    for text in (DOCUMENTS["json-ld"], DOCUMENTS["json-ld"] + long):
+        with pytest.raises(FileNotFoundError, match="the folder is gone"):
+            Graph().parse(data=text, format="json-ld", publicID=name)
+    with pytest.raises(ValueError, match="without a base"):
+        Graph().parse(data=DOCUMENTS["turtle"], format="turtle", publicID=name)
 
 
 HIDDEN = {
