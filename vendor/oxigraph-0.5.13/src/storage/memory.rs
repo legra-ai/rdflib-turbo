@@ -49,6 +49,8 @@ struct Content {
     last_quad_by_graph_name:
         DashMap<EncodedTerm, (Weak<QuadListNode>, u64), BuildHasherDefault<FxHasher>>,
     graphs: DashMap<EncodedTerm, VersionRange>,
+    // Further nodes of statements in `quad_set`, for other spellings of a language tag.
+    respelled: DashMap<EncodedQuad, Vec<Arc<QuadListNode>>, BuildHasherDefault<FxHasher>>,
 }
 
 impl MemoryStorage {
@@ -62,6 +64,7 @@ impl MemoryStorage {
                 last_quad_by_object: DashMap::default(),
                 last_quad_by_graph_name: DashMap::default(),
                 graphs: DashMap::default(),
+                respelled: DashMap::default(),
             }),
             id2str: Arc::new(DashMap::default()),
             published: Arc::new(RwLock::new(PublishedCounts::default())),
@@ -142,9 +145,7 @@ impl<'a> MemoryStorageReader<'a> {
     pub fn contains(&self, quad: &EncodedQuad) -> bool {
         self.storage
             .content
-            .quad_set
-            .get(quad)
-            .is_some_and(|node| self.is_node_in_range(&node))
+            .contains(quad, |node| self.is_node_in_range(node))
     }
 
     pub fn quads_for_pattern(
@@ -278,19 +279,14 @@ impl<'a> MemoryStorageReader<'a> {
     #[expect(clippy::unwrap_in_result)]
     pub fn validate(&self) -> Result<(), StorageError> {
         // All used named graphs are in graph set
-        let expected_quad_len = self.storage.content.quad_set.len() as u64;
+        let expected_quad_len = self.storage.content.node_count() as u64;
 
         // last quad chain
         let mut next = self.storage.content.last_quad.read().unwrap().clone();
         let mut count_last_quad = 0;
         while let Some(current) = next.take().and_then(|c| c.upgrade()) {
             count_last_quad += 1;
-            if !self
-                .storage
-                .content
-                .quad_set
-                .get(&current.quad)
-                .is_some_and(|e| Arc::ptr_eq(&e, &current))
+            if !self.storage.content.owns(&current)
             {
                 return Err(
                     CorruptionError::new("Quad in previous chain but not in quad set").into(),
@@ -324,12 +320,7 @@ impl<'a> MemoryStorageReader<'a> {
                 if current.quad.subject != *entry.key() {
                     return Err(CorruptionError::new("Quad in wrong list").into());
                 }
-                if !self
-                    .storage
-                    .content
-                    .quad_set
-                    .get(&current.quad)
-                    .is_some_and(|e| Arc::ptr_eq(&e, &current))
+                if !self.storage.content.owns(&current)
                 {
                     return Err(
                         CorruptionError::new("Quad in previous chain but not in quad set").into(),
@@ -356,12 +347,7 @@ impl<'a> MemoryStorageReader<'a> {
                 if current.quad.predicate != *entry.key() {
                     return Err(CorruptionError::new("Quad in wrong list").into());
                 }
-                if !self
-                    .storage
-                    .content
-                    .quad_set
-                    .get(&current.quad)
-                    .is_some_and(|e| Arc::ptr_eq(&e, &current))
+                if !self.storage.content.owns(&current)
                 {
                     return Err(
                         CorruptionError::new("Quad in previous chain but not in quad set").into(),
@@ -388,12 +374,7 @@ impl<'a> MemoryStorageReader<'a> {
                 if current.quad.object != *entry.key() {
                     return Err(CorruptionError::new("Quad in wrong list").into());
                 }
-                if !self
-                    .storage
-                    .content
-                    .quad_set
-                    .get(&current.quad)
-                    .is_some_and(|e| Arc::ptr_eq(&e, &current))
+                if !self.storage.content.owns(&current)
                 {
                     return Err(
                         CorruptionError::new("Quad in previous chain but not in quad set").into(),
@@ -420,12 +401,7 @@ impl<'a> MemoryStorageReader<'a> {
                 if current.quad.graph_name != *entry.key() {
                     return Err(CorruptionError::new("Quad in wrong list").into());
                 }
-                if !self
-                    .storage
-                    .content
-                    .quad_set
-                    .get(&current.quad)
-                    .is_some_and(|e| Arc::ptr_eq(&e, &current))
+                if !self.storage.content.owns(&current)
                 {
                     return Err(
                         CorruptionError::new("Quad in previous chain but not in quad set").into(),
@@ -504,13 +480,14 @@ impl MemoryStorageTransaction<'_> {
     pub fn insert<'a>(&mut self, quad: impl Into<GeneralizedQuadRef<'a>>) {
         let quad = quad.into();
         let encoded: EncodedQuad = quad.into();
-        if let Some(node) = self
+        let known = self
             .storage
             .content
             .quad_set
             .get(&encoded)
-            .map(|node| Arc::clone(&node))
-        {
+            .map(|node| Arc::clone(&node));
+        let is_known = known.is_some();
+        if let Some(node) = known.and_then(|node| self.node_to_add(node, &encoded)) {
             let added = node.range.lock().add(self.transaction_id);
             if added {
                 self.record_count(&encoded.graph_name.into(), true);
@@ -554,7 +531,11 @@ impl MemoryStorageTransaction<'_> {
                     .last_quad_by_graph_name
                     .view(&encoded.graph_name.into(), |_, (node, _)| Weak::clone(node)),
             });
-            self.storage.content.quad_set.insert(Arc::clone(&node));
+            if is_known {
+                self.storage.content.add_respelled(Arc::clone(&node));
+            } else {
+                self.storage.content.quad_set.insert(Arc::clone(&node));
+            }
             *self.storage.content.last_quad.write().unwrap() = Some(Arc::downgrade(&node));
             self.storage
                 .content
@@ -658,13 +639,7 @@ impl MemoryStorageTransaction<'_> {
     }
 
     fn remove_encoded(&mut self, quad: &EncodedQuad) {
-        let Some(node) = self
-            .storage
-            .content
-            .quad_set
-            .get(quad)
-            .map(|node| Arc::clone(&node))
-        else {
+        let Some(node) = self.live_node(quad) else {
             return;
         };
         let removed = node.range.lock().remove(self.transaction_id);
@@ -705,14 +680,22 @@ impl MemoryStorageTransaction<'_> {
 
     pub fn clear_all_graphs(&mut self) {
         let storage = self.storage;
-        storage.content.quad_set.iter().for_each(|node| {
+        let mut remove = |node: &Arc<QuadListNode>| {
             let removed = node.range.lock().remove(self.transaction_id);
             if removed {
                 self.record_count(&node.quad.graph_name.into(), false);
-                self.capture_remove(&node);
-                self.log.push(LogEntry::QuadNode(Arc::clone(&node)));
+                self.capture_remove(node);
+                self.log.push(LogEntry::QuadNode(Arc::clone(node)));
             }
-        });
+        };
+        storage
+            .content
+            .quad_set
+            .iter()
+            .for_each(|node| remove(&node));
+        for nodes in &storage.content.respelled {
+            nodes.value().iter().for_each(&mut remove);
+        }
     }
 
     pub fn remove_named_graph(&mut self, graph_name: NamedOrBlankNodeRef<'_>) {
@@ -881,6 +864,8 @@ impl Iterator for QuadIterator<'_> {
     }
 }
 
+#[path = "memory_spelling.rs"]
+mod spelling;
 #[path = "memory_union.rs"]
 mod union;
 pub(super) use union::MemoryUnionCandidates;

@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::sync::Mutex;
 
 use iri_rfc3987::Iri;
-use oxrdf::QuadRef;
+use oxrdf::{GraphNameRef, QuadRef, TermRef};
 use rdf_line_codec::{
     LineEncoder, LineError, LineReader, LineSyntax, QuadView, RdfVersion, ReaderBuffers,
 };
@@ -123,11 +123,14 @@ impl LineOutput {
     /// Write one statement. An N-Triples document has the default graph only.
     pub(crate) fn write(&mut self, quad: QuadRef<'_>) -> Result<(), WriteError> {
         let Self { encoder, lines } = self;
+        let start = lines.len();
         let written = views::with_triple(quad.into(), |triple| {
             let view = QuadView::new(triple?, views::graph(quad.graph_name)?);
             encoder.encode_nquad(view, lines).ok()
         });
-        if written.is_none() {
+        if written.is_some() {
+            Self::respell(&mut lines[start..], quad)?;
+        } else {
             // The store holds what RDFLib accepts, such as a blank node label
             // with a space, or `rdf:langString` without a language. RDFLib
             // writes those as they are, and so does the store's own text.
@@ -139,5 +142,45 @@ impl LineOutput {
 
     pub(crate) fn finish(self) -> Vec<u8> {
         self.lines
+    }
+
+    /// Gives the language tag of the last line its capitals back. The codec writes the
+    /// canonical form, with the tag in lower case, and RDFLib keeps it as it is.
+    ///
+    /// A statement has one tag at most: that of its object, or of the innermost triple
+    /// term. Its place is counted from the end, because an IRI from a program can have any
+    /// text.
+    fn respell(line: &mut [u8], quad: QuadRef<'_>) -> Result<(), WriteError> {
+        let mut end = " .\n".len()
+            + match quad.graph_name {
+                GraphNameRef::DefaultGraph => 0,
+                GraphNameRef::NamedNode(node) => " <>".len() + node.as_str().len(),
+                GraphNameRef::BlankNode(node) => " _:".len() + node.as_str().len(),
+            };
+        let mut object = quad.object;
+        while let TermRef::Triple(triple) = object {
+            object = triple.object.as_ref();
+            end += " )>>".len();
+        }
+        let TermRef::Literal(literal) = object else {
+            return Ok(());
+        };
+        let Some(tag) = literal.language_tag().map(|tag| tag.text()) else {
+            return Ok(());
+        };
+        if !tag.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            return Ok(());
+        }
+        if literal.direction().is_some() {
+            end += "--ltr".len();
+        }
+        let written = line
+            .len()
+            .checked_sub(end + tag.len())
+            .and_then(|start| line.get_mut(start..start + tag.len()))
+            .filter(|written| written.eq_ignore_ascii_case(tag.as_bytes()))
+            .ok_or_else(|| WriteError::Unwritable(format!("{quad} .")))?;
+        written.copy_from_slice(tag.as_bytes());
+        Ok(())
     }
 }

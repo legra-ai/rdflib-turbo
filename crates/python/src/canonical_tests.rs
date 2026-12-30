@@ -93,7 +93,8 @@ assert first == second and hash(first) == hash(second)
 assert len(CompiledShapes.from_input(first, False, True, [], _policy=_REGEX_POLICY).shape_nodes()) == 0
 for left, right in [(literal('value'), literal('value', 'http://www.w3.org/2001/XMLSchema#string')), (literal('01', 'urn:integer'), literal('1', 'urn:integer'))]:
     assert ShapesInput(iter([([blank('s'), iri('urn:p'), left], [(0, 1, 2, None)])])) != ShapesInput(iter([([blank('s'), iri('urn:p'), right], [(0, 1, 2, None)])]))
-assert ShapesInput(iter([([blank('s'), iri('urn:p'), literal('bonjour', language='FR')], [(0, 1, 2, None)])])) == ShapesInput(iter([([blank('s'), iri('urn:p'), literal('bonjour', language='fr')], [(0, 1, 2, None)])]))
+# Compiled shapes are cached by this key, and their messages show the tag as written.
+assert ShapesInput(iter([([blank('s'), iri('urn:p'), literal('bonjour', language='FR')], [(0, 1, 2, None)])])) != ShapesInput(iter([([blank('s'), iri('urn:p'), literal('bonjour', language='fr')], [(0, 1, 2, None)])]))
 ");
 }
 

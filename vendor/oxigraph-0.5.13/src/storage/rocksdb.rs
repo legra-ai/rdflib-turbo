@@ -17,8 +17,9 @@ use crate::storage::rocksdb_wrapper::{
     ColumnFamily, ColumnFamilyDefinition, Db, DbOptions, Iter, ReadableTransaction, Reader,
     Transaction,
 };
+use crate::storage::spelling::SpelledTerms;
 use crate::storage::{DEFAULT_BULK_LOAD_BATCH_SIZE, map_thread_result};
-use rustc_hash::{FxBuildHasher, FxHashSet};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 use spareval::CancellationToken;
 use std::collections::{HashMap, VecDeque};
 use std::fs::remove_file;
@@ -48,6 +49,10 @@ const EXACT_HASH_KEY: &[u8] = b"turbo-strhash";
 #[cfg(feature = "exact-term-storage")]
 #[path = "rocksdb/exact_hash.rs"]
 mod exact_hash;
+
+#[path = "rocksdb/spellings.rs"]
+mod spellings;
+use spellings::{BatchSpellings, HasCapitals, Spellings};
 
 #[cfg(all(test, feature = "exact-term-storage"))]
 #[path = "rocksdb/key_hash_tests.rs"]
@@ -88,6 +93,7 @@ pub struct RocksDbStorage {
     dpos_cf: ColumnFamily,
     dosp_cf: ColumnFamily,
     graphs_cf: ColumnFamily,
+    has_capitals: HasCapitals,
 }
 
 impl RocksDbStorage {
@@ -195,6 +201,7 @@ impl RocksDbStorage {
             dpos_cf: db.column_family(DPOS_CF)?,
             dosp_cf: db.column_family(DOSP_CF)?,
             graphs_cf: db.column_family(GRAPHS_CF)?,
+            has_capitals: HasCapitals::read(&db)?,
             db,
         };
         #[cfg(feature = "exact-term-storage")]
@@ -315,6 +322,7 @@ impl RocksDbStorage {
             buffer: Vec::new(),
             transaction: self.db.start_transaction()?,
             storage: self,
+            spellings: BatchSpellings::default(),
         })
     }
 
@@ -325,6 +333,7 @@ impl RocksDbStorage {
             buffer: Vec::new(),
             transaction: self.db.start_readable_transaction()?,
             storage: self,
+            spellings: Spellings::default(),
         })
     }
 
@@ -851,9 +860,17 @@ impl Iterator for RocksDbDecodingQuadIterator<'_> {
         if let Err(e) = self.iter.status() {
             return Some(Err(e));
         }
-        let term = self.encoding.decode(self.iter.key()?);
+        let mut quad = self.encoding.decode(self.iter.key()?);
+        // TURBO-PATCH: the value has the capitals of language tags.
+        if let Ok(decoded) = &mut quad
+            && decoded.has_language()
+            && let Some(spelling) = self.iter.value()
+            && let Err(error) = decoded.read_spelling(spelling)
+        {
+            quad = Err(error);
+        }
         self.iter.next();
-        Some(term)
+        Some(quad)
     }
 }
 
@@ -891,27 +908,29 @@ pub struct RocksDbStorageTransaction<'a> {
     buffer: Vec<u8>,
     transaction: Transaction,
     storage: &'a RocksDbStorage,
+    spellings: BatchSpellings,
 }
 
 impl RocksDbStorageTransaction<'_> {
     pub fn insert<'a>(&mut self, quad: impl Into<GeneralizedQuadRef<'a>>) {
         let quad = quad.into();
-        let encoded = quad.into();
+        let encoded: EncodedQuad = quad.into();
+        let spelling = self.spelling(&encoded);
         self.buffer.clear();
         if quad.graph_name.is_default_graph() {
             write_spo_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.dspo_cf, &self.buffer);
+                .insert(&self.storage.dspo_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_pos_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.dpos_cf, &self.buffer);
+                .insert(&self.storage.dpos_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_osp_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.dosp_cf, &self.buffer);
+                .insert(&self.storage.dosp_cf, &self.buffer, &spelling);
 
             self.insert_term(quad.subject.into(), &encoded.subject);
             self.insert_term(quad.predicate.into(), &encoded.predicate);
@@ -919,32 +938,32 @@ impl RocksDbStorageTransaction<'_> {
         } else {
             write_spog_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.spog_cf, &self.buffer);
+                .insert(&self.storage.spog_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_posg_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.posg_cf, &self.buffer);
+                .insert(&self.storage.posg_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_ospg_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.ospg_cf, &self.buffer);
+                .insert(&self.storage.ospg_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_gspo_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.gspo_cf, &self.buffer);
+                .insert(&self.storage.gspo_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_gpos_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.gpos_cf, &self.buffer);
+                .insert(&self.storage.gpos_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_gosp_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.gosp_cf, &self.buffer);
+                .insert(&self.storage.gosp_cf, &self.buffer, &spelling);
 
             self.insert_term(quad.subject.into(), &encoded.subject);
             self.insert_term(quad.predicate.into(), &encoded.predicate);
@@ -994,6 +1013,7 @@ impl RocksDbStorageTransaction<'_> {
     }
 
     fn remove_encoded(&mut self, quad: &EncodedQuad) {
+        self.spellings.remove(quad);
         self.buffer.clear();
         if quad.graph_name.is_default_graph() {
             write_spo_quad(&mut self.buffer, quad);
@@ -1033,6 +1053,7 @@ impl RocksDbStorageTransaction<'_> {
     }
 
     pub fn clear_default_graph(&mut self) {
+        self.spellings.clear_default_graph();
         self.transaction
             .remove_range(&self.storage.dspo_cf, &[], &[u8::MAX]);
         self.transaction
@@ -1042,6 +1063,7 @@ impl RocksDbStorageTransaction<'_> {
     }
 
     pub fn clear_all_named_graphs(&mut self) {
+        self.spellings.clear_named_graphs();
         self.transaction
             .remove_range(&self.storage.gspo_cf, &[], &[u8::MAX]);
         self.transaction
@@ -1074,6 +1096,7 @@ impl RocksDbStorageTransaction<'_> {
     }
 
     pub fn commit(self) -> Result<(), StorageError> {
+        self.spellings.result()?;
         self.transaction.commit()
     }
 }
@@ -1083,6 +1106,7 @@ pub struct RocksDbStorageReadableTransaction<'a> {
     buffer: Vec<u8>,
     transaction: ReadableTransaction<'a>,
     storage: &'a RocksDbStorage,
+    spellings: Spellings,
 }
 
 impl RocksDbStorageReadableTransaction<'_> {
@@ -1095,22 +1119,23 @@ impl RocksDbStorageReadableTransaction<'_> {
 
     pub fn insert<'a>(&mut self, quad: impl Into<GeneralizedQuadRef<'a>>) {
         let quad = quad.into();
-        let encoded = quad.into();
+        let encoded: EncodedQuad = quad.into();
+        let spelling = self.spelling(&encoded);
         self.buffer.clear();
         if quad.graph_name.is_default_graph() {
             write_spo_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.dspo_cf, &self.buffer);
+                .insert(&self.storage.dspo_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_pos_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.dpos_cf, &self.buffer);
+                .insert(&self.storage.dpos_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_osp_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.dosp_cf, &self.buffer);
+                .insert(&self.storage.dosp_cf, &self.buffer, &spelling);
 
             self.insert_term(quad.subject.into(), &encoded.subject);
             self.insert_term(quad.predicate.into(), &encoded.predicate);
@@ -1118,32 +1143,32 @@ impl RocksDbStorageReadableTransaction<'_> {
         } else {
             write_spog_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.spog_cf, &self.buffer);
+                .insert(&self.storage.spog_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_posg_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.posg_cf, &self.buffer);
+                .insert(&self.storage.posg_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_ospg_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.ospg_cf, &self.buffer);
+                .insert(&self.storage.ospg_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_gspo_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.gspo_cf, &self.buffer);
+                .insert(&self.storage.gspo_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_gpos_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.gpos_cf, &self.buffer);
+                .insert(&self.storage.gpos_cf, &self.buffer, &spelling);
 
             self.buffer.clear();
             write_gosp_quad(&mut self.buffer, &encoded);
             self.transaction
-                .insert_empty(&self.storage.gosp_cf, &self.buffer);
+                .insert(&self.storage.gosp_cf, &self.buffer, &spelling);
 
             self.insert_term(quad.subject.into(), &encoded.subject);
             self.insert_term(quad.predicate.into(), &encoded.predicate);
@@ -1313,6 +1338,7 @@ impl RocksDbStorageReadableTransaction<'_> {
     }
 
     pub fn commit(self) -> Result<(), StorageError> {
+        self.spellings.result()?;
         self.transaction.commit()
     }
 }
@@ -1417,6 +1443,8 @@ impl RocksDbStorageBulkLoader<'_> {
         if self.sst_files.is_empty() {
             return Ok(());
         }
+        // TURBO-PATCH: of equal keys the last file counts, and the first spelling must.
+        self.sst_files.reverse();
         self.storage.db.insert_stt_files(&self.sst_files)?;
         for (_, file) in &self.sst_files {
             remove_file(file)?;
@@ -1438,8 +1466,9 @@ impl RocksDbStorageBulkLoader<'_> {
 struct FileBulkLoader<'a> {
     storage: &'a RocksDbStorage,
     id2str: HashMap<StrHash, Box<str>, BuildHasherDefault<StrHashHasher>>,
-    quads: FxHashSet<EncodedQuad>,
-    triples: FxHashSet<EncodedQuad>,
+    // The value of each statement is the spelling of its language tags.
+    quads: FxHashMap<EncodedQuad, Vec<u8>>,
+    triples: FxHashMap<EncodedQuad, Vec<u8>>,
     graphs: FxHashSet<EncodedTerm>,
     cancellation_token: CancellationToken,
 }
@@ -1456,8 +1485,8 @@ impl<'a> FileBulkLoader<'a> {
                 3 * batch_size,
                 BuildHasherDefault::default(),
             ),
-            quads: FxHashSet::with_capacity_and_hasher(batch_size, FxBuildHasher),
-            triples: FxHashSet::with_capacity_and_hasher(batch_size, FxBuildHasher),
+            quads: FxHashMap::with_capacity_and_hasher(batch_size, FxBuildHasher),
+            triples: FxHashMap::with_capacity_and_hasher(batch_size, FxBuildHasher),
             graphs: FxHashSet::default(),
             cancellation_token,
         }
@@ -1483,12 +1512,12 @@ impl<'a> FileBulkLoader<'a> {
         for quad in quads {
             let encoded = EncodedQuad::from(quad.as_ref());
             if quad.graph_name.is_default_graph() {
-                if self.triples.insert(encoded.clone()) {
+                if Self::add(self.storage, &mut self.triples, &encoded)? {
                     self.insert_term(quad.subject.as_ref().into(), &encoded.subject);
                     self.insert_term(quad.predicate.as_ref().into(), &encoded.predicate);
                     self.insert_term(quad.object.as_ref(), &encoded.object);
                 }
-            } else if self.quads.insert(encoded.clone()) {
+            } else if Self::add(self.storage, &mut self.quads, &encoded)? {
                 self.insert_term(quad.subject.as_ref().into(), &encoded.subject);
                 self.insert_term(quad.predicate.as_ref().into(), &encoded.predicate);
                 self.insert_term(quad.object.as_ref(), &encoded.object);
@@ -1511,6 +1540,19 @@ impl<'a> FileBulkLoader<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Whether the statement is new in this batch.
+    fn add(
+        storage: &RocksDbStorage,
+        quads: &mut FxHashMap<EncodedQuad, Vec<u8>>,
+        quad: &EncodedQuad,
+    ) -> Result<bool, StorageError> {
+        if quads.contains_key(quad) {
+            return Ok(false);
+        }
+        quads.insert(quad.clone(), storage.bulk_spelling(quad)?);
+        Ok(true)
     }
 
     fn build_sst_files(
@@ -1536,27 +1578,21 @@ impl<'a> FileBulkLoader<'a> {
             self.fail_if_cancelled()?;
             sst_files.push((
                 self.storage.dspo_cf.clone(),
-                self.build_sst_for_keys(
-                    self.triples.iter().map(|quad| {
+                self.build_sst_for_quads(&self.triples, |quad| {
                         encode_term_triple(&quad.subject, &quad.predicate, &quad.object)
-                    }),
-                )?,
+                    })?,
             ));
             sst_files.push((
                 self.storage.dpos_cf.clone(),
-                self.build_sst_for_keys(
-                    self.triples.iter().map(|quad| {
+                self.build_sst_for_quads(&self.triples, |quad| {
                         encode_term_triple(&quad.predicate, &quad.object, &quad.subject)
-                    }),
-                )?,
+                    })?,
             ));
             sst_files.push((
                 self.storage.dosp_cf.clone(),
-                self.build_sst_for_keys(
-                    self.triples.iter().map(|quad| {
+                self.build_sst_for_quads(&self.triples, |quad| {
                         encode_term_triple(&quad.object, &quad.subject, &quad.predicate)
-                    }),
-                )?,
+                    })?,
             ));
             self.triples.clear();
         }
@@ -1571,70 +1607,70 @@ impl<'a> FileBulkLoader<'a> {
 
             sst_files.push((
                 self.storage.gspo_cf.clone(),
-                self.build_sst_for_keys(self.quads.iter().map(|quad| {
+                self.build_sst_for_quads(&self.quads, |quad| {
                     encode_term_quad(
                         &quad.graph_name.into(),
                         &quad.subject,
                         &quad.predicate,
                         &quad.object,
                     )
-                }))?,
+                })?,
             ));
             sst_files.push((
                 self.storage.gpos_cf.clone(),
-                self.build_sst_for_keys(self.quads.iter().map(|quad| {
+                self.build_sst_for_quads(&self.quads, |quad| {
                     encode_term_quad(
                         &quad.graph_name.into(),
                         &quad.predicate,
                         &quad.object,
                         &quad.subject,
                     )
-                }))?,
+                })?,
             ));
             sst_files.push((
                 self.storage.gosp_cf.clone(),
-                self.build_sst_for_keys(self.quads.iter().map(|quad| {
+                self.build_sst_for_quads(&self.quads, |quad| {
                     encode_term_quad(
                         &quad.graph_name.into(),
                         &quad.object,
                         &quad.subject,
                         &quad.predicate,
                     )
-                }))?,
+                })?,
             ));
             self.fail_if_cancelled()?;
             sst_files.push((
                 self.storage.spog_cf.clone(),
-                self.build_sst_for_keys(self.quads.iter().map(|quad| {
+                self.build_sst_for_quads(&self.quads, |quad| {
                     encode_term_quad(
                         &quad.subject,
                         &quad.predicate,
                         &quad.object,
                         &quad.graph_name.into(),
                     )
-                }))?,
+                })?,
             ));
             sst_files.push((
                 self.storage.posg_cf.clone(),
-                self.build_sst_for_keys(self.quads.iter().map(|quad| {
+                self.build_sst_for_quads(&self.quads, |quad| {
                     encode_term_quad(
                         &quad.predicate,
                         &quad.object,
                         &quad.subject,
                         &quad.graph_name.into(),
                     )
-                }))?,
+                })?,
             ));
             sst_files.push((
                 self.storage.ospg_cf.clone(),
-                self.build_sst_for_keys(self.quads.iter().map(|quad| {
+                self.build_sst_for_quads(&self.quads, |quad| {
                     encode_term_quad(
                         &quad.object,
                         &quad.subject,
                         &quad.predicate,
                         &quad.graph_name.into(),
                     )
-                }))?,
+                })?,
             ));
             self.quads.clear();
         }
@@ -1645,6 +1681,24 @@ impl<'a> FileBulkLoader<'a> {
         insert_term(term, encoded, &mut |key, value| {
             self.id2str.entry(*key).or_insert_with(|| value.into());
         })
+    }
+
+    /// TURBO-PATCH: index entries with the spelling of their language tags as value.
+    fn build_sst_for_quads(
+        &self,
+        quads: &FxHashMap<EncodedQuad, Vec<u8>>,
+        encode: impl Fn(&EncodedQuad) -> Vec<u8>,
+    ) -> Result<PathBuf, StorageError> {
+        let mut entries = quads
+            .iter()
+            .map(|(quad, spelling)| (encode(quad), spelling))
+            .collect::<Vec<_>>();
+        entries.sort_unstable();
+        let mut sst = self.storage.db.new_sst_file()?;
+        for (key, spelling) in entries {
+            sst.insert(&key, spelling)?;
+        }
+        sst.finish()
     }
 
     fn build_sst_for_keys(

@@ -43,8 +43,9 @@ fn merge<K: Ord>(index: &mut BTreeSet<K>, records: &[Arc<QuadRecord>], key: fn(A
 impl Drop for BulkInsert<'_> {
     fn drop(&mut self) {
         let mut records = std::mem::take(&mut self.records);
-        // QuadRecord orders as the GSPO index.
-        records.sort_unstable();
+        // QuadRecord orders as the GSPO index. A stable sort: of equal records, whose
+        // language tags may be spelled differently, the first one stays.
+        records.sort();
         records.dedup();
         let records: Vec<Arc<QuadRecord>> = records
             .into_iter()
@@ -72,6 +73,57 @@ mod tests {
             Literal::new_simple_literal(o),
             GraphName::DefaultGraph,
         )
+    }
+
+    #[test]
+    fn the_first_spelling_of_a_language_tag_stays_in_every_index() {
+        let tagged = |subject: &str, tag: &str| {
+            Quad::new(
+                NamedNode::new_unchecked(subject),
+                NamedNode::new_unchecked("urn:p"),
+                Literal::new_language_tagged_literal_unchecked("x", tag),
+                GraphName::DefaultGraph,
+            )
+        };
+        // Enough facts that an unstable sort would mix equal ones.
+        let subjects: Vec<_> = (0..50).map(|index| format!("urn:{index}")).collect();
+        let mut dataset = Dataset::new();
+        dataset.insert(&tagged("urn:0", "EN-GB"));
+        {
+            let mut insert = dataset.bulk_insert();
+            for tag in ["en-GB", "en-gb", "EN-gb"] {
+                for subject in &subjects {
+                    insert.insert(&tagged(subject, tag));
+                }
+            }
+        }
+        assert!(!dataset.insert(&tagged("urn:1", "EN-GB")));
+        assert_eq!(dataset.len(), 50);
+        for subject in &subjects {
+            let first = if subject == "urn:0" { "EN-GB" } else { "en-GB" };
+            let known = tagged(subject, "en-gb");
+            let spelled = |quad: QuadRef<'_>| quad.object.to_string() == format!("\"x\"@{first}");
+            assert!(dataset.quads_for_subject(&known.subject).all(spelled));
+            assert!(
+                dataset
+                    .quads_for_object(&known.object)
+                    .chain(dataset.quads_for_predicate(&known.predicate))
+                    .chain(dataset.iter())
+                    .filter(|quad| quad.subject == known.subject.as_ref())
+                    .all(spelled)
+            );
+        }
+        // A fact can come back in another spelling.
+        dataset.remove(&tagged("urn:1", "en-gb"));
+        dataset.insert(&tagged("urn:1", "en-gb"));
+        let known = tagged("urn:1", "en-GB");
+        assert_eq!(
+            dataset
+                .quads_for_subject(&known.subject)
+                .map(|quad| quad.object.to_string())
+                .collect::<Vec<_>>(),
+            ["\"x\"@en-gb"]
+        );
     }
 
     #[test]

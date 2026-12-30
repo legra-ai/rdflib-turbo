@@ -55,7 +55,11 @@ impl CanonicalForm {
         // bounded: one line per selected quad; the document itself is the output.
         let mut lines = self
             .relabeled(request)?
-            .map(|quad| format!("{quad} .\n"))
+            .map(|mut quad| {
+                // Equal graphs give the same document, whatever the case of a tag.
+                quad.object = lower_case_tags(quad.object);
+                format!("{quad} .\n")
+            })
             .collect::<Vec<_>>();
         lines.sort_unstable();
         Ok(lines.concat())
@@ -98,7 +102,7 @@ fn runtime(error: impl Display) -> Error {
 fn rdf11_term(term: Term) -> Term {
     match term {
         Term::Literal(literal)
-            if literal.datatype() == xsd::STRING && literal.language().is_none() =>
+            if literal.datatype() == xsd::STRING && literal.language_tag().is_none() =>
         {
             Literal::new_simple_literal(literal.value()).into()
         }
@@ -109,6 +113,21 @@ fn rdf11_term(term: Term) -> Term {
                 object,
             } = *triple;
             Triple::new(subject, predicate, rdf11_term(object)).into()
+        }
+        other => other,
+    }
+}
+
+fn lower_case_tags(term: Term) -> Term {
+    match term {
+        Term::Literal(literal) => literal.with_lower_case_language().into(),
+        Term::Triple(triple) => {
+            let Triple {
+                subject,
+                predicate,
+                object,
+            } = *triple;
+            Triple::new(subject, predicate, lower_case_tags(object)).into()
         }
         other => other,
     }

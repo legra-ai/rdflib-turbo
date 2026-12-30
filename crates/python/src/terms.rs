@@ -278,9 +278,9 @@ pub(crate) fn record(term: Term) -> Result<Record> {
         Term::Literal(literal) => (
             2,
             literal.value().to_owned(),
-            (literal.language().is_none() && literal.has_explicit_datatype())
+            (literal.language_tag().is_none() && literal.has_explicit_datatype())
                 .then(|| literal.datatype().as_str().to_owned()),
-            literal.language().map(str::to_owned),
+            literal.language_tag().map(|tag| tag.text().to_owned()),
         ),
         Term::Triple(_) => {
             return Err(Error::Unsupported(
@@ -302,11 +302,12 @@ fn encode_quads<T>(
     let mut records = Vec::new();
     let mut indices = HashMap::new();
     let mut intern = |term: Term| -> Result<usize> {
+        let term = SpelledTerm(term);
         if let Some(index) = indices.get(&term) {
             return Ok(*index);
         }
         let index = records.len();
-        records.push(record(term.clone())?);
+        records.push(record(term.0.clone())?);
         indices.insert(term, index);
         Ok(index)
     };

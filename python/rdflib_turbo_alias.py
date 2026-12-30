@@ -9,7 +9,8 @@ rdflib-turbo extends the real rdflib distribution rather than replacing it:
 terms, namespaces, parsers and serializers are rdflib's own. The alias
 therefore loads the real ``rdflib`` package under its own name and, once it
 has executed, binds the top-level ``rdflib.Graph`` and ``rdflib.Dataset`` to
-rdflib-turbo's native classes. Every ``rdflib.<sub>`` module is the real one.
+rdflib-turbo's native classes. Every ``rdflib.<sub>`` module is the real one;
+``rdflib.compare`` also gets an overlay, for comparisons of rdflib-turbo's graphs.
 
 The alias is on by default. ``RDFLIB_TURBO_ALIAS=0`` turns it off for this
 package and ``TURBO_ALIAS=0`` turns it off for every turbo package. The switch
@@ -56,13 +57,27 @@ class TurboAlias:
     start-up, so it imports nothing beyond what ``site`` has already loaded.
     """
 
-    __slots__ = ("distribution", "name", "overlay", "switch")
+    __slots__ = ("distribution", "name", "overlay", "submodules", "switch")
 
-    def __init__(self, *, name: str, overlay: str, distribution: str, switch: str) -> None:
+    def __init__(
+        self,
+        *,
+        name: str,
+        overlay: str,
+        distribution: str,
+        switch: str,
+        submodules: Mapping[str, str] | None = None,
+    ) -> None:
         self.name = name
         self.overlay = overlay
         self.distribution = distribution
         self.switch = switch
+        # bounded: the closed set of submodules with an overlay of their own.
+        self.submodules = submodules or {}
+
+    def overlay_of(self, fullname: str) -> str | None:
+        """The overlay module of the package or of one of its submodules, if it has one."""
+        return self.overlay if fullname == self.name else self.submodules.get(fullname)
 
     def enabled(self, environ: Mapping[str, str]) -> bool:
         """False when this package's switch or the shared switch is off."""
@@ -104,13 +119,14 @@ class AliasFinder:
         path: Sequence[str] | None = None,
         target: ModuleType | None = None,
     ) -> importlib.machinery.ModuleSpec | None:
-        # Submodules resolve through the real package's __path__, untouched.
-        if fullname != self.alias.name or not self.alias.enabled(self.environ):
+        # Other submodules resolve through the real package's __path__, untouched.
+        overlay = self.alias.overlay_of(fullname)
+        if overlay is None or not self.alias.enabled(self.environ):
             return None
         spec = importlib.machinery.PathFinder.find_spec(fullname, path)
         if spec is None:
             raise TurboAliasError(self.alias, fullname)
-        spec.loader = OverlayLoader(spec.loader, self.alias.overlay)
+        spec.loader = OverlayLoader(spec.loader, overlay)
         return spec
 
 
@@ -119,6 +135,7 @@ RDFLIB = TurboAlias(
     overlay="rdflib_turbo._alias",
     distribution="rdflib-turbo",
     switch="RDFLIB_TURBO_ALIAS",
+    submodules={"rdflib.compare": "rdflib_turbo._compare"},
 )
 
 

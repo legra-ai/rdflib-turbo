@@ -8,7 +8,7 @@ impl TermBridge<'_> {
         &'a self,
         native: LiteralRef<'a>,
     ) -> Result<View<'a>, BridgeError> {
-        let facets = match native.language() {
+        let facets = match native.language_tag() {
             None => {
                 if !native.has_explicit_datatype() {
                     return Ok(TermView::Extension(ExactExtension::SimpleString(
@@ -18,7 +18,7 @@ impl TermBridge<'_> {
                 LiteralFacets::None
             }
             Some(tag) => {
-                let language = LanguageTag::try_new(tag)?;
+                let language = LanguageTag::try_new(tag.text())?;
                 #[cfg(feature = "rdf-12")]
                 if let Some(direction) = native.direction() {
                     return Ok(TermView::Literal(Literal::try_new(

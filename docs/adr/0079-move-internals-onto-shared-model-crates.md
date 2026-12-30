@@ -147,7 +147,8 @@ What leaves the fork, and when:
 - `oxrdf::Term` leaves every engine, reasoner and report signature in slices
   2 to 6. It remains the storage-side encoding inside `turbo-store`.
 - The duplicate CONSTRUCT reasoner in `crates/engine` leaves in slice 3.
-- Language-tag lowercasing leaves the term-construction path in slice 4.
+- Language-tag lowercasing leaves the term-construction path in slice 4 (done;
+  see ADR 0097, which also replaces the storage part).
   Storage identity for mixed-case tags follows the reference test in Risks.
 - Parsers, storage and SPARQL stay in the fork for the whole migration. Their
   exit is not scheduled; it requires a new record with its own evidence.
@@ -250,7 +251,7 @@ split by rule family or component.
   (unknown vocabulary ignored) are deliberate. A cleaner shared model can
   remove them silently. Mitigation: quirks live in the compiler, not in the
   model crates; every intentional ledger entry must still reconcile.
-- **Language-tag case.** Moving to case-insensitive model tags closes the
+- **Language-tag case.** (Settled by ADR 0097.) Moving to case-insensitive model tags closes the
   owlrl gap but can split a term into two spellings in storage, or merge two
   terms RDFLib keeps apart. Mitigation: before slice 4, a reference test
   records how RDFLib 7.6.0 and OWL-RL 7.6.2 treat `"a"@EN` and `"a"@en` in

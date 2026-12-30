@@ -35,8 +35,8 @@ pub const BLANKS: &[&str] = &[
     "0123456789abcdef0123456789abcdef",
 ];
 
-/// Language tags as storage spells them (lowercased on construction).
-pub const LANGUAGES: &[&str] = &["en", "en-us", "zh-hant-tw", "x-private-use-tag"];
+/// Language tags, whose spelling a store in memory keeps.
+pub const LANGUAGES: &[&str] = &["en", "en-US", "zh-hant-tw", "x-private-use-tag"];
 
 /// A small deterministic generator (xorshift64*), so failures reproduce.
 pub struct Corpus(u64);

@@ -14,7 +14,7 @@ use oxrdf::vocab::rdf;
 use oxrdf::vocab::xsd;
 #[cfg(feature = "sparql-12")]
 use oxrdf::{BaseDirection, NamedOrBlankNode};
-use oxrdf::{BlankNode, Literal, NamedNode, NamedNodeRef, Term, Variable};
+use oxrdf::{BlankNode, Language, Literal, NamedNode, NamedNodeRef, Term, Variable};
 #[cfg(feature = "sep-0002")]
 use oxsdatatypes::{Date, DayTimeDuration, Duration, Time, TimezoneOffset, YearMonthDuration};
 use oxsdatatypes::{DateTime, Decimal, Double, Float, Integer};
@@ -537,9 +537,9 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 let e = build_expression_evaluator(&parameters[0], context)?;
                 Rc::new(move |tuple| {
                     Some(ExpressionTerm::StringLiteral(match e(tuple)? {
-                        ExpressionTerm::LangStringLiteral { language, .. } => language,
+                        ExpressionTerm::LangStringLiteral { language, .. } => language.into_inner(),
                         #[cfg(feature = "sparql-12")]
-                        ExpressionTerm::DirLangStringLiteral { language, .. } => language,
+                        ExpressionTerm::DirLangStringLiteral { language, .. } => language.into_inner(),
                         ExpressionTerm::NamedNode(_) | ExpressionTerm::BlankNode(_) => {
                             return None;
                         }
@@ -1168,9 +1168,9 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 if let Expression::Literal(language) = &parameters[1]
                     && let Some(literal) =
                         term_constructors::language_literal(String::new(), language.clone().into())
-                    && let Some(language) = literal.language()
+                    && let Some(language) = literal.language_tag()
                 {
-                    let language = language.to_owned();
+                    let language = Language::new(language.as_str().to_owned());
                     return Ok(Rc::new(move |tuple| match lexical_form(tuple)? {
                         ExpressionTerm::StringLiteral(value) => {
                             Some(ExpressionTerm::LangStringLiteral {
@@ -1213,7 +1213,9 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     Some(
                         Term::from(
                             Literal::new_directional_language_tagged_literal(
-                                value, language, direction,
+                                value,
+                                language.to_ascii_lowercase(),
+                                direction,
                             )
                             .ok()?,
                         )
@@ -1930,9 +1932,9 @@ fn build_hash_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>, H: Dig
 }
 
 #[cfg(feature = "sparql-12")]
-type LanguageWithMaybeBaseDirection = (String, Option<BaseDirection>);
+type LanguageWithMaybeBaseDirection = (Language, Option<BaseDirection>);
 #[cfg(not(feature = "sparql-12"))]
-type LanguageWithMaybeBaseDirection = String;
+type LanguageWithMaybeBaseDirection = Language;
 
 #[cfg(feature = "sparql-12")]
 fn to_string_and_language(

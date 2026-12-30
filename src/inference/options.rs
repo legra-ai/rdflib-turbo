@@ -262,7 +262,7 @@ fn expand_generalized<'a>(
         for quad in data.quads(None, None, None) {
             let quad = quad?;
             if let Term::Literal(literal) = &quad.object
-                && literal.language().is_none()
+                && literal.language_tag().is_none()
                 && literal.has_explicit_datatype()
             {
                 let typing = GeneralizedQuad::new(

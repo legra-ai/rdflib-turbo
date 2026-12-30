@@ -48,9 +48,9 @@ impl<'a> JsonTerm<'a> {
             },
             TermRef::Literal(literal) => Self::Literal {
                 value: literal.value(),
-                datatype: (literal.language().is_none() && literal.has_explicit_datatype())
+                datatype: (literal.language_tag().is_none() && literal.has_explicit_datatype())
                     .then(|| literal.datatype().as_str()),
-                language: literal.language(),
+                language: literal.language_tag().map(|tag| tag.text()),
                 direction: literal.direction().map(|d| Direction::from(d).word()),
             },
             TermRef::Triple(triple) => Self::Triple {

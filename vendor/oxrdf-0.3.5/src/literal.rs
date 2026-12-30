@@ -1,3 +1,4 @@
+use crate::language::Language;
 use crate::named_node::{NamedNode, NamedNodeRef};
 use crate::vocab::{rdf, xsd};
 use oxilangtag::{LanguageTag, LanguageTagParseError};
@@ -41,12 +42,12 @@ enum LiteralContent {
     String(String),
     LanguageTaggedString {
         value: String,
-        language: String,
+        language: Language,
     },
     #[cfg(feature = "rdf-12")]
     DirectionalLanguageTaggedString {
         value: String,
-        language: String,
+        language: Language,
         direction: BaseDirection,
     },
     TypedLiteral {
@@ -82,19 +83,17 @@ impl Literal {
         value: impl Into<String>,
         language: impl Into<String>,
     ) -> Result<Self, LanguageTagParseError> {
-        let mut language = language.into();
-        language.make_ascii_lowercase();
         Ok(Self::new_language_tagged_literal_unchecked(
             value,
-            LanguageTag::parse(language)?.into_inner(),
+            LanguageTag::parse(language.into())?.into_inner(),
         ))
     }
 
     /// Builds an RDF [language-tagged string](https://www.w3.org/TR/rdf11-concepts/#dfn-language-tagged-string).
     ///
     /// It is the responsibility of the caller to check that `language`
-    /// is valid [BCP47](https://tools.ietf.org/html/bcp47) language tag,
-    /// and is lowercase.
+    /// is valid [BCP47](https://tools.ietf.org/html/bcp47) language tag.
+    /// Its spelling is kept.
     ///
     /// [`Literal::new_language_tagged_literal()`] is a safe version of this constructor and should be used for untrusted data.
     #[inline]
@@ -104,7 +103,7 @@ impl Literal {
     ) -> Self {
         Self(LiteralContent::LanguageTaggedString {
             value: value.into(),
-            language: language.into(),
+            language: Language::new(language.into()),
         })
     }
 
@@ -116,11 +115,9 @@ impl Literal {
         language: impl Into<String>,
         direction: impl Into<BaseDirection>,
     ) -> Result<Self, LanguageTagParseError> {
-        let mut language = language.into();
-        language.make_ascii_lowercase();
         Ok(Self::new_directional_language_tagged_literal_unchecked(
             value,
-            LanguageTag::parse(language)?.into_inner(),
+            LanguageTag::parse(language.into())?.into_inner(),
             direction,
         ))
     }
@@ -128,8 +125,8 @@ impl Literal {
     /// Builds an RDF [directional language-tagged string](https://www.w3.org/TR/rdf12-concepts/#dfn-dir-lang-string).
     ///
     /// It is the responsibility of the caller to check that `language`
-    /// is valid [BCP47](https://tools.ietf.org/html/bcp47) language tag,
-    /// and is lowercase.
+    /// is valid [BCP47](https://tools.ietf.org/html/bcp47) language tag.
+    /// Its spelling is kept.
     ///
     /// [`Literal::new_language_tagged_literal()`] is a safe version of this constructor and should be used for untrusted data.
     #[cfg(feature = "rdf-12")]
@@ -141,7 +138,7 @@ impl Literal {
     ) -> Self {
         Self(LiteralContent::DirectionalLanguageTaggedString {
             value: value.into(),
-            language: language.into(),
+            language: Language::new(language.into()),
             direction: direction.into(),
         })
     }
@@ -155,10 +152,29 @@ impl Literal {
     /// The literal [language tag](https://www.w3.org/TR/rdf11-concepts/#dfn-language-tag) if it is a [language-tagged string](https://www.w3.org/TR/rdf11-concepts/#dfn-language-tagged-string).
     ///
     /// Language tags are defined by the [BCP47](https://tools.ietf.org/html/bcp47).
-    /// They are normalized to lowercase by this implementation.
+    /// This is the tag as written; use [`Self::language_tag`] to compare it.
     #[inline]
     pub fn language(&self) -> Option<&str> {
         self.as_ref().language()
+    }
+
+    /// The language tag for comparisons, which ignore its case.
+    #[inline]
+    pub fn language_tag(&self) -> Option<Language<&str>> {
+        self.as_ref().language_tag()
+    }
+
+    /// TURBO-PATCH: this literal with its language tag in lower case, as canonical forms
+    /// have it.
+    #[must_use]
+    pub fn with_lower_case_language(mut self) -> Self {
+        match &mut self.0 {
+            LiteralContent::LanguageTaggedString { language, .. } => language.fold(),
+            #[cfg(feature = "rdf-12")]
+            LiteralContent::DirectionalLanguageTaggedString { language, .. } => language.fold(),
+            LiteralContent::String(_) | LiteralContent::TypedLiteral { .. } => (),
+        }
+        self
     }
 
     /// The literal [base direction](https://www.w3.org/TR/rdf12-concepts/#dfn-base-direction) if it is a [directional language-tagged string](https://www.w3.org/TR/rdf12-concepts/#dfn-base-direction).
@@ -202,7 +218,10 @@ impl Literal {
         LiteralRef(match &self.0 {
             LiteralContent::String(value) => LiteralRefContent::String(value),
             LiteralContent::LanguageTaggedString { value, language } => {
-                LiteralRefContent::LanguageTaggedString { value, language }
+                LiteralRefContent::LanguageTaggedString {
+                    value,
+                    language: language.as_ref(),
+                }
             }
             #[cfg(feature = "rdf-12")]
             LiteralContent::DirectionalLanguageTaggedString {
@@ -211,7 +230,7 @@ impl Literal {
                 direction,
             } => LiteralRefContent::DirectionalLanguageTaggedString {
                 value,
-                language,
+                language: language.as_ref(),
                 direction: *direction,
             },
             LiteralContent::TypedLiteral { value, datatype } => LiteralRefContent::TypedLiteral {
@@ -235,13 +254,13 @@ impl Literal {
         match self.0 {
             LiteralContent::String(s) => (s, None, None, None),
             LiteralContent::LanguageTaggedString { value, language } => {
-                (value, None, Some(language), None)
+                (value, None, Some(language.into_inner()), None)
             }
             LiteralContent::DirectionalLanguageTaggedString {
                 value,
                 language,
                 direction,
-            } => (value, None, Some(language), Some(direction)),
+            } => (value, None, Some(language.into_inner()), Some(direction)),
             LiteralContent::TypedLiteral { value, datatype } => (value, Some(datatype), None, None),
         }
     }
@@ -253,7 +272,7 @@ impl Literal {
         match self.0 {
             LiteralContent::String(s) => (s, None, None),
             LiteralContent::LanguageTaggedString { value, language } => {
-                (value, None, Some(language))
+                (value, None, Some(language.into_inner()))
             }
             LiteralContent::TypedLiteral { value, datatype } => (value, Some(datatype), None),
         }
@@ -553,12 +572,12 @@ enum LiteralRefContent<'a> {
     String(&'a str),
     LanguageTaggedString {
         value: &'a str,
-        language: &'a str,
+        language: Language<&'a str>,
     },
     #[cfg(feature = "rdf-12")]
     DirectionalLanguageTaggedString {
         value: &'a str,
-        language: &'a str,
+        language: Language<&'a str>,
         direction: BaseDirection,
     },
     TypedLiteral {
@@ -590,20 +609,23 @@ impl<'a> LiteralRef<'a> {
     /// Builds an RDF [language-tagged string](https://www.w3.org/TR/rdf11-concepts/#dfn-language-tagged-string).
     ///
     /// It is the responsibility of the caller to check that `language`
-    /// is valid [BCP47](https://tools.ietf.org/html/bcp47) language tag,
-    /// and is lowercase.
+    /// is valid [BCP47](https://tools.ietf.org/html/bcp47) language tag.
+    /// Its spelling is kept.
     ///
     /// [`Literal::new_language_tagged_literal()`] is a safe version of this constructor and should be used for untrusted data.
     #[inline]
     pub const fn new_language_tagged_literal_unchecked(value: &'a str, language: &'a str) -> Self {
-        LiteralRef(LiteralRefContent::LanguageTaggedString { value, language })
+        LiteralRef(LiteralRefContent::LanguageTaggedString {
+            value,
+            language: Language::new(language),
+        })
     }
 
     /// Builds an RDF [directional language-tagged string](https://www.w3.org/TR/rdf12-concepts/#dfn-dir-lang-string).
     ///
     /// It is the responsibility of the caller to check that `language`
-    /// is valid [BCP47](https://tools.ietf.org/html/bcp47) language tag,
-    /// and is lowercase.
+    /// is valid [BCP47](https://tools.ietf.org/html/bcp47) language tag.
+    /// Its spelling is kept.
     ///
     /// [`Literal::new_directional_language_tagged_literal()`] is a safe version of this constructor and should be used for untrusted data.
     #[cfg(feature = "rdf-12")]
@@ -615,7 +637,7 @@ impl<'a> LiteralRef<'a> {
     ) -> Self {
         LiteralRef(LiteralRefContent::DirectionalLanguageTaggedString {
             value,
-            language,
+            language: Language::new(language),
             direction,
         })
     }
@@ -635,9 +657,18 @@ impl<'a> LiteralRef<'a> {
     /// The literal [language tag](https://www.w3.org/TR/rdf11-concepts/#dfn-language-tag) if it is a [language-tagged string](https://www.w3.org/TR/rdf11-concepts/#dfn-language-tagged-string).
     ///
     /// Language tags are defined by the [BCP47](https://tools.ietf.org/html/bcp47).
-    /// They are normalized to lowercase by this implementation.
+    /// This is the tag as written; use [`Self::language_tag`] to compare it.
     #[inline]
     pub const fn language(self) -> Option<&'a str> {
+        match self.language_tag() {
+            Some(language) => Some(language.text()),
+            None => None,
+        }
+    }
+
+    /// The language tag for comparisons, which ignore its case.
+    #[inline]
+    pub const fn language_tag(self) -> Option<Language<&'a str>> {
         match self.0 {
             LiteralRefContent::LanguageTaggedString { language, .. } => Some(language),
             #[cfg(feature = "rdf-12")]
@@ -699,7 +730,7 @@ impl<'a> LiteralRef<'a> {
             LiteralRefContent::LanguageTaggedString { value, language } => {
                 LiteralContent::LanguageTaggedString {
                     value: value.to_owned(),
-                    language: language.to_owned(),
+                    language: Language::new(language.as_str().to_owned()),
                 }
             }
             #[cfg(feature = "rdf-12")]
@@ -709,7 +740,7 @@ impl<'a> LiteralRef<'a> {
                 direction,
             } => LiteralContent::DirectionalLanguageTaggedString {
                 value: value.to_owned(),
-                language: language.to_owned(),
+                language: Language::new(language.as_str().to_owned()),
                 direction,
             },
             LiteralRefContent::TypedLiteral { value, datatype } => LiteralContent::TypedLiteral {
@@ -730,7 +761,7 @@ impl<'a> LiteralRef<'a> {
         match self.0 {
             LiteralRefContent::String(s) => (s, None, None),
             LiteralRefContent::LanguageTaggedString { value, language } => {
-                (value, None, Some(language))
+                (value, None, Some(language.text()))
             }
             LiteralRefContent::TypedLiteral { value, datatype } => (value, Some(datatype), None),
         }
@@ -753,7 +784,7 @@ impl<'a> LiteralRef<'a> {
         match self.0 {
             LiteralRefContent::String(value) => (value, "", "", ""),
             LiteralRefContent::LanguageTaggedString { value, language } => {
-                (value, "@", language, "")
+                (value, "@", language.text(), "")
             }
             #[cfg(feature = "rdf-12")]
             LiteralRefContent::DirectionalLanguageTaggedString {
@@ -763,7 +794,7 @@ impl<'a> LiteralRef<'a> {
             } => (
                 value,
                 "@",
-                language,
+                language.text(),
                 match direction {
                     BaseDirection::Ltr => "--ltr",
                     BaseDirection::Rtl => "--rtl",
@@ -1042,7 +1073,7 @@ impl Serialize for LiteralRef<'_> {
             },
             LiteralRefContent::LanguageTaggedString { value, language } => Value {
                 value,
-                language: Some(language),
+                language: Some(language.text()),
                 #[cfg(feature = "rdf-12")]
                 direction: None,
                 datatype: None,
@@ -1054,7 +1085,7 @@ impl Serialize for LiteralRef<'_> {
                 direction,
             } => Value {
                 value,
-                language: Some(language),
+                language: Some(language.text()),
                 direction: Some(direction),
                 datatype: None,
             },

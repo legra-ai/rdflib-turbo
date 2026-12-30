@@ -45,3 +45,7 @@ them through on both sides, so MINUS would take them as shared. The SHACL engine
 
 `Query`, `Update`, `GraphPattern` and `Expression` have `visit_called_functions`, for each
 call of a function by its IRI. Regression: the tests in src/called_functions.rs.
+
+## The spelling of language tags (rdflib-turbo ADR 0097)
+
+The parser keeps a language tag as written; upstream makes it lower case.

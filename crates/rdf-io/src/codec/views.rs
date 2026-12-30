@@ -22,8 +22,8 @@ macro_rules! codec_views {
         /// `None` for a datatype that needs a language tag, without one.
         fn literal(literal: oxrdf::LiteralRef<'_>) -> Option<LiteralView<'_>> {
             let lexical = literal.value();
-            if let Some(tag) = literal.language() {
-                let tag = LanguageView::new_unchecked(tag);
+            if let Some(tag) = literal.language_tag() {
+                let tag = LanguageView::new_unchecked(tag.text());
                 return Some(match literal.direction() {
                     None => LiteralView::language_tagged(lexical, tag),
                     Some(direction) => LiteralView::directional(

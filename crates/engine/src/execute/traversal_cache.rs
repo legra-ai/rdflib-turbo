@@ -83,7 +83,12 @@ impl PathValues {
     }
 
     pub(super) fn get(&self, path: &Path, focus: &Term) -> Option<&Vec<Term>> {
-        self.by_path.get(path)?.get(focus)
+        // A focus node can be one of its own values, so its spelling matters.
+        let (known, values) = self.by_path.get(path)?.get_key_value(focus)?;
+        known
+            .as_ref()
+            .same_spelling(focus.as_ref())
+            .then_some(values)
     }
 
     /// Retain `values`; values heavier than the term limit are not kept.
@@ -97,6 +102,8 @@ impl PathValues {
         self.terms += values.len();
         self.entries += 1;
         if let Some(foci) = self.by_path.get_mut(path) {
+            // `insert` alone would keep a key with another spelling of the term.
+            foci.remove(focus);
             foci.insert(focus.clone(), values);
         } else {
             self.by_path

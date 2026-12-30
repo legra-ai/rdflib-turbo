@@ -20,8 +20,8 @@ fn store_snapshots_and_direct_quads_restore_only_plain_string_identity() {
         if let TermRef::Literal(literal) = quad.object {
             if literal.datatype() == iri(XSD, "string").as_ref() {
                 assert!(literal.has_explicit_datatype());
-            } else if literal.language().is_some() {
-                assert_eq!(literal.language(), Some("fr"));
+            } else if literal.language_tag().is_some() {
+                assert_eq!(literal.language_tag().map(|tag| tag.text()), Some("fr"));
             }
         }
         assert!(restored.contains(store_quad(quad.into_owned()).as_ref()));

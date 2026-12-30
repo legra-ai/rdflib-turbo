@@ -609,6 +609,7 @@ These are the main other cases in which RDFLib's results differ from the native 
 | `GRAPH` on a `Graph`, not a `Dataset` | No row | Raises an exception |
 | `GROUP BY` when nothing matches | No row | One empty row, which a loop skips |
 | `ORDER BY` an expression with an error in several rows, such as `ABS(?v)` for texts | Those rows come first | Raises a `TypeError` |
+| `ORDER BY` equal texts with different language tags | Without regard to the case of the tag: `@de` before `@Fr`. SPARQL leaves this order open | By the text of the tag, so capitals come first: `@Fr` before `@de` |
 | A condition on a boolean with an invalid text, such as `"True"^^xsd:boolean` | False | True |
 | `sameTerm` of an expression with an error, such as `1/0` | No value | False |
 | `COUNT(DISTINCT ?x)` with `VALUES ?x { 1 01 1.0 }` | 3 | 2: RDFLib's parser reads `01` as `1` |
@@ -678,15 +679,15 @@ canonical N-Quads (`hash_algorithm=HashAlgorithm.SHA256` by default, or
 `SHA384`) with the stored lexical forms. `rdflib_turbo.compare` mirrors
 `rdflib.compare`: `isomorphic`, `to_canonical_graph` and `graph_diff` run
 natively; `IsomorphicGraph`, `to_isomorphic` and `similar` are RDFLib's own.
-With the alias on, `rdflib.compare` stays RDFLib's module and works on native
-graphs. See ADR 0080.
+With the alias on, `rdflib.compare` runs RDFLib's own algorithm, and ignores the
+case of language tags if one of the graphs is native. See ADR 0080 and ADR 0081.
 
 Intentional differences from RDFLib:
 
 | Behaviour | RDFLib 7.6 | rdflib-turbo |
 | --- | --- | --- |
 | Lexical forms of parsed typed literals | Normalized by default: `"2020-04-22T17:56:44Z"^^xsd:dateTime` becomes `"2020-04-22T17:56:44+00:00"` | Kept as written in the document, including when read back, queried and serialized. Two spellings of one value are two RDF terms, so compare values (`literal.value`, SPARQL `=`) rather than terms when matching against graphs parsed by plain RDFLib |
-| `Graph.isomorphic(other)` | Heuristic: compares sizes and ground triples only, so it can return `True` for graphs that differ in blank-node structure | Exact, the same answer as `rdflib.compare.isomorphic` |
+| `Graph.isomorphic(other)` | Heuristic: compares sizes and ground triples only, so it can return `True` for graphs that differ in blank-node structure | Exact, the same answer as `rdflib_turbo.compare.isomorphic`. With the alias on, `rdflib.compare.isomorphic` gives it too |
 | Canonical blank-node labels (`to_canonical_graph`, `graph_diff`) | `cb<hash>` from RGDA1 | RDFC-1.0 `c14n0`, `c14n1`, ...; equally deterministic, not equal to RDFLib's labels; `stats` holds only `triple_count` |
 | JSON-LD with a `@base` that is no IRI, such as `http://e.org/{x}/` | Uses it | Raises `ValueError`, because relative IRIs would have no base |
 | `<x/y>` in Turtle or TriG against a base with dot segments, such as `http://e.org/a/../b` | `http://e.org/a/../x/y` | `http://e.org/x/y`, as RFC 3986 says and RDFLib reads it in RDF/XML |
@@ -694,7 +695,9 @@ Intentional differences from RDFLib:
 | Text of an XML literal in RDF/XML (`rdf:parseType="Literal"`) | Leaves out the namespace of a prefix that only attributes use, or when another prefix already stands for that namespace, so the text may be no valid XML. Keeps the order of attributes, and may give an element another prefix of its namespace | Exclusive canonical XML: declares every prefix that elements and attributes use, sorts attributes, and keeps the prefix of each element. Otherwise the parsers give the same text, which RDFLib then normalizes by default, for example `<b></b>` to `<b/>` |
 | JSON-LD that expands far beyond its own size, such as a `@vocab` of 500 KB with 400 names | Reads it, with as much memory as that takes | Raises `ValueError` and leaves the graph unchanged |
 | Turtle, TriG and N3 names that the grammar forbids, such as `e:µm`, a prefix `1`, or a namespace cut inside `%E6` | Written, and refused by other readers | Written as full IRIs |
-| The case of a language tag, such as `en-US` | Kept | `en-us` is returned and written, in every format. Both compare language tags without regard to case |
+| Equal literals whose language tags differ only in case, such as `"x"@en-GB` and `"x"@en-gb`, in several triples | A search by predicate shows one spelling for all of them | Each triple shows its own spelling. Both compare language tags without regard to case |
+| Graphs that differ only in the case of a language tag, in `isomorphic` and `graph_diff` | `rdflib.compare` says different, although `Graph.isomorphic` says they are the same. If one graph has a tag in two spellings, it can even call an exact copy different | The same, if at least one of the graphs is native: in `rdflib_turbo.compare`, in `Graph.isomorphic`, and with the alias on in `rdflib.compare`. The graphs that `graph_diff` and `to_canonical_graph` return keep the tags as written; `graph_digest()` of a native graph is computed from tags in lower case, so it can differ from the digest that RDFLib gives the same graph. With the alias off, `rdflib.compare` answers as RDFLib does, and so do `similar` and `to_isomorphic` of `rdflib_turbo.compare` |
+| A language tag of more than 56 characters | Kept | Letters after the 56th come back in lower case |
 | A number or boolean in Turtle, TriG or N3 whose text has no short form with the same meaning, such as `"1"^^xsd:boolean`, `"1."^^xsd:decimal` or `" 1"^^xsd:integer` | Written without quotes, and then an integer, other text or an error when it is read | Written in quotes with its datatype. `"1"^^xsd:decimal` is `1.0` and `"1"^^xsd:double` is `1e+00`, as in RDFLib |
 | A string of several lines in Turtle, TriG or N3 that ends with `\"` | Written with that quote unescaped, which Turtle does not allow. RDFLib reads it, other parsers do not | Written with the last quote escaped |
 | A list in Turtle or N3 below a blank node that is used twice, a list that shares cells, has no end or runs in a circle | Can be written twice in part, loses a statement or never finishes, depending on the names of the blank nodes | Written once and completely |

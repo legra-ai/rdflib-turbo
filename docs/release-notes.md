@@ -246,6 +246,18 @@ SELECT DISTINCT ?cell WHERE {
 
 **Some `xsd:anyURI` texts are reported as in owlrl again.** Since 0.2.68 every text was accepted. Closures with `owlrl` or `both` again report one that starts with `:` or with a `%` without two hexadecimal digits, and one with a host in broken square brackets, such as `:a`, `%zz` and `http://[`. `?x` stays valid. SHACL and the rest of rdflib-turbo don't change.
 
+## Language tags keep their case
+
+`"colour"@en-GB` stays `"colour"@en-GB`, in memory, on disk and in every format, as in RDFLib. Until now it came back as `"colour"@en-gb`. Tags are still compared without regard to case: a search for `"colour"@en-gb` finds it, and adding that adds nothing.
+
+A program that compares `literal.language` with a text in lower case may have to change: use `literal.language.lower()`, as with RDFLib.
+
+`rdflib_turbo.compare` and `Graph.isomorphic` ignore the case too. With the alias on, `rdflib.compare` does the same if at least one of the graphs is native, and the graphs that it returns keep the tags as written. For graphs of RDFLib alone it answers as before. With the alias off it is RDFLib's own module and compares the text of tags: it can then call graphs different that differ only in case, and even an exact copy of a graph that has one tag in two spellings. Use `rdflib_turbo.compare.isomorphic` there.
+
+Two triple terms that differ only in the case of a language tag are now equal in Python, as they already were in a graph.
+
+Databases on disk need no conversion. What an older version wrote stays in lower case until the statement is removed and added again. An older version can still open a database that this one wrote, and shows lower case.
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.

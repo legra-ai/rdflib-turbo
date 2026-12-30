@@ -384,7 +384,7 @@ fn pattern_text(term: Term) -> Result<String> {
     // Core patterns also accept ordinary language-tagged text. Other string
     // parameter roles retain their existing independent contracts.
     match term {
-        Term::Literal(value) if value.language().is_some() => Ok(value.value().to_owned()),
+        Term::Literal(value) if value.language_tag().is_some() => Ok(value.value().to_owned()),
         value => string(value, "pattern"),
     }
 }
@@ -796,12 +796,9 @@ pub(crate) fn lower_one(
                 None => crate::pattern::Pattern::compile(&pattern, &flags)?,
             })
         }
-        C::LanguageIn(values) => Constraint::LanguageIn(
-            values
-                .into_iter()
-                .map(|v| v.as_str().to_ascii_lowercase())
-                .collect(),
-        ),
+        C::LanguageIn(values) => {
+            Constraint::LanguageIn(values.into_iter().map(|v| v.as_str().to_owned()).collect())
+        }
         C::UniqueValuesFor(properties) => {
             let mut properties = match properties {
                 NamedOrList::One(property) => vec![property],

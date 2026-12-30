@@ -1,5 +1,4 @@
 //! Shared validation over borrowed RDF text; input ownership stays with its caller.
-use std::borrow::Cow;
 
 use oxigraph::model::{BlankNodeRef, LiteralRef, NamedNodeRef, NamedOrBlankNodeRef, Term, TermRef};
 use oxilangtag::LanguageTag;
@@ -93,7 +92,6 @@ impl<'a> TermView<'a> {
 pub(super) struct PreparedTerm<'a> {
     source: TermView<'a>,
     kind: Kind,
-    language: Option<Cow<'a, str>>,
     // bounded: one triple term of at most MAX_TRIPLE_TERM_DEPTH levels.
     triple: Option<Term>,
 }
@@ -101,20 +99,12 @@ pub(super) struct PreparedTerm<'a> {
 impl<'a> PreparedTerm<'a> {
     pub(super) fn new(source: TermView<'a>, position: Position) -> Result<Self> {
         let kind = source.validate(position)?;
-        let language = source.language.map(|language| {
-            if language.bytes().any(|byte| byte.is_ascii_uppercase()) {
-                Cow::Owned(language.to_ascii_lowercase())
-            } else {
-                Cow::Borrowed(language)
-            }
-        });
         let triple = matches!(kind, Kind::Triple)
             .then(|| InputTriple::parse(source.value))
             .transpose()?;
         Ok(Self {
             source,
             kind,
-            language,
             triple,
         })
     }
@@ -126,8 +116,8 @@ impl<'a> PreparedTerm<'a> {
             Kind::DirectionalLiteral(direction) => {
                 LiteralRef::new_directional_language_tagged_literal_unchecked(
                     self.source.value,
-                    self.language
-                        .as_deref()
+                    self.source
+                        .language
                         .expect("validated directional language"),
                     direction.base(),
                 )
@@ -135,7 +125,7 @@ impl<'a> PreparedTerm<'a> {
             }
             Kind::Triple => self.triple.as_ref().expect("parsed triple term").as_ref(),
             Kind::Literal => {
-                if let Some(language) = &self.language {
+                if let Some(language) = self.source.language {
                     LiteralRef::new_language_tagged_literal_unchecked(self.source.value, language)
                         .into()
                 } else if let Some(datatype) = self.source.datatype {

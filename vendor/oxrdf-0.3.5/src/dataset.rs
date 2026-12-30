@@ -904,7 +904,12 @@ impl Dataset {
                 })
                 .into()
             }
-            InternedTerm::Literal(t) => t.decode_from(&self.interner).into(),
+            // Turbo patch: equal datasets get the same labels, whatever the case of a tag.
+            InternedTerm::Literal(t) => t
+                .decode_from(&self.interner)
+                .into_owned()
+                .with_lower_case_language()
+                .into(),
             #[cfg(feature = "rdf-12")]
             InternedTerm::Triple(t) => Triple::new(
                 self.hash_first_degree_quads_decode_named_or_blank_node(

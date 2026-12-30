@@ -1,7 +1,7 @@
 //! Compact term records that carry SHACL report graphs across the Python boundary.
 use std::collections::HashMap;
 
-use oxigraph::model::{Dataset, GraphNameRef, TermRef};
+use oxigraph::model::{Dataset, GraphNameRef, SpelledTerm, TermRef};
 
 use crate::{Error, Result};
 
@@ -13,7 +13,7 @@ pub(crate) type Output = (bool, Batch, String, Vec<String>);
 #[derive(Default)]
 pub(super) struct ReportTerms<'a> {
     records: Vec<Record>,
-    indices: HashMap<TermRef<'a>, usize>,
+    indices: HashMap<SpelledTerm<TermRef<'a>>, usize>,
 }
 
 impl<'a> ReportTerms<'a> {
@@ -37,7 +37,7 @@ impl<'a> ReportTerms<'a> {
     }
 
     fn intern(&mut self, term: TermRef<'a>) -> Result<usize> {
-        if let Some(&index) = self.indices.get(&term) {
+        if let Some(&index) = self.indices.get(&SpelledTerm(term)) {
             return Ok(index);
         }
         let record = match term {
@@ -57,14 +57,14 @@ impl<'a> ReportTerms<'a> {
             TermRef::Literal(literal) => (
                 2,
                 literal.value().to_owned(),
-                (literal.language().is_none() && literal.has_explicit_datatype())
+                (literal.language_tag().is_none() && literal.has_explicit_datatype())
                     .then(|| literal.datatype().as_str().to_owned()),
-                literal.language().map(str::to_owned),
+                literal.language_tag().map(|tag| tag.text().to_owned()),
             ),
         };
         let index = self.records.len();
         self.records.push(record);
-        self.indices.insert(term, index);
+        self.indices.insert(SpelledTerm(term), index);
         Ok(index)
     }
 }

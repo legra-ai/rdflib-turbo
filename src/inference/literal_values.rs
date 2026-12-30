@@ -20,7 +20,7 @@ mod converted_tests;
 use converted::{ConvertedLiterals, NumericClass};
 
 fn value_key(literal: &Literal, values: &ConvertedLiterals) -> Option<Term> {
-    if literal.language().is_some()
+    if literal.language_tag().is_some()
         || matches!(
             literal.datatype().as_str(),
             "http://www.w3.org/2001/XMLSchema#string"

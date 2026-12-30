@@ -114,3 +114,15 @@ once and merges each of the six indexes with `BTreeSet::append` instead of six
 searched B-tree insertions per fact (`dataset_bulk.rs`). The dataset is never
 observable with interned but unindexed facts. RDFLib Graph input copies use it;
 see runtime ADR 0088.
+
+## The spelling of language tags (rdflib-turbo ADR 0097)
+
+Literals keep a language tag as it was written. `Language` (`src/language.rs`) holds
+it; equality, order and hash ignore the case of ASCII letters. `language_tag()` returns
+it, and `language()` still returns the text. `TermRef::same_spelling`,
+`TermRef::has_language_capitals` and `SpelledTerm`
+tell two equal terms apart for caches of text. The interning tables have one entry for
+each spelling, with one id for equal tags. `bulk_insert` sorts stably, so the first
+spelling of a statement stays. `Dataset::canonicalize_blank_nodes` hashes literals with
+their tag in lower case (`Literal::with_lower_case_language`), so equal datasets get the
+same labels.

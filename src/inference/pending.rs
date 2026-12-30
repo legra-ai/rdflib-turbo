@@ -24,7 +24,12 @@ struct Terms(
 impl Terms {
     fn lease(&mut self, term: TermRef<'_>) -> LeasedInferenceTerm {
         if let Some(known) = self.0.get(&term as &dyn TermView) {
-            return known.0.clone();
+            // Equal terms may spell their language tag differently.
+            return if known.term().same_spelling(term) {
+                known.0.clone()
+            } else {
+                LeasedInferenceTerm::new(term.into_owned())
+            };
         }
         let lease = LeasedInferenceTerm::new(term.into_owned());
         self.0.insert(TermKey(lease.clone()));
@@ -326,7 +331,9 @@ impl QuadKey {
             }
             (TermRef::Literal(left), TermRef::Literal(right)) => Self::literal(left, right),
             (TermRef::Triple(left), TermRef::Triple(right)) => {
-                left.to_string().cmp(&right.to_string())
+                Self::term(left.subject.as_ref().into(), right.subject.as_ref().into())
+                    .then_with(|| left.predicate.as_str().cmp(right.predicate.as_str()))
+                    .then_with(|| Self::term(left.object.as_ref(), right.object.as_ref()))
             }
             _ => Self::rank(left).cmp(&Self::rank(right)),
         }
@@ -345,7 +352,7 @@ impl QuadKey {
         left.datatype()
             .as_str()
             .cmp(right.datatype().as_str())
-            .then_with(|| left.language().cmp(&right.language()))
+            .then_with(|| left.language_tag().cmp(&right.language_tag()))
             .then_with(|| {
                 let word = |l: LiteralRef<'_>| {
                     l.direction()

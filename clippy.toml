@@ -1,0 +1,6 @@
+# Language tags are equal without regard to case (ADR 0097). Compare
+# `language_tag()`, and write `language_tag()?.text()`.
+disallowed-methods = [
+    { path = "oxrdf::Literal::language", reason = "compare `language_tag()`; its `text()` is for output" },
+    { path = "oxrdf::LiteralRef::language", reason = "compare `language_tag()`; its `text()` is for output" },
+]

@@ -160,7 +160,7 @@ pub(super) fn owl(
     for q in data.quads(None, None, None) {
         let q = q?;
         if let Term::Literal(literal) = &q.object
-            && literal.language().is_none()
+            && literal.language_tag().is_none()
             && literal.has_explicit_datatype()
             && datatypes.contains(&literal.datatype().into_owned())
         {

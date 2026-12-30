@@ -256,8 +256,8 @@ fn query_result_term(term: &Term) -> pyshacl_turbo_engine::Result<serde_json::Va
         }
         Term::Literal(value) => {
             let mut result = json!({"type": "literal", "value": value.value()});
-            if let Some(language) = value.language() {
-                result["xml:lang"] = json!(language);
+            if let Some(language) = value.language_tag() {
+                result["xml:lang"] = json!(language.text());
             } else if value.has_explicit_datatype() {
                 // The standard Oxigraph JSON writer omits xsd:string, losing
                 // the explicit datatype required by RDFLib term identity.

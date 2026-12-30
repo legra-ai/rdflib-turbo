@@ -590,7 +590,7 @@ impl SparqlConstraint {
         let is_parameter = || self.bindings.iter().any(|(v, _)| v.as_str() == "message");
         bound.filter(|term| {
             matches!(term, Term::Literal(literal)
-                if literal.language().is_some()
+                if literal.language_tag().is_some()
                     || literal.datatype() == iri(XSD, "string").as_ref())
                 && !is_parameter()
         })
@@ -622,7 +622,9 @@ fn message_literal(message: &Term) -> &Literal {
 }
 
 fn message_language(message: &Term) -> Option<&str> {
-    message_literal(message).language()
+    message_literal(message)
+        .language_tag()
+        .map(|tag| tag.text())
 }
 
 /// Replace `{?name}` and `{$name}` with the bound values.

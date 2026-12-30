@@ -174,15 +174,8 @@ impl CompiledShapes {
                 for slot in values.slots() {
                     let value = slot.term();
                     let valid = if let Term::Literal(l) = value {
-                        l.language().is_some_and(|lang| {
-                            ranges.iter().any(|r| {
-                                r == "*"
-                                    || lang == r
-                                    || lang
-                                        .strip_prefix(r)
-                                        .is_some_and(|suffix| suffix.starts_with('-'))
-                            })
-                        })
+                        l.language_tag()
+                            .is_some_and(|lang| ranges.iter().any(|r| lang.matches_range(r)))
                     } else {
                         false
                     };
@@ -197,7 +190,7 @@ impl CompiledShapes {
                 for slot in values.slots() {
                     let value = slot.term();
                     if let Term::Literal(l) = value
-                        && let Some(lang) = l.language()
+                        && let Some(lang) = l.language_tag()
                         && !seen.insert(lang)
                     {
                         repeated.insert(lang);

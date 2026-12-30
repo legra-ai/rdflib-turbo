@@ -76,7 +76,9 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
 
     pub fn term(&self, term: &Term, shapes: bool) -> Result<String> {
         if shapes {
-            if let Some(text) = self.shape_terms.borrow().get(term) {
+            if let Some((known, text)) = self.shape_terms.borrow().get_key_value(term)
+                && known.as_ref().same_spelling(term.as_ref())
+            {
                 return Ok(text.clone());
             }
             let text = Self::describe(
@@ -89,9 +91,10 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
             // A list that is cut off can be printed in full later, once its
             // members have been described. Complete text never changes.
             if !text.contains(CUT_OFF) {
-                self.shape_terms
-                    .borrow_mut()
-                    .insert(term.clone(), text.clone());
+                let mut known = self.shape_terms.borrow_mut();
+                // `insert` alone would keep a key with another spelling of the term.
+                known.remove(term);
+                known.insert(term.clone(), text.clone());
             }
             Ok(text)
         } else {
@@ -281,7 +284,7 @@ impl<G: GraphRead + ?Sized, S: GraphRead + ?Sized> Display<'_, G, S> {
         if let Some(scalar) = scalar.filter(|scalar| scalar != literal.value()) {
             value.push_str(&format!(" = {scalar}"));
         }
-        if let Some(language) = literal.language() {
+        if let Some(language) = literal.language_tag() {
             value.push_str(&format!(", lang={language}"));
         } else if literal.has_explicit_datatype() {
             value.push_str(&format!(

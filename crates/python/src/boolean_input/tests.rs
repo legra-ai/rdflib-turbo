@@ -59,7 +59,7 @@ fn compiled_literal_operands_preserve_their_native_lexical_domain() {
                     .extract::<Option<String>>()
                     .unwrap()
                     .as_deref(),
-                literal.language()
+                literal.language_tag().map(|tag| tag.text())
             );
             if literal.value() == "01" {
                 assert_eq!(

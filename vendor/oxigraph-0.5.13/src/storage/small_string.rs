@@ -12,6 +12,37 @@ pub struct SmallString {
 }
 
 impl SmallString {
+    /// TURBO-PATCH: the same text with its ASCII letters in lower case, or `None` when it
+    /// has no capital. All bytes at once: every added tag asks this.
+    #[inline]
+    pub(super) fn lowered(self) -> Option<Self> {
+        const fn each(byte: u8) -> u128 {
+            u128::from_be_bytes([byte; 16])
+        }
+        // The last byte is the length, at most 15, and so no capital letter.
+        let text = u128::from_be_bytes(self.inner);
+        let low = text & each(0x7f);
+        // The high bit of each byte tells whether it is at least "A", and after "Z".
+        let from_a = low + each(0x80 - b'A');
+        let after_z = low + each(0x7f - b'Z');
+        let capitals = (from_a ^ after_z) & !text & each(0x80);
+        // A letter in lower case differs in the bit of value 32 only.
+        (capitals != 0).then(|| Self {
+            inner: (text | capitals >> 2).to_be_bytes(),
+        })
+    }
+
+    /// TURBO-PATCH: the same text with capitals at these places. Others are ignored.
+    #[inline]
+    pub(super) fn with_capitals(mut self, places: impl Iterator<Item = usize>) -> Self {
+        for place in places {
+            if let Some(letter) = self.inner[..15].get_mut(place) {
+                letter.make_ascii_uppercase();
+            }
+        }
+        self
+    }
+
     #[inline]
     pub const fn new() -> Self {
         Self { inner: [0; 16] }

@@ -49,8 +49,8 @@ impl<'py> Factories<'py> {
                 // SHAPES receiver. Keep its lexical word without renormalizing.
                 let kwargs = PyDict::new(self.literal.py());
                 kwargs.set_item("normalize", false)?;
-                if let Some(language) = literal.language() {
-                    kwargs.set_item("lang", language)?;
+                if let Some(language) = literal.language_tag() {
+                    kwargs.set_item("lang", language.text())?;
                 } else if literal.has_explicit_datatype() {
                     kwargs.set_item("datatype", self.uri.call1((literal.datatype().as_str(),))?)?;
                 }
