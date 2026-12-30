@@ -89,10 +89,18 @@ def test_an_update_changes_only_the_graph_that_the_nested_group_names(
 )
 def test_an_update_leaves_what_rdflib_leaves(where, given):
     for graph in (":g1", ":zz"):
-        update = f"PREFIX : <urn:> DELETE {{ {OLD} }} WHERE {{ {where.replace('NAME', graph)} }}"
+        pattern = where.replace("NAME", graph)
+        update = f"PREFIX : <urn:> DELETE {{ {OLD} }} WHERE {{ {pattern} }}"
         dataset, reference = filled(Dataset()), filled(rdflib.graph.Dataset())
         dataset.update(update, initBindings=given)
-        reference.update(update, initBindings=given)
+        if given and "MINUS" in pattern:
+            # With initial values MINUS follows RDFLib's queries, not its updates.
+            for row in reference.query(
+                f"PREFIX : <urn:> SELECT * {{ {pattern} }}", initBindings=given
+            ):
+                reference.graph(row.g).remove((row.s, row.p, row.o))
+        else:
+            reference.update(update, initBindings=given)
         assert statements(dataset) == statements(reference), update
 
 
@@ -162,7 +170,7 @@ AROUND = {
     "zero": "?y :p ?x {{ SELECT (COUNT(*) AS ?n) {{ ?y :p ?x {group} }} }} FILTER(?n = 0)",
 }
 # The statements `?y :p ?x` that each form changes, in the order of AROUND. These are the answers of
-# SPARQL 1.1, and with ?given those of RDFLib.
+# SPARQL 1.1, and with ?given those of RDFLib. Inside MINUS that is the answer of its queries.
 CERTAIN = {
     "{ BIND(:b AS ?x) }": ("ab", "bc cc", "bc cc", "ab", ""),
     "{ ?y :q ?w BIND(?y AS ?x) }": ("cc", "ab bc", "ab bc", "cc", ""),
@@ -172,9 +180,9 @@ CERTAIN = {
     "{ { ?y :q ?w } UNION { ?y :p ?w } BIND(?y AS ?x) }": ("cc", "ab bc", "ab bc", "cc", ""),
     "{ VALUES ?y { :b :a } BIND(?y AS ?x) }": ("", "ab bc cc", "ab bc cc", "", "ab bc cc"),
     "{ GRAPH ?y { ?u :q ?w } BIND(?y AS ?x) }": ("", "ab bc cc", "ab bc cc", "", "ab bc cc"),
-    "{ BIND(?given AS ?x) }": ("ab", "bc cc", "bc cc", "ab", ""),
-    "{ SELECT ?x { BIND(?given AS ?x) } }": ("ab", "bc cc", "bc cc", "ab", ""),
-    "{ BIND(IRI(STR(?given)) AS ?x) }": ("ab", "bc cc", "bc cc", "ab", ""),
+    "{ BIND(?given AS ?x) }": ("ab", "", "bc cc", "ab", ""),
+    "{ SELECT ?x { BIND(?given AS ?x) } }": ("ab", "", "bc cc", "ab", ""),
+    "{ BIND(IRI(STR(?given)) AS ?x) }": ("ab", "", "bc cc", "ab", ""),
 }
 # These groups use a variable that has no certain value there, only outside. The join does not
 # compare the values then, so they change what they always changed. That is not always right, but
@@ -338,7 +346,13 @@ def test_a_nested_group_inside_a_negation(tmp_path, group, around, change, on_di
 def test_a_nested_group_with_an_initial_value_for_the_outer_row(group, around, name, change):
     where = AROUND[around].format(group=group)
     given = {name: URIRef("urn:b"), "given": URIRef("urn:b")}
-    expected = changed(rdflib.graph.Dataset(), change, where, given)
+    if around == "minus":
+        # With initial values MINUS follows RDFLib's queries, not its updates.
+        query = f"PREFIX : <urn:> SELECT * {{ {where} }}"
+        rows = chain(rdflib.graph.Dataset()).query(query, initBindings=given)
+        expected = " ".join(sorted({f"{row.y[-1]}{row.x[-1]}" for row in rows}))
+    else:
+        expected = changed(rdflib.graph.Dataset(), change, where, given)
     assert changed(Dataset(), change, where, given) == expected
 
 
