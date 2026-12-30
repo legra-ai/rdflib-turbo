@@ -34,6 +34,20 @@ TRIX_FORMATS = frozenset({"trix", "application/trix"})
 # bounded: the formats in which every IRI is absolute.
 _WITHOUT_RELATIVE_NAMES = frozenset({"nt", "nquads"})
 
+# In longer documents this search takes more time than asking for the folder.
+_SHORT = 4096
+_RELATIVE_IN_TURTLE = re.compile(r"<(?![A-Za-z][A-Za-z0-9+.\-]*:)")
+# Each string is a keyword, a blank node or an absolute IRI, or belongs to a literal.
+_ABSOLUTE_JSON_LD = re.compile(
+    r"""[^"]*+(?:"(?:
+        @(?:value|language|direction)"\s*+:\s*+"
+        |@(?=(?:id|type|graph|list|set|value|language|direction|context)")
+        |_:
+        |[A-Za-z][A-Za-z0-9+.\-]*+:
+    )(?:[^"\\]|\\.)*+"[^"]*+)*+""",
+    re.DOTALL | re.VERBOSE,
+)
+
 _DECLARED_ENCODING = re.compile(
     rb"""(?:\xef\xbb\xbf)?<\?xml[^>]*\sencoding\s*=\s*["']([\w.-]+)["']"""
 )
@@ -83,33 +97,48 @@ def bytes_encoding(source: InputSource) -> str:
     return given or "utf-8"
 
 
-def document_base(source: InputSource, native_format: str) -> str | None:
+def _has_only_absolute_names(document: str, native_format: str) -> bool:
+    """Whether a short document has no relative name. ``False`` if that is not certain."""
+    if len(document) > _SHORT:
+        return False
+    if native_format == "json-ld":
+        return _ABSOLUTE_JSON_LD.fullmatch(document) is not None
+    # In N3, ":a" is a relative name if the document doesn't declare the prefix.
+    return native_format != "n3" and _RELATIVE_IN_TURTLE.search(document) is None
+
+
+def document_base(
+    source: InputSource, native_format: str, document: str | bytes, own_base: str | None
+) -> str | None:
     """The IRI against which the names in a document are resolved, before its own ``@base``.
 
     As in RDFLib: the public ID, else the place of the document, else the current
-    folder. ``base`` of a graph is for writing only. RDFLib doesn't resolve names in
-    RDF/XML against the folder, but keeps them as they are; here they are an error.
+    folder. RDFLib doesn't resolve names in RDF/XML against the folder, but keeps them
+    as they are, which the store cannot do. There the base of the graph is the last
+    choice; for other formats it is for writing only.
     """
     if native_format in _WITHOUT_RELATIVE_NAMES:
         return None
-    name = source.getPublicId()
-    if not name:
-        name = source.getSystemId()
-        # A pipe has a number instead of a name.
-        if not isinstance(name, str):
-            name = ""
-        if native_format == "xml":
-            return name if _is_absolute(name) else None
-        if name and not _is_absolute(name):
+    given = source.getPublicId()
+    name = given or source.getSystemId()
+    # A pipe has a number instead of a name.
+    if not isinstance(name, str):
+        name = ""
+    if native_format == "xml":
+        return name if given or _is_absolute(name) else own_base
+    # A full IRI doesn't need the folder, which takes longer than reading a short document.
+    if _is_absolute(name) and not re.match("file:(?!/)", name, re.IGNORECASE):
+        return urldefrag(urljoin("file:///", name))[0]
+    if _has_only_absolute_names(document, native_format):
+        return None
+    try:
+        if name and not given and not _is_absolute(name):
             # The path of an open file, which RDFLib takes for an IRI: a space stays one.
             return Path(name).absolute().as_uri()
-    if native_format == "xml":
-        return name
-    # Asking for the folder takes longer than reading a small document. Two IRIs with
-    # different schemes don't join, so only a "file" IRI and a relative name need it.
-    if not _is_absolute(name) or urlsplit(name).scheme == "file":
-        name = urljoin(f"{Path.cwd().as_uri()}/", name)
-    return urldefrag(name)[0]
+        return urldefrag(urljoin(f"{Path.cwd().as_uri()}/", name))[0]
+    except FileNotFoundError:
+        # The folder is gone. A document without relative names can still be read.
+        return None
 
 
 def _is_absolute(place: str) -> bool:
@@ -167,8 +196,8 @@ def references_remote_context(document):
 
 
 class JsonLdOptions:
-    def __init__(self, native_format, options, base):
-        self.base = base
+    def __init__(self, native_format, options):
+        self.base = None
         self.is_jsonld = native_format == "json-ld"
         self.is_xml = native_format == "xml"
         self.format = native_format
@@ -186,7 +215,7 @@ class JsonLdOptions:
         version = float(options.get("version", 1.1))
         if version not in {1.0, 1.1}:
             raise NotImplementedError(f"Unsupported JSON-LD version: {version}")
-        self.base = options.get("base") or base
+        self.base = options.get("base")
         # The native parser already implements the default 1.1 mode and base IRI.
         if version == 1.1 and options.keys() <= {"version", "base"}:
             return

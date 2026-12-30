@@ -354,11 +354,11 @@ Databases on disk need no conversion. What an older version wrote stays in lower
 
 Turtle, TriG and N3 with such names raised "relative IRI <#a> without a base". They now give what RDFLib gives. A `publicID` that is relative itself works too.
 
-**Names can change without an error: the `base` of a graph no longer counts when you read.** `Graph(base="http://e.org/").parse(data="<a> <b> <c> .")` gave `http://e.org/a`. RDFLib uses that base only for writing, and gives a name in the current folder. If you relied on it, give the base when you read: `parse(..., publicID="http://e.org/")`. The same goes for `Dataset(default_graph_base=...)`.
+**Names can change without an error: the `base` of a graph no longer counts when you read.** `Graph(base="http://e.org/").parse(data="<a> <b> <c> .")` gave `http://e.org/a`. RDFLib uses that base only for writing, and gives a name in the current folder. If you relied on it, give the base when you read: `parse(..., publicID="http://e.org/")`.
 
-RDF/XML as text without a base is still an error: RDFLib keeps `#a` as it is, which means nothing outside the document. An RDF/XML file opened with `parse(file=...)` now has its path as base. `Store` has not changed.
+**RDF/XML as text still uses the `base` of the graph** if nothing else gives a base. Without one it is still an error: RDFLib keeps `#a` as it is, which means nothing outside the document. An RDF/XML file opened with `parse(file=...)` now has its path as base. `Store` has not changed.
 
-**SPARQL without `BASE` accepts relative names**, as in RDFLib: `INSERT DATA { <a> <b> <c> }` adds exactly these names. It raised an error such as "expected GRAPH".
+**SPARQL without `BASE` accepts relative names**, as in RDFLib: `INSERT DATA { <a> <b> <c> }` adds exactly these names. It raised an error such as "expected GRAPH". Queries of RDFLib's `prepareQuery` accept them too, also in `BASE` and `FROM`: those raised "No scheme found in an absolute IRI".
 
 ## Reading with more options
 

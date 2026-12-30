@@ -9,6 +9,7 @@ import rdflib
 from rdflib import BNode, Literal, URIRef
 from rdflib.exceptions import ParserError
 from rdflib.parser import StringInputSource
+from rdflib.plugins.sparql import prepareQuery
 from rdflib_turbo import Dataset, Graph, Store
 
 XML = (
@@ -202,6 +203,106 @@ def test_rdf_xml_without_a_base_is_an_error(folder):
     )
 
 
+def test_rdf_xml_uses_the_base_of_the_graph_if_it_has_no_other(folder):
+    """RDFLib keeps "#a" as it is, which the store cannot hold. So the graph's base is used."""
+    text = XML.format(start="")
+    path = Path("in put.xml")
+    path.write_text(text, "utf-8")
+    base = "http://g.example/x/"
+    expected = rows(rdflib.Graph().parse(data=text, format="xml", publicID=base))
+    for source in ("text", "bytes", "bytes as source", "text stream", "byte stream"):
+        assert read(lambda: Graph(base=base), SOURCES[source](text, path), format="xml") == expected
+    named = Dataset().graph(URIRef("urn:g"), base=base)
+    assert rows(named.parse(data=text, format="xml")) == expected
+    for options in ({"data": text, "publicID": "http://p.example/"}, {"source": path}):
+        found = rows(Graph(base=base).parse(**options, format="xml"))
+        assert found == rows(rdflib.Graph().parse(**options, format="xml"))
+    text = XML.format(start='xml:base="http://t.example/"')
+    assert ("http://t.example/#a", "urn:e:b", "http://t.example/c") in rows(
+        Graph(base=base).parse(data=text, format="xml")
+    )
+
+
+ABSOLUTE = {
+    "turtle": '@prefix e: <urn:e:> . <http://a/> e:p <urn:x>, "a", e:c .',
+    "trig": '<urn:g> { <http://a/> <urn:p> "a" }',
+    "json-ld": """[{"@id": "http://a/", "@type": ["urn:T"], "urn:p": [
+        {"@value": "not \\"a\\" name", "@language": "en"}, {"@id": "_:b"}]}]""",
+}
+
+
+@pytest.mark.parametrize("syntax", ABSOLUTE)
+def test_a_short_document_without_relative_names_asks_for_no_folder(syntax, folder, monkeypatch):
+    expected = rows(rdflib.Dataset().parse(data=ABSOLUTE[syntax], format=syntax))
+    monkeypatch.setattr(Path, "cwd", lambda: pytest.fail("asked for the folder"))
+    assert rows(Dataset().parse(data=ABSOLUTE[syntax], format=syntax)) == expected
+
+
+@pytest.mark.parametrize("size", (0, 10_000))
+@pytest.mark.parametrize("syntax", (*ABSOLUTE, "n3", "xml"))
+def test_a_document_can_be_read_when_the_folder_is_gone(syntax, size, folder):
+    text = ABSOLUTE.get(syntax, ABSOLUTE["turtle"])
+    if syntax == "xml":
+        text = XML.format(start='xml:base="http://t.example/"')
+    text += " " * size
+    expected = rows(rdflib.Dataset().parse(data=text, format=syntax))
+    try:
+        folder.rmdir()
+    except OSError:
+        pytest.skip("this system keeps a folder that is in use")
+    assert rows(Dataset().parse(data=text, format=syntax)) == expected
+    given = {"data": DOCUMENTS["turtle"], "format": "turtle"}
+    public_id = "file:///a/b"
+    assert ("file:///a/b#a", "urn:e:b", "file:///a/c") in rows(
+        Graph().parse(**given, publicID=public_id)
+    )
+    for public_id in (None, "rel/x"):
+        with pytest.raises(ValueError, match="without a base"):
+            Graph().parse(**given, publicID=public_id)
+
+
+HIDDEN = {
+    "turtle": (
+        r"<\u0063> <urn:p> <urn:o> .",
+        "@prefix : <> . :a <urn:p> <urn:o> .",
+        "@prefix e: <e/> . e:a <urn:p> <urn:o> .",
+        "@base <b/> . <urn:s> <urn:p> <c> .",
+        "<urn:s> <urn:p> <a/b:c>, <?x:y>, <#x:y> .",
+        '<urn:s> <urn:p> "x"^^<t> .',
+    ),
+    "n3": (":a :b :c .", "<a> <urn:p> 1 ."),
+    "json-ld": (
+        r'{"@id": "\u0063", "urn:p": {"@id": "urn:o"}}',
+        '{"@id": "a/b:c", "urn:p": {"@id": "#x:y"}}',
+        '{"@context": {"@base": "b/"}, "@id": "urn:s", "urn:p": {"@id": "?x:y"}}',
+        '{"@context": {"@vocab": "urn:v:", "id": "@id"}, "id": "c", "p": 1}',
+        '{"@context": {"p": {"@id": "urn:p", "@type": "@id"}}, "@id": "urn:s", "p": "c"}',
+        '{"@id": "urn:s", "urn:p": {"@value": "v", "@type": "t"}}',
+        '{"@id": "urn:s", "@type": "T"}',
+        '{"@id": "", "urn:p": {"@value": "\\\\"}}',
+    ),
+}
+
+
+@pytest.mark.parametrize("size", (0, 10_000))
+@pytest.mark.parametrize(
+    ("syntax", "text"), [(syntax, text) for syntax, texts in HIDDEN.items() for text in texts]
+)
+def test_a_relative_name_is_never_overlooked(syntax, text, size, folder):
+    text += " " * size
+    # With the folder as public ID, the text is not searched.
+    place = f"{Path.cwd().as_uri()}/"
+    expected, found = (
+        sorted(
+            [term.n3() for term in row]
+            for row in Graph().parse(data=text, format=syntax, publicID=public_id)
+        )
+        for public_id in (place, None)
+    )
+    assert found == expected
+    assert any("<file:" in term for row in found for term in row)
+
+
 @pytest.mark.parametrize("source", ("file", "path", "name", "location"))
 def test_a_file_of_rdf_xml_is_its_own_base(source, folder):
     text = XML.format(start="")
@@ -310,3 +411,37 @@ def test_a_name_that_is_no_iri_is_still_refused(name):
     with pytest.raises(ValueError):
         graph.update(f"INSERT DATA {{ <{name}> <urn:b> {Literal(1).n3()} }}")
     assert len(graph) == 0
+
+
+@pytest.mark.parametrize("start", ("", "BASE <b/>", "BASE <http://e/a/>"))
+@pytest.mark.parametrize(
+    "body",
+    (
+        "SELECT ?o { <x> <p> ?o }",
+        'SELECT ?o (IRI("z") AS ?i) { <x> <p> ?o }',
+        "CONSTRUCT { <urn:s> <urn:p> ?o } { <x> <p> ?o }",
+        "SELECT ?o FROM <g> { <x> <p> ?o }",
+        "SELECT ?g ?o FROM NAMED <g> { GRAPH ?g { <x> <p> ?o } }",
+    ),
+)
+def test_a_prepared_query_takes_the_same_base(start, body):
+    data = Dataset()
+    data.update(f"{start} INSERT DATA {{ <x> <p> 1 GRAPH <g> {{ <x> <p> 2 }} }}")
+    text = f"{start} {body}"
+    answers = [
+        [tuple(map(str, row)) for row in data.query(query)] for query in (text, prepareQuery(text))
+    ]
+    assert answers[0] and answers[0] == answers[1]
+    if "FROM" not in body:  # RDFLib would open a file.
+        reference = rdflib.Graph()
+        reference.update(f"{start} INSERT DATA {{ <x> <p> 1 }}")
+        for query in (text, prepareQuery(text)):
+            assert [tuple(map(str, row)) for row in reference.query(query)] == answers[0]
+
+
+def test_a_prepared_query_after_two_bases():
+    """RDFLib forgets the first base. The text of a query resolves the second one against it."""
+    graph = Graph()
+    graph.update("INSERT DATA { <b/x> <b/p> 1 }")
+    query = "BASE <http://e/a/> BASE <b/> SELECT ?o { <x> <p> ?o }"
+    assert len(graph.query(prepareQuery(query))) == 1 and len(graph.query(query)) == 0
