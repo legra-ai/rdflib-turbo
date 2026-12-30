@@ -252,7 +252,9 @@ SELECT DISTINCT ?cell WHERE {
 
 A program that compares `literal.language` with a text in lower case may have to change: use `literal.language.lower()`, as with RDFLib.
 
-Databases on disk need no conversion. What an older version wrote stays in lower case until it is written again. An older version can still open a database that this one wrote, and shows lower case.
+`rdflib_turbo.compare` and `Graph.isomorphic` ignore the case too. `rdflib.compare` is RDFLib's own module, also with the alias on, and it does not: it calls graphs different that differ only in case, and sometimes an exact copy of a graph that has one tag in two spellings. Use `rdflib_turbo.compare` for such graphs.
+
+Databases on disk need no conversion. What an older version wrote stays in lower case until the statement is removed and added again. An older version can still open a database that this one wrote, and shows lower case.
 
 ## Corrections in writing graphs
 

@@ -686,7 +686,7 @@ Intentional differences from RDFLib:
 | Behaviour | RDFLib 7.6 | rdflib-turbo |
 | --- | --- | --- |
 | Lexical forms of parsed typed literals | Normalized by default: `"2020-04-22T17:56:44Z"^^xsd:dateTime` becomes `"2020-04-22T17:56:44+00:00"` | Kept as written in the document, including when read back, queried and serialized. Two spellings of one value are two RDF terms, so compare values (`literal.value`, SPARQL `=`) rather than terms when matching against graphs parsed by plain RDFLib |
-| `Graph.isomorphic(other)` | Heuristic: compares sizes and ground triples only, so it can return `True` for graphs that differ in blank-node structure | Exact, the same answer as `rdflib.compare.isomorphic` |
+| `Graph.isomorphic(other)` | Heuristic: compares sizes and ground triples only, so it can return `True` for graphs that differ in blank-node structure | Exact, the same answer as `rdflib_turbo.compare.isomorphic`. `rdflib.compare.isomorphic` gives it too, unless the capitals of language tags differ (see below) |
 | Canonical blank-node labels (`to_canonical_graph`, `graph_diff`) | `cb<hash>` from RGDA1 | RDFC-1.0 `c14n0`, `c14n1`, ...; equally deterministic, not equal to RDFLib's labels; `stats` holds only `triple_count` |
 | JSON-LD with a `@base` that is no IRI, such as `http://e.org/{x}/` | Uses it | Raises `ValueError`, because relative IRIs would have no base |
 | `<x/y>` in Turtle or TriG against a base with dot segments, such as `http://e.org/a/../b` | `http://e.org/a/../x/y` | `http://e.org/x/y`, as RFC 3986 says and RDFLib reads it in RDF/XML |
@@ -695,7 +695,7 @@ Intentional differences from RDFLib:
 | JSON-LD that expands far beyond its own size, such as a `@vocab` of 500 KB with 400 names | Reads it, with as much memory as that takes | Raises `ValueError` and leaves the graph unchanged |
 | Turtle, TriG and N3 names that the grammar forbids, such as `e:µm`, a prefix `1`, or a namespace cut inside `%E6` | Written, and refused by other readers | Written as full IRIs |
 | Equal literals whose language tags differ only in case, such as `"x"@en-GB` and `"x"@en-gb`, in several triples | A search by predicate shows one spelling for all of them | Each triple shows its own spelling. Both compare language tags without regard to case |
-| Graphs that differ only in the case of a language tag, in `rdflib.compare` (`isomorphic`, `graph_diff`) | Different, although `Graph.isomorphic` says they are the same | The same |
+| Graphs that differ only in the case of a language tag, in `isomorphic` and `graph_diff` | `rdflib.compare` says different, although `Graph.isomorphic` says they are the same. If one graph has a tag in two spellings, it can even call an exact copy different | `rdflib_turbo.compare` and `Graph.isomorphic` say the same. With the alias on, `rdflib.compare` is still RDFLib's module and answers as RDFLib does |
 | A language tag of more than 56 characters | Kept | Letters after the 56th come back in lower case |
 | A number or boolean in Turtle, TriG or N3 whose text has no short form with the same meaning, such as `"1"^^xsd:boolean`, `"1."^^xsd:decimal` or `" 1"^^xsd:integer` | Written without quotes, and then an integer, other text or an error when it is read | Written in quotes with its datatype. `"1"^^xsd:decimal` is `1.0` and `"1"^^xsd:double` is `1e+00`, as in RDFLib |
 | A string of several lines in Turtle, TriG or N3 that ends with `\"` | Written with that quote unescaped, which Turtle does not allow. RDFLib reads it, other parsers do not | Written with the last quote escaped |

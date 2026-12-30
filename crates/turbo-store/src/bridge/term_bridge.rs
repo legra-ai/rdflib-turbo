@@ -13,7 +13,7 @@ use crate::TermBridgeError;
 /// allocate, for their structural boxes. Lexical forms, datatypes and
 /// RDF 1.0 string identity are preserved exactly; nothing is evaluated as a
 /// datatype value. Writes ([`TermBridge::storage_quad`]) produce owned storage
-/// terms. Language tags keep their spelling, and compare without case (ADR 0095).
+/// terms. Language tags keep their spelling, and compare without case (ADR 0097).
 #[derive(Debug, Clone)]
 pub struct TermBridge {
     scope: BlankNodeScope,
