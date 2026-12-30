@@ -177,6 +177,14 @@ Write the condition in each branch, with a new name where the branch gives `?y` 
 { { ?z :r ?k FILTER NOT EXISTS { ?z :u ?v } } UNION { ?y :none ?k FILTER NOT EXISTS { ?z :u ?y } } }
 ```
 
+The same goes for a condition in only one branch, if another branch gives the variable a value. This also takes 3 to 4 seconds for 2,000 focus nodes instead of 0.1:
+
+```sparql
+{ { ?z :r ?k FILTER NOT EXISTS { ?z :u ?y } } UNION { ?y :none ?k } }
+```
+
+`?y` has no value in the first branch, so use a new name there: `FILTER NOT EXISTS { ?z :u ?v }`.
+
 **SPARQL queries and SHACL shapes that compare booleans gave wrong results in earlier versions.** `true > false` was an error, so `FILTER(?v > false)` found nothing, and SHACL constraints with such a filter reported no violation. `sh:minInclusive`, `sh:maxExclusive`, `sh:lessThan` and the like reported violations that did not exist. `false` is now smaller than `true`, as in SPARQL 1.1 and RDFLib. Validate again if your shapes compare booleans.
 
 **SHACL shapes that add a duration to a date could miss violations.** In the SPARQL of a shape, `?end > ?start + "P1M"^^xsd:yearMonthDuration` could be an error for a valid date, `dateTime` or time, and then the data conformed. It depended on the names of the variables. Queries with `Graph.query` were not affected. Validate again if your shapes calculate with dates.
