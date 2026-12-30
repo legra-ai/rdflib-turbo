@@ -6,6 +6,7 @@
 //! unchanged once native validation returns.
 use std::collections::HashSet;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use pyo3::prelude::*;
 use pyshacl_turbo_engine::oxigraph::model::*;
@@ -24,6 +25,10 @@ pub struct PythonExtensions {
     error: Mutex<Option<PyErr>>,
     /// The ignored constraints that this call has warned of.
     ignored: Mutex<HashSet<(Term, NamedNode)>>,
+    /// Whether rules gave facts about literals, which the data graph for Python misses.
+    unseen: AtomicBool,
+    /// Whether this call has warned of them.
+    warned: AtomicBool,
 }
 
 /// One host result as Python returns it.
@@ -46,6 +51,8 @@ impl PythonExtensions {
                 data: Mutex::new(None),
                 error: Mutex::new(None),
                 ignored: Mutex::new(HashSet::new()),
+                unseen: AtomicBool::new(false),
+                warned: AtomicBool::new(false),
             })
         })
     }
@@ -88,6 +95,11 @@ impl PythonExtensions {
     }
 
     fn data(&self, py: Python<'_>, graph: &dyn ExtensionGraph) -> PyResult<Py<PyAny>> {
+        // The host lives as long as one validation, so this warns once.
+        if self.unseen.swap(false, Ordering::Relaxed) && !self.warned.swap(true, Ordering::Relaxed)
+        {
+            crate::shape_warnings::log_unseen_facts(py);
+        }
         let mut cached = self.data.lock().expect("extension data lock");
         if let Some(data) = &*cached {
             return Ok(data.clone_ref(py));
@@ -268,7 +280,7 @@ impl ExtensionHost for PythonExtensions {
         shape: &Term,
         rule: &Term,
         focus: &Term,
-    ) -> Result<Option<Vec<Triple>>> {
+    ) -> Result<Option<Vec<GeneralizedTriple>>> {
         self.call(|py| {
             let graph = self.data(py, data)?;
             let triples: Option<Vec<(Record, Record, Record)>> = self
@@ -284,21 +296,20 @@ impl ExtensionHost for PythonExtensions {
                     triples
                         .into_iter()
                         .map(|(s, p, o)| {
-                            let subject = match term(s)? {
-                                Term::NamedNode(node) => NamedOrBlankNode::from(node),
-                                Term::BlankNode(node) => NamedOrBlankNode::from(node),
-                                other => {
-                                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                                        "Rule subject {other} is not a resource"
-                                    )));
-                                }
-                            };
-                            Ok(Triple::new(subject, named(p)?, term(o)?))
+                            Ok(GeneralizedTriple {
+                                subject: term(s)?,
+                                predicate: named(p)?.into(),
+                                object: term(o)?,
+                            })
                         })
                         .collect()
                 })
                 .transpose()
         })
+    }
+
+    fn facts_about_literals(&self) {
+        self.unseen.store(true, Ordering::Relaxed);
     }
 
     fn data_changed(&self) {

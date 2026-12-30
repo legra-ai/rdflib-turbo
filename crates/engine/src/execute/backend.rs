@@ -1,4 +1,5 @@
 use super::*;
+use crate::literal_facts::LiteralFacts;
 
 impl CompiledShapes {
     /// Expand rules into private additions while borrowing the unchanged source.
@@ -9,10 +10,12 @@ impl CompiledShapes {
         options: Options,
     ) -> Result<RuleExpansion> {
         let mut data = crate::rule_delta::RuleDelta::new(source);
-        let recursion_warnings = self.expand_rules_inner(&mut data, options, None)?;
+        let mut facts = LiteralFacts::default();
+        let recursion_warnings = self.expand_rules_inner(&mut data, &mut facts, options, None)?;
         Ok(RuleExpansion {
             graph: data.into_additions(),
             recursion_warnings,
+            left_out: facts.into_left_out(),
         })
     }
 
@@ -33,8 +36,7 @@ impl CompiledShapes {
         options: Options,
     ) -> Result<ValidationOutcome> {
         let mut data = crate::rule_delta::RuleDelta::new(source);
-        let warnings = self.expand_rules_inner(&mut data, options.clone(), None)?;
-        let report = self.validate_expanded(&data, options, warnings)?;
+        let report = self.expand_and_validate(&mut data, options)?;
         Ok(ValidationOutcome {
             report,
             additions: data.into_additions(),
@@ -49,8 +51,7 @@ impl CompiledShapes {
         transaction: &mut oxigraph::store::Transaction<'_>,
         options: Options,
     ) -> Result<ValidationReport> {
-        let warnings = self.expand_rules_inner(transaction, options.clone(), None)?;
-        self.validate_expanded(&*transaction, options, warnings)
+        self.expand_and_validate(transaction, options)
     }
 
     /// Validate a consistent Store transaction without copying its base data.
@@ -66,8 +67,7 @@ impl CompiledShapes {
             .map_err(|error| Error::Runtime(error.to_string()))?;
         let report = {
             let mut source = crate::rdf11_store::Rdf11Transaction::new(&mut transaction);
-            let warnings = self.expand_rules_inner(&mut source, options.clone(), None)?;
-            self.validate_expanded(&source, options, warnings)?
+            self.expand_and_validate(&mut source, options)?
         };
         if inplace {
             transaction
@@ -89,9 +89,10 @@ impl CompiledShapes {
             .start_transaction()
             .map_err(|error| Error::Runtime(error.to_string()))?;
         let mut graph = Dataset::new();
+        let mut facts = LiteralFacts::default();
         let recursion_warnings = {
             let mut source = crate::rdf11_store::Rdf11Transaction::new(&mut transaction);
-            self.expand_rules_inner(&mut source, options, Some(&mut graph))?
+            self.expand_rules_inner(&mut source, &mut facts, options, Some(&mut graph))?
         };
         if inplace {
             transaction
@@ -101,6 +102,7 @@ impl CompiledShapes {
         Ok(RuleExpansion {
             graph,
             recursion_warnings,
+            left_out: facts.into_left_out(),
         })
     }
 }

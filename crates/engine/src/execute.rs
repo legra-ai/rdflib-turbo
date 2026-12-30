@@ -74,6 +74,8 @@ pub struct ValidationReport {
     pub recursion_warnings: Vec<String>,
     /// Direct SH.value occurrences keyed by generated result subject.
     pub boolean_values: Vec<(Term, crate::ReportTermRole, crate::BooleanObservation)>,
+    /// What each rule says about literals. The report uses it, but no expanded graph has it.
+    pub left_out: Vec<crate::LeftOutFacts>,
 }
 
 /// A validation report and only the rules that would be newly inserted.
@@ -85,6 +87,8 @@ pub struct ValidationOutcome {
 pub struct RuleExpansion {
     pub graph: Dataset,
     pub recursion_warnings: Vec<String>,
+    /// What each rule says about literals, which `graph` cannot have.
+    pub left_out: Vec<crate::LeftOutFacts>,
 }
 
 #[derive(Clone, Copy)]

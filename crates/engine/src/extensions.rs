@@ -114,10 +114,13 @@ pub trait ExtensionHost: Send + Sync {
         shape: &Term,
         rule: &Term,
         focus: &Term,
-    ) -> Result<Option<Vec<Triple>>>;
+    ) -> Result<Option<Vec<GeneralizedTriple>>>;
 
     /// The engine changed the data after an earlier callback read it.
     fn data_changed(&self) {}
+
+    /// A rule gave facts about a literal, which `visit_quads` never visits.
+    fn facts_about_literals(&self) {}
 }
 
 /// A shared host handle carried by validation options.

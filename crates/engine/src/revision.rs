@@ -178,6 +178,7 @@ pub const SOURCES: &[(&str, &[u8])] = &[
     ("inference_rules.rs", include_bytes!("inference_rules.rs")),
     ("known_shapes.rs", include_bytes!("known_shapes.rs")),
     ("lib.rs", include_bytes!("lib.rs")),
+    ("literal_facts.rs", include_bytes!("literal_facts.rs")),
     ("logical_order.rs", include_bytes!("logical_order.rs")),
     ("model.rs", include_bytes!("model.rs")),
     ("observed_values.rs", include_bytes!("observed_values.rs")),

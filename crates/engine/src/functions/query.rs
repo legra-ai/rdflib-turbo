@@ -4,8 +4,8 @@ use crate::sparql_regex::RegexFunctions;
 use crate::{GraphRead, QueryGraph, Result};
 use oxigraph::model::*;
 use oxigraph::sparql::{
-    PreparedSparqlQuery, QueryEvaluationError, QueryResults, QuerySolutionIter, QueryTripleIter,
-    SparqlEvaluator,
+    BoundPreparedSparqlQuery, PreparedSparqlQuery, QueryEvaluationError, QueryResults,
+    QuerySolutionIter, QueryTripleIter, SparqlEvaluator,
 };
 use spargebra::Query;
 use std::sync::{Arc, Mutex};
@@ -72,7 +72,29 @@ impl<'a, G: GraphRead + ?Sized> NativeBound<'a, G> {
         self
     }
 
-    pub fn execute(self) -> Result<QueryResults<'a>> {
+    /// The triples of a CONSTRUCT query, also those about a literal.
+    pub fn construct(self) -> Result<QueryTripleIter<'a, GeneralizedTriple>> {
+        let (query, errors) = self.bind();
+        let triples = query.execute_inference_construct()?;
+        let Some(errors) = errors else {
+            return Ok(triples);
+        };
+        if let Some(error) = errors.lock().expect("function error mutex poisoned").take() {
+            return Err(error);
+        }
+        Ok(QueryTripleIter::new(Checked {
+            inner: triples,
+            errors,
+            done: false,
+        }))
+    }
+
+    fn bind(
+        self,
+    ) -> (
+        BoundPreparedSparqlQuery<'a, QueryGraph<'a, G>>,
+        Option<FunctionErrors>,
+    ) {
         let errors = self.prepared.errors.clone().unwrap_or_default();
         let callbacks = self
             .prepared
@@ -85,8 +107,13 @@ impl<'a, G: GraphRead + ?Sized> NativeBound<'a, G> {
         for (variable, value) in self.bindings {
             query = query.substitute_variable(variable, value);
         }
+        (query, self.prepared.errors)
+    }
+
+    pub fn execute(self) -> Result<QueryResults<'a>> {
+        let (query, errors) = self.bind();
         let result = query.execute()?;
-        let Some(errors) = self.prepared.errors else {
+        let Some(errors) = errors else {
             return Ok(result);
         };
         if let Some(error) = errors.lock().expect("function error mutex poisoned").take() {

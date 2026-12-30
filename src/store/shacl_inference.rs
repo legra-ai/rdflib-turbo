@@ -1,6 +1,6 @@
 //! Borrow inoculation, inference and validation from the same stable native view.
 use oxigraph::model::{Dataset, GraphName, NamedNode};
-use pyshacl_turbo_engine::{CompiledShapes, GraphRead, Options, ScopedGraph};
+use pyshacl_turbo_engine::{CompiledShapes, GraphRead, LeftOutFacts, Options, ScopedGraph};
 
 use super::shacl::ValidationDelta;
 use crate::Result;
@@ -20,6 +20,8 @@ type Staged<T> = (T, Dataset, InferenceDelta, InferenceDelta);
 pub(super) struct RuleOutput {
     pub warnings: Vec<String>,
     pub diagnostics: bool,
+    /// What rules say about literals, which the store cannot have.
+    pub left_out: Vec<LeftOutFacts>,
 }
 
 /// The shapes work that runs over the staged view, after inoculation and inference.
@@ -51,7 +53,7 @@ impl Phase for Validation {
     ) -> Result<(Report, Dataset)> {
         let output = shapes.validate_delta(source, options)?;
         Ok((
-            Report::try_new(output.report)?.with_diagnostics(diagnostics),
+            Report::beside_graph(output.report)?.with_diagnostics(diagnostics),
             output.additions,
         ))
     }
@@ -75,6 +77,7 @@ impl Phase for RuleExpansion {
             RuleOutput {
                 warnings: output.recursion_warnings,
                 diagnostics,
+                left_out: output.left_out,
             },
             output.graph,
         ))
@@ -89,7 +92,13 @@ pub(super) fn validate<G: GraphRead + ?Sized>(
     graph: Option<GraphName>,
     preparation: Preparation<'_>,
 ) -> Result<(Report, ValidationDelta)> {
-    preparation.run(&Validation, source, shapes, options, inplace, graph)
+    let (report, delta) = preparation.run(&Validation, source, shapes, options, inplace, graph)?;
+    let report = if inplace {
+        report
+    } else {
+        report.without_graph()
+    };
+    Ok((report, delta))
 }
 
 /// Expand rules over the inoculated and inferred view; all three deltas are kept.

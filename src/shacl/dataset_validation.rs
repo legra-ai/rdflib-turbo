@@ -42,7 +42,7 @@ impl SharedShapes {
             options.namespaces = data.namespaces.clone();
             data.next_revision()?;
             let outcome = self.inner.validate_delta(&data.data, options)?;
-            let mut output = Report::try_new(outcome.report)?.into_output();
+            let mut output = Report::beside_graph(outcome.report)?.into_output();
             let warnings = std::mem::take(&mut output.3);
             Ok(Prepared::staged(
                 output,
@@ -88,7 +88,7 @@ impl SharedShapes {
             data.next_revision()?;
             let outcome = self.inner.validate_delta(&data.data, options)?;
             Ok((
-                Report::try_new(outcome.report)?.into_output(),
+                Report::beside_graph(outcome.report)?.into_output(),
                 Some(Pending::new(outcome.additions, data.revision)),
             ))
         });

@@ -1,6 +1,6 @@
 use pyo3::prelude::*;
-use pyshacl_turbo_engine::CompiledShapes;
 use pyshacl_turbo_engine::oxigraph::model::*;
+use pyshacl_turbo_engine::{CompiledShapes, LeftOutFacts};
 
 /// Warn of a constraint whose only suitable validator is in JavaScript, when that does not run.
 pub fn log_ignored_constraint(py: Python<'_>, shape: &Term, component: &NamedNode) {
@@ -76,5 +76,34 @@ pub fn log_shape_warnings(py: Python<'_>, program: &CompiledShapes) {
         Ok(())
     };
     // The shapes are fine: a failing log handler must not undo that.
+    drop(warn());
+}
+
+/// Warn, once for each rule, of facts about literals that the graph given back does not have.
+pub fn log_left_out_facts(py: Python<'_>, left_out: &[LeftOutFacts]) {
+    for facts in left_out {
+        warn(py, facts.to_string());
+    }
+}
+
+/// Warn that a function outside the engine cannot see what rules say about literals.
+pub fn log_unseen_facts(py: Python<'_>) {
+    warn(
+        py,
+        "A function or rule in JavaScript or Python gets the data without the facts about \
+         literals that rules gave, because RDF has no literals as subjects. Its answer can be \
+         wrong if it needs them"
+            .to_owned(),
+    );
+}
+
+fn warn(py: Python<'_>, message: String) {
+    let warn = || -> PyResult<()> {
+        py.import("logging")?
+            .call_method1("getLogger", ("rdflib_turbo.shacl",))?
+            .call_method1("warning", ("%s", message))?;
+        Ok(())
+    };
+    // The answer is right: a failing log handler must not undo that.
     drop(warn());
 }
