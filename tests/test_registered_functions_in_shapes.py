@@ -330,6 +330,43 @@ def test_a_function_can_read_a_native_dataset_while_its_rules_run(inplace):
     assert set(sizes) <= {2, 3} and len(sizes) >= 2
 
 
+def test_threads_share_a_dataset_that_their_functions_read():
+    """Nobody holds a lock of the store, or Python, while waiting for the other one."""
+    data = StoreDataset()
+    data.parse(data=DATA, format="turtle")
+    query = "SELECT ?x { ?x a <http://e/C> FILTER(<http://e/f>(?x)) }"
+    update = "INSERT { ?x <http://e/n> 2 } WHERE { ?x a <http://e/C> FILTER(<http://e/f>(?x)) }"
+    register(lambda value: Literal(len(data) + len(list(data.query("SELECT * { ?s ?p ?o }"))) > 0))
+    uses = [
+        lambda: len(data.query(query)) == 1,
+        # A FILTER that is true finds the node, so the data doesn't conform.
+        lambda: not pyshacl_turbo.validate(data, shacl_graph=PREFIXES + CONSTRAINT)[0],
+        lambda: len(data.serialize(format="nquads").splitlines()) >= 2,
+    ]
+    found = []
+
+    def work(number):
+        for _ in range(20):
+            if number:
+                found.append(uses[number % len(uses)]())
+            else:
+                # One writer: a second one at the same moment gets an error.
+                data.update(update)
+                data.parse(data=f"<urn:s> <urn:p> {len(found)} .", format="turtle")
+
+    def run():
+        threads = [
+            threading.Thread(target=work, args=(number,), daemon=True) for number in range(8)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+    within_time(run)
+    assert found == [True] * 140
+
+
 # Questions about targets, and rules without a validation
 
 

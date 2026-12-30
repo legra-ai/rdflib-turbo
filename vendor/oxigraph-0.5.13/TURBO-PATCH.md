@@ -79,6 +79,13 @@ deduplication or physical reclamation semantics change. Implementation lives in
 `src/storage/memory_count_tests.rs` and the standalone cardinality contracts.
 See ADR 0023 for publication and ownership invariants.
 
+The published counts and the pointer to the last statement are behind a `Mutex`, not
+an `RwLock`. The standard library's `RwLock` parks a thread that waits. On macOS a
+thread that has parked once can't park again in a forked child: the system ends the
+child. Both locks are held only to copy or look up a small value. Neither is taken
+while the other is held, or twice by one thread, and no code of a caller runs under
+them. See ADR 0007 and `tests/test_forked_process.py`.
+
 `Store::read_snapshot` exposes a pinned committed MVCC reader without acquiring
 the writer lock. Indexed quad and named-graph reads share that version for a
 complete SHACL validation. The view owns storage reader metadata, not a quad

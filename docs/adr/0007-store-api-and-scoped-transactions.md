@@ -43,6 +43,8 @@ follow:
 - The channels wait with a mutex and a condition variable, never by parking a thread.
   The standard library's channels park. On macOS, a thread that has parked once can't
   park again in a forked child: the system ends the child, even if it uses a new store.
+  The standard library's `RwLock` parks too, so the memory store uses mutexes for its
+  counts and its last statement. They are held only to copy or look up a small value.
 - A transaction, its channels and the writer reservation know their process. In
   another process every command and every write to that store fails with an error that
   says so. Rollback, close and handle destruction do nothing there and never wait, take

@@ -14,7 +14,7 @@ import pytest
 pytestmark = pytest.mark.skipif(not hasattr(os, "fork"), reason="Only where a process can fork")
 
 COMMON = """
-import gc, os, signal, sys, threading
+import gc, os, signal, sys, threading, time
 
 from rdflib import Literal, URIRef
 from rdflib.plugins.sparql.operators import register_custom_function
@@ -88,6 +88,26 @@ def calls():
 
 ACTIONS = [parse, lambda: parse(20_000), transaction, abort, query, calls]
 
+def shared(seconds):
+    "Threads that read and write one store, so that they wait for its locks."
+    store = Store()
+    end = time.monotonic() + seconds
+    def write():
+        number = 0
+        while time.monotonic() < end:
+            number += 1
+            store.update(f"INSERT DATA {{ <urn:a> <urn:b> {number} }}")
+    def read():
+        while time.monotonic() < end:
+            len(store)
+            store.query("ASK { ?s ?p 1 }")
+    threads = [threading.Thread(target=use) for use in (write, read, read, read, read, read)]
+    for thread in threads:
+        thread.start()
+    read()
+    for thread in threads:
+        thread.join()
+
 def all_work():
     for number, action in enumerate(ACTIONS):
         action()
@@ -122,6 +142,12 @@ PROGRAMS = {
             for thread in again:
                 thread.join()
         child("threads", threads_in_the_child)
+        """,
+    "threads-that-share-a-store": """
+        # The locks of the store had the same fault as the channels, without any transaction.
+        shared(2)
+        for number in range(20):
+            child(number, lambda: shared(0.5))
         """,
     "two-generations": """
         parse()
