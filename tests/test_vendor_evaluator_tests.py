@@ -23,7 +23,7 @@ def test_actual_vendor_feature_modes_require_their_semantic_guards(runner, monke
 
     monkeypatch.setattr(runner.subprocess, "run", cargo)
     runner.run(tmp_path)
-    assert len(calls) == 6
+    assert len(calls) == 10
     for arguments in calls[1::2]:
         assert "--locked" in arguments and "--lib" in arguments
         assert "--no-default-features" in arguments and "--manifest-path" in arguments
@@ -32,6 +32,26 @@ def test_actual_vendor_feature_modes_require_their_semantic_guards(runner, monke
     assert "--features" not in calls[1]
     assert calls[3][-1] == "exact-term-builtins,rdf-set-union"
     assert calls[5][-1] == "cached-query-plans,exact-term-builtins,rdf-set-union,sparql-12"
+    assert calls[7][-1] == runner.ENGINE_FEATURES
+    assert calls[9][-1] == f"{runner.ENGINE_FEATURES},sparopt/per-graph-only"
+
+
+def test_optimizer_tests_run_and_must_contain_their_guards(runner, monkeypatch, tmp_path):
+    (tmp_path / "Cargo.toml").write_text("[patch.crates-io]\n")
+    calls = []
+    names = list(runner.OPTIMIZER_GUARDS)
+
+    def cargo(arguments, **kwargs):
+        calls.append(arguments)
+        return SimpleNamespace(stdout="\n".join(f"{name}: test" for name in names))
+
+    monkeypatch.setattr(runner.subprocess, "run", cargo)
+    runner.run_optimizer(tmp_path)
+    assert len(calls) == 2
+    assert calls[1][-3:] == ["--package", "sparopt", "--lib"]
+    names.pop()
+    with pytest.raises(RuntimeError, match="Missing optimizer regressions"):
+        runner.run_optimizer(tmp_path)
 
 
 def test_missing_mode_specific_guard_fails_before_tests(runner, monkeypatch, tmp_path):
@@ -97,4 +117,10 @@ def test_mode_guards_match_actual_compiled_inventory(runner, monkeypatch, tmp_pa
 
     monkeypatch.setattr(runner.subprocess, "run", cargo)
     runner.run(tmp_path)
-    assert executed == ["evaluator_default", "evaluator_exact", "evaluator_rdf12"]
+    assert executed == [
+        "evaluator_default",
+        "evaluator_exact",
+        "evaluator_rdf12",
+        "evaluator_rdf12",
+        "evaluator_rdf12",
+    ]

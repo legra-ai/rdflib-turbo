@@ -1,5 +1,6 @@
 //! [SPARQL 1.1 Query Algebra](https://www.w3.org/TR/sparql11-query/#sparqlQuery) representation.
 
+use crate::graph_scope::GraphPlan;
 use crate::rdflib::Lowering;
 use crate::rdflib_names::{QueryNames, Safety, expression_variables};
 use oxrdf::vocab::xsd;
@@ -674,6 +675,16 @@ pub enum GraphPattern {
     /// Can yield all named graph like in `GRAPH ?g {}`
     /// or only check if a graph exist like in `GRAPH ex:g {}`
     Graph { graph_name: NamedNodePattern },
+    /// `GRAPH ?variable { inner }`, evaluated for one named graph at a time.
+    ///
+    /// `graph` stands for that graph in the patterns of `inner`. It is never part of a solution.
+    /// `hidden` are the variables of the row that `inner` must not see, because a join put them there.
+    PerGraph {
+        variable: Variable,
+        graph: Variable,
+        hidden: Vec<Variable>,
+        inner: Box<Self>,
+    },
     /// [Join](https://www.w3.org/TR/sparql11-query/#defn_algJoin).
     Join {
         left: Box<Self>,
@@ -1129,6 +1140,12 @@ impl GraphPattern {
                     callback(v);
                 }
             }
+            Self::PerGraph {
+                variable, inner, ..
+            } => {
+                callback(variable);
+                inner.lookup_variables(hidden, callback);
+            }
             Self::Graph { graph_name } => {
                 if let NamedNodePattern::Variable(v) = graph_name {
                     callback(v);
@@ -1284,7 +1301,7 @@ impl GraphPattern {
                     && crate::rdflib::lazy_eligible(left)
                     && crate::rdflib::lazy_eligible(right)
                 {
-                    JoinAlgorithm::rdflib_lazy(mode, left, right)
+                    JoinAlgorithm::rdflib_lazy(mode, left, right, graph_name)
                 } else if mode.rdflib {
                     JoinAlgorithm::RdfLibIndependent
                 } else {
@@ -1314,7 +1331,7 @@ impl GraphPattern {
                 ),
                 algorithm: if mode.rdflib {
                     LeftJoinAlgorithm::RdfLib {
-                        variables: mode.analyse_joins.then(|| crate::rdflib::variables(left)),
+                        variables: crate::rdflib::kept_variables(mode, left, graph_name),
                     }
                 } else {
                     LeftJoinAlgorithm::default()
@@ -1336,6 +1353,11 @@ impl GraphPattern {
                 )),
             },
             AlGraphPattern::Filter { inner, expr } => {
+                // RDFLib's evaluation order can start with a value for the graph name.
+                let selected = (!mode.remote && !mode.rdflib)
+                    .then(|| crate::graph_scope::select_graph(inner, expr))
+                    .flatten();
+                let inner = selected.as_ref().unwrap_or(inner);
                 let inner = Box::new(Self::from_sparql_algebra(
                     mode,
                     inner,
@@ -1347,9 +1369,7 @@ impl GraphPattern {
                     Self::RdfLibFilter {
                         inner,
                         expression,
-                        variables: mode
-                            .analyse_joins
-                            .then(|| crate::rdflib::variables(pattern)),
+                        variables: crate::rdflib::kept_variables(mode, pattern, graph_name),
                         no_isolated_scope: exists_root,
                     }
                 } else {
@@ -1363,7 +1383,27 @@ impl GraphPattern {
                 ],
             },
             AlGraphPattern::Graph { inner, name } => {
-                Self::from_sparql_algebra(mode, inner, Some(name), blank_nodes)
+                match GraphPlan::new(name, inner, mode) {
+                    GraphPlan::InPatterns(inner) => {
+                        Self::from_sparql_algebra(mode, &inner, Some(name), blank_nodes)
+                    }
+                    GraphPlan::PerGraph(variable) => {
+                        let graph = new_var();
+                        // The endpoint of a SERVICE gets the group as it is written.
+                        let graph_name = (!mode.remote).then(|| graph.clone().into());
+                        Self::PerGraph {
+                            variable,
+                            inner: Box::new(Self::from_sparql_algebra(
+                                mode,
+                                inner,
+                                graph_name.as_ref(),
+                                blank_nodes,
+                            )),
+                            graph,
+                            hidden: Vec::new(),
+                        }
+                    }
+                }
             }
             AlGraphPattern::Extend {
                 inner,
@@ -1435,28 +1475,15 @@ impl GraphPattern {
             AlGraphPattern::Project { inner, variables }
             | AlGraphPattern::ProjectWithSourceScope {
                 inner, variables, ..
-            } => {
-                let graph_name = if let Some(NamedNodePattern::Variable(graph_name)) = graph_name {
-                    Some(NamedNodePattern::Variable(
-                        if variables.contains(graph_name) {
-                            graph_name.clone()
-                        } else {
-                            new_var()
-                        },
-                    ))
-                } else {
-                    graph_name.cloned()
-                };
-                Self::Project {
-                    inner: Box::new(Self::from_sparql_algebra(
-                        mode,
-                        inner,
-                        graph_name.as_ref(),
-                        &mut HashMap::new(),
-                    )),
-                    variables: variables.clone(),
-                }
-            }
+            } => Self::Project {
+                inner: Box::new(Self::from_sparql_algebra(
+                    mode,
+                    inner,
+                    graph_name,
+                    &mut HashMap::new(),
+                )),
+                variables: variables.clone(),
+            },
             AlGraphPattern::Distinct { inner } => Self::Distinct {
                 inner: Box::new(Self::from_sparql_algebra(
                     mode,
@@ -1493,7 +1520,7 @@ impl GraphPattern {
                 aggregates,
             } => Self::Group {
                 inner: Box::new(Self::from_sparql_algebra(
-                    mode,
+                    mode.aggregate(),
                     inner,
                     graph_name,
                     blank_nodes,
@@ -1515,9 +1542,9 @@ impl GraphPattern {
                 silent,
             } => Self::Service {
                 inner: Box::new(Self::from_sparql_algebra(
-                    mode,
+                    mode.remote(),
                     inner,
-                    graph_name,
+                    None,
                     blank_nodes,
                 )),
                 name: name.clone(),
@@ -1638,6 +1665,12 @@ impl From<&GraphPattern> for AlGraphPattern {
                     pattern
                 }
             }
+            GraphPattern::PerGraph {
+                variable, inner, ..
+            } => Self::Graph {
+                inner: Box::new(inner.as_ref().into()),
+                name: variable.clone().into(),
+            },
             GraphPattern::Graph { graph_name } => Self::Graph {
                 inner: Box::new(AlGraphPattern::Bgp {
                     patterns: Vec::new(),
@@ -1809,6 +1842,17 @@ pub struct LazyJoin {
     /// those later, so another value for them is no reason to leave a row out here.
     pub compared_variables: Vec<Variable>,
     pub unsafe_variables: Option<Vec<Variable>>,
+    /// The variables for which the right side has the same rows whether it starts with the value
+    /// of the left row or is joined with it afterwards. An update uses them to evaluate the right
+    /// side on its own. `None` if it must not: inside OPTIONAL, where the left row stays if its
+    /// match goes, inside an aggregate if a MINUS of the join sees the whole outer row, and if the
+    /// right side can give something else the next time.
+    pub given_variables: Option<Vec<Variable>>,
+    /// Whether an OPTIONAL of the right side gives a compared variable its value. With the value of
+    /// the left row it can find nothing and keep its row, where it finds another value on its own.
+    pub has_optional_values: bool,
+    /// The name of the graph around the join, which both sides read.
+    pub graph: Option<Variable>,
     /// Inside OPTIONAL, the variables that the expressions of both sides use. RDFLib has no
     /// value for such a variable if the row before OPTIONAL has it. Its BIND then gives no
     /// value either, and so none that contradicts an initial value. An update therefore only
@@ -1819,37 +1863,42 @@ pub struct LazyJoin {
 impl JoinAlgorithm {
     // Not inlined: its caller calls itself for every level of the query.
     #[inline(never)]
-    fn rdflib_lazy(mode: Lowering<'_>, left: &AlGraphPattern, right: &AlGraphPattern) -> Self {
-        let (compared_variables, unsafe_variables) = Safety {
+    fn rdflib_lazy(
+        mode: Lowering<'_>,
+        left: &AlGraphPattern,
+        right: &AlGraphPattern,
+        graph_name: Option<&NamedNodePattern>,
+    ) -> Self {
+        let mut join = Safety {
             query: mode.names,
             has_graph_groups: true,
         }
         .comparison(left, right);
-        Self::RdfLibLazy(Box::new(LazyJoin {
-            compared_variables,
-            unsafe_variables,
-            optional_variables: if mode.in_optional {
-                expression_variables(left, right)
-            } else {
-                Vec::new() // bounded: empty.
-            },
-        }))
+        if mode.in_optional {
+            join.optional_variables = expression_variables(left, right);
+            join.given_variables = None;
+        }
+        // Such a MINUS can remove a right row for a value of the outer row. If the check then also
+        // leaves out the wrong rows, a count is too low, and an update can change more.
+        if mode.in_aggregate && join.unsafe_variables.is_none() {
+            join.given_variables = None;
+        }
+        if let Some(NamedNodePattern::Variable(graph)) = graph_name {
+            join.graph = Some(graph.clone());
+        }
+        Self::RdfLibLazy(Box::new(join))
     }
 
     /// A lazy join of two sides of a prepared plan. Such a plan does not show where the braces
     /// of `GRAPH` were, nor the names in the rest of the query, so more variables are unsafe.
     pub fn prepared_rdflib_lazy(left: &GraphPattern, right: &GraphPattern) -> Self {
-        let (compared_variables, unsafe_variables) = Safety {
+        let join = Safety {
             query: None,
             has_graph_groups: false,
         }
         .comparison(&left.into(), &right.into());
-        Self::RdfLibLazy(Box::new(LazyJoin {
-            compared_variables,
-            unsafe_variables,
-            // Only an update uses these, and an update cannot be prepared.
-            optional_variables: Vec::new(), // bounded: empty.
-        }))
+        // Only an update uses the other lists, and an update cannot be prepared.
+        Self::RdfLibLazy(Box::new(join))
     }
 }
 

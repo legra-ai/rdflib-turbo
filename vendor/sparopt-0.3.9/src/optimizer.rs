@@ -53,6 +53,7 @@ impl Optimizer {
                 | GraphPattern::Reduced { inner }
                 | GraphPattern::Slice { inner, .. }
                 | GraphPattern::Service { inner, .. }
+                | GraphPattern::PerGraph { inner, .. }
                 | GraphPattern::Group { inner, .. } => Self::optimize_scope_child(inner, types),
                 GraphPattern::Union { inner } => {
                     for child in inner {
@@ -103,6 +104,20 @@ impl Optimizer {
                 graph_name,
             },
             GraphPattern::Graph { graph_name } => GraphPattern::Graph { graph_name },
+            GraphPattern::PerGraph {
+                variable,
+                graph,
+                hidden,
+                inner,
+            } => {
+                let types = input_types.within_graph(&graph, &hidden);
+                GraphPattern::PerGraph {
+                    inner: Box::new(Self::normalize_pattern(*inner, &types)),
+                    variable,
+                    graph,
+                    hidden,
+                }
+            }
             GraphPattern::Join {
                 left,
                 right,
@@ -555,6 +570,23 @@ impl Optimizer {
             GraphPattern::OrderBy { inner, expression } => {
                 GraphPattern::order_by(Self::push_filters(*inner, filters, input_types), expression)
             }
+            GraphPattern::PerGraph {
+                variable,
+                graph,
+                hidden,
+                inner,
+            } => {
+                let types = input_types.within_graph(&graph, &hidden);
+                GraphPattern::filter(
+                    GraphPattern::PerGraph {
+                        inner: Box::new(Self::push_filters(*inner, Vec::new(), &types)),
+                        variable,
+                        graph,
+                        hidden,
+                    },
+                    Expression::and_all(filters),
+                )
+            }
             GraphPattern::Service { .. } => {
                 // TODO: we can be smart and push some filters
                 // But we need to check the behavior of SILENT that can transform no results into a singleton
@@ -627,10 +659,11 @@ impl Optimizer {
                         .min_by_key(|i| {
                             // Estimation of the join cost
                             if cfg!(feature = "sep-0006")
-                                && !matches!(
-                                    LoopFit::of(&to_reorder[*i], input_types, &output_types),
-                                    LoopFit::No
-                                )
+                                && (names_one_graph(&to_reorder[*i], &output_types)
+                                    || !matches!(
+                                        LoopFit::of(&to_reorder[*i], input_types, &output_types),
+                                        LoopFit::No
+                                    ))
                             {
                                 estimate_lateral_cost(
                                     &output,
@@ -658,20 +691,27 @@ impl Optimizer {
                         let next = to_reorder[next_id].clone();
                         #[cfg(feature = "sep-0006")]
                         {
-                            let fit = LoopFit::of(&next, input_types, &output_types);
-                            output = match fit.right_side(next) {
-                                Ok(next) => GraphPattern::lateral(output, next),
-                                Err(next) => GraphPattern::join(
+                            output = if names_one_graph(&next, &output_types) {
+                                GraphPattern::lateral(
                                     output,
-                                    next,
-                                    JoinAlgorithm::HashBuildLeftProbeRight {
-                                        keys: join_key_variables(
-                                            &output_types,
-                                            &to_reorder_types[next_id],
-                                            input_types,
-                                        ),
-                                    },
-                                ),
+                                    hide_from_group(next, input_types, &output_types),
+                                )
+                            } else {
+                                let fit = LoopFit::of(&next, input_types, &output_types);
+                                match fit.right_side(next) {
+                                    Ok(next) => GraphPattern::lateral(output, next),
+                                    Err(next) => GraphPattern::join(
+                                        output,
+                                        next,
+                                        JoinAlgorithm::HashBuildLeftProbeRight {
+                                            keys: join_key_variables(
+                                                &output_types,
+                                                &to_reorder_types[next_id],
+                                                input_types,
+                                            ),
+                                        },
+                                    ),
+                                }
                             };
                         }
                         #[cfg(not(feature = "sep-0006"))]
@@ -833,6 +873,20 @@ impl Optimizer {
             GraphPattern::OrderBy { inner, expression } => {
                 GraphPattern::order_by(Self::reorder_joins(*inner, input_types), expression)
             }
+            GraphPattern::PerGraph {
+                variable,
+                graph,
+                hidden,
+                inner,
+            } => {
+                let types = input_types.within_graph(&graph, &hidden);
+                GraphPattern::PerGraph {
+                    inner: Box::new(Self::reorder_joins(*inner, &types)),
+                    variable,
+                    graph,
+                    hidden,
+                }
+            }
             GraphPattern::Service { .. } => {
                 // We don't do join reordering inside of SERVICE calls, we don't know about cardinalities
                 pattern
@@ -848,6 +902,30 @@ impl Optimizer {
             ),
         }
     }
+}
+
+/// Whether the rows on the left of a join name the graph that this group needs.
+fn names_one_graph(pattern: &GraphPattern, entry_types: &VariableTypes) -> bool {
+    matches!(pattern, GraphPattern::PerGraph { variable, .. } if !entry_types.get(variable).undef)
+}
+
+/// A join gives the group one graph. Its other variables are not visible in the group.
+#[cfg(feature = "sep-0006")]
+fn hide_from_group(
+    mut pattern: GraphPattern,
+    input_types: &VariableTypes,
+    entry_types: &VariableTypes,
+) -> GraphPattern {
+    if let GraphPattern::PerGraph { hidden, .. } = &mut pattern {
+        *hidden = entry_types
+            .iter()
+            .map(|(variable, _)| variable)
+            .filter(|variable| input_types.get(variable) == VariableType::UNDEF)
+            .cloned()
+            .collect();
+        hidden.sort_unstable();
+    }
+    pattern
 }
 
 /// How the right side of a join can run for every row of the left side.
@@ -927,15 +1005,15 @@ fn is_fit_for_for_loop_join(
                 return false;
             }
 
-            // It is not ok to transform into for loop join if right binds a variable also bound by the entry part of the for loop join
+            // It is not ok to transform into for loop join if right binds a variable also bound by the entry part of the for loop join,
+            // or has it only in an expression, where it must stay unbound.
             let mut left_types = infer_graph_pattern_types(left, global_input_types.clone());
             // Keep the global input types for expressions such as BIND(?input AS ?output).
             // Only check variables used by right: other global input bindings pass through unchanged.
             let right_types = infer_graph_pattern_types(right, global_input_types.clone());
             let mut has_conflicting_variable = false;
             right.lookup_used_variables(&mut |variable| {
-                has_conflicting_variable |= right_types.get(variable) != VariableType::UNDEF
-                    && left_types.get(variable).undef
+                has_conflicting_variable |= left_types.get(variable).undef
                     && entry_types.get(variable) != VariableType::UNDEF;
             });
             if has_conflicting_variable {
@@ -978,6 +1056,7 @@ fn is_fit_for_for_loop_join(
                 )
         }
         GraphPattern::Join { .. }
+        | GraphPattern::PerGraph { .. }
         | GraphPattern::Minus { .. }
         | GraphPattern::Service { .. }
         | GraphPattern::OrderBy { .. }
@@ -1176,9 +1255,22 @@ fn estimate_graph_pattern_size(pattern: &GraphPattern, input_types: &VariableTyp
         ),
         GraphPattern::Graph { graph_name } => {
             if is_named_node_pattern_bound(graph_name, input_types) {
-                100
-            } else {
                 1
+            } else {
+                100
+            }
+        }
+        GraphPattern::PerGraph {
+            variable,
+            graph,
+            hidden,
+            inner,
+        } => {
+            let size = estimate_graph_pattern_size(inner, &input_types.within_graph(graph, hidden));
+            if input_types.get(variable).undef {
+                size.saturating_mul(100)
+            } else {
+                size
             }
         }
         GraphPattern::Join {

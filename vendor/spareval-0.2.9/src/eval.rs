@@ -45,7 +45,7 @@ use sparopt::algebra::{
     AggregateExpression, Expression, GraphPattern, JoinAlgorithm, LazyJoin, LeftJoinAlgorithm,
     MinusAlgorithm, OrderExpression,
 };
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -56,9 +56,15 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, atomic};
 use std::{fmt, io};
+#[path = "group_alone.rs"]
+mod group_alone;
+use group_alone::{Wanted, WantedCell, WantedOptional, WantedValues};
 #[path = "inference_template.rs"]
 mod inference_template;
 use inference_template::internal as get_internal_inference_template_value;
+#[path = "per_graph.rs"]
+mod per_graph;
+use per_graph::{ActiveGraph, ActiveGraphs};
 
 // TODO: make expression raise error when relevant (storage I/O)
 
@@ -106,7 +112,13 @@ impl<'a, D: QueryableDataset<'a>> EvalDataset<'a, D> {
                     graph_names
                         .into_iter()
                         .map(|graph_name| dataset.internalize_term(graph_name.into()))
-                        .collect()
+                        .collect::<Result<Vec<_>, _>>()
+                        .map(|mut names: Vec<D::InternalTerm>| {
+                            // Naming a graph twice does not add a second graph.
+                            let mut seen = FxHashSet::default();
+                            names.retain(|name| seen.insert(name.clone()));
+                            names
+                        })
                 })
                 .transpose()
                 .map_err(|e| QueryEvaluationError::Dataset(Box::new(e)))?,
@@ -445,13 +457,7 @@ impl<T: Clone + Eq> InternalTuple<T> {
         globals: &Self,
         compares_globals: bool,
     ) -> Option<Self> {
-        if compares_globals
-            && self
-                .inner
-                .iter()
-                .zip(&globals.inner)
-                .any(|(own, global)| own.is_some() && global.is_some() && own != global)
-        {
+        if compares_globals && self.contradicts(globals) {
             return None;
         }
         for (index, value) in left.inner.iter().enumerate() {
@@ -467,6 +473,14 @@ impl<T: Clone + Eq> InternalTuple<T> {
             self.set(index, value.clone());
         }
         Some(self)
+    }
+
+    /// Whether this row has another value than an initial one.
+    fn contradicts(&self, globals: &Self) -> bool {
+        self.inner
+            .iter()
+            .zip(&globals.inner)
+            .any(|(own, global)| own.is_some() && global.is_some() && own != global)
     }
 
     fn combine_with_rdflib(&self, other: &Self, globals: &Self) -> Option<Self> {
@@ -577,10 +591,15 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     is_update: bool,
     /// Whether the pattern being prepared is on the right of a MINUS of a query with initial values.
     in_given_minus: Cell<bool>,
+    /// Whether it is on the right of any MINUS.
+    in_minus: Cell<bool>,
     /// While the pattern of a subquery is prepared that sees outer values which it should not.
     in_correlated_subquery: Cell<bool>,
     /// The names of the last MINUS, for one around it.
     used_names: Cell<Option<UsedNames>>,
+    active_graphs: ActiveGraphs<D::InternalTerm>,
+    /// While the OPTIONALs of a nested group are prepared that an update also evaluates alone.
+    wanted: WantedCell<D::InternalTerm>,
 }
 
 impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
@@ -611,8 +630,11 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             explain,
             is_update: false,
             in_given_minus: Cell::new(false),
+            in_minus: Cell::new(false),
             in_correlated_subquery: Cell::new(false),
             used_names: Cell::new(None),
+            active_graphs: ActiveGraphs::default(),
+            wanted: WantedCell::default(),
         })
     }
 
@@ -687,6 +709,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
     /// Starts a pattern in a subquery inside EXISTS with the hidden values of its variables.
     #[inline(never)]
     fn with_hidden_values(
+        &self,
         outer_row: &OuterRow<D::InternalTerm>,
         pattern: &GraphPattern,
         evaluator: InternalTupleEvaluator<'a, D::InternalTerm>,
@@ -694,7 +717,10 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
     ) -> InternalTupleEvaluator<'a, D::InternalTerm> {
         let mut hidden = Vec::new(); // bounded: the variables of one pattern.
         pattern.lookup_used_variables(&mut |variable| {
-            if outer_row.hides(variable) && !hidden.contains(&variable) {
+            if outer_row.hides(variable)
+                && !hidden.contains(&variable)
+                && self.active_graphs.of_variable(variable).is_none()
+            {
                 hidden.push(variable);
             }
         });
@@ -987,6 +1013,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         Rc<EvalNodeWithStats>,
     ) {
         let mut stat_children = Vec::new();
+        self.leave_wanted(pattern);
         let evaluator =
             self.build_graph_pattern_evaluator(pattern, encoded_variables, &mut stat_children);
         let stats = Rc::new(EvalNodeWithStats {
@@ -1010,7 +1037,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         | GraphPattern::Values { .. } = pattern
             && let Some(outer_row) = &self.outer_row
         {
-            evaluator = Self::with_hidden_values(outer_row, pattern, evaluator, encoded_variables);
+            evaluator = self.with_hidden_values(outer_row, pattern, evaluator, encoded_variables);
         }
         if self.run_stats {
             let stats = Rc::clone(&stats);
@@ -1031,6 +1058,17 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             })
         }
         (Ok(evaluator), stats)
+    }
+
+    fn graph_name_selector(
+        &self,
+        graph_name: &NamedNodePattern,
+        encoded_variables: &mut Vec<Variable>,
+    ) -> Result<TupleSelector<D::InternalTerm>, QueryEvaluationError> {
+        if let Some(graph) = self.active_graphs.find(graph_name) {
+            return Ok(TupleSelector::ActiveGraph(graph));
+        }
+        TupleSelector::from_named_node_pattern(graph_name, encoded_variables, &self.dataset)
     }
 
     fn build_graph_pattern_evaluator(
@@ -1105,11 +1143,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     &self.dataset,
                 )?;
                 let graph_name_selector = if let Some(graph_name) = graph_name.as_ref() {
-                    Some(TupleSelector::from_named_node_pattern(
-                        graph_name,
-                        encoded_variables,
-                        &self.dataset,
-                    )?)
+                    Some(self.graph_name_selector(graph_name, encoded_variables)?)
                 } else {
                     None
                 };
@@ -1233,11 +1267,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     &self.dataset,
                 )?;
                 let graph_name_selector = if let Some(graph_name) = graph_name.as_ref() {
-                    Some(TupleSelector::from_named_node_pattern(
-                        graph_name,
-                        encoded_variables,
-                        &self.dataset,
-                    )?)
+                    Some(self.graph_name_selector(graph_name, encoded_variables)?)
                 } else {
                     None
                 };
@@ -1247,6 +1277,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     .filter_map(|end| match end {
                         TupleSelector::Constant(term) => Some(term.clone()),
                         TupleSelector::Variable(variable) => given.get(*variable).cloned(),
+                        TupleSelector::ActiveGraph(_) => None, // Never an end of a path.
                         #[cfg(feature = "sparql-12")]
                         TupleSelector::TriplePattern(_) => None,
                     })
@@ -1578,11 +1609,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 })
             }
             GraphPattern::Graph { graph_name } => {
-                let graph_name_selector = TupleSelector::from_named_node_pattern(
-                    graph_name,
-                    encoded_variables,
-                    &self.dataset,
-                )?;
+                let graph_name_selector =
+                    self.graph_name_selector(graph_name, encoded_variables)?;
                 let dataset = self.dataset.clone();
                 Rc::new(move |from| {
                     let input_graph_name = match graph_name_selector.get_pattern_value(
@@ -1625,6 +1653,37 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     }
                 })
             }
+            GraphPattern::PerGraph {
+                variable,
+                graph,
+                hidden,
+                inner,
+            } => {
+                let hidden = hidden
+                    .iter()
+                    .map(|variable| encode_variable(encoded_variables, variable))
+                    .collect();
+                let name = encode_variable(encoded_variables, variable);
+                let (active, (group, stats)) = self.active_graphs.within(graph, || {
+                    self.graph_pattern_evaluator(inner, encoded_variables)
+                });
+                stat_children.push(stats);
+                // RDFLib gives every pattern the initial values. Outside its evaluation order a
+                // given value is part of the row, and `hidden` has the names to leave out.
+                let sees_name = self
+                    .initial_bindings
+                    .as_ref()
+                    .is_none_or(|initial| initial.contains_key(variable));
+                per_graph::evaluator(
+                    self.dataset.clone(),
+                    group?,
+                    active,
+                    name,
+                    sees_name,
+                    self.hidden_value(variable),
+                    hidden,
+                )
+            }
             GraphPattern::Join {
                 left,
                 right,
@@ -1632,13 +1691,14 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             } => {
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
+                let wanted = self.enter_wanted(algorithm, encoded_variables);
                 let (right, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
                 stat_children.push(right_stats);
                 let left = left?;
                 let right = right?;
 
                 if let JoinAlgorithm::RdfLibLazy(join) = algorithm {
-                    return self.lazy_join(left, right, join, encoded_variables);
+                    return self.lazy_join((left, right), join, wanted, encoded_variables);
                 }
 
                 match algorithm {
@@ -1791,6 +1851,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 expression,
                 algorithm,
             } => {
+                let wanted = self.wanted_of_optional(right, encoded_variables);
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
                 let (right, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
@@ -1808,6 +1869,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         let variables = variables.as_ref().map(|variables| {
                             variables
                                 .iter()
+                                .filter(|name| self.active_graphs.of_variable(name).is_none())
                                 .map(|variable| encode_variable(encoded_variables, variable))
                                 .collect::<Rc<[_]>>()
                         });
@@ -1823,6 +1885,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                 parent: from,
                                 globals: globals.clone(),
                                 variables: variables.clone(),
+                                wanted: wanted.as_ref().and_then(WantedOptional::current),
                             })
                         })
                     }
@@ -1874,6 +1937,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 let mut retained = variables
                     .iter()
                     .flatten()
+                    .filter(|name| self.active_graphs.of_variable(name).is_none())
                     .map(|variable| encode_variable(encoded_variables, variable))
                     .collect::<Vec<_>>();
                 retained.sort_unstable();
@@ -2350,9 +2414,12 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
     #[inline(never)]
     fn lazy_join(
         &self,
-        left: InternalTupleEvaluator<'a, D::InternalTerm>,
-        right: InternalTupleEvaluator<'a, D::InternalTerm>,
+        (left, right): (
+            InternalTupleEvaluator<'a, D::InternalTerm>,
+            InternalTupleEvaluator<'a, D::InternalTerm>,
+        ),
         join: &LazyJoin,
+        wanted: Option<Rc<Wanted<D::InternalTerm>>>,
         encoded_variables: &mut Vec<Variable>,
     ) -> Result<InternalTupleEvaluator<'a, D::InternalTerm>, QueryEvaluationError> {
         let compared = join
@@ -2378,8 +2445,15 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 .unsafe_variables
                 .as_ref()
                 .is_some_and(|variables| are_initial(variables));
+        let alone = if compares && !join.has_optional_values {
+            None
+        } else {
+            self.group_alone(&right, join, wanted, &globals, encoded_variables)
+        }
+        .map(Rc::new);
         Ok(Rc::new(move |from| {
             let right = Rc::clone(&right);
+            let alone = alone.clone();
             let globals = Rc::clone(&globals);
             let compared = Rc::clone(&compared);
             Box::new(left(from).flat_map(
@@ -2388,6 +2462,9 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         Ok(left) => {
                             let mut context = left.clone();
                             context.overwrite_from(&globals);
+                            if alone.as_ref().is_some_and(|group| !group.fits(&context)) {
+                                return Box::new(empty());
+                            }
                             let globals = Rc::clone(&globals);
                             let compared = Rc::clone(&compared);
                             Box::new(right(context).filter_map(move |row| {
@@ -2435,8 +2512,10 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         let outside = self
             .in_given_minus
             .replace(self.in_given_minus.get() || given);
+        let in_minus = self.in_minus.replace(true);
         let (right_evaluator, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
         self.in_given_minus.set(outside);
+        self.in_minus.set(in_minus);
         stat_children.push(right_stats);
         let sides = (left_evaluator?, right_evaluator?);
         Ok(self.minus_rows(pattern, sides, left_names, given, encoded_variables))
@@ -2481,8 +2560,10 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         let keys = keys.iter().map(&mut column).collect::<Vec<_>>();
         // EXISTS puts the values of its row into the pattern, so there they stay.
         let sees_outside = shared.is_none() || self.outer_row.is_some();
-        // Without the outer row, the right side has the same rows for every outer row.
-        let remembered = OnceCell::new();
+        // Without the outer row, the right side has the same rows for every outer row. Inside a
+        // `GRAPH ?g` that is only so while the group is evaluated for the same graph.
+        let graph = self.active_graphs.innermost();
+        let remembered = RefCell::new(None);
         Rc::new(move |from| {
             let build = |start| {
                 let mut rows = InternalTupleSet::new(keys.clone());
@@ -2492,8 +2573,17 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             let right_values = if sees_outside {
                 build(from.clone())
             } else {
-                let nothing = InternalTuple::with_capacity(from.capacity());
-                Rc::clone(remembered.get_or_init(|| build(nothing)))
+                let graph = graph.as_ref().and_then(ActiveGraph::get);
+                let known = remembered
+                    .borrow()
+                    .as_ref()
+                    .filter(|(of, _)| *of == graph)
+                    .map(|(_, rows)| Rc::clone(rows));
+                known.unwrap_or_else(|| {
+                    let rows = build(InternalTuple::with_capacity(from.capacity()));
+                    *remembered.borrow_mut() = Some((graph, Rc::clone(&rows)));
+                    rows
+                })
             };
             if right_values.is_empty() {
                 return left(from);
@@ -3012,8 +3102,11 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             explain: self.explain,
             is_update: self.is_update,
             in_given_minus: self.in_given_minus.clone(),
+            in_minus: self.in_minus.clone(),
             in_correlated_subquery: self.in_correlated_subquery.clone(),
             used_names: Cell::new(None),
+            active_graphs: self.active_graphs.clone(),
+            wanted: WantedCell::default(),
         }
     }
 }
@@ -4250,6 +4343,8 @@ fn cmp_triples(a: &ExpressionTriple, b: &ExpressionTriple) -> Ordering {
 enum TupleSelector<T> {
     Constant(T),
     Variable(usize),
+    /// The graph that a `GRAPH ?g` group is evaluated for.
+    ActiveGraph(ActiveGraph<T>),
     #[cfg(feature = "sparql-12")]
     TriplePattern(Rc<TripleTupleSelector<T>>),
 }
@@ -4340,6 +4435,7 @@ impl<T: Clone> TupleSelector<T> {
         Ok(match self {
             Self::Constant(c) => Some(c.clone()),
             Self::Variable(v) => tuple.get(*v).cloned(),
+            Self::ActiveGraph(graph) => graph.get(),
             #[cfg(feature = "sparql-12")]
             Self::TriplePattern(triple) => {
                 let Some(subject) = triple.subject.get_pattern_value(tuple, dataset)? else {
@@ -4372,6 +4468,7 @@ impl<T: Clone> Clone for TupleSelector<T> {
         match self {
             Self::Constant(c) => Self::Constant(c.clone()),
             Self::Variable(v) => Self::Variable(*v),
+            Self::ActiveGraph(graph) => Self::ActiveGraph(graph.clone()),
             #[cfg(feature = "sparql-12")]
             Self::TriplePattern(t) => Self::TriplePattern(Rc::clone(t)),
         }
@@ -4394,6 +4491,8 @@ fn put_pattern_value<'a, D: QueryableDataset<'a>>(
 ) -> Result<bool, QueryEvaluationError> {
     Ok(match selector {
         TupleSelector::Constant(c) => *c == value,
+        // Only this graph was read.
+        TupleSelector::ActiveGraph(_) => true,
         TupleSelector::Variable(v) => {
             if let Some(old) = tuple.get(*v) {
                 value == *old
@@ -5434,6 +5533,8 @@ struct RdfLibLeftJoinIterator<'a, T> {
     parent: InternalTuple<T>,
     globals: InternalTuple<T>,
     variables: Option<Rc<[usize]>>,
+    /// While the nested group around it is evaluated alone, to check an outer row.
+    wanted: Option<WantedValues<T>>,
 }
 
 impl<T: Clone> Iterator for RdfLibLeftJoinIterator<'_, T> {
@@ -5455,6 +5556,14 @@ impl<T: Clone> Iterator for RdfLibLeftJoinIterator<'_, T> {
             if let Some(left) = self.left.take()
                 && !self.matched
             {
+                if let Some(wanted) = &self.wanted {
+                    let mut context = left.clone();
+                    context.overwrite_from(&self.globals);
+                    if wanted.finds_other(&context, &self.right_evaluator, &self.expression) {
+                        continue;
+                    }
+                    return Some(Ok(left));
+                }
                 let Some(variables) = &self.variables else {
                     // RDFLib does not analyse the separately translated EXISTS
                     // graph. Its absent _vars scope skips the OPTIONAL retry.
@@ -5493,6 +5602,9 @@ impl<T: Clone> Iterator for RdfLibLeftJoinIterator<'_, T> {
             };
             let mut context = left.clone();
             context.overwrite_from(&self.globals);
+            if let Some(wanted) = &self.wanted {
+                wanted.add_to(&mut context);
+            }
             self.current_right = (self.right_evaluator)(context);
             self.left = Some(left);
             self.matched = false;
@@ -6252,6 +6364,7 @@ fn eval_node_label(node: &GraphPattern) -> String {
             format!("Filter({})", FormattableExpression(expression))
         }
         GraphPattern::Graph { graph_name } => format!("Graph({graph_name})"),
+        GraphPattern::PerGraph { variable, .. } => format!("PerGraph({variable})"),
         GraphPattern::Group {
             variables,
             aggregates,

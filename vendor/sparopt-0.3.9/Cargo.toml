@@ -40,6 +40,8 @@ rustdoc-args = [
 default = []
 sep-0002 = ["spargebra/sep-0002"]
 sep-0006 = ["spargebra/sep-0006"]
+# For tests: evaluate every `GRAPH ?g` group for one graph at a time.
+per-graph-only = []
 sparql-12 = ["spargebra/sparql-12"]
 
 [lib]

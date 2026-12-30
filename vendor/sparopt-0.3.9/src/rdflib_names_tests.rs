@@ -194,6 +194,52 @@ fn a_join_in_optional_knows_the_variables_of_its_expressions() {
 }
 
 #[test]
+fn a_counted_group_with_a_minus_that_sees_the_outer_row_is_not_checked() {
+    for (group, plain, counted) in [
+        ("{ ?z :q ?w MINUS { ?x :q ?v } }", true, false),
+        ("{ MINUS { ?y :q ?v } }", true, false),
+        ("{ ?y :q ?w MINUS { ?y :q ?v } }", true, true),
+        ("{ BIND(?y AS ?x) }", true, true),
+        ("{ BIND(UUID() AS ?x) }", false, false),
+    ] {
+        for (query, expected) in [
+            (format!("?y :p ?x {group}"), plain),
+            (
+                format!("{{ SELECT (COUNT(*) AS ?n) {{ ?y :p ?x {group} }} }}"),
+                counted,
+            ),
+            (
+                format!("{{ SELECT ?y (MAX(?x) AS ?n) {{ ?y :p ?x {group} }} GROUP BY ?y }}"),
+                counted,
+            ),
+        ] {
+            let query = format!("PREFIX : <urn:> SELECT * {{ {query} }}");
+            let Query::Select { pattern, .. } = SparqlParser::new()
+                .with_rdflib_query_context()
+                .parse_query(&query)
+                .unwrap()
+            else {
+                panic!("SELECT")
+            };
+            let mut pattern = GraphPattern::from_rdflib_algebra(&pattern);
+            let given = loop {
+                pattern = match pattern {
+                    GraphPattern::Project { inner, .. }
+                    | GraphPattern::Extend { inner, .. }
+                    | GraphPattern::Group { inner, .. } => *inner,
+                    GraphPattern::Join {
+                        algorithm: JoinAlgorithm::RdfLibLazy(join),
+                        ..
+                    } => break join.given_variables,
+                    other => panic!("{other:?}"),
+                };
+            };
+            assert_eq!(given.is_some(), expected, "{query}");
+        }
+    }
+}
+
+#[test]
 fn a_prepared_plan_can_hold_joins_and_limits_inside_the_group() {
     let plan = |query: &str| {
         let Query::Select { pattern, .. } = SparqlParser::new()

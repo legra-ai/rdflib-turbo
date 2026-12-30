@@ -43,7 +43,8 @@ impl GraphPattern {
             | Self::Distinct { inner }
             | Self::Reduced { inner }
             | Self::Slice { inner, .. }
-            | Self::Service { inner, .. } => inner.contains_rdflib_scope(),
+            | Self::Service { inner, .. }
+            | Self::PerGraph { inner, .. } => inner.contains_rdflib_scope(),
             Self::Group {
                 inner, aggregates, ..
             } => {

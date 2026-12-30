@@ -4,9 +4,10 @@
 //! gives a variable no value. `?y :p ?x { BIND(?y AS ?x) }` then makes another `?x` than
 //! SPARQL, which has none there. So a row may only be left out for its values if no part of
 //! the join uses a variable that can have a value only because of that.
+use crate::algebra::LazyJoin;
 use oxrdf::Variable;
 use spargebra::algebra::{
-    AggregateExpression, AggregateFunction, Expression, GraphPattern, OrderExpression,
+    AggregateExpression, AggregateFunction, Expression, Function, GraphPattern, OrderExpression,
 };
 use spargebra::term::NamedNodePattern;
 use std::cell::OnceCell;
@@ -19,6 +20,7 @@ type Variables<'a> = BTreeSet<&'a Variable>;
 pub(crate) struct Names<'a> {
     counts: BTreeMap<&'a Variable, usize>, // bounded: the variables of one query.
     in_expressions: Variables<'a>,         // bounded: the same variables.
+    changes: bool,
 }
 
 /// The names of the whole query. Most queries have no lazy join, so this waits for the first one.
@@ -54,6 +56,10 @@ struct Unsafe<'a> {
     variables: Variables<'a>, // bounded: the variables of one query.
     /// Whether a part of the join sees every value of the outer row, whatever its name.
     always: bool,
+    /// Whether a part can give something else the next time, such as `UUID()`.
+    changes: bool,
+    /// What only an OPTIONAL can give a value. What that finds depends on the outer row.
+    optional: Variables<'a>, // bounded: the same variables.
 }
 
 /// Finds the unsafe variables of a join.
@@ -172,6 +178,7 @@ impl<'a> Names<'a> {
                 self.add(variable);
                 self.in_expressions.insert(variable);
             }
+            Part::Changes => self.changes = true,
             Part::Exists(pattern) => {
                 self.add_pattern(pattern);
                 self.in_expressions
@@ -182,21 +189,27 @@ impl<'a> Names<'a> {
 }
 
 impl Safety<'_> {
-    /// The variables that a lazy join of these two sides can compare, because the left side
-    /// itself has a value for them in every row. Then those that it uses without being certain
-    /// that they have a value there: the comparison is only right if each of these has an
-    /// initial value. `None` if it is never right.
-    pub fn comparison(
-        &self,
-        left: &GraphPattern,
-        right: &GraphPattern,
-    ) -> (Vec<Variable>, Option<Vec<Variable>>) {
+    /// What a lazy join of these two sides can compare. See the fields of [`LazyJoin`].
+    pub fn comparison(&self, left: &GraphPattern, right: &GraphPattern) -> LazyJoin {
         let mut found = Unsafe::default();
-        let compared = self.check(left, &mut found).into_iter().cloned().collect();
-        self.check(right, &mut found);
-        let unsafe_variables =
-            (!found.always).then(|| found.variables.into_iter().cloned().collect());
-        (compared, unsafe_variables)
+        let compared = self.check(left, &mut found);
+        found.changes = false;
+        found.optional.clear();
+        let certain = self.check(right, &mut found);
+        let given = compared.intersection(&certain).copied();
+        let given = given
+            .filter(|name| !found.always && !found.variables.contains(name))
+            .cloned()
+            .collect();
+        LazyJoin {
+            has_optional_values: !compared.is_disjoint(&found.optional),
+            compared_variables: compared.into_iter().cloned().collect(),
+            given_variables: (!found.changes).then_some(given),
+            unsafe_variables: (!found.always)
+                .then(|| found.variables.into_iter().cloned().collect()),
+            optional_variables: Vec::new(), // bounded: empty.
+            graph: None,
+        }
     }
 
     /// Adds the unsafe variables of this pattern to `found`, and returns the variables that have
@@ -254,6 +267,11 @@ impl Safety<'_> {
             } => {
                 let left = self.check(left, found);
                 let mut both = self.check(right, found);
+                right.on_in_scope_variable(|variable| {
+                    if !left.contains(variable) {
+                        found.optional.insert(variable);
+                    }
+                });
                 both.extend(&left);
                 if let Some(expression) = expression {
                     self.check_expression(expression, &both, found);
@@ -298,6 +316,7 @@ impl Safety<'_> {
                 name,
                 silent,
             } => {
+                found.changes = true;
                 if let NamedNodePattern::Variable(variable) = name {
                     found.variables.insert(variable);
                 }
@@ -341,6 +360,13 @@ impl Safety<'_> {
                         AggregateExpression::CountSolutions { .. } => true,
                         AggregateExpression::FunctionCall { name, expr, .. } => {
                             self.check_expression(expr, &input, found);
+                            // These depend on the order of the rows.
+                            found.changes |= matches!(
+                                name,
+                                AggregateFunction::Sample
+                                    | AggregateFunction::GroupConcat { .. }
+                                    | AggregateFunction::Custom(_)
+                            );
                             *name == AggregateFunction::Count
                         }
                     };
@@ -366,8 +392,11 @@ impl Safety<'_> {
                     found.variables.insert(variable);
                 }
             }
+            Part::Changes => found.changes = true,
             Part::Exists(pattern) => {
-                self.check_hidden(&Names::of(pattern), |name| certain.contains(name), found);
+                let names = Names::of(pattern);
+                found.changes |= names.changes;
+                self.check_hidden(&names, |name| certain.contains(name), found);
             }
         });
     }
@@ -396,12 +425,25 @@ fn ordered(order: &OrderExpression) -> &Expression {
     expression
 }
 
+/// A registered function can do anything, but the casts of XML Schema are ours.
+fn can_change(function: &Function) -> bool {
+    match function {
+        Function::Rand | Function::Uuid | Function::StrUuid | Function::BNode => true,
+        Function::Custom(name) => !name
+            .as_str()
+            .starts_with("http://www.w3.org/2001/XMLSchema#"),
+        _ => false,
+    }
+}
+
 enum Part<'a> {
     Variable(&'a Variable),
+    /// A function that can give another value the next time.
+    Changes,
     Exists(&'a GraphPattern),
 }
 
-/// Visits every variable and every EXISTS of an expression.
+/// Visits every variable, every EXISTS and every function that can change in an expression.
 fn parts<'a>(expression: &'a Expression, visit: &mut impl FnMut(Part<'a>)) {
     match expression {
         Expression::Variable(variable) | Expression::Bound(variable) => {
@@ -439,6 +481,11 @@ fn parts<'a>(expression: &'a Expression, visit: &mut impl FnMut(Part<'a>)) {
             }
         }
         Expression::Coalesce(arguments) | Expression::FunctionCall(_, arguments) => {
+            if let Expression::FunctionCall(function, _) = expression
+                && can_change(function)
+            {
+                visit(Part::Changes);
+            }
             for argument in arguments {
                 parts(argument, visit);
             }

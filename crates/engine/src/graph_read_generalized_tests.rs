@@ -82,10 +82,15 @@ fn generalized_graph_metadata_streams_without_strict_quad_narrowing() {
 #[test]
 fn generalized_graph_query_preserves_literal_predicates_and_named_scope() {
     let data = fixture();
-    for query in [
-        "ASK { ?s ?p ?o FILTER(isLiteral(?p)) }",
-        "ASK { GRAPH <urn:same> { ?s ?p ?o FILTER(isLiteral(?p)) } }",
-        "ASK { GRAPH ?g { ?s ?p ?o FILTER(isBlank(?g)) } }",
+    for (query, expected) in [
+        ("ASK { ?s ?p ?o FILTER(isLiteral(?p)) }", true),
+        (
+            "ASK { GRAPH <urn:same> { ?s ?p ?o FILTER(isLiteral(?p)) } }",
+            true,
+        ),
+        ("ASK { GRAPH ?g { ?s ?p ?o } FILTER(isBlank(?g)) }", true),
+        // ?g has no value inside its own group (SPARQL 1.1, section 18.6).
+        ("ASK { GRAPH ?g { ?s ?p ?o FILTER(isBlank(?g)) } }", false),
     ] {
         let result = SparqlEvaluator::new()
             .parse_query(query)
@@ -93,6 +98,9 @@ fn generalized_graph_query_preserves_literal_predicates_and_named_scope() {
             .on_queryable_dataset(QueryGraph::new(&data))
             .execute()
             .unwrap();
-        assert!(matches!(result, QueryResults::Boolean(true)));
+        let QueryResults::Boolean(answer) = result else {
+            panic!("expected ASK")
+        };
+        assert_eq!(answer, expected, "{query}");
     }
 }

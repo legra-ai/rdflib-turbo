@@ -11,6 +11,12 @@ retain their existing projection semantics. The native
 RDF1 allocation regression runs in the isolated allocation-budget inventory;
 SELECT bag, variable-order and correlated-binding controls cover the same path.
 
+`GraphPattern::PerGraph` evaluates a `GRAPH ?g` group for one named graph at a time,
+in `src/per_graph.rs`. The patterns of the group read the graph from a shared cell,
+which is not part of any row. A subquery in EXISTS that uses the name without returning it
+gives it to the group through `hidden_value`, as to a pattern. A repeated `FROM NAMED` counts once. See rdflib-turbo
+ADR 0100, `src/per_graph_tests.rs` and `tests/test_graph_variable.py`.
+
 Upstream Oxigraph revision: `0e81a29d27575ab69e7f85ea9c7f1058b277fcd0`.
 MIT and Apache-2.0 license texts and original archive provenance are retained.
 
@@ -150,6 +156,19 @@ values can be wrong. `?y :p ?x { BIND(?y AS ?x) }` has another `?x` than SPARQL,
 row out would be a new fault: inside MINUS an update would then change more. So the join only
 compares if every name in `LazyJoin::unsafe_variables` has an initial value.
 Otherwise, and if that list is `None`, it puts the left values back as before. See `rdflib_names.rs` in sparopt.
+
+An update has one check more there (`group_alone.rs`). RDFLib never uses its lazy join in an update,
+so it evaluates the group on its own, as SPARQL does. We do that too, to check the outer rows. The
+group may start with the outer values of `LazyJoin::given_variables`, which cannot change what it
+finds. If there are none, it is evaluated once for each named graph, when the first outer row comes,
+and only the values of the compared variables stay in memory. An outer row that fits no row of the group is left out. The rows of the others stay as they were, so this only
+removes rows. An OPTIONAL of the group whose right side only has statements looks twice, so that it does
+not read all of them for each row: first with the values of the outer row, which finds the rows that
+fit it, and if there are none, without them until the first row. If that finds one, the OPTIONAL has
+rows but none fits. Otherwise it keeps its left row. Inside OPTIONAL, MINUS and EXISTS that could make an update change more, so there
+nothing changes, and neither for a group with a MINUS that sees the whole outer row inside an
+aggregate. A group that can give something else the next time, as with UUID or SERVICE, is not
+evaluated twice, so it works as before. Queries never do this. Tests: tests/test_update_nested_groups.py.
 
 Inside OPTIONAL or MINUS the left row also has the values of the row outside, which SPARQL joins
 later. So a join only compares `compared_variables`: those that its own left side has in every row.

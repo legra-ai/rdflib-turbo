@@ -18,6 +18,8 @@ mod eval;
 mod exists_subquery_tests;
 mod expression;
 #[cfg(test)]
+mod graph_name_tests;
+#[cfg(test)]
 mod inference_construct_stats_tests;
 #[cfg(test)]
 mod inference_construct_tests;
@@ -29,6 +31,8 @@ mod order_tests;
 mod outer_row;
 #[cfg(test)]
 mod path_tests;
+#[cfg(test)]
+mod per_graph_tests;
 #[cfg(feature = "cached-query-plans")]
 mod plan_cache;
 mod service;
