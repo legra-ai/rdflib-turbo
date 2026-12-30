@@ -20,6 +20,13 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::{Add, BitAnd, BitOr, Div, Mul, Neg, Not, Sub};
 
+/// What to do with the variables that a subquery uses and doesn't return.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Hidden {
+    LeaveOut,
+    Include,
+}
+
 /// An [expression](https://www.w3.org/TR/sparql11-query/#expressions).
 #[derive(Eq, PartialEq, Debug, Clone, Hash)]
 pub enum Expression {
@@ -218,6 +225,16 @@ impl Expression {
     }
 
     pub fn lookup_used_variables<'a>(&'a self, callback: &mut impl FnMut(&'a Variable)) {
+        self.lookup_variables(Hidden::LeaveOut, callback);
+    }
+
+    /// Also calls for the variables that a subquery in EXISTS uses and doesn't return. SPARQL 1.1
+    /// (18.6) replaces those too.
+    pub(crate) fn lookup_all_variables<'a>(&'a self, callback: &mut impl FnMut(&'a Variable)) {
+        self.lookup_variables(Hidden::Include, callback);
+    }
+
+    fn lookup_variables<'a>(&'a self, hidden: Hidden, callback: &mut impl FnMut(&'a Variable)) {
         match self {
             Self::NamedNode(_) | Self::Literal(_) => {}
             Self::Variable(v) | Self::Bound(v) => callback(v),
@@ -226,7 +243,7 @@ impl Expression {
             | Self::Coalesce(inner)
             | Self::FunctionCall(_, inner) => {
                 for i in inner {
-                    i.lookup_used_variables(callback);
+                    i.lookup_variables(hidden, callback);
                 }
             }
             Self::Equal(a, b)
@@ -239,17 +256,17 @@ impl Expression {
             | Self::Subtract(a, b)
             | Self::Multiply(a, b)
             | Self::Divide(a, b) => {
-                a.lookup_used_variables(callback);
-                b.lookup_used_variables(callback);
+                a.lookup_variables(hidden, callback);
+                b.lookup_variables(hidden, callback);
             }
             Self::UnaryPlus(i) | Self::UnaryMinus(i) | Self::Not(i) => {
-                i.lookup_used_variables(callback)
+                i.lookup_variables(hidden, callback)
             }
-            Self::Exists(e) => e.lookup_used_variables(callback),
+            Self::Exists(e) => e.lookup_variables(hidden, callback),
             Self::If(a, b, c) => {
-                a.lookup_used_variables(callback);
-                b.lookup_used_variables(callback);
-                c.lookup_used_variables(callback);
+                a.lookup_variables(hidden, callback);
+                b.lookup_variables(hidden, callback);
+                c.lookup_variables(hidden, callback);
             }
         }
     }
@@ -1067,10 +1084,22 @@ impl GraphPattern {
     }
 
     pub fn lookup_used_variables<'a>(&'a self, callback: &mut impl FnMut(&'a Variable)) {
+        self.lookup_variables(Hidden::LeaveOut, callback);
+    }
+
+    fn lookup_variables<'a>(&'a self, hidden: Hidden, callback: &mut impl FnMut(&'a Variable)) {
         match self {
-            Self::Values { variables, .. } | Self::Project { variables, .. } => {
+            Self::Values { variables, .. } => {
                 for v in variables {
                     callback(v);
+                }
+            }
+            Self::Project { variables, inner } => {
+                for v in variables {
+                    callback(v);
+                }
+                if hidden == Hidden::Include {
+                    inner.lookup_variables(hidden, callback);
                 }
             }
             Self::QuadPattern {
@@ -1109,22 +1138,22 @@ impl GraphPattern {
             | Self::RdfLibFilter {
                 inner, expression, ..
             } => {
-                expression.lookup_used_variables(callback);
-                inner.lookup_used_variables(callback);
+                expression.lookup_variables(hidden, callback);
+                inner.lookup_variables(hidden, callback);
             }
             Self::Union { inner } => {
                 for child in inner {
-                    child.lookup_used_variables(callback);
+                    child.lookup_variables(hidden, callback);
                 }
             }
             Self::Join { left, right, .. } | Self::Minus { left, right, .. } => {
-                left.lookup_used_variables(callback);
-                right.lookup_used_variables(callback);
+                left.lookup_variables(hidden, callback);
+                right.lookup_variables(hidden, callback);
             }
             #[cfg(feature = "sep-0006")]
             Self::Lateral { left, right } => {
-                left.lookup_used_variables(callback);
-                right.lookup_used_variables(callback);
+                left.lookup_variables(hidden, callback);
+                right.lookup_variables(hidden, callback);
             }
             Self::LeftJoin {
                 left,
@@ -1132,9 +1161,9 @@ impl GraphPattern {
                 expression,
                 ..
             } => {
-                expression.lookup_used_variables(callback);
-                left.lookup_used_variables(callback);
-                right.lookup_used_variables(callback);
+                expression.lookup_variables(hidden, callback);
+                left.lookup_variables(hidden, callback);
+                right.lookup_variables(hidden, callback);
             }
             Self::Extend {
                 inner,
@@ -1142,29 +1171,45 @@ impl GraphPattern {
                 expression,
             } => {
                 callback(variable);
-                expression.lookup_used_variables(callback);
-                inner.lookup_used_variables(callback);
+                expression.lookup_variables(hidden, callback);
+                inner.lookup_variables(hidden, callback);
             }
-            Self::OrderBy { inner, .. }
-            | Self::Distinct { inner }
-            | Self::Reduced { inner }
-            | Self::Slice { inner, .. } => inner.lookup_used_variables(callback),
+            Self::OrderBy { inner, expression } => {
+                if hidden == Hidden::Include {
+                    for order in expression {
+                        let (OrderExpression::Asc(value) | OrderExpression::Desc(value)) = order;
+                        value.lookup_variables(hidden, callback);
+                    }
+                }
+                inner.lookup_variables(hidden, callback);
+            }
+            Self::Distinct { inner } | Self::Reduced { inner } | Self::Slice { inner, .. } => {
+                inner.lookup_variables(hidden, callback)
+            }
             Self::Service { inner, name, .. } => {
                 if let NamedNodePattern::Variable(v) = name {
                     callback(v);
                 }
-                inner.lookup_used_variables(callback);
+                inner.lookup_variables(hidden, callback);
             }
             Self::Group {
+                inner,
                 variables,
                 aggregates,
-                ..
             } => {
                 for v in variables {
                     callback(v);
                 }
-                for (v, _) in aggregates {
+                for (v, aggregate) in aggregates {
                     callback(v);
+                    if let (Hidden::Include, AggregateExpression::FunctionCall { expr, .. }) =
+                        (hidden, aggregate)
+                    {
+                        expr.lookup_variables(hidden, callback);
+                    }
+                }
+                if hidden == Hidden::Include {
+                    inner.lookup_variables(hidden, callback);
                 }
             }
         }

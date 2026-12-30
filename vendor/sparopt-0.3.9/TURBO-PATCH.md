@@ -48,3 +48,12 @@ on the algebra, where the braces of GRAPH are still known. In doubt a variable i
 the join works as before. A prepared plan has no braces and no view of the whole query, so there
 more variables are unsafe. Its
 `optional_variables` are the variables that the expressions of a join inside OPTIONAL use.
+
+A join can run its right side for every row of the left side, if that gives the same rows as the
+right side on its own. An EXISTS there used to see the whole left row, because upstream only looks
+at the pattern inside it. Now the right side only gets the values of its own variables if an
+EXISTS in it uses another variable of the left side: a projection around it (`LoopFit`). The
+join puts the left values back. If the right side may have that variable itself, there is no loop.
+Evaluating such a group once instead would be right too, but a SHACL constraint runs its query for
+every focus node, and took more than 60 times as long for 10,000. The tests are
+`crates/engine/src/exists_in_group_tests.rs`, because that crate turns the loop on.

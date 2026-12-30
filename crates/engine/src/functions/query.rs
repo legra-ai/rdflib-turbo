@@ -16,11 +16,16 @@ pub(crate) struct NativeQuery {
     regex: RegexFunctions,
 }
 
+/// For the SPARQL of shapes, which answers as pySHACL.
+fn evaluator() -> SparqlEvaluator {
+    SparqlEvaluator::new().with_rdflib_exists_conditions()
+}
+
 impl NativeQuery {
     pub fn new(mut parsed: Query) -> Self {
         let regex = RegexFunctions::lower(&mut parsed);
         Self {
-            prepared: SparqlEvaluator::new().for_query(parsed.clone()),
+            prepared: evaluator().for_query(parsed.clone()),
             parsed,
             regex,
         }
@@ -40,7 +45,7 @@ impl NativeQuery {
         NativePrepared {
             query: if self.regex.required() {
                 self.regex
-                    .register(SparqlEvaluator::new(), errors.clone())
+                    .register(evaluator(), errors.clone())
                     .for_query(self.parsed.clone())
             } else {
                 self.prepared.clone()

@@ -14,6 +14,8 @@ mod construct_tests;
 mod dataset;
 mod error;
 mod eval;
+#[cfg(test)]
+mod exists_subquery_tests;
 mod expression;
 #[cfg(test)]
 mod inference_construct_stats_tests;
@@ -105,6 +107,7 @@ pub struct QueryEvaluator {
     cancellation_token: Option<CancellationToken>,
     initial_bindings: Option<Arc<HashMap<Variable, Term>>>,
     prepared_algebra: Option<Arc<RdfLibPreparedAlgebra>>,
+    rdflib_exists_conditions: bool,
 }
 
 impl QueryEvaluator {
@@ -135,6 +138,15 @@ impl QueryEvaluator {
     ) -> Self {
         let bindings: HashMap<_, _> = bindings.into_iter().collect();
         self.initial_bindings = Some(Arc::new(bindings));
+        self
+    }
+
+    /// Hide a value from outside `EXISTS` from the conditions of a subquery that does not return
+    /// its variable, as RDFLib does. By default conditions see it (SPARQL 1.1, 18.6). Patterns
+    /// see it in both cases.
+    #[must_use]
+    pub fn with_rdflib_exists_conditions(mut self) -> Self {
+        self.rdflib_exists_conditions = true;
         self
     }
 
@@ -681,6 +693,7 @@ impl QueryEvaluator {
             explain,
         )?
         .with_initial_bindings(self.initial_bindings.clone())
+        .with_rdflib_exists_conditions(self.rdflib_exists_conditions)
         .with_substitutions(substitutions)
     }
 }

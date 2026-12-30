@@ -12,6 +12,10 @@ mod constraints;
 mod declaration;
 mod display;
 mod execute;
+#[cfg(test)]
+mod exists_in_group_tests;
+#[cfg(test)]
+mod exists_waits_tests;
 mod expression;
 mod extensions;
 #[cfg(test)]

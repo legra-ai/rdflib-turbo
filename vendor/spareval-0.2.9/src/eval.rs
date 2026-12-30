@@ -14,7 +14,7 @@ use crate::expression::{
     build_expression_evaluator, can_return_exact_term, try_build_internal_expression_evaluator,
 };
 use crate::model::{QuerySolutionIter, QueryTripleIter};
-use crate::outer_row::OuterRow;
+use crate::outer_row::{OuterRow, OuterValues};
 use crate::service::ServiceHandlerRegistry;
 use crate::term_constructors;
 use crate::used_names::UsedNames;
@@ -419,6 +419,12 @@ impl<T: Clone> InternalTuple<T> {
         self.inner[index] = Some(value);
     }
 
+    fn remove(&mut self, index: usize) {
+        if let Some(value) = self.inner.get_mut(index) {
+            *value = None;
+        }
+    }
+
     fn overwrite_from(&mut self, other: &Self) {
         for (index, value) in other.iter().enumerate() {
             if let Some(value) = value {
@@ -563,6 +569,10 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     substitutions: Rc<[(Variable, D::InternalTerm)]>,
     /// The row for which the EXISTS around this pattern is evaluated.
     outer_row: Option<OuterRow<D::InternalTerm>>,
+    /// Whether conditions do not see the hidden values of that row, as in RDFLib.
+    rdflib_exists_conditions: bool,
+    /// While an aggregate is prepared. It always sees the hidden values.
+    in_aggregate: Cell<bool>,
     explain: bool,
     is_update: bool,
     /// Whether the pattern being prepared is on the right of a MINUS of a query with initial values.
@@ -596,6 +606,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             initial_bindings: None,
             substitutions: Rc::default(),
             outer_row: None,
+            rdflib_exists_conditions: false,
+            in_aggregate: Cell::new(false),
             explain,
             is_update: false,
             in_given_minus: Cell::new(false),
@@ -607,6 +619,11 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
     /// Evaluate the pattern of an update. Its joins compare initial values too, as in RDFLib.
     pub(crate) fn for_update(mut self) -> Self {
         self.is_update = true;
+        self
+    }
+
+    pub(crate) fn with_rdflib_exists_conditions(mut self, asked: bool) -> Self {
+        self.rdflib_exists_conditions = asked;
         self
     }
 
@@ -633,6 +650,76 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         self.initial_bindings
             .as_ref()
             .is_some_and(|initial| !initial.is_empty())
+    }
+
+    /// The value that the outer row of EXISTS has for a variable which the subquery around
+    /// this pattern does not return.
+    fn hidden_value(&self, variable: &Variable) -> Option<OuterValues<D::InternalTerm>> {
+        let outer_row = self.outer_row.as_ref()?;
+        let is_given = self.substitutions.iter().any(|(name, _)| name == variable);
+        (!is_given && outer_row.hides(variable)).then(|| outer_row.values_of(once(variable)))
+    }
+
+    /// Prepares expressions over a pattern. After grouping, a key has the value of its group, so
+    /// nothing hides it.
+    #[inline(never)]
+    fn over_groups<T>(&self, mut pattern: &GraphPattern, prepare: impl FnOnce() -> T) -> T {
+        let Some(outer_row) = &self.outer_row else {
+            return prepare();
+        };
+        while let GraphPattern::Filter { inner, .. }
+        | GraphPattern::RdfLibFilter { inner, .. }
+        | GraphPattern::Extend { inner, .. }
+        | GraphPattern::OrderBy { inner, .. } = pattern
+        {
+            pattern = inner;
+        }
+        let keys: &[Variable] = match pattern {
+            GraphPattern::Group { variables, .. } => variables,
+            _ => &[],
+        };
+        let around = outer_row.enter_groups(keys);
+        let prepared = prepare();
+        outer_row.leave_subquery(around);
+        prepared
+    }
+
+    /// Starts a pattern in a subquery inside EXISTS with the hidden values of its variables.
+    #[inline(never)]
+    fn with_hidden_values(
+        outer_row: &OuterRow<D::InternalTerm>,
+        pattern: &GraphPattern,
+        evaluator: InternalTupleEvaluator<'a, D::InternalTerm>,
+        encoded_variables: &mut Vec<Variable>,
+    ) -> InternalTupleEvaluator<'a, D::InternalTerm> {
+        let mut hidden = Vec::new(); // bounded: the variables of one pattern.
+        pattern.lookup_used_variables(&mut |variable| {
+            if outer_row.hides(variable) && !hidden.contains(&variable) {
+                hidden.push(variable);
+            }
+        });
+        if hidden.is_empty() {
+            return evaluator;
+        }
+        let positions = hidden
+            .iter()
+            .map(|variable| encode_variable(encoded_variables, variable))
+            .collect::<Rc<[_]>>(); // bounded: the variables of one pattern.
+        let outer = outer_row.values_of(hidden.into_iter());
+        Rc::new(move |mut from| {
+            for (place, position) in positions.iter().enumerate() {
+                let Some(value) = outer.value(place) else {
+                    continue;
+                };
+                match from.get(*position) {
+                    None => from.set(*position, value),
+                    // Another part of the subquery gives the variable another value.
+                    Some(other) if *other != value => return Box::new(empty()),
+                    Some(_) => (),
+                }
+            }
+            evaluator(from)
+        })
     }
 
     fn encode_bindings(
@@ -917,6 +1004,14 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             Ok(e) => e,
             Err(e) => return (Err(e), stats),
         };
+        if let GraphPattern::QuadPattern { .. }
+        | GraphPattern::Path { .. }
+        | GraphPattern::Graph { .. }
+        | GraphPattern::Values { .. } = pattern
+            && let Some(outer_row) = &self.outer_row
+        {
+            evaluator = Self::with_hidden_values(outer_row, pattern, evaluator, encoded_variables);
+        }
         if self.run_stats {
             let stats = Rc::clone(&stats);
             evaluator = Rc::new(move |tuple| {
@@ -1818,11 +1913,13 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 let (child, child_stats) = self.graph_pattern_evaluator(inner, encoded_variables);
                 stat_children.push(child_stats);
                 let child = child?;
-                let expression = self.effective_boolean_value_expression_evaluator(
-                    expression,
-                    encoded_variables,
-                    stat_children,
-                )?;
+                let expression = self.over_groups(inner, || {
+                    self.effective_boolean_value_expression_evaluator(
+                        expression,
+                        encoded_variables,
+                        stat_children,
+                    )
+                })?;
                 Rc::new(move |from| {
                     let expression = Rc::clone(&expression);
                     Box::new(child(from).filter(move |tuple| match tuple {
@@ -1861,11 +1958,9 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 let child = child?;
 
                 let position = encode_variable(encoded_variables, variable);
-                if let Some(expression) = self.internal_expression_evaluator(
-                    expression,
-                    encoded_variables,
-                    stat_children,
-                )? {
+                if let Some(expression) = self.over_groups(inner, || {
+                    self.internal_expression_evaluator(expression, encoded_variables, stat_children)
+                })? {
                     return Ok(Rc::new(move |from| {
                         let expression = Rc::clone(&expression);
                         Box::new(child(from).map(move |tuple| {
@@ -1878,8 +1973,9 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     }));
                 }
 
-                let expression =
-                    self.expression_evaluator(expression, encoded_variables, stat_children)?;
+                let expression = self.over_groups(inner, || {
+                    self.expression_evaluator(expression, encoded_variables, stat_children)
+                })?;
                 let dataset = self.dataset.clone();
                 Rc::new(move |from| {
                     let expression = Rc::clone(&expression);
@@ -1897,27 +1993,29 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 let (child, child_stats) = self.graph_pattern_evaluator(inner, encoded_variables);
                 stat_children.push(child_stats);
                 let child = child?;
-                let by = expression
-                    .iter()
-                    .map(|comp| {
-                        Ok(match comp {
-                            OrderExpression::Asc(expression) => {
-                                ComparatorFunction::Asc(self.expression_evaluator(
-                                    expression,
-                                    encoded_variables,
-                                    stat_children,
-                                )?)
-                            }
-                            OrderExpression::Desc(expression) => {
-                                ComparatorFunction::Desc(self.expression_evaluator(
-                                    expression,
-                                    encoded_variables,
-                                    stat_children,
-                                )?)
-                            }
+                let by = self.over_groups(inner, || {
+                    expression
+                        .iter()
+                        .map(|comp| {
+                            Ok(match comp {
+                                OrderExpression::Asc(expression) => {
+                                    ComparatorFunction::Asc(self.expression_evaluator(
+                                        expression,
+                                        encoded_variables,
+                                        stat_children,
+                                    )?)
+                                }
+                                OrderExpression::Desc(expression) => {
+                                    ComparatorFunction::Desc(self.expression_evaluator(
+                                        expression,
+                                        encoded_variables,
+                                        stat_children,
+                                    )?)
+                                }
+                            })
                         })
-                    })
-                    .collect::<Result<Vec<_>, QueryEvaluationError>>()?;
+                        .collect::<Result<Vec<_>, QueryEvaluationError>>()
+                })?;
                 Rc::new(move |from| {
                     let mut errors = Vec::default();
                     let mut values = child(from)
@@ -2004,8 +2102,17 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         || !self.has_initial_values()
                             && inner.hides_one_of(variables, encoded_variables),
                 );
+                // RDFLib's order gives a subquery the whole row, so nothing is missing there.
+                let outer_row = self
+                    .outer_row
+                    .as_ref()
+                    .filter(|_| self.initial_bindings.is_none())
+                    .map(|row| (row, row.enter_subquery(variables)));
                 let (child, child_stats) =
                     self.graph_pattern_evaluator(inner, &mut inner_encoded_variables);
+                if let Some((row, around)) = outer_row {
+                    row.leave_subquery(around);
+                }
                 self.in_correlated_subquery.set(correlated);
                 stat_children.push(child_stats);
                 let child = child?;
@@ -2091,12 +2198,20 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     .iter()
                     .map(|k| encode_variable(encoded_variables, k))
                     .collect::<Rc<[_]>>();
+                let outside = self.in_aggregate.replace(true);
                 let accumulator_builders = aggregates
                     .iter()
                     .map(|(_, aggregate)| {
                         self.accumulator_builder(aggregate, encoded_variables, stat_children)
                     })
-                    .collect::<Result<Vec<_>, _>>()?;
+                    .collect::<Result<Vec<_>, _>>();
+                self.in_aggregate.set(outside);
+                let accumulator_builders = accumulator_builders?;
+                // A key can have its value from the outer row of EXISTS.
+                let outer_keys = variables
+                    .iter()
+                    .map(|key| self.hidden_value(key))
+                    .collect::<Rc<[_]>>(); // bounded: the variables of one query.
                 let accumulator_variables = aggregates
                     .iter()
                     .map(|(variable, _)| encode_variable(encoded_variables, variable))
@@ -2118,6 +2233,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         from.clone()
                     };
                     let key_variables = Rc::clone(&key_variables);
+                    let outer_keys = Rc::clone(&outer_keys);
                     let mut errors = Vec::default();
                     let mut accumulators_for_group = FxHashMap::<
                         Vec<Option<D::InternalTerm>>,
@@ -2142,7 +2258,10 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             // TODO avoid copy for key?
                             let key = key_variables
                                 .iter()
-                                .map(|v| tuple.get(*v).cloned())
+                                .zip(&*outer_keys)
+                                .map(|(v, outer)| {
+                                    tuple.get(*v).cloned().or_else(|| outer.as_ref()?.value(0))
+                                })
                                 .collect();
 
                             let key_accumulators =
@@ -2658,9 +2777,17 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     .as_ref()
                     .is_none_or(|bindings| !bindings.contains_key(*variable))
             })
-            .map(|variable| encode_variable(encoded_variables, variable))
+            .map(|variable| {
+                let hidden = self.hidden_value(variable);
+                (encode_variable(encoded_variables, variable), hidden)
+            })
             .collect::<Vec<_>>();
-        Rc::new(move |tuple| variables.iter().any(|variable| !tuple.contains(*variable)))
+        Rc::new(move |tuple| {
+            variables.iter().any(|(variable, hidden)| {
+                !tuple.contains(*variable)
+                    && hidden.as_ref().is_none_or(|outer| outer.value(0).is_none())
+            })
+        })
     }
 
     /// The text of `xsd:string(...)`, or None for another expression.
@@ -2880,6 +3007,8 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             initial_bindings: self.initial_bindings.clone(),
             substitutions: Rc::clone(&self.substitutions),
             outer_row: self.outer_row.clone(),
+            rdflib_exists_conditions: self.rdflib_exists_conditions,
+            in_aggregate: self.in_aggregate.clone(),
             explain: self.explain,
             is_update: self.is_update,
             in_given_minus: self.in_given_minus.clone(),
@@ -2906,25 +3035,50 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
         &mut self,
         variable: &Variable,
     ) -> impl Fn(&InternalTuple<D::InternalTerm>) -> Option<D::InternalTerm> + 'a {
+        let hidden = self.evaluator.hidden_value(variable);
+        let rdflib = self.evaluator.rdflib_exists_conditions;
+        let in_aggregate = self.evaluator.in_aggregate.get();
         let variable = encode_variable(self.encoded_variables, variable);
-        move |tuple| tuple.get(variable).cloned()
+        move |tuple| {
+            if rdflib && let Some(value) = hidden.as_ref().and_then(|outer| outer.value(0)) {
+                return in_aggregate.then_some(value);
+            }
+            tuple
+                .get(variable)
+                .cloned()
+                .or_else(|| hidden.as_ref()?.value(0))
+        }
     }
 
     fn build_is_variable_bound(
         &mut self,
         variable: &Variable,
     ) -> impl Fn(&InternalTuple<D::InternalTerm>) -> bool + 'a {
+        let hidden = self.evaluator.hidden_value(variable);
+        let sees_hidden =
+            !self.evaluator.rdflib_exists_conditions || self.evaluator.in_aggregate.get();
         let variable = encode_variable(self.encoded_variables, variable);
-        move |tuple| tuple.contains(variable)
+        move |tuple| {
+            if hidden
+                .as_ref()
+                .is_some_and(|outer| outer.value(0).is_some())
+            {
+                return sees_hidden;
+            }
+            tuple.contains(variable)
+        }
     }
 
     fn build_exists(
         &mut self,
         plan: &GraphPattern,
     ) -> Result<impl Fn(&InternalTuple<D::InternalTerm>) -> bool + 'a, QueryEvaluationError> {
-        let outer_row = OuterRow::default();
+        let rdflib = self.evaluator.rdflib_exists_conditions;
+        let around = self.evaluator.outer_row.as_ref();
+        let outer_row = OuterRow::inside(around.filter(|_| !rdflib));
         let evaluator = SimpleEvaluator {
             outer_row: Some(outer_row.clone()),
+            in_aggregate: Cell::default(),
             ..self.evaluator.clone()
         };
         let (eval, stats) = evaluator.graph_pattern_evaluator(plan, self.encoded_variables);
@@ -2933,17 +3087,48 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
         let positions = outer_row
             .variables()
             .iter()
-            .map(|variable| encode_variable(self.encoded_variables, variable))
+            .map(|variable| {
+                let hidden = self.evaluator.hidden_value(variable).filter(|_| !rdflib);
+                (encode_variable(self.encoded_variables, variable), hidden)
+            })
             .collect::<Vec<_>>();
         let globals = self.evaluator.encode_bindings(self.encoded_variables, [])?;
+        // An EXISTS is a condition, so for RDFLib's answer it does not see them.
+        let removed = self
+            .encoded_variables
+            .iter()
+            .enumerate()
+            .filter(|_| rdflib)
+            .filter_map(|(position, name)| Some((position, self.evaluator.hidden_value(name)?)))
+            .collect::<Vec<_>>(); // bounded: the variables of one query.
+        // RDFLib takes the outer values out of the row of the condition, and then evaluates the
+        // EXISTS for `bindings or self.bindings`: if nothing is left, for the whole outer row. A
+        // value that is given from the start is always left.
+        let whole_row = around
+            .filter(|_| !removed.is_empty() && self.evaluator.substitutions.is_empty())
+            .map(|row| row.values_of(self.encoded_variables.iter()));
         Ok(move |tuple: &InternalTuple<D::InternalTerm>| {
             let mut context = tuple.clone();
+            if let Some(outer) = whole_row.as_ref().filter(|outer| outer.cover(tuple)) {
+                for position in 0..outer.len() {
+                    if let Some(value) = outer.value(position) {
+                        context.set(position, value);
+                    }
+                }
+            } else {
+                for (position, outer) in &removed {
+                    if outer.value(0).is_some() {
+                        context.remove(*position);
+                    }
+                }
+            }
             context.overwrite_from(&globals);
-            outer_row.enter(
-                positions
-                    .iter()
-                    .map(|position| context.get(*position).cloned()),
-            );
+            outer_row.enter(positions.iter().map(|(position, hidden)| {
+                context
+                    .get(*position)
+                    .cloned()
+                    .or_else(|| hidden.as_ref()?.value(0))
+            }));
             eval(context).next().is_some()
         })
     }
