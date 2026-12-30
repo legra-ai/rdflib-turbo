@@ -172,7 +172,7 @@ mod tests {
         let first = cache.prepare(&lower, vec![]);
         let second = cache.prepare(&upper, vec![]);
         assert!(!Arc::ptr_eq(&first, &second));
-        assert!(second.to_string().contains("@EN"));
+        assert!(format!("{second:?}").contains("\"EN\""));
         assert!(Arc::ptr_eq(&second, &cache.prepare(&upper, vec![])));
     }
 
