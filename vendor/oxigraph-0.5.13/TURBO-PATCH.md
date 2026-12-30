@@ -93,8 +93,8 @@ database that was opened read-only. The `Drop` of a database, snapshot, cursor o
 leaks it.
 `rocksdb_wrapper_process_tests.rs` and `tests/test_forked_process.py` test this.
 
-`DatabasePath` in the same file gives RocksDB the real path of a directory that is opened for
-writing. Two spellings of one path were two writers in one process. See ADR 0007 and
+`DatabasePath` in the same file gives RocksDB the real path of a directory, or on Windows the
+absolute path. Two spellings of one path were two writers in one process. See ADR 0007 and
 `tests/test_store_paths.py`.
 
 `Store::read_snapshot` exposes a pinned committed MVCC reader without acquiring

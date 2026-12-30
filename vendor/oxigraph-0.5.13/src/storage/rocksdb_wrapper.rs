@@ -183,7 +183,10 @@ impl Db {
         column_families: Vec<ColumnFamilyDefinition>,
         db_options: DbOptions,
     ) -> Result<Self, StorageError> {
-        let path = DatabasePath::prepare(path);
+        // As RocksDB does it: only the last directory can be a new one.
+        // If there is no directory after this, RocksDB says why.
+        drop(std::fs::create_dir(path));
+        let path = DatabasePath::new(path);
         let c_path = path.to_cstring()?;
         unsafe {
             let options = Self::db_options(db_options)?;
@@ -305,7 +308,8 @@ impl Db {
         column_families: Vec<ColumnFamilyDefinition>,
     ) -> Result<Self, StorageError> {
         unsafe {
-            let c_path = path_to_cstring(path)?;
+            let path = DatabasePath::new(path);
+            let c_path = path.to_cstring()?;
             let options = Self::db_options(DbOptions::default())?;
             let (column_family_names, c_column_family_names, cf_options) =
                 Self::column_families_names_and_options(column_families, options);
@@ -330,7 +334,7 @@ impl Db {
                     rocksdb_options_destroy(*cf_option);
                 }
                 rocksdb_options_destroy(options);
-                e
+                path.name_as_given(e)
             })?;
             assert!(
                 !db.is_null(),
@@ -1354,29 +1358,24 @@ impl SstFileWriter {
     }
 }
 
-/// TURBO-PATCH: the directory of a database that is opened for writing.
+/// TURBO-PATCH: the directory of a database.
 ///
-/// `RocksDB` remembers which directories this process has open by the text of their path, so
-/// it gets the real path. With `db` and `./db` it would open one directory twice, and the
-/// two writers would destroy each other's data. The real path also stays right when the
-/// program goes to another directory. On Windows the system refuses to open the lock file
-/// twice, whatever its path is.
+/// `RocksDB` remembers which directories this process has open for writing by the text of
+/// their path, so it gets the real path. With `db` and `./db` it would open one directory
+/// twice, and the two writers would destroy each other's data. The real path also stays right
+/// when the program goes to another directory. On Windows the system refuses to open the lock
+/// file twice, whatever its path is, so there an absolute path is enough.
 struct DatabasePath {
     given: PathBuf,
     real: PathBuf,
 }
 
 impl DatabasePath {
-    fn prepare(given: &Path) -> Self {
+    fn new(given: &Path) -> Self {
         #[cfg(unix)]
-        let real = {
-            // As RocksDB does it: only the last directory can be a new one.
-            drop(std::fs::create_dir(given));
-            // If there is no directory now, RocksDB says why.
-            given.canonicalize()
-        };
+        let real = given.canonicalize();
         #[cfg(not(unix))]
-        let real = io::Result::Ok(given.to_owned());
+        let real = std::path::absolute(given);
         Self {
             given: given.into(),
             real: real.unwrap_or_else(|_| given.into()),

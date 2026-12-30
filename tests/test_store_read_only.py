@@ -79,6 +79,15 @@ def test_the_directory_must_be_a_store(tmp_path):
     assert not (tmp_path / "missing").exists()
 
 
+def test_the_error_has_the_path_as_the_caller_wrote_it(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(RuntimeError, match="empty") as refused:
+        Store.read_only("./empty")
+    assert "./empty" in str(refused.value)
+    assert str(tmp_path) not in str(refused.value)
+
+
 def test_it_stays_in_its_directory_when_the_program_goes_to_another(path, monkeypatch):
     monkeypatch.chdir(path.parent)
     with Store.read_only("database") as store:
