@@ -1,5 +1,6 @@
 """Explicit JSON-LD option dispatch over the caller's native transaction sink."""
 
+import codecs
 import json
 import re
 from inspect import getattr_static
@@ -33,10 +34,23 @@ TRIX_FORMATS = frozenset({"trix", "application/trix"})
 # bounded: the formats in which every IRI is absolute.
 _WITHOUT_RELATIVE_NAMES = frozenset({"nt", "nquads"})
 
-# RDFLib's own parser refuses a file that calls UTF-8 "utf8", but not such bytes.
-_UTF_8_DECLARED = re.compile(
-    rb"""(?:\xef\xbb\xbf)?<\?xml[^>]*\sencoding\s*=\s*["']utf[-_]?8["']""", re.IGNORECASE
+_DECLARED_ENCODING = re.compile(
+    rb"""(?:\xef\xbb\xbf)?<\?xml[^>]*\sencoding\s*=\s*["']([\w.-]+)["']"""
 )
+
+
+def _declares_utf_8(document: bytes) -> bool:
+    """Whether an XML document names UTF-8, in any spelling that Python knows.
+
+    RDFLib's own parser refuses a file that calls it "utf8", but not such bytes.
+    """
+    declared = _DECLARED_ENCODING.match(document)
+    if declared is None:
+        return False
+    try:
+        return codecs.lookup(declared[1].decode("ascii")).name in {"utf-8", "utf-8-sig"}
+    except LookupError:
+        return False
 
 
 def given_bytes(source, data):
@@ -55,11 +69,7 @@ def as_file(source, data):
     These are the ones that do not declare UTF-8, for which RDFLib takes them.
     """
     document = given_bytes(source, data)
-    if (
-        document is None
-        or _UTF_8_DECLARED.match(document)
-        or (source is not None and data is not None)
-    ):
+    if document is None or _declares_utf_8(document) or (source is not None and data is not None):
         return source, data
     return BytesIO(document), None
 

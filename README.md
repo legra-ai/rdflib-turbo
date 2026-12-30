@@ -807,7 +807,7 @@ encodings, are an error and leave the graph as it was. Four things differ from R
 | Bytes given as `data=` or as the source | Reads them as UTF-8, whatever the document declares, and fails for anything else | Reads them as a file with the same bytes. UTF-8 bytes that declare ISO-8859-1 are therefore read as ISO-8859-1: correct the declaration, or pass a `str` |
 | A UTF-8 byte order mark and a declaration of another encoding | Follows the declaration, so `é` becomes `Ã©` | Raises `ValueError` |
 | Shift_JIS, GB18030, Big5, EUC-JP and EUC-KR | Raises `ValueError` | Reads them |
-| A name for UTF-8 or US-ASCII other than `UTF-8` and `US-ASCII`, such as `utf8` | Refuses every character outside ASCII | Reads `utf8` as UTF-8 |
+| A name for UTF-8 or US-ASCII other than `UTF-8` and `US-ASCII`, such as `utf8` or `utf_8` | Refuses every character outside ASCII in a file | Reads every name that Python has for UTF-8 as UTF-8 |
 
 ## Transactional storage
 

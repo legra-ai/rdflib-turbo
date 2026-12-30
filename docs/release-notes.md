@@ -360,6 +360,10 @@ RDF/XML as text without a base is still an error: RDFLib keeps `#a` as it is, wh
 
 **SPARQL without `BASE` accepts relative names**, as in RDFLib: `INSERT DATA { <a> <b> <c> }` adds exactly these names. It raised an error such as "expected GRAPH".
 
+## Reading with more options
+
+RDF/XML bytes that call UTF-8 `utf_8`, `U8` or another name that Python has are read. Only `utf8` and `UTF-8` worked.
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.

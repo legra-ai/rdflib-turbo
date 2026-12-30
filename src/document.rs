@@ -5,6 +5,8 @@ use pyo3::pybacked::PyBackedBytes;
 use pyo3::types::PyBytes;
 use turbo_rdf_io::{CharacterEncoding, Declarations, DocumentParser, ParseError, XmlStart};
 
+use crate::errors::error;
+
 /// One document, owned so that another thread can read it.
 #[derive(Debug)]
 pub(crate) enum Document {
@@ -23,6 +25,15 @@ impl Document {
             return Ok(Self::Text(source.extract()?));
         };
         let document = bytes.as_bytes();
+        // The codec refuses an unknown name even after a byte order mark.
+        let unmarked = document.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(document);
+        if let Some(name) = encoding.or_else(|| XmlStart::new(unmarked).declared_encoding())
+            && name.parse::<CharacterEncoding>().is_err()
+            && Self::is_utf_8_in_python(source.py(), name)
+        {
+            let text = ParseError::check_utf_8(document).map_err(|cause| error(cause.into()))?;
+            return Ok(Self::Text(text.into()));
+        }
         let Some(name) = encoding.or_else(|| XmlStart::new(document).declared_encoding()) else {
             return Ok(Self::Bytes(bytes.clone().into(), None));
         };
@@ -40,6 +51,15 @@ impl Document {
             None => None,
         };
         Ok(Self::Bytes(bytes.clone().into(), known))
+    }
+
+    /// Whether `name` is one of Python's names for UTF-8, such as `utf_8` or `U8`.
+    fn is_utf_8_in_python(py: Python<'_>, name: &str) -> bool {
+        py.import("codecs")
+            .and_then(|codecs| codecs.call_method1("lookup", (name,)))
+            .and_then(|codec| codec.getattr("name"))
+            .and_then(|name| name.extract::<String>())
+            .is_ok_and(|name| matches!(name.as_str(), "utf-8" | "utf-8-sig"))
     }
 
     /// Whether the codec reads the same characters in `encoding` as Python.
