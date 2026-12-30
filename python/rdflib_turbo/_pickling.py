@@ -33,14 +33,15 @@ def restore_graph(store, identifier, base, names):
 def dataset_settings(dataset):
     """What `restore_dataset` needs besides the class and the store."""
     default = dataset.default_graph
-    return dataset.default_union, default.base, initial_names(dataset), initial_names(default)
+    names = initial_names(dataset), initial_names(default)
+    return dataset.default_union, default.identifier, default.base, *names
 
 
-def restore_dataset(kind, store, default_union, base, names, default_names):
+def restore_dataset(kind, store, default_union, identifier, base, names, default_names):
     dataset = kind(store, default_union)
-    dataset.default_graph.base = base
     dataset._bind_namespaces = names
-    dataset.default_graph._bind_namespaces = default_names
+    # A program can put one of its named graphs in the place of the default graph.
+    dataset.default_graph = restore_graph(dataset.store, identifier, base, default_names)
     return dataset
 
 

@@ -31,7 +31,8 @@ unpickled gets a new spelling, so `"01"^^xsd:integer` becomes `"1"`.
    readable.
 6. **RDFLib decides what a pickle contains, and its losses are not copied.** A named graph takes
    its whole store along, a subclass of `Graph` comes back as `Graph`, and attributes that a program
-   sets are lost. The base of a graph and the spelling of literals are kept. A set of prefixes that
+   sets are lost. The base of a graph, the spelling of literals and the graph that a program chose
+   as the default graph are kept. A set of prefixes that
    binds on first use is still to be bound afterwards.
 7. **Two owners refuse with a `TypeError`.** Uncommitted statements belong to one transaction, and a
    store on disk belongs to its files. `graph.copy()` gives a copy in memory for both.

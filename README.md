@@ -638,8 +638,8 @@ updates raise `TypeError`: pass the text. See [ADR 0046](docs/adr/0046-owned-pre
 
 `pickle` and `copy.deepcopy` work for a `Graph`, `Dataset` and `Store` in memory, also with
 `multiprocessing`. They keep what RDFLib keeps: statements, names of blank nodes, prefixes and
-empty graphs. They also keep the `base` and the spelling of literals such as `"01"^^xsd:integer`,
-which RDFLib loses. See [ADR 0099](docs/adr/0099-pickle-graphs-in-a-form-of-our-own.md).
+empty graphs. They also keep what RDFLib loses: the `base`, the spelling of literals such as
+`"01"^^xsd:integer`, and which graph is the `default_graph` of a `Dataset`. See [ADR 0099](docs/adr/0099-pickle-graphs-in-a-form-of-our-own.md).
 
 - **A named graph takes its whole store along**, as in RDFLib. To send only that graph, send
   `graph.copy()`.
@@ -981,7 +981,8 @@ Graph views retain their selected physical scope; Dataset validation reads its
 union. StoreDataset is the same class as Dataset. `Dataset.from_rdflib(graph)`
 copies RDFLib and native inputs alike, so it also accepts what `rdflib.Graph()`
 builds under the import alias. The result is independent of its input; a Graph
-of either kind fills the default graph. Use the native object itself, not a copy,
+of either kind fills the default graph. A `Dataset` keeps all its graphs, and the
+one that a program put in `default_graph` stays the default, also with `to_rdflib()`. Use the native object itself, not a copy,
 when no second owner is needed.
 
 The canonical-facade integration requires coordinated provider and companion

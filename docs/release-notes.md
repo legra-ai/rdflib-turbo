@@ -423,6 +423,8 @@ RDF/XML bytes that call UTF-8 `utf_8`, `U8` or another name that Python has are 
 
 **`graph.copy()` lost prefixes.** A copy of a graph that had not used its prefixes yet had none, instead of RDFLib's initial set. The same was true for `Dataset.copy()` and `Dataset.from_rdflib(graph)`. A graph with N3 formulas now comes back from a pickle as our `Graph`, and also after an inference.
 
+**`Dataset.from_rdflib(dataset)` could lose statements.** If a program had put another graph in `default_graph` of RDFLib's `Dataset`, its statements went to the unnamed graph, and `to_rdflib()` then lost those that the unnamed graph had. All graphs now stay as they are, and the chosen graph stays the default. This is also true for `copy()` and for a dataset that owlrl-turbo's `expand` returns.
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.

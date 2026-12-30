@@ -1,7 +1,11 @@
 """Explicit native copies own their selected scope without Python RDF transport."""
 
+import copy
+import pickle
+
 import pytest
 from rdflib import BNode, Literal, Namespace, URIRef
+from rdflib import Dataset as ReferenceDataset
 from rdflib import Graph as ReferenceGraph
 from rdflib.namespace import RDF, XSD
 from rdflib_turbo import Dataset, Graph, Store, StoreDataset
@@ -114,3 +118,47 @@ def test_persistent_pending_copy_survives_source_rollback_and_database_reopen(tm
     assert EX.empty_pending in {context.identifier for context in copied.graphs()}
     copied.graph(pending).add((EX.after, EX.p, EX.o))
     assert len(copied.graph(pending)) == 2
+
+
+WAYS = {
+    "copy": (Dataset, lambda dataset: dataset.copy()),
+    "pickle": (Dataset, lambda dataset: pickle.loads(pickle.dumps(dataset))),
+    "deepcopy": (Dataset, copy.deepcopy),
+    "from native": (Dataset, Dataset.from_rdflib),
+    "from RDFLib": (ReferenceDataset, Dataset.from_rdflib),
+    "to RDFLib": (Dataset, lambda dataset: dataset.to_rdflib()),
+    "there and back": (ReferenceDataset, lambda d: Dataset.from_rdflib(d).to_rdflib()),
+}
+
+
+@pytest.mark.parametrize("formula", [False, True])
+@pytest.mark.parametrize("name", [EX.mine, BNode("mine")])
+@pytest.mark.parametrize("way", WAYS)
+def test_the_default_graph_that_a_program_chose_stays(way, name, formula):
+    """`Dataset.from_rdflib` lost the statements of the unnamed graph. RDFLib's own pickle
+    keeps all statements, but makes the unnamed graph the default again."""
+    kind, take = WAYS[way]
+    if formula and kind is ReferenceDataset:
+        pytest.skip("from_rdflib refuses RDFLib's formulas")
+    source = kind(default_graph_base="http://b/")
+    source.add((EX.unnamed, EX.p, EX.o))
+    source.graph(EX.other).add((EX.other, EX.p, EX.o))
+    source.graph(EX.empty)
+    if formula:
+        source.graph(EX.n3).parse(data="{ <urn:a> <urn:b> <urn:c> } <urn:p> <urn:o> .", format="n3")
+    source.default_graph = source.graph(name, base="http://mine/")
+    source.add((EX.mine, EX.p, EX.o))
+    result = take(source)
+
+    def rows(dataset):
+        return {row for row in dataset.quads() if row[0] in {EX.unnamed, EX.other, EX.mine}}
+
+    assert rows(result) == rows(source) and len(rows(result)) == 3
+    assert {g.identifier for g in result.graphs()} >= {g.identifier for g in source.graphs()} - {
+        g.identifier for g in source.graphs() if type(g).__name__ == "QuotedGraph"
+    }
+    assert result.default_graph.identifier == name
+    assert result.default_graph.base == "http://mine/"
+    result.add((EX.later, EX.p, EX.o))
+    assert (EX.later, EX.p, EX.o) in result.graph(name)
+    assert len(source.default_graph) == 1

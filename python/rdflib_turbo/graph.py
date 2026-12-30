@@ -693,6 +693,15 @@ class Graph(
             owner.release(staged)
 
 
+def _take_default(result, dataset):
+    """Give a new copy the default graph that a program chose in `dataset`."""
+    default, identifier = result.default_graph, dataset.default_graph.identifier
+    if identifier != default.identifier:
+        result.default_graph = type(default)(
+            result.store, identifier, default.namespace_manager, default.base
+        )
+
+
 class StoreDataset(
     PickledDataset,
     GraphOwnership,
@@ -754,29 +763,31 @@ class StoreDataset(
         # native factory has resolved the profile and established its writer.
         def records():
             if dataset:
-                default = graph.default_graph.identifier
                 for subject, predicate, obj, context in graph.quads((None,) * 4):
-                    yield subject, predicate, obj, None if context == default else context
+                    unnamed = context == DATASET_DEFAULT_GRAPH_ID
+                    yield subject, predicate, obj, None if unnamed else context
             else:
                 for subject, predicate, obj in graph:
                     yield subject, predicate, obj, None
 
         def declared_graphs():
             if dataset:
-                default = graph.default_graph.identifier
                 for context in graph.graphs():
-                    if context.identifier != default:
+                    if context.identifier != DATASET_DEFAULT_GRAPH_ID:
                         yield context.identifier
 
         native = NativeStore.from_records(
             records(), declared_graphs(), _INPUT_TERMS, conformance=conformance
         )
         store = RDFLibStore(Store._from_native(native), namespaces=graph.namespaces())
-        return cls._from_store(
+        result = cls._from_store(
             store,
             default_union=graph.default_union if dataset else False,
             default_graph_base=graph.default_graph.base if dataset else graph.base,
         )
+        if dataset:
+            _take_default(result, graph)
+        return result
 
     @classmethod
     def _from_native_graph(cls, graph, conformance):
@@ -789,7 +800,9 @@ class StoreDataset(
         )
         store = RDFLibStore(Store._from_native(native), namespaces=graph.store._namespaces)
         names = initial_names(graph)
-        return restore_dataset(cls, store, False, graph.base, names, names)
+        return restore_dataset(
+            cls, store, False, DATASET_DEFAULT_GRAPH_ID, graph.base, names, names
+        )
 
     def infer_delta(
         self,
@@ -865,17 +878,14 @@ class StoreDataset(
         manager = NamespaceManager(result, bind_namespaces="none")
         result.namespace_manager = manager
         result.default_graph.namespace_manager = manager
+        _take_default(result, self)
         for prefix, namespace in self.namespaces():
             result.bind(prefix, namespace, replace=True)
         if holds_formulas(self):
             FormulaCopy(result.store).dataset(self, result)
             return result
         for context in self.graphs():
-            target = (
-                result.default_graph
-                if context.identifier == self.default_graph.identifier
-                else result.graph(context.identifier)
-            )
+            target = result.graph(context.identifier)
             # Each native scoped iterator owns its bounded read batches. Never
             # hydrate the dataset-wide quad grouping just to copy its output.
             for triple in context:
