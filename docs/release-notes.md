@@ -9,7 +9,7 @@ DELETE { GRAPH ?g { ?s ?p ?o } }
 WHERE { GRAPH ?g { ?s ?p ?o } { BIND(<urn:my-graph> AS ?g) } }
 ```
 
-This deleted the statements of all named graphs. Now it deletes only those of `<urn:my-graph>`, and nothing if there is no such graph, as in RDFLib. The same goes for `{ SELECT ?g { BIND(<urn:my-graph> AS ?g) } }`, for `INSERT`, and with `WITH` or `USING`. Other variables had the same fault: a nested group that gives `?s` another value than the rows around it did not leave out those rows. The fault was in every version tried from 0.2.1 to 0.2.69.
+This deleted the statements of all named graphs. Now it deletes only those of `<urn:my-graph>`, and nothing if there is no such graph, as in RDFLib. The same goes for `{ SELECT ?g { BIND(<urn:my-graph> AS ?g) } }`, for `INSERT`, and with `WITH` or `USING`. Other variables had the same fault: a nested group that gives `?s` another value than the rows around it did not leave out those rows. The fault is in every version tried from 0.2.1 to 0.2.74.
 
 If you can't upgrade yet, choose the graph in one of these ways, which work in earlier versions too:
 
@@ -36,6 +36,21 @@ WHERE { ?y :p ?x
 ```
 
 It used to delete nothing if every `?y` has a `:q`. Now it deletes every `?y :p ?x` where `?x` is not `?y`, as SPARQL 1.1 says. RDFLib 7.6 still deletes nothing here, because it loses the value of `?y` in the `BIND`.
+
+**A `MINUS` inside `OPTIONAL` with such a group now finds all its rows.** For example:
+
+```sparql
+SELECT * { ?y :p ?x OPTIONAL { ?v :p ?w MINUS { ?y :p ?v { BIND(:a AS ?y) } } } }
+```
+
+The `MINUS` is about `:a`, but it only looked at the `?y` of the row before `OPTIONAL`. So it removed too little if that was another node, as RDFLib 7.6 still does. Now it reads its right side once, without the row before `OPTIONAL`, as SPARQL 1.1 says (section 18.5). This only applies if the `MINUS` contains a group with `BIND`, `GROUP BY` or `SERVICE` beside a pattern, and no `initBindings` are used.
+
+**Such a query can become much slower: with one row before `OPTIONAL`, from less than a millisecond to about a second for every million statements on the right of `MINUS`.** The fast answer could be wrong. If you know the value, write it in the pattern, or give it a new name with `VALUES` first. Both are fast and right, in earlier versions too:
+
+- `MINUS { :a :p ?v }`
+- `MINUS { VALUES ?z { :a } ?z :p ?v }`
+
+In a subquery that uses a variable of the outer row without returning it, `MINUS` works as before.
 
 **Not repaired yet: a nested group that uses a variable from outside its braces.** For example:
 

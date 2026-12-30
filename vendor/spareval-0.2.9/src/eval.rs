@@ -5893,6 +5893,14 @@ impl<T: Hash> InternalTupleSet<T> {
 impl<T: Hash> Extend<InternalTuple<T>> for InternalTupleSet<T> {
     fn extend<I: IntoIterator<Item = InternalTuple<T>>>(&mut self, iter: I) {
         let iter = iter.into_iter();
+        if self.key.is_empty() {
+            // Without a key all rows are together, so they need one lookup.
+            let rows = self.map.entry(FxHasher::default().finish()).or_default();
+            let before = rows.len();
+            rows.extend(iter);
+            self.len += rows.len() - before;
+            return;
+        }
         self.map.reserve(iter.size_hint().0);
         for tuple in iter {
             self.insert(tuple);
