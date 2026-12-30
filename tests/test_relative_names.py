@@ -259,6 +259,12 @@ def test_a_document_can_be_read_when_the_folder_is_gone(syntax, size, folder):
     for public_id in (None, "rel/x"):
         with pytest.raises(ValueError, match="without a base"):
             Graph().parse(**given, publicID=public_id)
+        # The parser would drop these statements. The second document could have such a name.
+        for data in (DOCUMENTS["json-ld"], '{"@id": "urn:s", "urn:p": "a word"}' + " " * size):
+            graph = Graph()
+            with pytest.raises(FileNotFoundError):
+                graph.parse(data=data, format="json-ld", publicID=public_id)
+            assert len(graph) == 0
 
 
 HIDDEN = {

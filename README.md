@@ -492,6 +492,8 @@ Without a base in the document, names such as `<#a>` are resolved as in RDFLib: 
 graph is for writing only, except for RDF/XML without any other base. `Store.parse` doesn't use the current folder: there a relative name
 without `publicID` is an error. **In JSON-LD, `Store.parse` drops every statement with such a
 name, without a message**, as the JSON-LD standard says and pyoxigraph does: give `publicID`.
+If the current folder was removed, RDFLib reads nothing. Here a document without relative names
+can be read, except JSON-LD in which a word such as `"name"` could be one: `FileNotFoundError`.
 SPARQL without `BASE` keeps relative names as they are.
 For N-Triples and N-Quads, `bnode_context` and `skolemize` select RDFLib's parser. The dictionary
 is used and filled as in RDFLib, also if the document has an error later. The graph then

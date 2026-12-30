@@ -98,9 +98,7 @@ def bytes_encoding(source: InputSource) -> str:
 
 
 def _has_only_absolute_names(document: str, native_format: str) -> bool:
-    """Whether a short document has no relative name. ``False`` if that is not certain."""
-    if len(document) > _SHORT:
-        return False
+    """Whether a document has no relative name. ``False`` if that is not certain."""
     if native_format == "json-ld":
         return _ABSOLUTE_JSON_LD.fullmatch(document) is not None
     # In N3, ":a" is a relative name if the document doesn't declare the prefix.
@@ -129,7 +127,7 @@ def document_base(
     # A full IRI doesn't need the folder, which takes longer than reading a short document.
     if _is_absolute(name) and not re.match("file:(?!/)", name, re.IGNORECASE):
         return urldefrag(urljoin("file:///", name))[0]
-    if _has_only_absolute_names(document, native_format):
+    if len(document) <= _SHORT and _has_only_absolute_names(document, native_format):
         return None
     try:
         if name and not given and not _is_absolute(name):
@@ -137,7 +135,10 @@ def document_base(
             return Path(name).absolute().as_uri()
         return urldefrag(urljoin(f"{Path.cwd().as_uri()}/", name))[0]
     except FileNotFoundError:
-        # The folder is gone. A document without relative names can still be read.
+        # The folder is gone. A document without relative names can still be read. The
+        # parser refuses such a name, but in JSON-LD it drops the statement.
+        if native_format == "json-ld" and not _has_only_absolute_names(document, native_format):
+            raise
         return None
 
 
