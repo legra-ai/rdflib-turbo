@@ -671,22 +671,24 @@ def test_writers_in_other_threads_lose_nothing():
     graph = Graph()
     start = threading.Barrier(5)
 
+    def add(subject):
+        # While one thread writes or moves the store, the others get an error and try again.
+        while True:
+            try:
+                return graph.add((subject, E.p, E.o))
+            except RuntimeError as error:
+                assert "active transaction" in str(error) or "closed" in str(error)
+
     def write(name):
         start.wait()
         for number in range(200):
-            # While the move holds the store, other writers get an error and try again.
-            while True:
-                try:
-                    graph.add((E[f"{name}-{number}"], E.p, E.o))
-                    break
-                except RuntimeError as error:
-                    assert "active transaction" in str(error) or "closed" in str(error)
+            add(E[f"{name}-{number}"])
 
     writers = [threading.Thread(target=write, args=(name,)) for name in range(4)]
     for writer in writers:
         writer.start()
     start.wait()
-    graph.add((Variable("x"), E.p, E.o))
+    add(Variable("x"))
     for writer in writers:
         writer.join()
     assert len(graph) == 801
