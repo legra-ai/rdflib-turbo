@@ -210,6 +210,47 @@ def test_views_of_our_graphs_count_as_ours():
     assert compare.isomorphic(over_our_store, built(RDFLibGraph, PAIR, fold=True))
 
 
+GROUND = [
+    (URIRef("urn:a"), P, URIRef("urn:b")),
+    (URIRef("urn:a"), Q, Literal("x", lang="en-gb")),
+    (URIRef("urn:b"), Q, Literal(1)),
+]
+
+
+@pytest.mark.parametrize("collect", [set, list, iter], ids=["set", "list", "generator"])
+@pytest.mark.parametrize("name", ["similar", "isomorphic", "graph_diff"])
+@pytest.mark.parametrize("swapped", [False, True])
+@pytest.mark.parametrize("triples", [GROUND, GROUND[:2], []], ids=["same", "fewer", "none"])
+def test_other_collections_of_triples_compare_as_in_rdflib(collect, name, swapped, triples):
+    def answer(module, factory):
+        graph = factory()
+        for triple in GROUND:
+            graph.add(triple)
+        pair = (graph, collect(triples))
+        result = getattr(module, name)(*(reversed(pair) if swapped else pair))
+        return result if isinstance(result, bool) else [set(part) for part in result]
+
+    assert answer(compare, Graph) == answer(reference, RDFLibGraph)
+
+
+def test_other_collections_are_read_with_tags_in_lower_case():
+    graph = Graph()
+    for triple in GROUND:
+        graph.add(triple)
+    capitals = {
+        (s, p, Literal(str(o), lang="en-GB") if o.n3().endswith("gb") else o) for s, p, o in GROUND
+    }
+    assert compare.similar(graph, capitals) and compare.isomorphic(capitals, graph)
+
+
+def test_blank_nodes_need_a_graph_as_in_rdflib():
+    for module, factory in ((compare, Graph), (reference, RDFLibGraph)):
+        graph = built(factory, PAIR)
+        with pytest.raises(AttributeError, match="triples"):
+            module.isomorphic(graph, set(graph))
+        assert module.similar(graph, set(graph))
+
+
 @pytest.mark.parametrize("factory", [Graph, RDFLibGraph])
 def test_rdf12_terms_compare_their_tags_without_case(factory):
     def graph(tag):

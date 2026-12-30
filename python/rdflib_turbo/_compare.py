@@ -55,8 +55,10 @@ class TagsInLowerCase:
 
     def __init__(self, graph: RDFLibGraph) -> None:
         self.graph = graph
-        # RDFLib asks this for each pair of nodes, so it goes to the graph directly.
-        self.triples = graph.triples
+        # RDFLib asks this for each pair of nodes, so it goes to the graph directly. It also
+        # takes a set of triples, which has none: only blank nodes need it.
+        if hasattr(graph, "triples"):
+            self.triples = graph.triples
 
     def __iter__(self) -> Iterator[tuple[Node, ...]]:
         # Graphs without capitals must not get slower: their statements pass as they are.
