@@ -310,6 +310,32 @@ PROGRAMS = {
             stop.set()
             thread.join()
         """,
+    "while-threads-query": """
+        # All queries share a cache of plans. A child waited for ever for its lock.
+        store = Store()
+        store.parse(data=DATA)
+        stop = threading.Event()
+        def work(name):
+            number = 0
+            while not stop.is_set():
+                number += 1
+                store.query(f"SELECT ?s {{ ?s <urn:{name}:{number}> ?o FILTER(?o > 1) }}")
+        threads = [threading.Thread(target=work, args=(name,)) for name in range(8)]
+        for thread in threads:
+            thread.start()
+        def own():
+            with Store() as own:
+                own.parse(data=DATA)
+                for number in range(20):
+                    assert own.query("ASK { <urn:a> <urn:b> 1 }")
+        try:
+            for number in range(100):
+                child(number, own)
+        finally:
+            stop.set()
+            for thread in threads:
+                thread.join()
+        """,
     "multiprocessing": """
         import multiprocessing
         parse()

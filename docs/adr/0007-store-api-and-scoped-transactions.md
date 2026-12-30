@@ -50,6 +50,8 @@ rules follow:
   park again in a forked child: the system ends the child, even if it uses a new store.
   The standard library's `RwLock` parks too, so the memory store uses mutexes for its
   counts and its last statement. They are held only to copy or look up a small value.
+- Nothing waits for a lock that all graphs of the process share: the cache of query plans and
+  the kept buffers of the document readers. While one is taken, the work goes on without it.
 - Importing the module makes one empty store. That takes the lock of a first use before
   any thread can hold it during a fork.
 - A transaction, its channels and the writer reservation know their process. In

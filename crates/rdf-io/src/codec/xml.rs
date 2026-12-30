@@ -20,7 +20,8 @@ use crate::{DocumentParser, ParseError, WriteError};
 /// The allocations of the last reader, for the next small document.
 /// bounded: one reader's buffers, its memory budget and what it keeps of its
 /// working state.
-static BUFFERS: Mutex<Option<ReaderBuffers>> = Mutex::new(None);
+/// Nobody waits for the lock: in a forked child it can stay taken for ever.
+pub(super) static BUFFERS: Mutex<Option<ReaderBuffers>> = Mutex::new(None);
 
 fn scope() -> Iri<String> {
     Iri::parse_owned(SCOPE.to_owned()).expect("the constant scope is an IRI")
@@ -73,7 +74,7 @@ impl<'a> XmlDocument<'a> {
         if let Some(encoding) = encoding {
             config = config.with_encoding(encoding);
         }
-        let buffers = BUFFERS.lock().ok().and_then(|mut kept| kept.take());
+        let buffers = BUFFERS.try_lock().ok().and_then(|mut kept| kept.take());
         Ok(Self {
             bytes,
             reader: RdfXmlReader::with_buffers(bytes, config, buffers.unwrap_or_default()),
@@ -93,7 +94,7 @@ impl<'a> XmlDocument<'a> {
                 })
                 .collect()
         });
-        if let Ok(mut kept) = BUFFERS.lock() {
+        if let Ok(mut kept) = BUFFERS.try_lock() {
             *kept = Some(self.reader.into_buffers());
         }
         prefixes
