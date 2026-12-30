@@ -15,9 +15,12 @@ from types import ModuleType
 
 from rdflib.graph import Graph as RDFLibGraph
 from rdflib.graph import ReadOnlyGraphAggregate
-from rdflib.term import Literal, Node
+from rdflib.term import BNode, Literal, Node, URIRef
 
 from ._rdf12 import DirectionalLiteral, TripleTerm
+
+# bounded: the two types of terms without a language tag.
+UNTAGGED = frozenset({URIRef, BNode})
 
 MARK = "_rdflib_turbo_source"
 """Set on the ``IsomorphicGraph`` that ``to_isomorphic`` makes of our own graph."""
@@ -52,15 +55,24 @@ class TagsInLowerCase:
 
     def __init__(self, graph: RDFLibGraph) -> None:
         self.graph = graph
+        # RDFLib asks this for each pair of nodes, so it goes to the graph directly.
+        self.triples = graph.triples
 
-    def __iter__(self) -> Iterator[_Row]:
-        return map(_Row.of, self.graph)
+    def __iter__(self) -> Iterator[tuple[Node, ...]]:
+        # Graphs without capitals must not get slower: their statements pass as they are.
+        for statement in self.graph:
+            value = statement[2]
+            kind = type(value)
+            if type(statement[0]) in UNTAGGED and (
+                kind in UNTAGGED
+                or (kind is Literal and ((tag := value.language) is None or tag.islower()))
+            ):
+                yield statement
+            else:
+                yield _Row.of(statement)
 
     def __len__(self) -> int:
         return len(self.graph)
-
-    def triples(self, pattern: tuple[Node | None, ...]) -> Iterator[tuple[Node, ...]]:
-        return self.graph.triples(pattern)
 
 
 def _ours(graph: object) -> bool:
@@ -94,7 +106,7 @@ def apply(module: ModuleType) -> None:
         """Labels from the tags in lower case, in triples with the tags as written."""
 
         def _canonicalize_bnodes(self, triple, labels):
-            return super()._canonicalize_bnodes(triple.written, labels)
+            return super()._canonicalize_bnodes(getattr(triple, "written", triple), labels)
 
     @wraps(isomorphic)
     def turbo_isomorphic(graph1, graph2):
