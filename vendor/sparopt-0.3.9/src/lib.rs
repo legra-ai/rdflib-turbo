@@ -7,8 +7,10 @@
 pub use crate::optimizer::Optimizer;
 
 pub mod algebra;
+mod given_in_minus;
 mod optimizer;
 mod rdflib;
+mod rdflib_names;
 mod scope;
 mod type_inference;
 
@@ -19,3 +21,5 @@ mod source_identity;
 pub use source_identity::implementation_fingerprint;
 #[cfg(test)]
 mod rdflib_filter_tests;
+#[cfg(test)]
+mod rdflib_names_tests;

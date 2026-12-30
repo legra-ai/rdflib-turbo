@@ -56,15 +56,15 @@ def test_prepared_namespace_snapshot_ignores_mutated_original_args():
     assert list(graph.query(prepared, initNs={"ex": URIRef("urn:new:")})) == [(Literal("old"),)]
 
 
-def test_prepared_without_original_args_and_supplied_lazy_metadata():
+def test_prepared_join_of_two_values_is_empty_whatever_its_lazy_metadata():
+    # SPARQL 1.1, section 18.5 (Join): two values of ?s aren't compatible. RDFLib gives
+    # <urn:a> if `lazy` is true, although that is only meant to save work.
     source = "SELECT ?s WHERE {VALUES ?s {<urn:a>} {SELECT ?s WHERE {BIND(<urn:b> AS ?s)}}}"
     prepared = translateQuery(parseQuery(source))
     assert not hasattr(prepared, "_original_args")
-    assert list(Graph().query(prepared, initBindings={"unused": URIRef("urn:x")})) == [
-        (URIRef("urn:a"),)
-    ]
-    prepared.algebra.p.p.lazy = False
-    assert list(Graph().query(prepared, initBindings={"unused": URIRef("urn:x")})) == []
+    for lazy in (True, False):
+        prepared.algebra.p.p.lazy = lazy
+        assert list(Graph().query(prepared, initBindings={"unused": URIRef("urn:x")})) == []
 
 
 def test_prepared_exists_keeps_caller_expression_and_scope():

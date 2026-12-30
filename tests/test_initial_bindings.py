@@ -37,6 +37,18 @@ QUERIES = [
 ]
 
 
+# Without a given value for ?s these joins have two values for it, so SPARQL 1.1 (section 18.5)
+# has no rows. RDFLib's queries keep the first value.
+WITHOUT_ROWS = [QUERIES[6], QUERIES[7], QUERIES[22]]
+
+
+def expected_value(query, bindings):
+    expected = result_value(fixture(ReferenceGraph()).query(query, initBindings=bindings))
+    if query in WITHOUT_ROWS and "s" not in {str(key).lstrip("?") for key in bindings}:
+        return expected[0], []
+    return expected
+
+
 def fixture(graph):
     graph.add((EX.a, EX.label, Literal("A")))
     graph.add((EX.b, EX.label, Literal("B")))
@@ -55,17 +67,15 @@ def result_value(result):
 @pytest.mark.parametrize("key", ["s", "?s", Variable("s"), None])
 def test_initial_bindings_match_reference_without_exposing_hidden_variables(query, key):
     bindings = {} if key is None else {key: EX.a}
-    expected = fixture(ReferenceGraph()).query(query, initBindings=bindings)
     actual = fixture(Graph()).query(query, initBindings=bindings)
-    assert result_value(actual) == result_value(expected)
+    assert result_value(actual) == expected_value(query, bindings)
 
 
 @pytest.mark.parametrize("query", QUERIES)
 def test_unused_bindings_preserve_correlated_algebra_semantics(query):
     bindings = {"unused": EX.a}
-    expected = fixture(ReferenceGraph()).query(query, initBindings=bindings)
     actual = fixture(Graph()).query(query, initBindings=bindings)
-    assert result_value(actual) == result_value(expected)
+    assert result_value(actual) == expected_value(query, bindings)
 
 
 def test_unused_initial_binding_does_not_restrict_or_extend_projection():

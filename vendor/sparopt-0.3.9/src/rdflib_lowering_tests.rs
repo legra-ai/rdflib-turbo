@@ -48,7 +48,7 @@ fn plain_subquery_is_lazy_but_distinct_and_slice_are_independent_barriers() {
             GraphPattern::from_rdflib_algebra_unoptimized(&original),
         ] {
             if lazy {
-                assert!(matches!(top_join(&lowered), JoinAlgorithm::RdfLibLazy));
+                assert!(matches!(top_join(&lowered), JoinAlgorithm::RdfLibLazy { .. }));
             } else {
                 assert!(matches!(
                     top_join(&lowered),
@@ -69,7 +69,7 @@ fn lowering_distinguishes_bgp_internal_joins_from_original_join_barriers() {
         "SELECT ?s WHERE { ?s <urn:p> ?x . ?s <urn:q> ?y . { SELECT ?s WHERE {BIND(<urn:b> AS ?s)} } }",
     );
     let lowered = GraphPattern::from_rdflib_algebra(&original);
-    assert!(matches!(top_join(&lowered), JoinAlgorithm::RdfLibLazy));
+    assert!(matches!(top_join(&lowered), JoinAlgorithm::RdfLibLazy { .. }));
     let GraphPattern::Project { inner, .. } = lowered else {
         panic!("projection")
     };
@@ -81,7 +81,7 @@ fn lowering_distinguishes_bgp_internal_joins_from_original_join_barriers() {
     assert!(!matches!(
         *left,
         GraphPattern::Join {
-            algorithm: JoinAlgorithm::RdfLibLazy | JoinAlgorithm::RdfLibIndependent,
+            algorithm: JoinAlgorithm::RdfLibLazy { .. } | JoinAlgorithm::RdfLibIndependent,
             ..
         }
     ));
@@ -101,7 +101,7 @@ fn exists_raw_syntax_does_not_block_parent_join_but_its_translated_graph_is_inde
     );
     let lowered = GraphPattern::from_rdflib_algebra(&original);
     // Original RDFLib analyse visits raw EXISTS syntax, not its translated graph.
-    assert!(matches!(top_join(&lowered), JoinAlgorithm::RdfLibLazy));
+    assert!(matches!(top_join(&lowered), JoinAlgorithm::RdfLibLazy { .. }));
     let GraphPattern::Project { inner, .. } = lowered else {
         panic!("projection")
     };
@@ -223,7 +223,7 @@ fn ordered_lowering_optimizes_only_bgp_leaves_and_can_disable_even_that() {
         };
         let GraphPattern::Join {
             left,
-            algorithm: JoinAlgorithm::RdfLibLazy,
+            algorithm: JoinAlgorithm::RdfLibLazy { .. },
             ..
         } = *inner
         else {
@@ -269,7 +269,7 @@ fn grouped_distinct_and_sliced_exists_do_not_turn_an_outer_lazy_join_into_a_hash
         };
         assert!(matches!(
             top_join(&GraphPattern::from_rdflib_algebra(&pattern)),
-            JoinAlgorithm::RdfLibLazy
+            JoinAlgorithm::RdfLibLazy { .. }
         ));
     }
 }

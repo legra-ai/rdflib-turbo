@@ -143,15 +143,20 @@ impl Pattern {
                 }
                 GraphPattern::from_rdflib_algebra(&source)
             }
-            Self::Join { left, right, lazy } => GraphPattern::Join {
-                left: Box::new(left.scoped(graph.clone())?),
-                right: Box::new(right.scoped(graph)?),
-                algorithm: if lazy {
-                    JoinAlgorithm::RdfLibLazy
+            Self::Join { left, right, lazy } => {
+                let left = Box::new(left.scoped(graph.clone())?);
+                let right = Box::new(right.scoped(graph)?);
+                let algorithm = if lazy {
+                    JoinAlgorithm::prepared_rdflib_lazy(&left, &right)
                 } else {
                     JoinAlgorithm::RdfLibIndependent
-                },
-            },
+                };
+                GraphPattern::Join {
+                    left,
+                    right,
+                    algorithm,
+                }
+            }
             Self::Optional {
                 left,
                 right,

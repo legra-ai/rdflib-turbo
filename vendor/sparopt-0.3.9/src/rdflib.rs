@@ -1,35 +1,51 @@
 //! Original-node eligibility mirrors RDFLib's post-order algebra analysis.
+use crate::rdflib_names::QueryNames;
 use spargebra::algebra::{AggregateExpression, Expression, GraphPattern, OrderExpression};
 
 /// Independent switches avoid applying query-level lazy analysis to EXISTS.
 #[derive(Clone, Copy)]
-pub(crate) struct Lowering {
+pub(crate) struct Lowering<'a> {
     pub rdflib: bool,
     pub analyse_joins: bool,
     pub optimize_bgp: bool,
     pub exists_root: bool,
+    /// Whether this is the right side of an OPTIONAL, or part of it.
+    pub in_optional: bool,
+    /// The names of the whole query, for the check of its lazy joins.
+    pub names: Option<&'a QueryNames<'a>>,
 }
 
-impl Lowering {
+impl<'a> Lowering<'a> {
     pub const SPARQL: Self = Self {
         rdflib: false,
         analyse_joins: false,
         optimize_bgp: false,
         exists_root: false,
+        in_optional: false,
+        names: None,
     };
 
-    pub const fn rdf_lib(optimize_bgp: bool) -> Self {
+    pub const fn rdf_lib(optimize_bgp: bool, names: &'a QueryNames<'a>) -> Self {
         Self {
             rdflib: true,
             analyse_joins: true,
             optimize_bgp,
             exists_root: false,
+            in_optional: false,
+            names: Some(names),
         }
     }
 
     pub const fn child(self) -> Self {
         Self {
             exists_root: false,
+            ..self
+        }
+    }
+
+    pub const fn optional(self) -> Self {
+        Self {
+            in_optional: true,
             ..self
         }
     }
@@ -139,7 +155,7 @@ pub(crate) fn variables(pattern: &GraphPattern) -> Vec<oxrdf::Variable> {
     variables.into_iter().collect()
 }
 
-type Variables = std::collections::BTreeSet<oxrdf::Variable>;
+pub(crate) type Variables = std::collections::BTreeSet<oxrdf::Variable>;
 
 fn graph_variables(pattern: &GraphPattern, output: &mut Variables, raw_exists: bool) {
     match pattern {

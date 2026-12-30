@@ -1,6 +1,7 @@
 //! [SPARQL 1.1 Query Algebra](https://www.w3.org/TR/sparql11-query/#sparqlQuery) representation.
 
 use crate::rdflib::Lowering;
+use crate::rdflib_names::{QueryNames, Safety, expression_variables};
 use oxrdf::vocab::xsd;
 use rand::random;
 use spargebra::algebra::{
@@ -254,7 +255,7 @@ impl Expression {
     }
 
     fn from_sparql_algebra(
-        mode: Lowering,
+        mode: Lowering<'_>,
         expression: &AlExpression,
         graph_name: Option<&NamedNodePattern>,
     ) -> Self {
@@ -746,12 +747,24 @@ impl GraphPattern {
     /// Only BGP leaves are optimized; ordered group boundaries remain intact.
     /// The caller must not apply SPARQL join-reordering optimization afterward.
     pub fn from_rdflib_algebra(pattern: &AlGraphPattern) -> Self {
-        Self::from_sparql_algebra(Lowering::rdf_lib(true), pattern, None, &mut HashMap::new())
+        let names = QueryNames::new(pattern);
+        Self::from_sparql_algebra(
+            Lowering::rdf_lib(true, &names),
+            pattern,
+            None,
+            &mut HashMap::new(),
+        )
     }
 
     /// Lower in RDFLib order without optimizing even individual BGP leaves.
     pub fn from_rdflib_algebra_unoptimized(pattern: &AlGraphPattern) -> Self {
-        Self::from_sparql_algebra(Lowering::rdf_lib(false), pattern, None, &mut HashMap::new())
+        let names = QueryNames::new(pattern);
+        Self::from_sparql_algebra(
+            Lowering::rdf_lib(false, &names),
+            pattern,
+            None,
+            &mut HashMap::new(),
+        )
     }
 
     pub fn empty() -> Self {
@@ -1158,7 +1171,7 @@ impl GraphPattern {
     }
 
     fn from_sparql_algebra(
-        mode: Lowering,
+        mode: Lowering<'_>,
         pattern: &AlGraphPattern,
         graph_name: Option<&NamedNodePattern>,
         blank_nodes: &mut HashMap<BlankNode, Variable>,
@@ -1226,7 +1239,7 @@ impl GraphPattern {
                     && crate::rdflib::lazy_eligible(left)
                     && crate::rdflib::lazy_eligible(right)
                 {
-                    JoinAlgorithm::RdfLibLazy
+                    JoinAlgorithm::rdflib_lazy(mode, left, right)
                 } else if mode.rdflib {
                     JoinAlgorithm::RdfLibIndependent
                 } else {
@@ -1245,7 +1258,7 @@ impl GraphPattern {
                     blank_nodes,
                 )),
                 right: Box::new(Self::from_sparql_algebra(
-                    mode,
+                    mode.optional(),
                     right,
                     graph_name,
                     blank_nodes,
@@ -1508,7 +1521,7 @@ impl GraphPattern {
 
     /// Makes sure the expression is a variable, use Extend in the other cases
     fn algebra_expression_to_constant_or_variable(
-        mode: Lowering,
+        mode: Lowering<'_>,
         expression: &AlExpression,
         graph_pattern: GraphPattern,
         graph_name: Option<&NamedNodePattern>,
@@ -1732,10 +1745,67 @@ pub enum JoinAlgorithm {
     RdfLibIndependent,
     /// Evaluate the original right pattern in each left solution's context,
     /// then merge the original left values over the right output.
-    RdfLibLazy,
+    // The box keeps this type small, because the planner keeps many of them on its stack.
+    RdfLibLazy(Box<LazyJoin>),
     HashBuildLeftProbeRight {
         keys: Vec<Variable>,
     },
+}
+
+/// Which values a lazy join compares.
+///
+/// A right row with another value than the left row is left out, but only if every one of
+/// `unsafe_variables` has an initial value, and never if that is `None`. Otherwise its values may
+/// be wrong.
+#[derive(Eq, PartialEq, Debug, Clone, Hash)]
+pub struct LazyJoin {
+    /// The variables that have a value in every row of the left side itself. The left row can
+    /// have more: inside OPTIONAL or MINUS also the values of the row outside. SPARQL joins
+    /// those later, so another value for them is no reason to leave a row out here.
+    pub compared_variables: Vec<Variable>,
+    pub unsafe_variables: Option<Vec<Variable>>,
+    /// Inside OPTIONAL, the variables that the expressions of both sides use. RDFLib has no
+    /// value for such a variable if the row before OPTIONAL has it. Its BIND then gives no
+    /// value either, and so none that contradicts an initial value. An update therefore only
+    /// compares with the initial values if all these variables have one.
+    pub optional_variables: Vec<Variable>,
+}
+
+impl JoinAlgorithm {
+    // Not inlined: its caller calls itself for every level of the query.
+    #[inline(never)]
+    fn rdflib_lazy(mode: Lowering<'_>, left: &AlGraphPattern, right: &AlGraphPattern) -> Self {
+        let (compared_variables, unsafe_variables) = Safety {
+            query: mode.names,
+            has_graph_groups: true,
+        }
+        .comparison(left, right);
+        Self::RdfLibLazy(Box::new(LazyJoin {
+            compared_variables,
+            unsafe_variables,
+            optional_variables: if mode.in_optional {
+                expression_variables(left, right)
+            } else {
+                Vec::new() // bounded: empty.
+            },
+        }))
+    }
+
+    /// A lazy join of two sides of a prepared plan. Such a plan does not show where the braces
+    /// of `GRAPH` were, nor the names in the rest of the query, so more variables are unsafe.
+    pub fn prepared_rdflib_lazy(left: &GraphPattern, right: &GraphPattern) -> Self {
+        let (compared_variables, unsafe_variables) = Safety {
+            query: None,
+            has_graph_groups: false,
+        }
+        .comparison(&left.into(), &right.into());
+        Self::RdfLibLazy(Box::new(LazyJoin {
+            compared_variables,
+            unsafe_variables,
+            // Only an update uses these, and an update cannot be prepared.
+            optional_variables: Vec::new(), // bounded: empty.
+        }))
+    }
 }
 
 impl Default for JoinAlgorithm {
@@ -1796,7 +1866,7 @@ pub enum AggregateExpression {
 
 impl AggregateExpression {
     fn from_sparql_algebra(
-        mode: Lowering,
+        mode: Lowering<'_>,
         expression: &AlAggregateExpression,
         graph_name: Option<&NamedNodePattern>,
     ) -> Self {

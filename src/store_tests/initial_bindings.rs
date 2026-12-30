@@ -142,7 +142,7 @@ fn rdflib_initial_bindings_do_not_expand_strict_substitution_scope() {
 }
 
 #[test]
-fn empty_rdflib_initial_context_still_uses_correlated_join_semantics() {
+fn a_group_that_binds_another_value_does_not_join() {
     let store = Store::new().unwrap();
     let QueryResults::Solutions(mut solutions) = SparqlEvaluator::new()
         .parse_query(
@@ -156,10 +156,6 @@ fn empty_rdflib_initial_context_still_uses_correlated_join_semantics() {
     else {
         panic!("Expected SELECT")
     };
-    assert_eq!(
-        solutions.next().unwrap().unwrap().get(0),
-        Some(&node("a").into())
-    );
     assert!(solutions.next().is_none());
 }
 

@@ -550,6 +550,8 @@ These points differ from RDFLib:
   expression: `STR(:f(1))` then gives `"None"`.
 - In an update a function can read the graph, as it was before the update, but not change it. A
   function can't use the transaction that calls it. Both give a `RuntimeError`.
+  A function that starts a thread and waits for it, while that thread uses this transaction, waits
+  forever.
 - How often and in which order a function is called isn't fixed. A call that can't change the result,
   as in `FILTER(:f(?v) || true)`, may be left out.
 
@@ -715,11 +717,14 @@ Intentional differences from RDFLib:
 | SPARQL `GROUP_CONCAT` or `COUNT` of an expression with an error, such as `1/?x` for 0 | Joins the message `divide by 0`, or counts the error | `GROUP_CONCAT` gives no value, `COUNT` leaves the error out |
 | SPARQL `MIN` and `MAX` of IRIs | A string with the text of the IRI | The IRI |
 | SPARQL `STRDT` of a number, date, IRI or text with a language, and `STRLANG("a", "")` | A literal | No value, as the W3C tests want |
-| SPARQL paths of length zero from a term that is not in the graph, if the term comes from `VALUES` or `BIND` or the path has a second open end: `VALUES ?s { :absent } ?s :p* ?z`, or `:absent :p?/:q? ?z` | One row, with `:absent` for `?z` | No row. There such a path starts at a variable, and SPARQL 1.1 section 18.4 then takes only the nodes of the graph. `:absent :p* ?z` gives `:absent` in both |
+| SPARQL paths of length zero from a term that is not in the graph, if the term comes from `VALUES` or `BIND` or the path has a second open end: `VALUES ?s { :absent } ?s :p* ?z`, or `:absent :p?/:q? ?z` | One row, with `:absent` for `?z` | No row. There such a path starts at a variable, and SPARQL 1.1 section 18.4 then takes only the nodes of the graph. So `FILTER NOT EXISTS` with it is true, and a `DELETE` with that filter deletes. `:absent :p* ?z` gives `:absent` in both |
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
 | `DELETE WHERE { ... }`, `DELETE DATA { ... }` and `CLEAR DEFAULT` on a `Dataset`, without `GRAPH` | Also delete from the named graphs, with and without `default_union` | Delete only from the default graph, as SPARQL says. To delete a statement everywhere, run `DELETE { GRAPH ?g { ... } } WHERE { GRAPH ?g { ... } } ; DELETE WHERE { ... }`, and `CLEAR ALL` to empty all graphs |
 | `ADD`, `COPY` and `MOVE DEFAULT TO <graph>` on a `Dataset` | Raise `ValueError`; `COPY` and `MOVE` empty the target first | Copy or move the statements of the default graph itself, also with `default_union` |
 | `LOAD <address>` in an update | Reads Turtle, RDF/XML, N3 or N-Triples from a web address or a file | Not supported: raises `RuntimeError`, and `LOAD SILENT` loads nothing. Use `parse` |
+| **A query in which a nested group gives a variable another value**, as in `SELECT * { ?s :p ?x { BIND(:zz AS ?s) } }`, or with `GRAPH ?g { ?s ?p ?o } { BIND(:g1 AS ?g) }` | Returns all rows, also those with another value; an update with such a `WHERE` leaves them out | Leaves out the rows with another value, as SPARQL 1.1 says (section 18.5): the first example gives no rows, the second only those of `:g1`. Updates do the same. **Not yet if the group uses a variable from outside its braces**, as in `?y :p ?x { BIND(COALESCE(?y, :zz) AS ?x) }`: then all rows stay, and an update can change too much |
+| A path in a named graph that does not exist: `GRAPH :nowhere { :absent :p* ?z }` | One row, with `:absent` for `?z`. So `FILTER NOT EXISTS` with it is false | No row, by SPARQL 1.1 section 18.6. So `FILTER NOT EXISTS` with it is true, and a `DELETE` with that filter deletes |
+| **An update with such a group inside `OPTIONAL`**, as in `?y :p ?x OPTIONAL { ?y :p ?x { ?y :q ?w BIND(?y AS ?x) } BIND(1 AS ?hit) } FILTER(!BOUND(?hit))` | Loses the value of `?y` in the `BIND`, so the group always matches and nothing changes | Matches only where `?x` is `?y`, as SPARQL 1.1 says, so the other statements change |
 | `SERVICE <endpoint> { ... }` in a query | Asks the endpoint, once for each row found before it. With `SILENT`, a prefixed name or a variable as the endpoint, it asks nothing and gives no rows | Not supported: raises `RuntimeError`. **`SERVICE SILENT` gives no error:** the endpoint is never asked, and the rows come without its data, as if it had failed |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
 | A relative path against a base without a path, as in `@base <urn:x> . <y> ...` | Refused in Turtle; RDF/XML keeps `y` | Raises `ValueError` in both |

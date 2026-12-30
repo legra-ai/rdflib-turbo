@@ -132,6 +132,41 @@ missing right-side keys without restoring hidden projected keys to the domain.
 These joins stream left rows against a distinct right-hand solution set.
 Ordinary SPARQL joins retain their existing compatibility rule.
 
+# Lazy joins compare the values
+
+A lazy join gives the values of the left row, and the initial values, to the right side. BIND
+and a subquery can still return another value. Such a row is not compatible, so the join leaves
+it out (SPARQL 1.1, 18.5). Before, the left value replaced it, and an update changed every named
+graph where `GRAPH ?g` stood beside `{ BIND(<urn:g> AS ?g) }`. RDFLib's updates compare too;
+its queries return such rows. Where BIND contradicts an initial value, SPARQL has no rule, so a
+query keeps the row, as RDFLib's do, and an update (`for_update`) leaves it out. Inside OPTIONAL
+an update only does so if all `optional_variables` of the join have an initial value: RDFLib loses
+the others there, so its BIND gives no value. A value that
+only one side has is filled in, and exact terms are compared. OPTIONAL is unchanged: it keeps
+the left row and its values, as RDFLib does. `join_tests.rs` checks this.
+
+The right side sees the left values also where SPARQL gives a variable no value, so its own
+values can be wrong. `?y :p ?x { BIND(?y AS ?x) }` has another `?x` than SPARQL, and leaving that
+row out would be a new fault: inside MINUS an update would then change more. So the join only
+compares if every name in `LazyJoin::unsafe_variables` has an initial value.
+Otherwise, and if that list is `None`, it puts the left values back as before. See `rdflib_names.rs` in sparopt.
+
+Inside OPTIONAL or MINUS the left row also has the values of the row outside, which SPARQL joins
+later. So a join only compares `compared_variables`: those that its own left side has in every row.
+
+A value from outside counts as shared in MINUS, also if neither side uses it, as in RDFLib: an
+initial value, or inside OPTIONAL one of the outer row. With initial values the joins on the right
+of MINUS therefore do not compare, as in RDFLib's queries. Without them SPARQL 1.1 decides as soon
+as a join on the right of MINUS compares: the right side does not see the outer row, except in
+EXISTS, and MINUS only looks at variables that both sides use. An outer value would leave out the
+rows that MINUS needs: `given_in_minus.rs` in sparopt. Such a right side is read once.
+Each MINUS hands the names of its two sides to the one around it (`used_names.rs`), so many of them
+in one statement do not take the square of their number to prepare. `lazy_join` and `minus` are not
+part of `build_graph_pattern_evaluator`, because that calls itself for every level of a query: a
+larger stack frame there would lower the number of levels that a query can have.
+A subquery that sees outer values of variables that it does not return keeps the old MINUS: its left
+side has too few rows, so the right rows of SPARQL would remove too many.
+
 # RDFLib update context
 
 DELETE/INSERT preparation uses the same explicit RDFLib algebra lowering as

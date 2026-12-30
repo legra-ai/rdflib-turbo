@@ -54,7 +54,10 @@ fn scoped_filter_preserves_entry_join_but_disjoint_branch_is_normalized() {
     let plan = GraphPattern::Join {
         left: Box::new(sibling),
         right: Box::new(filter.clone()),
-        algorithm: JoinAlgorithm::RdfLibLazy,
+        algorithm: JoinAlgorithm::prepared_rdflib_lazy(
+            &GraphPattern::empty_singleton(),
+            &GraphPattern::empty_singleton(),
+        ),
     };
     let GraphPattern::Join {
         left,
@@ -66,7 +69,7 @@ fn scoped_filter_preserves_entry_join_but_disjoint_branch_is_normalized() {
     };
     assert_eq!(*left, GraphPattern::empty_singleton());
     assert_eq!(*right, filter);
-    assert_eq!(algorithm, JoinAlgorithm::RdfLibLazy);
+    assert!(matches!(algorithm, JoinAlgorithm::RdfLibLazy { .. }));
 }
 
 #[test]
