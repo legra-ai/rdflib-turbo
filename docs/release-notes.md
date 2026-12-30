@@ -348,6 +348,18 @@ Two triple terms that differ only in the case of a language tag are now equal in
 
 Databases on disk need no conversion. What an older version wrote stays in lower case until the statement is removed and added again. An older version can still open a database that this one wrote, and shows lower case.
 
+## Relative names in documents without a base
+
+**JSON-LD lost statements without a message.** `{"@id": "#a", "http://e.org/p": "x"}`, given as text, bytes or a stream without `publicID`, gave an empty graph. RDFLib resolves such names against the current folder, and now rdflib-turbo does too. Read your JSON-LD again if it has names without a base.
+
+Turtle, TriG and N3 with such names raised "relative IRI <#a> without a base". They now give what RDFLib gives. A `publicID` that is relative itself works too.
+
+**Names can change without an error: the `base` of a graph no longer counts when you read.** `Graph(base="http://e.org/").parse(data="<a> <b> <c> .")` gave `http://e.org/a`. RDFLib uses that base only for writing, and gives a name in the current folder. If you relied on it, give the base when you read: `parse(..., publicID="http://e.org/")`. The same goes for `Dataset(default_graph_base=...)`.
+
+RDF/XML as text without a base is still an error: RDFLib keeps `#a` as it is, which means nothing outside the document. An RDF/XML file opened with `parse(file=...)` now has its path as base. `Store` has not changed.
+
+**SPARQL without `BASE` accepts relative names**, as in RDFLib: `INSERT DATA { <a> <b> <c> }` adds exactly these names. It raised an error such as "expected GRAPH".
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.

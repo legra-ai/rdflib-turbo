@@ -5,7 +5,7 @@ use crate::query::*;
 use crate::term::*;
 use crate::update::*;
 use oxilangtag::LanguageTag;
-use oxiri::{Iri, IriParseError};
+use oxiri::{Iri, IriParseError, IriRef};
 use oxrdf::vocab::{rdf, xsd};
 use peg::parser;
 use peg::str::LineCol;
@@ -115,6 +115,7 @@ impl SparqlParser {
 
     /// Preserve RDFLib's unsimplified group joins inside EXISTS/NOT EXISTS.
     /// Ordinary query groups and the default parser retain standard SPARQL algebra.
+    /// A relative IRI without a base stays as it is, as in RDFLib.
     pub fn with_rdflib_query_context(mut self) -> Self {
         self.rdflib_query_context = true;
         self
@@ -142,6 +143,7 @@ impl SparqlParser {
         );
         state.external_variables = self.external_variables;
         state.rdflib_query_context = self.rdflib_query_context;
+        state.keep_relative_iris = self.rdflib_query_context;
         #[cfg(feature = "standard-unicode-escaping")]
         let query = unescape_unicode_codepoints(query);
         Ok(parser::QueryUnit(&query, &mut state).map_err(SparqlSyntaxErrorKind::Syntax)?)
@@ -167,6 +169,7 @@ impl SparqlParser {
             self.prefixes,
             self.custom_aggregate_functions,
         );
+        state.keep_relative_iris = self.rdflib_query_context;
         #[cfg(feature = "standard-unicode-escaping")]
         let update = unescape_unicode_codepoints(update);
         let operations =
@@ -965,6 +968,7 @@ enum Either<L, R> {
 
 pub struct ParserState {
     rdflib_query_context: bool,
+    keep_relative_iris: bool,
     exists_depth: usize,
     base_iri: Option<Iri<String>>,
     prefixes: HashMap<String, String>,
@@ -983,6 +987,7 @@ impl ParserState {
     ) -> Self {
         Self {
             rdflib_query_context: false,
+            keep_relative_iris: false,
             exists_depth: 0,
             base_iri,
             prefixes,
@@ -997,6 +1002,15 @@ impl ParserState {
     fn parse_iri(&self, iri: String) -> Result<Iri<String>, IriParseError> {
         if let Some(base_iri) = &self.base_iri {
             base_iri.resolve(&iri)
+        } else {
+            self.without_base(iri)
+        }
+    }
+
+    /// In a query of RDFLib, a relative IRI without a base stays as it is (Turbo patch).
+    fn without_base(&self, iri: String) -> Result<Iri<String>, IriParseError> {
+        if self.keep_relative_iris {
+            IriRef::parse(iri).map(|iri| Iri::parse_unchecked(iri.into_inner()))
         } else {
             Iri::parse(iri)
         }
@@ -2487,7 +2501,7 @@ parser! {
 
         rule PrefixedName() -> Iri<String> = PNAME_LN() /
             ns:PNAME_NS() {? if let Some(iri) = state.prefixes.get(ns).cloned() {
-                Iri::parse(iri).map_err(|_| "prefix IRI parsing failed")
+                state.without_base(iri).map_err(|_| "prefix IRI parsing failed")
             } else {
                 Err("Prefix not found")
             } }
@@ -2517,7 +2531,7 @@ parser! {
                 for chunk in local.split('\\') { // We remove \
                     iri.push_str(chunk);
                 }
-                Iri::parse(iri).map_err(|_| "IRI parsing failed")
+                state.without_base(iri).map_err(|_| "IRI parsing failed")
             } else {
                 Err("Prefix not found")
             }

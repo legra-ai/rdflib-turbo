@@ -4,6 +4,8 @@ import json
 import re
 from inspect import getattr_static
 from io import BytesIO
+from pathlib import Path
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 from rdflib import plugin
 from rdflib.parser import InputSource, Parser, PythonInputSource, StringInputSource
@@ -27,6 +29,9 @@ JSONLD_OPTIONS = frozenset(
 XML_FORMATS = frozenset({"xml", "rdfxml", "application/rdf+xml"})
 # bounded: RDFLib's name of TriX, which is XML too, and its media type.
 TRIX_FORMATS = frozenset({"trix", "application/trix"})
+
+# bounded: the formats in which every IRI is absolute.
+_WITHOUT_RELATIVE_NAMES = frozenset({"nt", "nquads"})
 
 # RDFLib's own parser refuses a file that calls UTF-8 "utf8", but not such bytes.
 _UTF_8_DECLARED = re.compile(
@@ -66,6 +71,36 @@ def bytes_encoding(source: InputSource) -> str:
     """
     given = None if isinstance(source, StringInputSource) else source.getEncoding()
     return given or "utf-8"
+
+
+def document_base(source: InputSource, native_format: str) -> str | None:
+    """The IRI against which the names in a document are resolved, before its own ``@base``.
+
+    As in RDFLib: the public ID, else the place of the document, else the current
+    folder. ``base`` of a graph is for writing only. RDFLib doesn't resolve names in
+    RDF/XML against the folder, but keeps them as they are; here they are an error.
+    """
+    if native_format in _WITHOUT_RELATIVE_NAMES:
+        return None
+    name = source.getPublicId()
+    if not name:
+        name = source.getSystemId()
+        # A pipe has a number instead of a name.
+        if not isinstance(name, str):
+            name = ""
+        if native_format == "xml":
+            return name if _is_absolute(name) else None
+        if name and not _is_absolute(name):
+            # The path of an open file, which RDFLib takes for an IRI: a space stays one.
+            return Path(name).absolute().as_uri()
+    if native_format == "xml":
+        return name
+    return urldefrag(urljoin(f"{Path.cwd().as_uri()}/", name))[0]
+
+
+def _is_absolute(place: str) -> bool:
+    # One letter is the drive of a Windows path.
+    return len(urlsplit(place).scheme) > 1
 
 
 def _context_metadata(source):

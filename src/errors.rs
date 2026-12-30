@@ -50,7 +50,8 @@ impl From<ParseError> for Error {
             }),
             ParseError::Utf8(invalid) => Self::Utf8(invalid),
             ParseError::Formula => Self::Formula(error),
-            ParseError::BaseIri(_) | ParseError::Syntax(_) => Self::Invalid(error.to_string()),
+            ParseError::BaseIri(_) => Self::Invalid(format!("Invalid base IRI: {error}")),
+            ParseError::Syntax(_) => Self::Invalid(error.to_string()),
         }
     }
 }

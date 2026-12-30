@@ -45,6 +45,7 @@ from ._parsing import (
     JsonLdOptions,
     as_file,
     bytes_encoding,
+    document_base,
     given_bytes,
 )
 from ._prepared import UnsupportedPrepared, snapshot
@@ -519,7 +520,7 @@ class Graph(
                             reader.parse(input_source, sink, args, home)
                         return self
                     options = JsonLdOptions(
-                        reader.native, args, publicID or input_source.getPublicId() or self.base
+                        reader.native, args, document_base(input_source, reader.native)
                     )
                     # RDFLib's Turtle/TriG parser accesses the manager while
                     # resolving its base, even when the document has no prefixes.
