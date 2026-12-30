@@ -10,6 +10,7 @@
 //! value in every row of the subquery would count as shared in MINUS. If RDFLib's answer is asked
 //! for, conditions do not see them.
 
+use crate::eval::InternalTuple;
 use oxrdf::Variable;
 use std::cell::{Ref, RefCell};
 use std::rc::Rc;
@@ -143,6 +144,18 @@ impl<T: Clone> OuterValues<T> {
     /// The value for the variable at this place in `values_of`.
     pub(crate) fn value(&self, place: usize) -> Option<T> {
         self.values.borrow().get(self.positions[place])?.clone()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.positions.len()
+    }
+
+    /// Whether the outer row has a value for every variable that has one in `row`, whose columns
+    /// are in the order of `values_of`.
+    pub(crate) fn cover(&self, row: &InternalTuple<T>) -> bool {
+        (0..row.capacity()).all(|column| {
+            !row.contains(column) || column < self.len() && self.value(column).is_some()
+        })
     }
 
     /// These values together with the terms that the query names.

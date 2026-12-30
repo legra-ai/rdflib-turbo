@@ -141,12 +141,14 @@ DELETE { ?s :owner ?o }
 WHERE { ?s :owner ?o FILTER EXISTS { SELECT ?x { ?x :left ?o } } }
 ```
 
-This should delete the owners who left. The subquery uses `?o` but does not return it, so it looked for any `?x` that left anything. If there was one, the update deleted every owner. With `NOT EXISTS` it could delete too little, and `Store.query` returned the wrong rows. Now such a subquery uses the value of the row outside, as SPARQL 1.1 says (section 18.6) and RDFLib does. `query` and `update` of `Graph`, `Dataset` and `StoreDataset` were right already. The fault is in every version tried, from 0.2.1 to 0.2.79.
+This should delete the owners who left. The subquery uses `?o` but does not return it, so it looked for any `?x` that left anything. If there was one, the update deleted every owner. With `NOT EXISTS` it could delete too little, and `Store.query` returned the wrong rows. Now such a subquery uses the value of the row outside, as SPARQL 1.1 says (section 18.6) and RDFLib does. `query` and `update` of `Graph`, `Dataset` and `StoreDataset` were right already, with one exception below. The fault is in every version tried, from 0.2.1 to 0.2.79.
 
 If you can't upgrade yet:
 
 - return the variable from the subquery too: `EXISTS { SELECT ?x ?o { ?x :left ?o } }`. With `GROUP BY`, add it there as well;
 - or first run the `WHERE` as a `SELECT` with `Graph.query` on the same data, and look at the rows. `Store.query` has the same fault as the update, so it can't show this. If the subquery has a condition on the variable, such as `FILTER(?o = 1)`, or a `MINUS`, `Graph.query` can show other rows, because it follows RDFLib there.
+
+**Not repaired yet: an update of a `Graph` or `Dataset` can still delete too much with an `EXISTS` inside such a subquery**, as in `?s :p ?o . ?s :q ?m FILTER EXISTS { SELECT ?o { ?s :p ?o FILTER EXISTS { ?x :r ?m } } }`, where the inner `EXISTS` doesn't get the value of `?m`; write its pattern in the subquery itself, `SELECT ?o { ?s :p ?o . ?x :r ?m }`.
 
 **SHACL shapes with such a subquery missed violations, or reported ones that did not exist.** This constraint should report everything whose owner is in no register:
 

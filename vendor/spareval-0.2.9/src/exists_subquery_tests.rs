@@ -133,6 +133,30 @@ fn a_condition_sees_the_outer_value_unless_rdflib_is_asked_for() {
 }
 
 #[test]
+fn for_rdflib_exists_sees_the_outer_row_if_the_row_of_the_subquery_has_nothing_else() {
+    let evaluator = QueryEvaluator::new().with_rdflib_exists_conditions();
+    for (pattern, rdflib) in [
+        ("SELECT ?s { ?s :p ?o FILTER EXISTS { ?x :q ?o } }", "ab"),
+        ("SELECT ?s { FILTER EXISTS { ?x :q ?o } }", "ab"),
+        // ?s is returned, and hiding it would leave nothing too.
+        (
+            "SELECT ?s { ?s :p ?o FILTER(EXISTS { ?x :q ?o } && ?s != :a) }",
+            "b",
+        ),
+        // The row has a value of the subquery itself.
+        ("SELECT ?s { ?s :p ?v FILTER EXISTS { ?x :q ?o } }", "abc"),
+        (
+            "SELECT ?s { ?s :p ?o VALUES ?v { 1 } FILTER EXISTS { ?x :q ?o } }",
+            "abc",
+        ),
+        // A comparison never sees it.
+        ("SELECT ?s { ?s :p ?o FILTER(?o = 1) }", ""),
+    ] {
+        check_with(&evaluator, pattern, rdflib);
+    }
+}
+
+#[test]
 fn a_condition_sees_an_outer_value_that_the_subquery_returns() {
     check(&[
         ("SELECT ?o { FILTER(?o = 1) }", "a"),

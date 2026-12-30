@@ -3101,11 +3101,25 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
             .filter(|_| rdflib)
             .filter_map(|(position, name)| Some((position, self.evaluator.hidden_value(name)?)))
             .collect::<Vec<_>>(); // bounded: the variables of one query.
+        // RDFLib takes the outer values out of the row of the condition, and then evaluates the
+        // EXISTS for `bindings or self.bindings`: if nothing is left, for the whole outer row. A
+        // value that is given from the start is always left.
+        let whole_row = around
+            .filter(|_| !removed.is_empty() && self.evaluator.substitutions.is_empty())
+            .map(|row| row.values_of(self.encoded_variables.iter()));
         Ok(move |tuple: &InternalTuple<D::InternalTerm>| {
             let mut context = tuple.clone();
-            for (position, outer) in &removed {
-                if outer.value(0).is_some() {
-                    context.remove(*position);
+            if let Some(outer) = whole_row.as_ref().filter(|outer| outer.cover(tuple)) {
+                for position in 0..outer.len() {
+                    if let Some(value) = outer.value(position) {
+                        context.set(position, value);
+                    }
+                }
+            } else {
+                for (position, outer) in &removed {
+                    if outer.value(0).is_some() {
+                        context.remove(*position);
+                    }
                 }
             }
             context.overwrite_from(&globals);
