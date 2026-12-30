@@ -8,7 +8,7 @@ Threads that shared a `Store` had the same fault without a transaction: once a t
 
 **A transaction that is open at the moment of the fork can only be used by the process that opened it.** In the child, its commands and writes to its store now raise `RuntimeError` with that message. On Linux they waited forever, and on macOS they ended the child. Leaving the `with` block in the child without an exception raises the error too, because nothing can be committed there. Reads of the committed state work, and so does everything with another graph or store.
 
-**A process that is forked while another thread reads or writes a graph can still hang when the child uses that graph.** Use the start method `spawn`, or fork before any thread starts.
+**A child that is forked while another thread reads or writes a graph can still hang**, most often when it uses that same graph, and rarely with a graph of its own. Use the start method `spawn`, or fork before any thread starts.
 
 ## Updates could delete or change too many statements
 

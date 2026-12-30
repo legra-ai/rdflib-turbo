@@ -881,8 +881,9 @@ commands, a commit and writes to its store raise `RuntimeError`, and reads see t
 state. Rolling back or closing there does nothing and raises no error, so an exception or
 `sys.exit()` inside the `with` block ends the child as usual.
 
-A process that is forked while another thread reads or writes a graph can hang when the child
-uses that graph. The safe way is the start method `spawn`, or forking before any thread starts.
+A child that is forked while another thread reads or writes a graph can hang, most often when it
+uses that same graph, and rarely with a graph of its own. The safe way is the start method
+`spawn`, or forking before any thread starts.
 
 Python wheels include RocksDB support; Store() still defaults to memory. Rust-only
 builds enable persistence with `--features persistence`. Closing a store releases

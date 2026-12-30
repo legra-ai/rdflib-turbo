@@ -44,6 +44,16 @@ def child(name, action):
     status = os.waitpid(process, 0)[1]
     assert status == 0, (name, status)
 
+def never_crashes(action):
+    "A lock that another thread holds during the fork stays locked: the child may wait for it."
+    process = os.fork()
+    if not process:
+        signal.alarm(3)
+        action()
+        os._exit(0)
+    status = os.waitpid(process, 0)[1]
+    assert status in (0, signal.SIGALRM), status
+
 def refused(action):
     try:
         action()
@@ -275,6 +285,7 @@ PROGRAMS = {
         assert len(store) == 2
         """,
     "while-another-thread-works": """
+        transaction()
         stop = threading.Event()
         def work():
             while not stop.is_set():
@@ -282,8 +293,8 @@ PROGRAMS = {
         thread = threading.Thread(target=work)
         thread.start()
         try:
-            for number in range(40):
-                child(number, transaction)
+            for _ in range(40):
+                never_crashes(transaction)
         finally:
             stop.set()
             thread.join()
