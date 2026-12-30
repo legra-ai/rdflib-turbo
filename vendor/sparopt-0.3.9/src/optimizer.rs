@@ -623,10 +623,9 @@ impl Optimizer {
                         .min_by_key(|i| {
                             // Estimation of the join cost
                             if cfg!(feature = "sep-0006")
-                                && is_fit_for_for_loop_join(
-                                    &to_reorder[*i],
-                                    input_types,
-                                    &output_types,
+                                && !matches!(
+                                    LoopFit::of(&to_reorder[*i], input_types, &output_types),
+                                    LoopFit::No
                                 )
                             {
                                 estimate_lateral_cost(
@@ -655,11 +654,10 @@ impl Optimizer {
                         let next = to_reorder[next_id].clone();
                         #[cfg(feature = "sep-0006")]
                         {
-                            output = if is_fit_for_for_loop_join(&next, input_types, &output_types)
-                            {
-                                GraphPattern::lateral(output, next)
-                            } else {
-                                GraphPattern::join(
+                            let fit = LoopFit::of(&next, input_types, &output_types);
+                            output = match fit.right_side(next) {
+                                Ok(next) => GraphPattern::lateral(output, next),
+                                Err(next) => GraphPattern::join(
                                     output,
                                     next,
                                     JoinAlgorithm::HashBuildLeftProbeRight {
@@ -669,7 +667,7 @@ impl Optimizer {
                                             input_types,
                                         ),
                                     },
-                                )
+                                ),
                             };
                         }
                         #[cfg(not(feature = "sep-0006"))]
@@ -750,11 +748,8 @@ impl Optimizer {
                         if lateral_cost <= join_cost.saturating_mul(100) {
                             let right_for_lateral =
                                 Self::reorder_joins((*right).clone(), &left_types);
-                            if is_fit_for_for_loop_join(
-                                &right_for_lateral,
-                                input_types,
-                                &left_types,
-                            ) {
+                            let fit = LoopFit::of(&right_for_lateral, input_types, &left_types);
+                            if let Ok(right_for_lateral) = fit.right_side(right_for_lateral) {
                                 return GraphPattern::lateral(
                                     left,
                                     GraphPattern::left_join(
@@ -851,10 +846,58 @@ impl Optimizer {
     }
 }
 
+/// How the right side of a join can run for every row of the left side.
+enum LoopFit {
+    /// It would have other rows than on its own.
+    No,
+    Yes,
+    /// Only if it doesn't get the values of the left side for the variables that it doesn't have
+    /// itself. These are the variables that it has.
+    WithOnly(Vec<Variable>),
+}
+
+impl LoopFit {
+    /// Not part of the planner's recursive functions, which have to use little of the stack.
+    #[inline(never)]
+    fn of(right: &GraphPattern, input_types: &VariableTypes, left_types: &VariableTypes) -> Self {
+        let mut seen_by_exists = Vec::new();
+        if !is_fit_for_for_loop_join(right, input_types, left_types, &mut seen_by_exists) {
+            return Self::No;
+        }
+        if seen_by_exists.is_empty() {
+            return Self::Yes;
+        }
+        let types = infer_graph_pattern_types(right, input_types.clone());
+        if (seen_by_exists.iter()).any(|variable| types.get(variable) != VariableType::UNDEF) {
+            return Self::No; // The EXISTS can stand before the pattern that gives the value.
+        }
+        let mut variables = Vec::new();
+        right.lookup_used_variables(&mut |variable| {
+            if types.get(variable) != VariableType::UNDEF && !variables.contains(variable) {
+                variables.push(variable.clone());
+            }
+        });
+        Self::WithOnly(variables)
+    }
+
+    /// The right side for the loop, or the pattern itself if there can't be one.
+    #[inline(never)]
+    fn right_side(self, right: GraphPattern) -> Result<GraphPattern, GraphPattern> {
+        match self {
+            Self::No => Err(right),
+            Self::Yes => Ok(right),
+            Self::WithOnly(variables) => Ok(GraphPattern::project(right, variables)),
+        }
+    }
+}
+
+/// Adds the variables of the left side that an EXISTS would see although its group doesn't have
+/// them to `seen_by_exists`.
 fn is_fit_for_for_loop_join(
     pattern: &GraphPattern,
     global_input_types: &VariableTypes,
     entry_types: &VariableTypes,
+    seen_by_exists: &mut Vec<Variable>,
 ) -> bool {
     // TODO: think more about it
     match pattern {
@@ -865,8 +908,8 @@ fn is_fit_for_for_loop_join(
         | GraphPattern::Graph { .. } => true,
         #[cfg(feature = "sep-0006")]
         GraphPattern::Lateral { left, right } => {
-            is_fit_for_for_loop_join(left, global_input_types, entry_types)
-                && is_fit_for_for_loop_join(right, global_input_types, entry_types)
+            is_fit_for_for_loop_join(left, global_input_types, entry_types, seen_by_exists)
+                && is_fit_for_for_loop_join(right, global_input_types, entry_types, seen_by_exists)
         }
         GraphPattern::LeftJoin {
             left,
@@ -874,7 +917,7 @@ fn is_fit_for_for_loop_join(
             expression,
             ..
         } => {
-            if !is_fit_for_for_loop_join(left, global_input_types, entry_types) {
+            if !is_fit_for_for_loop_join(left, global_input_types, entry_types, seen_by_exists) {
                 return false;
             }
 
@@ -895,17 +938,23 @@ fn is_fit_for_for_loop_join(
 
             // We don't forget the final expression
             left_types.intersect_with(right_types);
-            is_expression_fit_for_for_loop_join(expression, &left_types, entry_types)
+            is_expression_fit_for_for_loop_join(
+                expression,
+                &left_types,
+                entry_types,
+                seen_by_exists,
+            )
         }
         GraphPattern::Union { inner } => inner
             .iter()
-            .all(|i| is_fit_for_for_loop_join(i, global_input_types, entry_types)),
+            .all(|i| is_fit_for_for_loop_join(i, global_input_types, entry_types, seen_by_exists)),
         GraphPattern::Filter { inner, expression } => {
-            is_fit_for_for_loop_join(inner, global_input_types, entry_types)
+            is_fit_for_for_loop_join(inner, global_input_types, entry_types, seen_by_exists)
                 && is_expression_fit_for_for_loop_join(
                     expression,
                     &infer_graph_pattern_types(inner, global_input_types.clone()),
                     entry_types,
+                    seen_by_exists,
                 )
         }
         GraphPattern::Extend {
@@ -913,12 +962,13 @@ fn is_fit_for_for_loop_join(
             expression,
             variable,
         } => {
-            is_fit_for_for_loop_join(inner, global_input_types, entry_types)
+            is_fit_for_for_loop_join(inner, global_input_types, entry_types, seen_by_exists)
                 && entry_types.get(variable) == VariableType::UNDEF
                 && is_expression_fit_for_for_loop_join(
                     expression,
                     &infer_graph_pattern_types(inner, global_input_types.clone()),
                     entry_types,
+                    seen_by_exists,
                 )
         }
         GraphPattern::Join { .. }
@@ -957,6 +1007,7 @@ fn is_expression_fit_for_for_loop_join(
     expression: &Expression,
     input_types: &VariableTypes,
     entry_types: &VariableTypes,
+    seen_by_exists: &mut Vec<Variable>,
 ) -> bool {
     match expression {
         Expression::NamedNode(_) | Expression::Literal(_) => true,
@@ -966,9 +1017,9 @@ fn is_expression_fit_for_for_loop_join(
         Expression::Or(inner)
         | Expression::And(inner)
         | Expression::Coalesce(inner)
-        | Expression::FunctionCall(_, inner) => inner
-            .iter()
-            .all(|e| is_expression_fit_for_for_loop_join(e, input_types, entry_types)),
+        | Expression::FunctionCall(_, inner) => inner.iter().all(|e| {
+            is_expression_fit_for_for_loop_join(e, input_types, entry_types, seen_by_exists)
+        }),
         Expression::Equal(a, b)
         | Expression::SameTerm(a, b)
         | Expression::Greater(a, b)
@@ -979,18 +1030,26 @@ fn is_expression_fit_for_for_loop_join(
         | Expression::Subtract(a, b)
         | Expression::Multiply(a, b)
         | Expression::Divide(a, b) => {
-            is_expression_fit_for_for_loop_join(a, input_types, entry_types)
-                && is_expression_fit_for_for_loop_join(b, input_types, entry_types)
+            is_expression_fit_for_for_loop_join(a, input_types, entry_types, seen_by_exists)
+                && is_expression_fit_for_for_loop_join(b, input_types, entry_types, seen_by_exists)
         }
         Expression::UnaryPlus(e) | Expression::UnaryMinus(e) | Expression::Not(e) => {
-            is_expression_fit_for_for_loop_join(e, input_types, entry_types)
+            is_expression_fit_for_for_loop_join(e, input_types, entry_types, seen_by_exists)
         }
         Expression::If(a, b, c) => {
-            is_expression_fit_for_for_loop_join(a, input_types, entry_types)
-                && is_expression_fit_for_for_loop_join(b, input_types, entry_types)
-                && is_expression_fit_for_for_loop_join(c, input_types, entry_types)
+            is_expression_fit_for_for_loop_join(a, input_types, entry_types, seen_by_exists)
+                && is_expression_fit_for_for_loop_join(b, input_types, entry_types, seen_by_exists)
+                && is_expression_fit_for_for_loop_join(c, input_types, entry_types, seen_by_exists)
         }
-        Expression::Exists(inner) => is_fit_for_for_loop_join(inner, input_types, entry_types),
+        Expression::Exists(inner) => {
+            // EXISTS uses the values of the row it is evaluated for.
+            inner.lookup_used_variables(&mut |v| {
+                if input_types.get(v).undef && entry_types.get(v) != VariableType::UNDEF {
+                    seen_by_exists.push(v.clone());
+                }
+            });
+            is_fit_for_for_loop_join(inner, input_types, entry_types, seen_by_exists)
+        }
     }
 }
 
