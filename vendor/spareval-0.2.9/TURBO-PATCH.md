@@ -157,9 +157,9 @@ later. So a join only compares `compared_variables`: those that its own left sid
 A value from outside counts as shared in MINUS, also if neither side uses it, as in RDFLib: an
 initial value, or inside OPTIONAL one of the outer row. With initial values the joins on the right
 of MINUS therefore do not compare, as in RDFLib's queries. Without them SPARQL 1.1 decides as soon
-as a join on the right of MINUS compares: the right side does not see the outer values of the
-compared variables, except in EXISTS, and MINUS only looks at variables that both sides use. The
-outer value would leave out the rows that MINUS needs: `given_in_minus.rs` in sparopt.
+as a join on the right of MINUS compares: the right side does not see the outer row, except in
+EXISTS, and MINUS only looks at variables that both sides use. An outer value would leave out the
+rows that MINUS needs: `given_in_minus.rs` in sparopt. Such a right side is read once.
 
 # RDFLib update context
 

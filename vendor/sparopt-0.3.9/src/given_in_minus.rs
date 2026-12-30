@@ -5,49 +5,63 @@
 //! compatible row. We do the same, except where a lazy join on the right side leaves out rows
 //! with another value. If it left them out because of the outer row, `MINUS` would remove too
 //! little, or too much. So there SPARQL 1.1 decides (section 18.5): the right side does not see
-//! the outer values that such a join compares, and MINUS only looks at variables that both sides
-//! use.
+//! the outer row, and `MINUS` only looks at variables that both sides use.
 use crate::algebra::{
     AggregateExpression, Expression, GraphPattern, JoinAlgorithm, OrderExpression,
 };
 use oxrdf::Variable;
 use std::collections::HashSet;
 
-/// What the values from outside do in one `MINUS`.
-#[derive(Default)]
-pub struct OutsideInMinus {
-    /// MINUS does not look at them, because not both sides use them.
-    pub ignored: Vec<Variable>,
-    /// The right side does not see their values.
-    pub hidden: Vec<Variable>,
-}
-
-impl OutsideInMinus {
-    pub fn new<'a>(
-        left: &GraphPattern,
-        right: &GraphPattern,
+impl GraphPattern {
+    /// The variables from `outside` that `left MINUS right` does not look at, or `None` if the
+    /// outer row counts as in RDFLib.
+    pub fn ignored_in_minus<'a>(
+        left: &Self,
+        right: &Self,
         outside: impl Iterator<Item = &'a Variable>,
-    ) -> Self {
-        let mut compared = HashSet::new(); // bounded: the variables of one query.
-        right.add_compared_variables(&mut compared);
-        if compared.is_empty() {
-            return Self::default();
+    ) -> Option<Vec<Variable>> {
+        if !right.compares() {
+            return None;
         }
         let (left, right) = (left.used_variables(), right.used_variables());
-        let mut found = Self::default();
-        for name in outside {
-            if !(left.contains(name) && right.contains(name)) {
-                found.ignored.push(name.clone());
-            }
-            if compared.contains(name) {
-                found.hidden.push(name.clone());
-            }
-        }
-        found
+        Some(
+            outside
+                .filter(|name| !(left.contains(name) && right.contains(name)))
+                .cloned()
+                .collect(), // bounded: the variables of one query.
+        )
     }
-}
 
-impl GraphPattern {
+    /// Whether a row of this pattern can have another value than the row that it starts with. A
+    /// plain pattern only finds what fits that row.
+    fn can_give_another_value(&self) -> bool {
+        match self {
+            Self::Values { .. }
+            | Self::QuadPattern { .. }
+            | Self::Path { .. }
+            | Self::Graph { .. } => false,
+            Self::Extend { .. }
+            | Self::Group { .. }
+            | Self::Project { .. }
+            | Self::Service { .. } => true,
+            Self::Join { left, right, .. } | Self::LeftJoin { left, right, .. } => {
+                left.can_give_another_value() || right.can_give_another_value()
+            }
+            #[cfg(feature = "sep-0006")]
+            Self::Lateral { left, right } => {
+                left.can_give_another_value() || right.can_give_another_value()
+            }
+            Self::Union { inner } => inner.iter().any(Self::can_give_another_value),
+            Self::Minus { left: inner, .. }
+            | Self::Filter { inner, .. }
+            | Self::RdfLibFilter { inner, .. }
+            | Self::OrderBy { inner, .. }
+            | Self::Distinct { inner }
+            | Self::Reduced { inner }
+            | Self::Slice { inner, .. } => inner.can_give_another_value(),
+        }
+    }
+
     // bounded: the variables of one query.
     fn used_variables(&self) -> HashSet<&Variable> {
         let mut variables = HashSet::new();
@@ -57,117 +71,91 @@ impl GraphPattern {
         variables
     }
 
-    /// Adds the variables for which a lazy join in this pattern can leave out a row.
-    fn add_compared_variables<'a>(&'a self, found: &mut HashSet<&'a Variable>) {
+    /// Whether a lazy join in this pattern can leave out a row.
+    fn compares(&self) -> bool {
         match self {
             Self::Values { .. }
             | Self::QuadPattern { .. }
             | Self::Path { .. }
             | Self::Graph { .. }
-            | Self::Service { .. } => {}
+            | Self::Service { .. } => false,
             Self::Join {
                 left,
                 right,
                 algorithm,
-            } => {
-                found.extend(algorithm.variables_that_leave_out_rows(right));
-                left.add_compared_variables(found);
-                right.add_compared_variables(found);
-            }
+            } => algorithm.can_leave_out_rows(right) || left.compares() || right.compares(),
             #[cfg(feature = "sep-0006")]
-            Self::Lateral { left, right } => {
-                left.add_compared_variables(found);
-                right.add_compared_variables(found);
-            }
-            Self::Minus { left, right, .. } => {
-                left.add_compared_variables(found);
-                right.add_compared_variables(found);
-            }
+            Self::Lateral { left, right } => left.compares() || right.compares(),
+            Self::Minus { left, right, .. } => left.compares() || right.compares(),
             Self::LeftJoin {
                 left,
                 right,
                 expression,
                 ..
-            } => {
-                left.add_compared_variables(found);
-                right.add_compared_variables(found);
-                expression.add_compared_variables(found);
-            }
+            } => left.compares() || right.compares() || expression.compares(),
             Self::Filter { inner, expression }
             | Self::RdfLibFilter {
                 inner, expression, ..
             }
             | Self::Extend {
                 inner, expression, ..
-            } => {
-                inner.add_compared_variables(found);
-                expression.add_compared_variables(found);
-            }
-            Self::Union { inner } => {
-                for branch in inner {
-                    branch.add_compared_variables(found);
-                }
-            }
+            } => inner.compares() || expression.compares(),
+            Self::Union { inner } => inner.iter().any(|branch| branch.compares()),
             Self::OrderBy { inner, expression } => {
-                inner.add_compared_variables(found);
-                for order in expression {
-                    let (OrderExpression::Asc(value) | OrderExpression::Desc(value)) = order;
-                    value.add_compared_variables(found);
-                }
+                inner.compares()
+                    || expression.iter().any(|order| match order {
+                        OrderExpression::Asc(value) | OrderExpression::Desc(value) => {
+                            value.compares()
+                        }
+                    })
             }
             Self::Group {
                 inner, aggregates, ..
             } => {
-                inner.add_compared_variables(found);
-                for (_, aggregate) in aggregates {
-                    if let AggregateExpression::FunctionCall { expr, .. } = aggregate {
-                        expr.add_compared_variables(found);
-                    }
-                }
+                inner.compares()
+                    || aggregates.iter().any(|(_, aggregate)| match aggregate {
+                        AggregateExpression::FunctionCall { expr, .. } => expr.compares(),
+                        AggregateExpression::CountSolutions { .. } => false,
+                    })
             }
             Self::Project { inner, .. }
             | Self::Distinct { inner }
             | Self::Reduced { inner }
-            | Self::Slice { inner, .. } => inner.add_compared_variables(found),
+            | Self::Slice { inner, .. } => inner.compares(),
         }
     }
 }
 
 impl JoinAlgorithm {
     /// Without initial values a join compares only if it has no unsafe variable.
-    fn variables_that_leave_out_rows<'a>(&'a self, right: &GraphPattern) -> Vec<&'a Variable> {
+    fn can_leave_out_rows(&self, right: &GraphPattern) -> bool {
         let Self::RdfLibLazy {
             compared_variables,
             unsafe_variables: Some(unsafe_variables),
             ..
         } = self
         else {
-            return Vec::new(); // bounded: empty.
+            return false;
         };
-        if !unsafe_variables.is_empty() {
-            return Vec::new(); // bounded: empty.
+        if !unsafe_variables.is_empty() || !right.can_give_another_value() {
+            return false;
         }
         let right = right.used_variables();
         compared_variables
             .iter()
-            .filter(|variable| right.contains(variable))
-            .collect() // bounded: the variables of one query.
+            .any(|variable| right.contains(variable))
     }
 }
 
 impl Expression {
-    fn add_compared_variables<'a>(&'a self, found: &mut HashSet<&'a Variable>) {
+    fn compares(&self) -> bool {
         match self {
-            Self::NamedNode(_) | Self::Literal(_) | Self::Variable(_) | Self::Bound(_) => {}
-            Self::Exists(pattern) => pattern.add_compared_variables(found),
+            Self::NamedNode(_) | Self::Literal(_) | Self::Variable(_) | Self::Bound(_) => false,
+            Self::Exists(pattern) => pattern.compares(),
             Self::Or(inner)
             | Self::And(inner)
             | Self::Coalesce(inner)
-            | Self::FunctionCall(_, inner) => {
-                for part in inner {
-                    part.add_compared_variables(found);
-                }
-            }
+            | Self::FunctionCall(_, inner) => inner.iter().any(Self::compares),
             Self::Equal(a, b)
             | Self::SameTerm(a, b)
             | Self::Greater(a, b)
@@ -177,18 +165,9 @@ impl Expression {
             | Self::Add(a, b)
             | Self::Subtract(a, b)
             | Self::Multiply(a, b)
-            | Self::Divide(a, b) => {
-                a.add_compared_variables(found);
-                b.add_compared_variables(found);
-            }
-            Self::UnaryPlus(inner) | Self::UnaryMinus(inner) | Self::Not(inner) => {
-                inner.add_compared_variables(found);
-            }
-            Self::If(a, b, c) => {
-                for part in [a, b, c] {
-                    part.add_compared_variables(found);
-                }
-            }
+            | Self::Divide(a, b) => a.compares() || b.compares(),
+            Self::UnaryPlus(inner) | Self::UnaryMinus(inner) | Self::Not(inner) => inner.compares(),
+            Self::If(a, b, c) => [a, b, c].into_iter().any(|part| part.compares()),
         }
     }
 }

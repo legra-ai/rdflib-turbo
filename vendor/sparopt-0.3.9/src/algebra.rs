@@ -1,6 +1,5 @@
 //! [SPARQL 1.1 Query Algebra](https://www.w3.org/TR/sparql11-query/#sparqlQuery) representation.
 
-pub use crate::given_in_minus::OutsideInMinus;
 use crate::rdflib::Lowering;
 use crate::rdflib_names::{Names, Safety, expression_variables};
 use oxrdf::vocab::xsd;

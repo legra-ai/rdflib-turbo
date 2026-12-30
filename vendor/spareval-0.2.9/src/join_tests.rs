@@ -205,6 +205,11 @@ fn a_value_of_the_outer_row_does_not_make_minus_remove_more_after_a_comparison()
         (format!("MINUS {{ GRAPH :g1 {{ ?w :p ?w }} {nested} }}"), 1),
         // RDFLib shares the values of the outer row in an ordinary MINUS.
         ("MINUS { GRAPH :g1 { ?w :p ?w } }".to_owned(), 0),
+        // This group cannot give another value, so nothing changes for it.
+        (
+            "MINUS { GRAPH :g1 { ?w :p ?w { ?w :p ?z } } }".to_owned(),
+            0,
+        ),
         // This group sees ?z of the row beside it, so its join does not compare either.
         (
             "MINUS { ?o :p ?o OPTIONAL { ?z :p ?n { BIND(IF(BOUND(?z), :zz, 1) AS ?n) } } }"
@@ -228,5 +233,31 @@ fn minus_in_optional_compares_with_the_nested_value_and_not_with_the_outer_one()
              MINUS {{ GRAPH :g1 {{ ?n :p ?s }} {{ {other} }} }} }}"
         );
         assert_eq!(rows(&pattern, &[]).unwrap(), ["- - c"], "{pattern}");
+    }
+}
+
+#[test]
+fn minus_in_optional_finds_the_rows_of_every_graph() {
+    // Only g1 has the row that MINUS needs. The row before OPTIONAL can be of the other graph.
+    let pattern = "GRAPH ?g { ?n :p ?n } OPTIONAL { GRAPH :g1 { ?s :p ?s } \
+        MINUS { GRAPH ?g { ?k :p ?s } { BIND(:b AS ?k) } } }";
+    assert_eq!(rows(pattern, &[]).unwrap(), ["g1 - b", "g2 - c"]);
+}
+
+#[test]
+fn minus_in_optional_does_not_see_the_outer_value_in_an_expression() {
+    let nested = "GRAPH :g1 { ?k :p ?s } { BIND(:b AS ?k) }";
+    for minus in [
+        format!("{nested} BIND(?n AS ?m) FILTER(BOUND(?m))"),
+        format!("{{ {nested} }} FILTER(?n = :c)"),
+    ] {
+        let pattern = format!(
+            "GRAPH ?g {{ ?n :p ?n }} OPTIONAL {{ GRAPH :g1 {{ ?s :p ?s }} MINUS {{ {minus} }} }}"
+        );
+        assert_eq!(
+            rows(&pattern, &[]).unwrap(),
+            ["g1 b b", "g2 b c"],
+            "{minus}"
+        );
     }
 }

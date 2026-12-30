@@ -42,7 +42,7 @@ use spargebra::term::{
 };
 use sparopt::algebra::{
     AggregateExpression, Expression, GraphPattern, JoinAlgorithm, LeftJoinAlgorithm,
-    MinusAlgorithm, OrderExpression, OutsideInMinus,
+    MinusAlgorithm, OrderExpression,
 };
 use std::cell::{Cell, OnceCell};
 use std::cmp::Ordering;
@@ -416,15 +416,6 @@ impl<T: Clone> InternalTuple<T> {
             self.inner.resize(index + 1, None);
         }
         self.inner[index] = Some(value);
-    }
-
-    fn without(mut self, positions: &[usize]) -> Self {
-        for position in positions {
-            if let Some(value) = self.inner.get_mut(*position) {
-                *value = None;
-            }
-        }
-        self
     }
 
     fn overwrite_from(&mut self, other: &Self) {
@@ -1754,24 +1745,20 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             } => {
                 let given = self.has_initial_values();
                 // The patterns to the left of this one already have their variables here.
-                let outside_values = if given {
-                    OutsideInMinus::default()
-                } else {
-                    OutsideInMinus::new(left, right, encoded_variables.iter())
-                };
+                let ignored = (!given)
+                    .then(|| {
+                        GraphPattern::ignored_in_minus(left, right, encoded_variables.iter())
+                    })
+                    .flatten();
                 // EXISTS puts the values of its row into the pattern, so there they stay.
-                let hidden = outside_values
-                    .hidden
-                    .iter()
-                    .filter(|_| self.outer_row.is_none())
-                .map(|v| encode_variable(encoded_variables, v))
-                .collect::<Rc<[_]>>(); // bounded: the variables of one query.
-                let [unshared, ignored] = [unshared, &outside_values.ignored].map(|names| {
-                    names
-                        .iter()
-                        .map(|v| encode_variable(encoded_variables, v))
-                        .collect::<Rc<[_]>>() // bounded: the variables of one query.
-                });
+                let sees_outside = ignored.is_none() || self.outer_row.is_some();
+                let [unshared, ignored] =
+                    [unshared, &ignored.unwrap_or_default()].map(|names| {
+                        names
+                            .iter()
+                            .map(|v| encode_variable(encoded_variables, v))
+                            .collect::<Rc<[_]>>() // bounded: the variables of one query.
+                    });
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
                 let outside = self
@@ -1783,61 +1770,44 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 let left = left?;
                 let right = right?;
 
-                match algorithm {
-                    MinusAlgorithm::HashBuildRightProbeLeft { keys } => {
-                        if keys.is_empty() {
-                            Rc::new(move |from| {
-                                let (unshared, ignored) = (Rc::clone(&unshared), Rc::clone(&ignored));
-                                let right: Vec<_> =
-                                    right(from.clone().without(&hidden)).filter_map(Result::ok).collect();
-                                if right.is_empty() {
-                                    return left(from);
-                                }
-                                Box::new(left(from).filter(move |left_tuple| {
-                                    if let Ok(left_tuple) = left_tuple {
-                                        !right.iter().any(|right_tuple| {
-                                            are_compatible_and_not_disjointed(
-                                                left_tuple,
-                                                right_tuple,
-                                                &unshared,
-                                                &ignored,
-                                            )
-                                        })
-                                    } else {
-                                        true
-                                    }
-                                }))
+                let MinusAlgorithm::HashBuildRightProbeLeft { keys } = algorithm;
+                let keys = keys
+                    .iter()
+                    .map(|v| encode_variable(encoded_variables, v))
+                    .collect::<Vec<_>>();
+                // Without the outer row, the right side has the same rows for every outer row.
+                let remembered = OnceCell::new();
+                Rc::new(move |from| {
+                    let build = |start| {
+                        let mut rows = InternalTupleSet::new(keys.clone());
+                        rows.extend(right(start).filter_map(Result::ok));
+                        Rc::new(rows)
+                    };
+                    let right_values = if sees_outside {
+                        build(from.clone())
+                    } else {
+                        let nothing = InternalTuple::with_capacity(from.capacity());
+                        Rc::clone(remembered.get_or_init(|| build(nothing)))
+                    };
+                    if right_values.is_empty() {
+                        return left(from);
+                    }
+                    let (unshared, ignored) = (Rc::clone(&unshared), Rc::clone(&ignored));
+                    Box::new(left(from).filter(move |left_tuple| {
+                        if let Ok(left_tuple) = left_tuple {
+                            !right_values.get(left_tuple).iter().any(|right_tuple| {
+                                are_compatible_and_not_disjointed(
+                                    left_tuple,
+                                    right_tuple,
+                                    &unshared,
+                                    &ignored,
+                                )
                             })
                         } else {
-                            let keys = keys
-                                .iter()
-                                .map(|v| encode_variable(encoded_variables, v))
-                                .collect::<Vec<_>>();
-                            Rc::new(move |from| {
-                                let (unshared, ignored) = (Rc::clone(&unshared), Rc::clone(&ignored));
-                                let mut right_values = InternalTupleSet::new(keys.clone());
-                                right_values.extend(right(from.clone().without(&hidden)).filter_map(Result::ok));
-                                if right_values.is_empty() {
-                                    return left(from);
-                                }
-                                Box::new(left(from).filter(move |left_tuple| {
-                                    if let Ok(left_tuple) = left_tuple {
-                                        !right_values.get(left_tuple).iter().any(|right_tuple| {
-                                            are_compatible_and_not_disjointed(
-                                                left_tuple,
-                                                right_tuple,
-                                                &unshared,
-                                                &ignored,
-                                            )
-                                        })
-                                    } else {
-                                        true
-                                    }
-                                }))
-                            })
+                            true
                         }
-                    }
-                }
+                    }))
+                })
             }
             GraphPattern::LeftJoin {
                 left,
