@@ -19,6 +19,16 @@ GENERALIZED_GUARDS = (
 
 GUARDS = (
     *GENERALIZED_GUARDS,
+    "exists_subquery_tests::a_condition_sees_the_outer_value_unless_rdflib_is_asked_for",
+    "exists_subquery_tests::a_condition_sees_an_outer_value_that_the_subquery_returns",
+    "exists_subquery_tests::a_group_uses_the_outer_value",
+    "exists_subquery_tests::a_pattern_in_the_subquery_uses_the_outer_value",
+    "exists_subquery_tests::a_subquery_outside_exists_does_not_see_the_row",
+    "exists_subquery_tests::a_substituted_variable_still_has_its_value",
+    "exists_subquery_tests::a_value_that_the_subquery_gives_itself_must_fit",
+    "exists_subquery_tests::minus_only_shares_what_both_sides_use",
+    "exists_subquery_tests::nested_subqueries_use_the_outer_value",
+    "exists_subquery_tests::queries_in_the_order_of_rdflib_answer_as_before",
     "inference_construct_stats_tests::inference_construct_explanation_retains_positive_strict_body_work",
     "inference_construct_stats_tests::inference_construct_explanation_keeps_empty_construct_distinct_from_wrong_form",
     "inference_construct_tests::inference_construct_retains_all_roles_without_widening_default_construct",

@@ -95,6 +95,14 @@ impl SparqlEvaluator {
         self
     }
 
+    /// Hide a value from outside `EXISTS` from the conditions of a subquery that does not return
+    /// its variable, as RDFLib does.
+    #[must_use]
+    pub fn with_rdflib_exists_conditions(mut self) -> Self {
+        self.inner = self.inner.with_rdflib_exists_conditions();
+        self
+    }
+
     /// Provides an IRI that could be used to resolve the operation relative IRIs.
     ///
     /// ```

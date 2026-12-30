@@ -206,3 +206,8 @@ The key `turbo-language-capitals` in the `default` column family says that there
 such values. The storage version doesn't change: upstream and older releases read these
 databases in lower case. In memory, `storage/memory_spelling.rs` keeps a statement that
 comes back in another spelling apart from the one that older snapshots still see.
+
+## Conditions in a subquery of EXISTS
+
+`SparqlEvaluator::with_rdflib_exists_conditions` passes that option of `spareval` on. The SHACL
+engine uses it.

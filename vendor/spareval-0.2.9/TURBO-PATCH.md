@@ -300,6 +300,23 @@ substituted variable, such as `$this` in SHACL. A graph that does not exist has 
 Oxigraph 0.5.14 has none of this. Keep
 `src/path_tests.rs`.
 
+# A subquery in EXISTS sees the outer row
+
+A projection only lets in the variables that it returns. In EXISTS, SPARQL 1.1 (18.6) puts the
+values of the outer row in place of every occurrence of a variable, so also in a subquery that
+uses a variable without returning it. `src/outer_row.rs` knows which variables the subqueries
+around a pattern return, and hands the other values to its patterns (`with_hidden_values`)
+and expressions (`hidden_value`). They do not go into the row of the subquery itself: there MINUS
+would take them for shared.
+
+`QueryEvaluator::with_rdflib_exists_conditions` hides them from conditions, as RDFLib does, also
+if a pattern beside the condition sees them. Aggregates and the keys of a group still see them, and
+HAVING sees a key. The SHACL engine asks for this, a `Store` does not.
+
+A value that the subquery gives such a variable with VALUES or BIND must fit the outer one where a pattern uses it. Nothing changes with initial bindings, because
+RDFLib's order gives a subquery the whole row. Oxigraph 0.5.14 has the fault. Keep
+`src/exists_subquery_tests.rs`.
+
 # Registered functions replace xsd:string
 
 `xsd:string(...)` has its own path, which keeps the constructor's RDF term. A function

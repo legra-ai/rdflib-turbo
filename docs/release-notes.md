@@ -134,6 +134,37 @@ The same happened with `MINUS`, and with `OPTIONAL` and `!BOUND`. Queries missed
 
 In SHACL, `$this :p* ?value` in the SPARQL of a shape now finds a target node that is not in the data too. Validate again if your shapes do that.
 
+**An update of a `Store` could delete or insert too much, if its condition has a subquery.** Check your data if you use `Store.update`, or `update` in a transaction of a `Store`, with `SELECT` inside `EXISTS` or `NOT EXISTS`. Example:
+
+```sparql
+DELETE { ?s :owner ?o }
+WHERE { ?s :owner ?o FILTER EXISTS { SELECT ?x { ?x :left ?o } } }
+```
+
+This should delete the owners who left. The subquery uses `?o` but does not return it, so it looked for any `?x` that left anything. If there was one, the update deleted every owner. With `NOT EXISTS` it could delete too little, and `Store.query` returned the wrong rows. Now such a subquery uses the value of the row outside, as SPARQL 1.1 says (section 18.6) and RDFLib does. `query` and `update` of `Graph`, `Dataset` and `StoreDataset` were right already. The fault is in every version tried, from 0.2.1 to 0.2.78.
+
+If you can't upgrade yet:
+
+- return the variable from the subquery too: `EXISTS { SELECT ?x ?o { ?x :left ?o } }`. With `GROUP BY`, add it there as well;
+- or first run the `WHERE` as a `SELECT` with `Graph.query` on the same data, and look at the rows. `Store.query` has the same fault as the update, so it can't show this. If the subquery has a condition on the variable, such as `FILTER(?o = 1)`, or a `MINUS`, `Graph.query` can show other rows, because it follows RDFLib there.
+
+**SHACL shapes with such a subquery missed violations, or reported ones that did not exist.** This constraint should report everything whose owner is in no register:
+
+```sparql
+SELECT $this WHERE {
+  $this :owner ?o
+  FILTER NOT EXISTS { SELECT $this ?x { ?x a :Register . ?x :lists ?o } }
+}
+```
+
+One listed owner was enough to hide every violation. With `EXISTS` instead, the shape reported too many. Targets and rules had the same fault, a target also for `?this`. Validate again if the SPARQL in your shapes has a `SELECT` inside `EXISTS` or `NOT EXISTS` that uses a variable from outside without returning it. All versions of pyshacl-turbo from 0.10.34 to 0.10.54 have this fault. It is repaired in rdflib-turbo, so upgrade that. `$this` in a constraint or rule always had its value.
+
+**What a condition in such a subquery sees.** In `EXISTS { SELECT ?x { ?x :q ?o FILTER(?o = 1) } }` the subquery does not return `?o`.
+
+- A `Store` follows SPARQL 1.1 here, so the condition compares the value from outside.
+- `query` and `update` of `Graph`, `Dataset` and `StoreDataset` follow RDFLib, as before: `?o` has no value in the condition, so the subquery finds nothing.
+- SHACL shapes follow pySHACL, which does the same as RDFLib. Before, the condition saw what the pattern found. Return `?o` from the subquery if a condition in it needs the value.
+
 **SPARQL queries and SHACL shapes that compare booleans gave wrong results in earlier versions.** `true > false` was an error, so `FILTER(?v > false)` found nothing, and SHACL constraints with such a filter reported no violation. `sh:minInclusive`, `sh:maxExclusive`, `sh:lessThan` and the like reported violations that did not exist. `false` is now smaller than `true`, as in SPARQL 1.1 and RDFLib. Validate again if your shapes compare booleans.
 
 **SHACL shapes that add a duration to a date could miss violations.** In the SPARQL of a shape, `?end > ?start + "P1M"^^xsd:yearMonthDuration` could be an error for a valid date, `dateTime` or time, and then the data conformed. It depended on the names of the variables. Queries with `Graph.query` were not affected. Validate again if your shapes calculate with dates.
