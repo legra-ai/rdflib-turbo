@@ -236,9 +236,9 @@ dependencies = [
 
 [[package]]
 name = "datalog-structural-model"
-version = "3.2.62"
+version = "3.2.64"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "85ffa8d141efe92d4307e605592f6f0db581d8ba5edca4ca2bec44cb07fad7c2"
+checksum = "6e00ad2345fe9a43535cfdcdc122526a5da57a3b7b6b5525b60fee59b7a806e6"
 dependencies = [
  "blake3",
  "rhusky",
@@ -431,9 +431,9 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.106"
+version = "0.1.117"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6e4a0bea083a502c8c82d89e2475c27dcde359d5192d75a2ead3516156461cd"
+checksum = "2627362f729a3771daaaee8af9bc7dc486cb95baf423bc1bf2fbe329d0ef84cf"
 dependencies = [
  "blake3",
  "datalog-structural-model",
@@ -453,9 +453,9 @@ dependencies = [
 
 [[package]]
 name = "iri-namespace"
-version = "0.2.52"
+version = "0.2.53"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cacf0eff8d6f420e798d04ef8232d4dafde4535b40a9d1b28f7b61a249a93a5e"
+checksum = "12515443a77518fcdf8434acddbbc538aaabda9490350a5e572e26880be9feb3"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -466,9 +466,9 @@ dependencies = [
 
 [[package]]
 name = "iri-rfc3987"
-version = "0.3.33"
+version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "035660e921d90457b9afa28fd3e3aad6a97e22bb4e7ab6a3d701a27f5fd58d46"
+checksum = "c8bd72a39b9e5d35c0cda08dd5cf2632945124b315bc0e7993dd7f32caba41e6"
 dependencies = [
  "borrow-or-share",
  "ref-cast",
@@ -1261,9 +1261,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-xml-codec"
-version = "0.0.58"
+version = "0.0.59"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03140ecbb493783a9b1b322dbe205dda679457c4a0ae907ff97ebb74161ca7d0"
+checksum = "9bcf4e77b532eefdd484269ef28e5c5c6983b24f6fc1bc0241e0600c5e696565"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
@@ -1494,9 +1494,9 @@ dependencies = [
 
 [[package]]
 name = "shacl-structural-model"
-version = "6.5.35"
+version = "6.5.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "13d9a5d26d17dc6b9fd4d7dc0bc61c5ff0ae9b99f35bc39ff54db5f359fabed5"
+checksum = "d31b9f9b33ec55e94f3d69923e304557ad643233f1ff1e3139bb09633812b3e6"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -1609,9 +1609,9 @@ dependencies = [
 
 [[package]]
 name = "store-facade-model"
-version = "0.2.42"
+version = "0.2.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e0b38e6b197c6404bba30604d28e290e96a089a7157985fab424e0c88d7eea5"
+checksum = "d4d70af25278c36b100191725488ce5fd133a317f0a8328a2f10d1396eb17eae"
 dependencies = [
  "blake3",
  "futures-core",
@@ -1994,9 +1994,9 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "xml-input"
-version = "0.0.5"
+version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf3305bd7e4886a7922ac23d8f15da6f35537785c365b5c31541f14502369883"
+checksum = "d38703cdf76ef39bc9da77c5eac7843c6764fe814fc1510ccfcd5be7c12a12df"
 dependencies = [
  "encoding_rs",
  "iri-namespace",
@@ -2007,9 +2007,9 @@ dependencies = [
 
 [[package]]
 name = "xsd-datatypes"
-version = "0.1.0-alpha.18"
+version = "0.1.0-alpha.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2404bf7ae0db615617ae540e1953b1bec8af76bf135872933b420a1953c0920e"
+checksum = "ad121908a5d488f11da3d76d2a22ff93cfb238d0fef638d5dc15ca2e8c409acb"
 dependencies = [
  "num-bigint 0.5.1",
  "rhusky",
