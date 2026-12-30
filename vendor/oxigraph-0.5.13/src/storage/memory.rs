@@ -77,11 +77,14 @@ impl MemoryStorage {
     }
 
     pub fn snapshot(&self) -> MemoryStorageReader<'static> {
-        let published = self.published.lock().unwrap();
+        let (snapshot_id, quad_count) = {
+            let published = self.published.lock().unwrap();
+            (published.version, published.total)
+        };
         MemoryStorageReader {
             storage: self.clone(),
-            snapshot_id: published.version,
-            quad_count: published.total,
+            snapshot_id,
+            quad_count,
             #[cfg(test)]
             visited_nodes: Arc::new(AtomicUsize::new(0)),
             #[cfg(test)]
