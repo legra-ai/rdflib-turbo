@@ -45,6 +45,7 @@ from ._parsing import (
     JsonLdOptions,
     as_file,
     bytes_encoding,
+    document_base,
     given_bytes,
 )
 from ._prepared import UnsupportedPrepared, snapshot
@@ -513,14 +514,12 @@ class Graph(
                     format=format,
                 )
                 try:
-                    reader = Reader.of(format, input_source)
+                    reader = Reader.of(format, input_source).with_options(args.keys())
                     if reader.native is None:
                         with self._sink() as (sink, home):
                             reader.parse(input_source, sink, args, home)
                         return self
-                    options = JsonLdOptions(
-                        reader.native, args, publicID or input_source.getPublicId() or self.base
-                    )
+                    options = JsonLdOptions(reader.native, args)
                     # RDFLib's Turtle/TriG parser accesses the manager while
                     # resolving its base, even when the document has no prefixes.
                     if options.format in {"turtle", "trig"}:
@@ -541,11 +540,14 @@ class Graph(
                                 )
                     if options.parse_remote_contexts(document, input_source, self):
                         return self
+                    base = options.base or document_base(
+                        input_source, options.format, document, self.base
+                    )
                     try:
                         found = self.store.backend._native.load_graph(
                             document,
                             options.format,
-                            options.base,
+                            base,
                             "" if isinstance(self, StoreDataset) else self.store._graph(self),
                             encoding,
                         )
@@ -553,7 +555,7 @@ class Graph(
                         # Inside another document, moving this graph would lose the rest.
                         if getattr(self, "_target", None) is None:
                             raise FormulaGraphError("An explicit transaction") from None
-                        raise FormulaDocument(document, options.base) from None
+                        raise FormulaDocument(document, base) from None
                     prefixes, ignored = json.loads(found)
                     if prefixes:
                         self.namespace_manager  # Binds the initial set.

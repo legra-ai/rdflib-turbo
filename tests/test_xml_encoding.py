@@ -221,7 +221,30 @@ def test_a_caller_defined_graph_reads_the_same_bytes():
         read(document, data=document, graph=Mine())
 
 
-@pytest.mark.parametrize("name", ["utf8", "UTF8", "utf_8", "UTF-8", "utf-8"])
+UTF_8_NAMES = ("utf8", "UTF8", "utf_8", "U8", "cp65001", "utf-8-sig", "UTF-8", "utf-8")
+
+
+@pytest.mark.parametrize("name", UTF_8_NAMES)
+@pytest.mark.parametrize("mark", [b"", codecs.BOM_UTF8])
+def test_utf_8_is_read_by_any_name(name, mark, tmp_path):
+    document = mark + declared(name).encode()
+    path = tmp_path / "document.rdf"
+    path.write_bytes(document)
+    expected = list(rdflib.Graph().parse(data=document, format="xml").objects())
+    assert read(data=document) == read(document) == read(path) == expected == [Literal("é")]
+    assert read(input_source(mark + BODY.encode(), name)) == expected
+    stored = Store()
+    stored.parse(data=document, format="xml")
+    assert '"é"' in stored.serialize()
+
+
+@pytest.mark.parametrize("name", ("us_ascii", "x-none", "utf_7"))
+def test_other_names_with_underscores_are_no_utf_8(name):
+    with pytest.raises(ValueError):
+        read(data=declared(name).encode())
+
+
+@pytest.mark.parametrize("name", UTF_8_NAMES)
 @pytest.mark.parametrize("mark", [b"", codecs.BOM_UTF8])
 def test_a_caller_defined_graph_reads_utf_8_by_any_name(name, mark):
     """RDFLib's parser knows no "utf8", but RDFLib takes given bytes for UTF-8."""
@@ -232,6 +255,21 @@ def test_a_caller_defined_graph_reads_utf_8_by_any_name(name, mark):
     document = mark + declared(name).encode()
     assert read(data=document, graph=Mine()) == [Literal("é")]
     assert list(rdflib.Graph().parse(data=document, format="xml").objects()) == [Literal("é")]
+
+
+def test_a_caller_defined_graph_refuses_an_unknown_name():
+    """As RDFLib refuses a file with these bytes, and nothing is read."""
+
+    class Mine(Graph):
+        pass
+
+    document = declared("x-none").encode()
+    with pytest.raises(Exception, match="unknown encoding") as expected:
+        rdflib.Graph().parse(io.BytesIO(document), format="xml")
+    graph = Mine()
+    with pytest.raises(type(expected.value), match="unknown encoding"):
+        graph.parse(data=document, format="xml")
+    assert len(graph) == 0
 
 
 @pytest.mark.parametrize("charset", ("", "; charset=utf-8", "; charset=iso-8859-1"))

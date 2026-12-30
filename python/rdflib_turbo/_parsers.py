@@ -1,11 +1,14 @@
 """Which parser reads a document: a native one, or one registered with RDFLib."""
 
+from collections.abc import Set
 from contextlib import contextmanager
 from typing import Any, Final, NamedTuple
 
 from rdflib import plugin
 from rdflib.graph import QuotedGraph
 from rdflib.parser import InputSource, Parser
+from rdflib.plugins.parsers.nquads import NQuadsParser
+from rdflib.plugins.parsers.ntriples import NTParser
 from rdflib.util import guess_format
 
 _HEXTUPLES: Final = ("rdflib.plugins.parsers.hext", "HextuplesParser")
@@ -48,6 +51,16 @@ class Reader(NamedTuple):
                 return cls(None, plugin.get(guessed or name, Parser))
         return reader
 
+    def with_options(self, options: Set[str]) -> "Reader":
+        """The reader that knows these options: RDFLib's own for the names of blank nodes.
+
+        A caller shares ``bnode_context`` between documents: its parser reads and fills it.
+        """
+        parser = _LINE_PARSERS.get(self.native)
+        if parser is None or not options or not options <= _LINE_OPTIONS:
+            return self
+        return Reader(None, parser)
+
     def parse(self, source: InputSource, sink: Any, options: dict[str, Any], home: Any) -> None:
         """Let the registered parser add the statements of a source to a staged graph.
 
@@ -71,6 +84,9 @@ _NATIVE: Final = {
     ("rdflib.plugins.parsers.rdfxml", "RDFXMLParser"): Reader("xml"),
     ("rdflib.plugins.parsers.trig", "TrigParser"): Reader("trig"),
 }
+_LINE_PARSERS: Final = {"nt": NTParser, "nquads": NQuadsParser}
+# bounded: the two options of these parsers.
+_LINE_OPTIONS: Final = frozenset({"bnode_context", "skolemize"})
 # Names that only this package has.
 _ALIASES: Final = {
     "jsonld": Reader("json-ld"),

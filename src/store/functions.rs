@@ -107,9 +107,10 @@ pub(super) fn called_functions(py: Python<'_>, source: &str) -> Vec<String> {
         // bounded: the calls in the text of one statement.
         let mut names = Vec::new();
         let mut keep = |name: &NamedNode| names.push(name.as_str().to_owned());
-        if let Ok(query) = SparqlParser::new().parse_query(source) {
+        let parser = SparqlParser::new().with_rdflib_query_context();
+        if let Ok(query) = parser.clone().parse_query(source) {
             query.visit_called_functions(&mut keep);
-        } else if let Ok(update) = SparqlParser::new().parse_update(source) {
+        } else if let Ok(update) = parser.parse_update(source) {
             update.visit_called_functions(&mut keep);
         }
         names

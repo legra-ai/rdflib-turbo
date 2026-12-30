@@ -1,9 +1,12 @@
 """Explicit JSON-LD option dispatch over the caller's native transaction sink."""
 
+import codecs
 import json
 import re
 from inspect import getattr_static
 from io import BytesIO
+from pathlib import Path
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 from rdflib import plugin
 from rdflib.parser import InputSource, Parser, PythonInputSource, StringInputSource
@@ -28,10 +31,40 @@ XML_FORMATS = frozenset({"xml", "rdfxml", "application/rdf+xml"})
 # bounded: RDFLib's name of TriX, which is XML too, and its media type.
 TRIX_FORMATS = frozenset({"trix", "application/trix"})
 
-# RDFLib's own parser refuses a file that calls UTF-8 "utf8", but not such bytes.
-_UTF_8_DECLARED = re.compile(
-    rb"""(?:\xef\xbb\xbf)?<\?xml[^>]*\sencoding\s*=\s*["']utf[-_]?8["']""", re.IGNORECASE
+# bounded: the formats in which every IRI is absolute.
+_WITHOUT_RELATIVE_NAMES = frozenset({"nt", "nquads"})
+
+# In longer documents this search takes more time than asking for the folder.
+_SHORT = 4096
+_RELATIVE_IN_TURTLE = re.compile(r"<(?![A-Za-z][A-Za-z0-9+.\-]*:)")
+# Each string is a keyword, a blank node or an absolute IRI, or belongs to a literal.
+_ABSOLUTE_JSON_LD = re.compile(
+    r"""[^"]*+(?:"(?:
+        @(?:value|language|direction)"\s*+:\s*+"
+        |@(?=(?:id|type|graph|list|set|value|language|direction|context)")
+        |_:
+        |[A-Za-z][A-Za-z0-9+.\-]*+:
+    )(?:[^"\\]|\\.)*+"[^"]*+)*+""",
+    re.DOTALL | re.VERBOSE,
 )
+
+_DECLARED_ENCODING = re.compile(
+    rb"""(?:\xef\xbb\xbf)?<\?xml[^>]*\sencoding\s*=\s*["']([\w.-]+)["']"""
+)
+
+
+def _declares_utf_8(document: bytes) -> bool:
+    """Whether an XML document names UTF-8, in any spelling that Python knows.
+
+    RDFLib's own parser refuses a file that calls it "utf8", but not such bytes.
+    """
+    declared = _DECLARED_ENCODING.match(document)
+    if declared is None:
+        return False
+    try:
+        return codecs.lookup(declared[1].decode("ascii")).name in {"utf-8", "utf-8-sig"}
+    except LookupError:
+        return False
 
 
 def given_bytes(source, data):
@@ -50,11 +83,7 @@ def as_file(source, data):
     These are the ones that do not declare UTF-8, for which RDFLib takes them.
     """
     document = given_bytes(source, data)
-    if (
-        document is None
-        or _UTF_8_DECLARED.match(document)
-        or (source is not None and data is not None)
-    ):
+    if document is None or _declares_utf_8(document) or (source is not None and data is not None):
         return source, data
     return BytesIO(document), None
 
@@ -66,6 +95,58 @@ def bytes_encoding(source: InputSource) -> str:
     """
     given = None if isinstance(source, StringInputSource) else source.getEncoding()
     return given or "utf-8"
+
+
+def _has_only_absolute_names(document: str, native_format: str) -> bool:
+    """Whether a document has no relative name. ``False`` if that is not certain."""
+    if native_format == "json-ld":
+        return _ABSOLUTE_JSON_LD.fullmatch(document) is not None
+    # In N3, ":a" is a relative name if the document doesn't declare the prefix.
+    return native_format != "n3" and _RELATIVE_IN_TURTLE.search(document) is None
+
+
+def document_base(
+    source: InputSource, native_format: str, document: str | bytes, own_base: str | None
+) -> str | None:
+    """The IRI against which the names in a document are resolved, before its own ``@base``.
+
+    As in RDFLib: the public ID, else the place of the document, else the current
+    folder. RDFLib doesn't resolve names in RDF/XML against the folder, but keeps them
+    as they are, which the store cannot do. There the base of the graph is the last
+    choice; for other formats it is for writing only.
+    """
+    if native_format in _WITHOUT_RELATIVE_NAMES:
+        return None
+    given = source.getPublicId()
+    name = given or source.getSystemId()
+    # A pipe has a number instead of a name.
+    if not isinstance(name, str):
+        name = ""
+    if native_format == "xml":
+        if given or _is_absolute(name):
+            return name
+        return own_base if own_base and _is_absolute(own_base) else None
+    # A full IRI doesn't need the folder, which takes longer than reading a short document.
+    if _is_absolute(name) and not re.match("file:(?!/)", name, re.IGNORECASE):
+        return urldefrag(urljoin("file:///", name))[0]
+    if len(document) <= _SHORT and _has_only_absolute_names(document, native_format):
+        return None
+    try:
+        if name and not given and not _is_absolute(name):
+            # The path of an open file, which RDFLib takes for an IRI: a space stays one.
+            return Path(name).absolute().as_uri()
+        return urldefrag(urljoin(f"{Path.cwd().as_uri()}/", name))[0]
+    except FileNotFoundError:
+        # The folder is gone. A document without relative names can still be read. The
+        # parser refuses such a name, but in JSON-LD it drops the statement.
+        if native_format == "json-ld" and not _has_only_absolute_names(document, native_format):
+            raise
+        return None
+
+
+def _is_absolute(place: str) -> bool:
+    # One letter is the drive of a Windows path.
+    return len(urlsplit(place).scheme) > 1
 
 
 def _context_metadata(source):
@@ -118,8 +199,8 @@ def references_remote_context(document):
 
 
 class JsonLdOptions:
-    def __init__(self, native_format, options, base):
-        self.base = base
+    def __init__(self, native_format, options):
+        self.base = None
         self.is_jsonld = native_format == "json-ld"
         self.is_xml = native_format == "xml"
         self.format = native_format
@@ -137,7 +218,7 @@ class JsonLdOptions:
         version = float(options.get("version", 1.1))
         if version not in {1.0, 1.1}:
             raise NotImplementedError(f"Unsupported JSON-LD version: {version}")
-        self.base = options.get("base") or base
+        self.base = options.get("base")
         # The native parser already implements the default 1.1 mode and base IRI.
         if version == 1.1 and options.keys() <= {"version", "base"}:
             return

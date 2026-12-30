@@ -1,7 +1,8 @@
 //! Typed prepared-algebra snapshots and their translation into native queries.
 
-use oxigraph::model::Variable;
+use oxigraph::model::{NamedNode, Variable};
 use oxigraph::sparql::{PreparedSparqlQuery, SparqlEvaluator};
+use oxiri::{Iri, IriRef};
 use serde::Deserialize;
 use spareval::RdfLibPreparedAlgebra;
 use spargebra::Query;
@@ -86,17 +87,20 @@ pub(in crate::store) fn prepare<'a>(
     }
     let algebra = RdfLibPreparedAlgebra::new(plan);
     let pattern = algebra.source().clone();
+    // RDFLib keeps a relative name, and so does the text of a query.
     let base_iri = snapshot
         .base
-        .map(|base| base.parse().map_err(invalid))
-        .transpose()?;
+        .map(|base| IriRef::parse(base).map(|base| Iri::parse_unchecked(base.into_inner())))
+        .transpose()
+        .map_err(invalid)?;
     let dataset = if snapshot.dataset.is_empty() {
         None
     } else {
         let mut default = Vec::new();
         let mut named = Vec::new();
         for clause in snapshot.dataset {
-            let iri = oxigraph::model::NamedNode::new(clause.iri).map_err(invalid)?;
+            let iri = IriRef::parse(clause.iri).map_err(invalid)?;
+            let iri = NamedNode::new_unchecked(iri.into_inner());
             if clause.named {
                 named.push(iri);
             } else {
