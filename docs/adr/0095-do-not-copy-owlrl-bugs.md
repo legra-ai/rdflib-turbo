@@ -48,6 +48,15 @@ The other rules use the members that are there, because each of their conclusion
 holds for one member or one pair, however the list is completed. A list that is a loop
 is an error in every rule that reads it.
 
+## Several values in a list cell
+
+A cell with several values of `rdf:first` or `rdf:rest` belongs to several lists: each
+choice of one value per cell, on one path to `rdf:nil`, is one. OWL 2 RL matches every
+one of them, and so do the rules. The result doesn't depend on the order of the
+statements or on the step in which they arrive. The values of one cell are
+alternatives, never two members. The number of lists can double with every cell, so a
+rule searches the cells and never lists the combinations.
+
 ## Container axioms
 
 The container axioms describe the properties `rdf:_1`, `rdf:_2` and so on. They

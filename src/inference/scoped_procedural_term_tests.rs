@@ -90,19 +90,9 @@ fn run(case: Case) {
     };
     let mut pending = Pending::default();
     if keys {
-        traversal::keys(
-            &graph,
-            &mut pending,
-            &crate::inference::diagnostics::rdf_list::ListWitnesses::new(4300),
-        )
-        .unwrap();
+        traversal::keys(&graph, &mut pending, 4300).unwrap();
     } else {
-        traversal::chains(
-            &graph,
-            &mut pending,
-            &crate::inference::diagnostics::rdf_list::ListWitnesses::new(4300),
-        )
-        .unwrap();
+        traversal::chains(&graph, &mut pending, 4300).unwrap();
     }
     let actual = pending.into_iter().collect::<HashSet<_>>();
     assert!(

@@ -1,10 +1,12 @@
 //! List diagnostics observe each immutable round before new facts are published.
 
+use std::collections::HashSet;
+
 use oxigraph::model::*;
 
 use super::collector::Diagnostics;
 use super::loops::{LoopSearch, Reached};
-use super::rdf_list::{ListWitnesses, RdfList};
+use super::rdf_list::{Cell, RdfList};
 use super::terms::{has, objects, text};
 use crate::Result;
 use crate::graph::{RDF, iri};
@@ -12,17 +14,34 @@ use crate::inference::OWL;
 use crate::inference::backend::Graph;
 use crate::inference::delta_rules::AddedStatements;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
 enum Kind {
     Different,
     Properties,
     Classes,
 }
 
+/// What was reported for two cells, so that each contradiction gets one message.
+///
+/// A cell can have several names of the same thing, and later rounds can add more. All of
+/// them contradict in the same individual. Output-sized: one entry for each message.
+#[derive(Default)]
+pub(super) struct Reported(HashSet<Contradiction>);
+
+#[derive(Eq, Hash, PartialEq)]
+struct Contradiction {
+    kind: Kind,
+    left: Term,
+    right: Term,
+    /// The instance of two classes, or the subject and object of two properties.
+    individual: Option<(Term, Option<Term>)>,
+}
+
 pub(super) fn collect(
     data: &impl Graph,
     errors: &mut Diagnostics,
-    witnesses: &ListWitnesses,
+    reported: &mut Reported,
+    integer_limit: usize,
 ) -> Result<()> {
     // bounded: three built-in declaration types and their two possible list properties.
     for (name, kind) in [
@@ -42,7 +61,8 @@ pub(super) fn collect(
                     continue;
                 }
                 for head in objects(data, &node, &iri(OWL, property)) {
-                    check(data, errors, RdfList::new(data, witnesses, head?)?, kind)?;
+                    let list = RdfList::read(data, &head?, integer_limit)?;
+                    check(data, errors, reported, &list, kind)?;
                 }
             }
         }
@@ -91,69 +111,108 @@ pub(in crate::inference) fn reject_loops(
 fn check(
     data: &impl Graph,
     errors: &mut Diagnostics,
-    list: RdfList<'_, impl Graph>,
+    reported: &mut Reported,
+    list: &RdfList,
     kind: Kind,
 ) -> Result<()> {
-    let mut outer = list.cursor();
-    for index in 0..list.len.saturating_sub(1) {
-        let Some(left) = outer.next()? else {
-            break;
-        };
-        let mut inner = outer.tail();
+    for (index, left) in list.cells().iter().enumerate() {
         // Every pair counts: OWL-RL 7.6.2 leaves out the last member of
         // AllDifferent and AllDisjointProperties, which is a bug (ADR 0095).
-        for _ in index + 1..list.len {
-            let Some(right) = inner.next()? else {
-                break;
-            };
-            match kind {
-                Kind::Different => {
-                    let same = iri(OWL, "sameAs");
-                    if left != right
-                        && (has(data, &left, same.as_ref().into(), &right)?
-                            || has(data, &right, same.as_ref().into(), &left)?)
-                    {
-                        errors.add(format!("'sameAs' and 'AllDifferent' cannot be used on the same subject-object pair: ({}, {})", text(&left), text(&right)));
-                    }
+        for right in list.after(index) {
+            pair(data, errors, reported, left, right, kind)?;
+        }
+    }
+    Ok(())
+}
+
+/// Report every individual in which any values of two cells contradict.
+fn pair(
+    data: &impl Graph,
+    errors: &mut Diagnostics,
+    reported: &mut Reported,
+    left: &Cell,
+    right: &Cell,
+    kind: Kind,
+) -> Result<()> {
+    let mut report = |individual, message: &dyn Fn() -> String| {
+        let new = reported.0.insert(Contradiction {
+            kind,
+            left: left.node.clone(),
+            right: right.node.clone(),
+            individual,
+        });
+        if new {
+            errors.add(message());
+        }
+    };
+    // Two different names say more in the message than one name twice, so they go first.
+    for same in [false, true] {
+        for one in &left.values {
+            for two in right.values.iter().filter(|two| (one == *two) == same) {
+                match kind {
+                    Kind::Different => different(data, one, two, &mut report)?,
+                    Kind::Properties => properties(data, one, two, &mut report)?,
+                    Kind::Classes => classes(data, one, two, &mut report)?,
                 }
-                Kind::Properties => properties(data, errors, &left, &right)?,
-                Kind::Classes => classes(data, errors, &left, &right)?,
             }
         }
     }
     Ok(())
 }
 
-fn properties(
-    data: &impl Graph,
-    errors: &mut Diagnostics,
-    left: &Term,
-    right: &Term,
-) -> Result<()> {
+type Report<'a> = dyn FnMut(Option<(Term, Option<Term>)>, &dyn Fn() -> String) + 'a;
+
+fn different(data: &impl Graph, left: &Term, right: &Term, report: &mut Report<'_>) -> Result<()> {
+    let same = iri(OWL, "sameAs");
+    if left != right
+        && (has(data, left, same.as_ref().into(), right)?
+            || has(data, right, same.as_ref().into(), left)?)
+    {
+        report(None, &|| {
+            format!(
+                "'sameAs' and 'AllDifferent' cannot be used on the same subject-object pair: ({}, {})",
+                text(left),
+                text(right)
+            )
+        });
+    }
+    Ok(())
+}
+
+fn properties(data: &impl Graph, left: &Term, right: &Term, report: &mut Report<'_>) -> Result<()> {
     for quad in data.quads(None, Some(left.as_ref()), None) {
         let quad = quad?;
         let subject: Term = quad.subject;
         if has(data, &subject, right.as_ref(), &quad.object)? {
-            errors.add(format!(
-                "Disjoint properties in an 'AllDisjointProperties' are not really disjoint: ({}, {},{}) and ({},{},{})",
-                text(&subject), text(left), text(&quad.object), text(&subject), text(right), text(&quad.object)
-            ));
+            report(Some((subject.clone(), Some(quad.object.clone()))), &|| {
+                format!(
+                    "Disjoint properties in an 'AllDisjointProperties' are not really disjoint: ({}, {},{}) and ({},{},{})",
+                    text(&subject),
+                    text(left),
+                    text(&quad.object),
+                    text(&subject),
+                    text(right),
+                    text(&quad.object)
+                )
+            });
         }
     }
     Ok(())
 }
 
-fn classes(data: &impl Graph, errors: &mut Diagnostics, left: &Term, right: &Term) -> Result<()> {
+fn classes(data: &impl Graph, left: &Term, right: &Term, report: &mut Report<'_>) -> Result<()> {
     let predicate = iri(RDF, "type");
     for quad in data.quads(None, Some(predicate.as_ref().into()), Some(left.as_ref())) {
         let subject: Term = quad?.subject;
         if has(data, &subject, predicate.as_ref().into(), right)? {
-            errors.add(format!(
-                "Disjoint classes {} and {} have a common individual {}",
-                text(left),
-                text(right),
-                text(&subject)
-            ));
+            report(Some((subject.clone(), None)), &|| {
+                format!(
+                    "Disjoint classes {} and {} have a common individual {}",
+                    text(left),
+                    text(right),
+                    text(&subject)
+                )
+            });
         }
     }
     Ok(())

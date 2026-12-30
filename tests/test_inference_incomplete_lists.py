@@ -233,7 +233,7 @@ def test_shacl_inference_waits_for_the_whole_list(rule, shape, mode):
 
 
 # Several rdf:first or rdf:rest make several lists. Each row has the conclusions that
-# at least one of them gives; no other conclusion is allowed.
+# at least one of them gives; these must all come, and no other one.
 SEVERAL = {
     "two firsts": (
         ":l rdf:first ONE, TWO ; rdf:rest rdf:nil .",
@@ -269,7 +269,7 @@ SEVERAL = {
 @pytest.mark.parametrize("mode", ["owlrl", "both"])
 @pytest.mark.parametrize("shape", SEVERAL)
 @pytest.mark.parametrize("rule", ALL_MEMBERS)
-def test_a_cell_with_several_values_gives_only_what_one_list_gives(rule, shape, mode, tmp_path):
+def test_a_cell_with_several_values_gives_what_each_list_gives(rule, shape, mode, tmp_path):
     cells, allowed = SEVERAL[shape]
     source = document(rule, cells)
     if rule == "hasKey":
@@ -282,8 +282,11 @@ def test_a_cell_with_several_values_gives_only_what_one_list_gives(rule, shape, 
         pairs = {(s, o) for s, o in actual.subject_objects(predicate) if s != o}
         found = {f":{s[6:]} :{o[6:]}" for s, o in pairs}
     pairs = allowed[rule]
+    assert pairs <= found
     if rule == "hasKey":
-        pairs = pairs | {" ".join(reversed(pair.split())) for pair in pairs}
+        # owl:sameAs is symmetric and transitive, and here everything is in one group.
+        names = {name for pair in pairs for name in pair.split()}
+        pairs = {f"{one} {two}" for one in names for two in names if one != two}
     assert found <= pairs
 
 

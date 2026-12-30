@@ -9,12 +9,12 @@ use serde::Deserialize;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
-/// The rule for complete lists. Without an index, it joins every class with every
+/// The rule for ordinary lists. Without an index, it joins every class with every
 /// typed subject.
 const ORIGINAL_PATTERN: &str = "?c owl:intersectionOf ?list . ?x a ?any FILTER NOT EXISTS { ?list rdf:rest*/rdf:first ?member FILTER NOT EXISTS { ?x a ?member } }";
 
-/// Restricts the rule to lists with a path of cells with rdf:first to rdf:nil.
-const COMPLETE_LIST: &str = "FILTER EXISTS { ?list rdf:rest* ?end . ?end rdf:first ?last ; rdf:rest rdf:nil FILTER NOT EXISTS { ?list rdf:rest* ?cell . ?cell rdf:rest+ ?end FILTER NOT EXISTS { ?cell rdf:first ?some } } }";
+/// cls-int1: every cell on a path to rdf:nil has a value that is a type of ?x.
+const SOME_LIST: &str = "?c owl:intersectionOf ?list . ?x a ?any FILTER EXISTS { ?list rdf:rest* ?end . ?end rdf:rest rdf:nil FILTER NOT EXISTS { ?list rdf:rest* ?cell . ?cell rdf:rest* ?end FILTER NOT EXISTS { ?cell rdf:first ?value . ?x a ?value } } }";
 
 fn dataset(source: &str) -> GeneralizedDataset {
     RdfParser::from_format(RdfFormat::Turtle)
@@ -123,7 +123,7 @@ fn current(data: &GeneralizedDataset) -> (HashSet<Triple>, u64) {
         explanations: RefCell::new(Vec::new()),
     };
     let mut additions = Pending::default();
-    intersections::additions(&measured, &mut additions).unwrap();
+    intersections::additions(&measured, &mut additions, 4300).unwrap();
     // bounded: synthetic fixtures produce at most 65 distinct type additions.
     let triples = additions
         .into_iter()
@@ -148,7 +148,8 @@ fn current(data: &GeneralizedDataset) -> (HashSet<Triple>, u64) {
 
 #[test]
 fn sparse_intersections_do_not_cross_every_class_with_every_typed_subject() {
-    for size in [16, 64] {
+    // The pattern that this compares with takes cubic time.
+    for size in [8, 24] {
         let mut source = String::new();
         for index in 0..size {
             source.push_str(&format!(
@@ -173,7 +174,7 @@ fn sparse_intersections_do_not_cross_every_class_with_every_typed_subject() {
 }
 
 #[test]
-fn intersection_rewrite_preserves_empty_dangling_cyclic_and_branching_paths() {
+fn an_intersection_needs_one_value_of_each_cell_on_one_complete_path() {
     let prefix = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
                   @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
                   <urn:x> a <urn:A>, <urn:B> . <urn:y> a <urn:A> .\n\
@@ -183,20 +184,35 @@ fn intersection_rewrite_preserves_empty_dangling_cyclic_and_branching_paths() {
         "<urn:I> owl:intersectionOf <urn:missing> .",
         "<urn:I> owl:intersectionOf \"literal\" .",
         "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> .",
-        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:rest <urn:list> .",
-        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:list> .",
         "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A>, <urn:B> ; rdf:rest rdf:nil .",
         "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:left>, <urn:right> . <urn:left> rdf:first <urn:B> . <urn:right> rdf:first <urn:C> .",
         "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:left>, <urn:right> . <urn:left> rdf:first <urn:B> ; rdf:rest rdf:nil . <urn:right> rdf:rest rdf:nil .",
+        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:left>, <urn:right> . <urn:left> rdf:first <urn:B> ; rdf:rest rdf:nil . <urn:right> rdf:first <urn:C> ; rdf:rest rdf:nil .",
+        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:C>, <urn:A> ; rdf:rest <urn:next> . <urn:next> rdf:first <urn:C>, <urn:B> ; rdf:rest rdf:nil .",
         "<urn:I> owl:intersectionOf (<urn:A> <urn:B>) .",
         "<urn:I> owl:intersectionOf (\"literal class\") . <urn:x> a \"literal class\" .",
     ] {
         let data = dataset(&format!("{prefix}{structure}"));
         assert_eq!(
             current(&data).0,
-            evaluate(&data, &format!("{ORIGINAL_PATTERN} {COMPLETE_LIST}")).0,
-            "changed property-path semantics for {structure}"
+            evaluate(&data, SOME_LIST).0,
+            "instances for {structure}"
         );
+    }
+}
+
+#[test]
+fn an_intersection_with_a_loop_is_an_error() {
+    for cell in ["", "rdf:first <urn:A> ;"] {
+        let mut data = dataset(&format!(
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+             @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+             <urn:I> owl:intersectionOf <urn:list> . <urn:list> {cell} rdf:rest <urn:list> ."
+        ));
+        let error = intersections::additions(&data.transaction(), &mut Pending::default(), 4300)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("recursive rdf:rest reference: <urn:list>"));
     }
 }
 
@@ -210,10 +226,8 @@ fn an_intersection_with_an_incomplete_list_has_no_instances() {
         "<urn:I> owl:intersectionOf rdf:nil .",
         "<urn:I> owl:intersectionOf \"literal\" .",
         "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:rest rdf:nil .",
-        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:rest <urn:list> .",
         "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> .",
         "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:next> .",
-        "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:list> .",
         "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:rest <urn:next> . <urn:next> rdf:first <urn:A> ; rdf:rest rdf:nil .",
         "<urn:I> owl:intersectionOf <urn:list> . <urn:list> rdf:first <urn:A> ; rdf:rest <urn:next> . <urn:next> rdf:rest rdf:nil .",
     ] {

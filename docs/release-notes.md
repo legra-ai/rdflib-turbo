@@ -193,6 +193,35 @@ Every earlier release of rdflib-turbo has these mistakes with lists, and a graph
 
 What to do: load the whole list, usually by loading the missing import, and infer again from the original data. The conclusions that hold for each member by itself stay, such as the superclasses of `ex:Parent`. If a closure now stops with `List contains a recursive rdf:rest reference: <...>`, repair the list with that name; a loop in a list that no OWL axiom uses stops nothing.
 
+**With two values in one list cell, the conclusions depended on the order of the statements.** A cell gets a second value when a member has another name by `owl:sameAs`, or when two files describe the same list differently:
+
+```turtle
+ex:Parent owl:intersectionOf ex:list .
+ex:list rdf:first ex:Person ; rdf:rest ex:cell .
+ex:cell rdf:first ex:Employee, ex:HasChild ; rdf:rest rdf:nil .
+ex:ann a ex:Person, ex:HasChild .
+```
+
+By OWL 2 RL, one value per cell is enough, so `ex:ann` is an `ex:Parent`. Every earlier release of rdflib-turbo could miss that:
+
+| Rule | Before | owlrl | Now |
+| --- | --- | --- | --- |
+| `owl:intersectionOf` | needed the types of all values | uses only the first value in the graph | each value counts |
+| `owl:hasKey`, `owl:propertyChainAxiom` | used only the first value that it found | the same | each value counts |
+| `owl:AllDifferent`, `owl:AllDisjointClasses`, `owl:AllDisjointProperties` | compared only the first value that it found, so contradictions were missed | the same | each value counts |
+
+The result could also change when the same statements arrived in two steps instead of one. The same holds for a cell with several `rdf:rest` values. The values of one cell are alternatives: they are never two members of the list.
+
+Who must infer again: everybody whose OWL lists can have such a cell, so mostly those who use `owl:sameAs` for classes, properties or members of `owl:AllDifferent`, or who load several versions of an ontology together. Such a closure can now have more conclusions and more error messages. Nothing that was right goes away, and graphs without such cells give the same facts as before. This query finds the cells after inference:
+
+```sparql
+SELECT DISTINCT ?cell WHERE {
+  { ?cell rdf:first ?a, ?b } UNION { ?cell rdf:rest ?a, ?b } FILTER(!sameTerm(?a, ?b))
+}
+```
+
+**A very long `owl:propertyChainAxiom` could end the program.** Such chains now work.
+
 **Some `xsd:anyURI` texts are reported as in owlrl again.** Since 0.2.68 every text was accepted. Closures with `owlrl` or `both` again report one that starts with `:` or with a `%` without two hexadecimal digits, and one with a host in broken square brackets, such as `:a`, `%zz` and `http://[`. `?x` stays valid. SHACL and the rest of rdflib-turbo don't change.
 
 ## Corrections in writing graphs

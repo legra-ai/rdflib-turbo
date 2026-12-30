@@ -55,10 +55,9 @@ pub(super) fn expand_inner(
         #[cfg(all(test, feature = "allocation-profiling"))]
         trace::mark("literal_values_done", 0, (0, 0));
     }
-    let mut diagnostics = diagnostics::Diagnostics::new(
-        request.prior_error_messages,
-        request.lexical_context.integer_digit_limit,
-    );
+    let integer_limit = request.lexical_context.integer_digit_limit;
+    let mut diagnostics =
+        diagnostics::Diagnostics::new(request.prior_error_messages, integer_limit);
     // bounded: the fixed RDFS/OWL rule tables above.
     let mut rules = Vec::new();
     if mode != "rdfs" {
@@ -131,9 +130,9 @@ pub(super) fn expand_inner(
         trace::mark("other_queries_after", trace_round, additions.trace_counts());
         if mode != "rdfs" {
             // Lists can themselves be inferred, so discover them each round.
-            intersections::additions(data, &mut additions)?;
-            traversal::chains(data, &mut additions, diagnostics.witnesses())?;
-            traversal::keys(data, &mut additions, diagnostics.witnesses())?;
+            intersections::additions(data, &mut additions, integer_limit)?;
+            traversal::chains(data, &mut additions, integer_limit)?;
+            traversal::keys(data, &mut additions, integer_limit)?;
         }
         if additions.is_empty() {
             #[cfg(all(test, feature = "allocation-profiling"))]

@@ -76,10 +76,17 @@ the list. A loop in a list that no rule reads stops nothing. When a cell has sev
 `rdf:rest` values, a loop behind any of them is an error, whatever the order of the
 statements.
 
-A cell with several values of rdf:first or rdf:rest makes several lists. owlrl takes
-one value in no defined order. cls-int1 needs the members of all these lists, and
-prp-key and prp-spo2 use one of them, so they conclude nothing that no complete list
-gives.
+A cell with several values of rdf:first or rdf:rest makes several lists: each choice of
+one value per cell, on one path to rdf:nil, is one. OWL 2 RL matches all of them, so
+cls-int1, prp-key and prp-spo2 conclude what any of these lists gives. eq-diff2,
+eq-diff3, prp-adp and cax-adc report two cells when any of their values contradict. Two
+cells of AllDifferent get one message; for the other two axioms, each individual gets
+one. Two values of one cell are alternatives and no pair.
+
+owlrl uses the first value that `Graph.value` returns, which with RDFLib's memory store
+is the one that was added first. In each of these rules, owlrl therefore finds a
+conclusion with one order of the statements and misses it with another one. Its
+documentation has no text about this.
 
 As in owlrl, rdf:first of rdf:nil itself counts as a member in the rules that use the
 members that are there.
