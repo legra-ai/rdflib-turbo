@@ -1281,6 +1281,7 @@ dependencies = [
 name = "rdflib-turbo-native"
 version = "0.2.82"
 dependencies = [
+ "blake3",
  "datalog-structural-model",
  "oxigraph",
  "oxilangtag",

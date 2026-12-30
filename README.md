@@ -634,6 +634,22 @@ While `CUSTOM_EVALS` has an entry, every prepared query runs in RDFLib's evaluat
 raises `RuntimeError`, and `FROM` chooses graphs of the dataset and opens no address. Prepared
 updates raise `TypeError`: pass the text. See [ADR 0046](docs/adr/0046-owned-prepared-query-algebra.md).
 
+### Pickling and deep copies
+
+`pickle` and `copy.deepcopy` work for a `Graph`, `Dataset` and `Store` in memory, also with
+`multiprocessing`. They keep what RDFLib keeps: statements, names of blank nodes, prefixes and
+empty graphs. They also keep the `base` and the spelling of literals such as `"01"^^xsd:integer`,
+which RDFLib loses. See [ADR 0099](docs/adr/0099-pickle-graphs-in-a-form-of-our-own.md).
+
+- **A named graph takes its whole store along**, as in RDFLib. To send only that graph, send
+  `graph.copy()`.
+- A subclass of `Graph` comes back as `Graph`, without its own attributes, as in RDFLib.
+- A graph inside an open transaction and a store on disk raise `TypeError`. `graph.copy()` gives a
+  copy in memory, which can be pickled.
+- A pickle can be read on any platform, and by each version that knows its format. For files that
+  you keep for long, N-Quads is the better choice.
+- Python can run code from a pickle: load only those from sources that you trust.
+
 ### N3 formulas and variables
 
 A graph that gets its first N3 formula (a `QuotedGraph`) or `Variable`, from a document

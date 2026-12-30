@@ -48,6 +48,13 @@ from ._parsing import (
     document_base,
     given_bytes,
 )
+from ._pickling import (
+    PickledDataset,
+    PickledGraph,
+    dataset_settings,
+    initial_names,
+    restore_dataset,
+)
 from ._prepared import UnsupportedPrepared, snapshot
 from ._reads import (
     _INPUT_TERMS,
@@ -103,6 +110,15 @@ class RDFLibStore(ReferenceStore):
                 namespaces = NamespaceBindings(namespaces)
             self.backend._rdflib_namespaces = namespaces
         self._namespaces = namespaces
+
+    def __getstate__(self):
+        return {
+            name: self.__dict__[name] for name in ("backend", "default_identifier", "_namespaces")
+        }
+
+    def __setstate__(self, state):
+        super().__init__()
+        self.__dict__.update(state)
 
     def _graph(self, context):
         if context is None:
@@ -378,6 +394,7 @@ _NAME_METHODS = RDFLibStore.bind, RDFLibStore.prefix, RDFLibStore.namespace
 
 
 class Graph(
+    PickledGraph,
     GraphOwnership,
     GraphCanonicalization,
     GraphInference,
@@ -677,6 +694,7 @@ class Graph(
 
 
 class StoreDataset(
+    PickledDataset,
     GraphOwnership,
     GraphCanonicalization,
     GraphInference,
@@ -765,16 +783,13 @@ class StoreDataset(
         """Fork a native scope, placing an ordinary Graph's rows in the default graph."""
         graph.store.backend._require_conformance(conformance)
         if isinstance(graph, RDFLibDataset):
-            return cls._from_store(
-                graph.copy().store,
-                default_union=graph.default_union,
-                default_graph_base=graph.default_graph.base,
-            )
+            return restore_dataset(cls, graph.copy().store, *dataset_settings(graph))
         native = graph.store.backend._native.fork_graph(
             graph.store._graph(graph), into_default=True
         )
         store = RDFLibStore(Store._from_native(native), namespaces=graph.store._namespaces)
-        return cls._from_store(store, default_graph_base=graph.base)
+        names = initial_names(graph)
+        return restore_dataset(cls, store, False, graph.base, names, names)
 
     def infer_delta(
         self,
