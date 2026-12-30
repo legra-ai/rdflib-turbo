@@ -14,7 +14,9 @@ from rdflib import BNode, Literal, URIRef
 from rdflib_turbo.compare import isomorphic, to_canonical_graph
 from rdflib_turbo.store import Store
 
-TAGS = ("en-GB", "en-gb", "EN-GB", "de", "sr-Latn-RS-x-Private", "sr-latn-rs-x-private")
+# In the order of texts, other tags lie between two spellings of one tag.
+TAGS = ("EN-GB", "de", "en-GB", "en-ab", "en-gb")
+TAGS += ("sr-Latn-RS-x-Private", "sr-ab", "sr-latn-rs-x-private")
 TEXTS = ("x", "a text of more than fifteen bytes")
 NODES = tuple(URIRef(f"urn:n:{index}") for index in range(3))
 P, Q = URIRef("urn:p:p"), URIRef("urn:p:q")

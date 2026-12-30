@@ -119,7 +119,8 @@ see runtime ADR 0088.
 
 Literals keep a language tag as it was written. `Language` (`src/language.rs`) holds
 it; equality, order and hash ignore the case of ASCII letters. `language_tag()` returns
-it, and `language()` still returns the text. `TermRef::same_spelling` and `SpelledTerm`
+it, and `language()` still returns the text. `TermRef::same_spelling`,
+`TermRef::has_language_capitals` and `SpelledTerm`
 tell two equal terms apart for caches of text. The interning tables have one entry for
 each spelling, with one id for equal tags. `bulk_insert` sorts stably, so the first
 spelling of a statement stays. `Dataset::canonicalize_blank_nodes` hashes literals with

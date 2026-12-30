@@ -187,6 +187,18 @@ impl TermRef<'_> {
             _ => true,
         }
     }
+
+    /// Whether its language tag has capitals. Equal terms without them have one text.
+    pub fn has_language_capitals(&self) -> bool {
+        match self {
+            Self::Literal(literal) => literal
+                .language()
+                .is_some_and(|tag| tag.bytes().any(|byte| byte.is_ascii_uppercase())),
+            #[cfg(feature = "rdf-12")]
+            Self::Triple(triple) => triple.object.as_ref().has_language_capitals(),
+            _ => false,
+        }
+    }
 }
 
 /// A term as a key for its text: equal only when the language tags are spelled alike.

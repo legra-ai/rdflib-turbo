@@ -146,8 +146,14 @@ impl Path {
         PATH_EVALUATIONS.with(|count| count.set(count.get() + 1));
         let mut result = Vec::new();
         self.gather(data, focus, false, &mut result)?;
+        // Other values can lie between two spellings of a language tag, and the first
+        // spelling stays.
+        if result.len() > 1 && has_capitals(&result) {
+            let mut seen = HashSet::with_capacity(result.len());
+            result.retain(|term| seen.insert(term.clone()));
+        }
         crate::observed_values::sort_rendered(&mut result);
-        // Rendering is injective, so equal terms are now adjacent.
+        // Without capitals, equal terms have one text, so they are now adjacent.
         result.dedup();
         Ok(result)
     }
@@ -193,7 +199,12 @@ impl Path {
                     for value in &found {
                         path.gather(data, value, reverse, &mut next)?;
                     }
-                    if next.len() > 1 {
+                    if next.len() > 1 && has_capitals(&next) {
+                        let mut seen = HashSet::with_capacity(next.len());
+                        next.into_iter()
+                            .for_each(|term| insert_spelling(&mut seen, term));
+                        next = seen.into_iter().collect();
+                    } else if next.len() > 1 {
                         let mut seen = HashSet::with_capacity(next.len());
                         next.retain(|term| seen.insert(term.clone()));
                     }
@@ -249,37 +260,72 @@ impl Path {
                     }];
                     let mut next = HashSet::new();
                     for value in found {
-                        next.extend(path.walk(data, &value, reverse)?);
+                        for term in path.walk(data, &value, reverse)? {
+                            insert_spelling(&mut next, term);
+                        }
                     }
                     found = next;
                 }
                 Ok(found)
             }
             Self::ZeroOrOne(path) => {
-                let mut found = path.walk(data, focus, reverse)?;
-                found.insert(focus.clone());
+                // An insertion keeps the term that is there, so the focus node comes first.
+                let mut found = HashSet::from([focus.clone()]);
+                found.extend(path.walk(data, focus, reverse)?);
                 Ok(found)
             }
             Self::ZeroOrMore(path) | Self::OneOrMore(path) => {
                 let mut found = HashSet::new();
-                let mut pending = vec![focus.clone()];
-                let mut visited = HashSet::new();
                 if matches!(self, Self::ZeroOrMore(_)) {
                     found.insert(focus.clone());
                 }
-                while let Some(value) = pending.pop() {
-                    if !visited.insert(value.clone()) {
-                        continue;
+                // One distance from the focus node after the other: of equal nodes, the
+                // nearest one gives the spelling.
+                let mut nearest = vec![focus.clone()];
+                while !nearest.is_empty() {
+                    let mut next = HashSet::new();
+                    for value in &nearest {
+                        for term in path.walk(data, value, reverse)? {
+                            insert_spelling(&mut next, term);
+                        }
                     }
-                    for next in path.walk(data, &value, reverse)? {
-                        found.insert(next.clone());
-                        pending.push(next);
+                    nearest.clear();
+                    for term in next {
+                        if found.insert(term.clone()) && term != *focus {
+                            nearest.push(term);
+                        }
                     }
                 }
                 Ok(found)
             }
         }
     }
+}
+
+fn has_capitals(terms: &[Term]) -> bool {
+    terms
+        .iter()
+        .any(|term| term.as_ref().has_language_capitals())
+}
+
+/// Insert a term. Of two spellings the one with the first text stays, so that the result
+/// doesn't depend on the order of a hash set.
+fn insert_spelling(terms: &mut HashSet<Term>, term: Term) {
+    match terms.get(&term) {
+        None => {
+            terms.insert(term);
+        }
+        Some(known) if precedes(&term, known) => {
+            terms.replace(term);
+        }
+        Some(_) => {}
+    }
+}
+
+/// Whether `term` is another spelling of the equal term `known`, and comes before it in
+/// the order of their texts.
+pub(crate) fn precedes(term: &Term, known: &Term) -> bool {
+    !term.as_ref().same_spelling(known.as_ref()) && term.to_string() < known.to_string()
 }
 
 #[cfg(test)]

@@ -43,12 +43,17 @@ This is how RDFLib 7.6.0 behaves, recorded by running it alone:
    for them, and then only tags with capitals need that look.
 6. **A cache that holds text checks the spelling.** Equal terms may now have different
    text. A cache whose key is a term serves a term only if `same_spelling` holds.
+   SHACL paths do that too, so a result shows the spelling of its own statement.
 7. **Canonical forms use lower case.** The canonical N-Quads of RDFC-1.0 have tags in
    lower case, so `isomorphic`, `graph_diff` and the labels of `to_canonical_graph` are
    the same for all spellings. The graph that `to_canonical_graph` returns keeps them.
 8. **Text decides nothing about identity in a sort order either.** Orders that also
    tell whether two terms are the same, such as the pending rows of inference, compare
-   tags without case.
+   tags without case. In the order of texts, `"x"@de` lies between `"x"@EN` and
+   `"x"@en`, so equal terms are not neighbours there: they are made one before such a
+   sort, never after it. Of several values of a SHACL path, the first one stays, as in
+   pySHACL. Of those at one distance in `sh:zeroOrMorePath` and `sh:oneOrMorePath`,
+   where pySHACL has no fixed choice, the first one in the order of texts stays.
 
 ## Consequences
 

@@ -251,6 +251,8 @@ mod evaluation;
 mod extension;
 #[cfg(test)]
 mod generic_message_tests;
+#[cfg(test)]
+mod language_case_tests;
 mod path_closure;
 #[cfg(test)]
 mod path_closure_tests;
