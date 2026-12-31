@@ -4,10 +4,15 @@ from rdflib import plugin
 from rdflib.plugins.serializers.nt import NT11Serializer, NTSerializer
 from rdflib.serializer import Serializer
 
-from . import _jsonld, _rdfxml, _turtle
+from . import _jsonld, _rdf12_output, _rdfxml, _turtle
 from ._reads import encode_graph
 
-_PERMITTED = {**_turtle.PERMITTED, **_rdfxml.PERMITTED, **_jsonld.PERMITTED}
+_PERMITTED = {
+    **_rdf12_output.PERMITTED,
+    **_turtle.PERMITTED,
+    **_rdfxml.PERMITTED,
+    **_jsonld.PERMITTED,
+}
 
 
 def permitted_format(graph, destination, format):
@@ -21,7 +26,7 @@ def permitted_format(graph, destination, format):
         return format
     check = getattr(plugin.get(permitted, Serializer), "check", None)
     if check is not None and destination is not None:
-        # RDFLib opens the destination before it looks at the names.
+        # RDFLib opens the destination before it looks at the names and terms.
         check(graph)
     return permitted
 

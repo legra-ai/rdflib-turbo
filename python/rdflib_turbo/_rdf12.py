@@ -9,6 +9,7 @@ parsers, stores and SPARQL results, and accepts them on every input path.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from enum import StrEnum
 
 from rdflib.term import BNode, Identifier, Literal, URIRef
@@ -138,6 +139,14 @@ class TripleTerm(Identifier):
     _predicate: URIRef
     _object: URIRef | BNode | Literal | TripleTerm
     _depth: int
+
+    def named_nodes(self) -> Iterator[BNode]:
+        """Its blank nodes, twice each: a document has to name what is mentioned twice."""
+        for term in (self._subject, self._object):
+            if isinstance(term, BNode):
+                yield from (term, term)
+            elif isinstance(term, TripleTerm):
+                yield from term.named_nodes()
 
     def __new__(
         cls,

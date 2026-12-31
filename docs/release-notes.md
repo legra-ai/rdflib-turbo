@@ -449,6 +449,16 @@ SELECT DISTINCT ?cell WHERE {
 
 **Some `xsd:anyURI` texts are reported as in owlrl again.** Since 0.2.68 every text was accepted. Closures with `owlrl` or `both` again report one that starts with `:` or with a `%` without two hexadecimal digits, and one with a host in broken square brackets, such as `:a`, `%zz` and `http://[`. `?x` stays valid. SHACL and the rest of rdflib-turbo don't change.
 
+## RDF 1.2 terms were left out of documents
+
+**Write your documents again if your data has base directions, such as `"x"@en--ltr`, or triple terms.** `serialize` lost them without a message:
+
+- N-Triples, N-Quads and RDF Patch of a `Dataset`, and N-Triples of a `Graph` written to a file or stream, had `"x"@en`. JSON-LD, RDF/XML, HexTuples and TriX lost the direction in every case.
+- JSON-LD had `null` for a triple term, HexTuples left the statement out, and TriX and RDF/XML wrote something else.
+- Turtle, longturtle and N3 wrote a blank node as `[ ]` or as a list although a triple term mentions it, so the two were different nodes after reading.
+
+Now each format writes them if it can, and RDF Patch can be read with them. JSON-LD raises `UnrepresentableTermError` for a triple term, and HexTuples and TriX for both. An existing file then keeps its contents. Documents without these terms have not changed.
+
 ## Language tags keep their case
 
 `"colour"@en-GB` stays `"colour"@en-GB`, in memory, on disk and in every format, as in RDFLib. Until now it came back as `"colour"@en-gb`. Tags are still compared without regard to case: a search for `"colour"@en-gb` finds it, and adding that adds nothing.

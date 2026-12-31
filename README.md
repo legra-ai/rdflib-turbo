@@ -431,6 +431,23 @@ RDF 1.2 term, such as a SHACL report record, raises `UnrepresentableTermError`
 instead of dropping it. See
 [ADR 0086](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0086-rdf12-term-mapping.md).
 
+`Graph.serialize` and `Dataset.serialize` write these terms, or raise
+`UnrepresentableTermError` before they open the destination:
+
+| Format | Base direction | Triple term |
+|---|---|---|
+| Turtle, longturtle, TriG, N3 | `"x"@en--ltr` | `<<( … )>>` |
+| N-Triples, N-Quads, RDF Patch | `"x"@en--ltr` | `<<( … )>>` |
+| RDF/XML (`xml`, `pretty-xml`) | `its:dir` | `rdf:parseType="Triple"` |
+| JSON-LD | `@direction` | Error |
+| HexTuples, TriX | Error | Error |
+
+RDF/XML with such a term has `rdf:version="1.2"` on its first element. Its layout and your
+prefixes stay the same. `Store.serialize` writes both terms too, except that JSON-LD
+raises `ValueError` for a triple term. If another thread adds the first such term while
+RDF/XML, JSON-LD, HexTuples or TriX is being written, that raises an error as well, and the
+destination is then incomplete.
+
 ## RDFLib Graph and dataset facades
 
 `rdflib_turbo.Graph` and `rdflib_turbo.Dataset` are the native classes; with
