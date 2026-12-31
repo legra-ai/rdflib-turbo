@@ -4,8 +4,8 @@ use oxrdf::Variable;
 use spargebra::algebra::GraphPattern as ParsedPattern;
 use sparopt::{Optimizer, algebra::GraphPattern};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use turbo_forks::OwnOfProcess;
 
 const CAPACITY: usize = 128;
 
@@ -38,13 +38,10 @@ impl SpelledTags {
 /// The plans of all queries of the process.
 ///
 /// Nobody waits for the lock. While another thread has it, a query is planned without the
-/// cache. A forked child can have a copy of the lock that stays taken for ever, because the
-/// thread that would free it exists only in the parent. Then the child uses `of_a_child`.
+/// cache. A forked child makes its own plans: it never reads or frees those of its parent.
 struct SharedPlans {
-    plans: Mutex<PlanCache>,
-    of_a_child: Mutex<PlanCache>,
-    /// The process that made the first plan. A forked child has the number of its parent.
-    process: AtomicU32,
+    capacity: usize,
+    plans: OwnOfProcess<Mutex<PlanCache>>,
 }
 
 pub(super) fn prepare(pattern: &ParsedPattern, variables: Vec<Variable>) -> Arc<GraphPattern> {
@@ -63,27 +60,23 @@ fn try_lock(plans: &Mutex<PlanCache>) -> Option<MutexGuard<'_, PlanCache>> {
 impl SharedPlans {
     const fn new(capacity: usize) -> Self {
         Self {
-            plans: Mutex::new(PlanCache::new(capacity)),
-            of_a_child: Mutex::new(PlanCache::new(capacity)),
-            process: AtomicU32::new(0),
+            capacity,
+            plans: OwnOfProcess::new(),
         }
     }
 
     fn free(&self) -> Option<MutexGuard<'_, PlanCache>> {
-        try_lock(&self.plans).or_else(|| {
-            if self.process.load(Ordering::Relaxed) == std::process::id() {
-                return None;
-            }
-            try_lock(&self.of_a_child)
-        })
+        try_lock(self.of_this_process())
+    }
+
+    fn of_this_process(&self) -> &'static Mutex<PlanCache> {
+        self.plans
+            .get(|| Mutex::new(PlanCache::new(self.capacity)))
     }
 
     fn prepare(&self, pattern: &ParsedPattern, mut variables: Vec<Variable>) -> Arc<GraphPattern> {
         variables.sort_unstable();
         variables.dedup();
-        if self.process.load(Ordering::Relaxed) == 0 {
-            self.process.store(std::process::id(), Ordering::Relaxed);
-        }
         let mut searched = None;
         if let Some(mut plans) = self.free() {
             if let Some(plan) = plans.find(pattern, &variables) {
@@ -110,7 +103,7 @@ impl SharedPlans {
 }
 
 impl PlanCache {
-    const fn new(capacity: usize) -> Self {
+    fn new(capacity: usize) -> Self {
         assert!(
             capacity > 0,
             "SPARQL plan cache must have positive capacity"
@@ -260,16 +253,29 @@ mod tests {
         let cache = SharedPlans::new(2);
         let pattern = pattern("SELECT ?s WHERE { ?s <urn:a> ?o }");
         let first = cache.prepare(&pattern, vec![]);
-        let taken = cache.plans.lock().unwrap();
+        let taken = cache.of_this_process().lock().unwrap();
         let without = cache.prepare(&pattern, vec![]);
         assert_eq!(first, without);
         assert!(!Arc::ptr_eq(&first, &without));
-        // Another process keeps its plans again.
-        cache.process.store(u32::MAX, Ordering::Relaxed);
-        let of_a_child = cache.prepare(&pattern, vec![]);
-        assert_eq!(first, of_a_child);
-        assert!(Arc::ptr_eq(&of_a_child, &cache.prepare(&pattern, vec![])));
         drop(taken);
+        assert!(Arc::ptr_eq(&first, &cache.prepare(&pattern, vec![])));
+    }
+
+    /// A lock that's free in a child proves nothing: other threads changed the plans while the
+    /// system copied them. On macOS, children crashed when they freed a plan of the parent.
+    #[cfg(unix)]
+    #[test]
+    fn a_forked_child_starts_without_plans() {
+        turbo_forks::watch().unwrap();
+        let cache = SharedPlans::new(2);
+        let pattern = pattern("SELECT ?s WHERE { ?s <urn:a> ?o }");
+        let first = cache.prepare(&pattern, vec![]);
+        assert!(turbo_forks::in_a_child(|| {
+            let own = cache.prepare(&pattern, vec![]);
+            own == first
+                && !Arc::ptr_eq(&own, &first)
+                && Arc::ptr_eq(&own, &cache.prepare(&pattern, vec![]))
+        }));
         assert!(Arc::ptr_eq(&first, &cache.prepare(&pattern, vec![])));
     }
 
@@ -296,6 +302,6 @@ mod tests {
         for pattern in &patterns {
             cache.prepare(pattern, vec![]);
         }
-        assert_eq!(cache.plans.lock().unwrap().entries.len(), 3);
+        assert_eq!(cache.of_this_process().lock().unwrap().entries.len(), 3);
     }
 }

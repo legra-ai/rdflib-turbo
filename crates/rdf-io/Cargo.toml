@@ -22,8 +22,10 @@ rdf-structural-model = "0.7.51"
 rdf-turtle-codec = "0.0.67"
 rdf-xml-codec = "0.0.59"
 thiserror.workspace = true
+turbo-forks = { path = "../forks" }
 
 [dev-dependencies]
+turbo-forks = { path = "../forks", features = ["test-child"] }
 # The independent check of the codecs.
 oxigraph = { workspace = true, features = ["document-io", "rdf-12"] }
 

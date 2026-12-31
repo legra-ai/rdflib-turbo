@@ -402,6 +402,7 @@
     "path_tests::a_substituted_variable_reaches_itself_like_a_term",
     "path_tests::exists_puts_the_outer_row_into_a_path",
     "path_tests::variables_start_at_the_nodes_of_the_graph",
+    "plan_cache::tests::a_forked_child_starts_without_plans",
     "plan_cache::tests::a_lock_that_stays_taken_stops_no_query",
     "plan_cache::tests::a_plan_keeps_what_minus_does_not_share_and_is_not_reused_without_it",
     "plan_cache::tests::cache_is_bounded_and_evicts_least_recently_used_plans",

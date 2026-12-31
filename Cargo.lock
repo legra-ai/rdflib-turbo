@@ -1572,6 +1572,7 @@ dependencies = [
  "spargebra",
  "sparopt",
  "thiserror",
+ "turbo-forks",
 ]
 
 [[package]]
@@ -1807,6 +1808,7 @@ dependencies = [
  "rdf-turtle-codec",
  "rdf-xml-codec",
  "thiserror",
+ "turbo-forks",
 ]
 
 [[package]]

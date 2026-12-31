@@ -43,7 +43,7 @@ calendar-ext = ["sep-0002"]
 default = []
 undefined-functions-as-expression-errors = []
 exact-custom-function-terms = ["oxrdf/rdf-10-string-identity"]
-cached-query-plans = []
+cached-query-plans = ["dep:turbo-forks"]
 sep-0002 = ["sparopt/sep-0002"]
 sep-0006 = ["sparopt/sep-0006"]
 sparql-12 = [
@@ -104,6 +104,15 @@ version = "=0.3.9"
 
 [dependencies.thiserror]
 version = ">=1.0.50, <3.0"
+
+# Turbo patch: a forked child makes its own plan cache.
+[dependencies.turbo-forks]
+path = "../../crates/forks"
+optional = true
+
+[dev-dependencies.turbo-forks]
+path = "../../crates/forks"
+features = ["test-child"]
 
 # Also exercise this crate standalone, with and without Turbo's opt-in features.
 # These patches apply only when this manifest is the root manifest.

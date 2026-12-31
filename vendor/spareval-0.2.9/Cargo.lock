@@ -421,6 +421,7 @@ dependencies = [
  "spargebra",
  "sparopt",
  "thiserror",
+ "turbo-forks",
 ]
 
 [[package]]
@@ -487,6 +488,10 @@ dependencies = [
  "quote",
  "syn 3.0.9",
 ]
+
+[[package]]
+name = "turbo-forks"
+version = "0.7.0"
 
 [[package]]
 name = "typenum"
