@@ -54,7 +54,12 @@ class FormulaOwner(InferenceOperations):
 
     def __getstate__(self):
         # The native profile object has no pickled form; its name has.
-        return {**self.__dict__, "_conformance": self._conformance.requested}
+        # An inference from before the move has none either.
+        return {
+            **self.__dict__,
+            "_conformance": self._conformance.requested,
+            "_last_inference": None,
+        }
 
     def __setstate__(self, state):
         self.__dict__.update(state, _conformance=resolve_conformance(state["_conformance"]))

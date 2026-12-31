@@ -23,6 +23,7 @@ mod nt_python_output;
 mod operations;
 pub(crate) mod output;
 mod pattern;
+mod pickled;
 mod prepared;
 mod prepared_changes;
 mod quad_read;

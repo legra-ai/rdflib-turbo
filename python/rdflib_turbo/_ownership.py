@@ -3,6 +3,7 @@
 from rdflib.graph import Dataset as RDFLibDataset
 from rdflib.graph import Graph as RDFLibGraph
 
+from ._pickling import dataset_settings, initial_names, restore_dataset, restore_graph
 from .store import Store
 
 
@@ -32,7 +33,7 @@ class GraphOwnership:
     def copy(self):
         """Own an independent native copy of this scope, including pending writes."""
         from ._formulas import FormulaCopy, holds_formulas
-        from .graph import Graph, RDFLibStore, StoreDataset
+        from .graph import RDFLibStore, StoreDataset
 
         dataset = isinstance(self, RDFLibDataset)
         if holds_formulas(self):
@@ -42,16 +43,10 @@ class GraphOwnership:
                 namespaces=self.store._namespaces,
             )
             if dataset:
-                result = StoreDataset._from_store(
-                    store,
-                    default_union=self.default_union,
-                    default_graph_base=self.default_graph.base,
-                )
+                result = restore_dataset(StoreDataset, store, *dataset_settings(self))
                 FormulaCopy(store).dataset(self, result)
             else:
-                result = Graph(
-                    store=store, identifier=self.identifier, base=self.base, bind_namespaces="none"
-                )
+                result = restore_graph(store, self.identifier, self.base, initial_names(self))
                 FormulaCopy(store).graph(self, result)
             return result
         graph = None if dataset else self.store._graph(self)
@@ -62,11 +57,5 @@ class GraphOwnership:
             namespaces=self.store._namespaces,
         )
         if dataset:
-            return StoreDataset._from_store(
-                store,
-                default_union=self.default_union,
-                default_graph_base=self.default_graph.base,
-            )
-        return Graph(
-            store=store, identifier=self.identifier, base=self.base, bind_namespaces="none"
-        )
+            return restore_dataset(StoreDataset, store, *dataset_settings(self))
+        return restore_graph(store, self.identifier, self.base, initial_names(self))

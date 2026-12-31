@@ -3,6 +3,8 @@
 use std::sync::Arc;
 
 use pyo3::prelude::*;
+use pyo3::pybacked::PyBackedBytes;
+use pyo3::types::PyBytes;
 
 use super::canonical::CanonicalCall;
 use super::functions::Registered;
@@ -14,8 +16,8 @@ use super::shacl_read;
 use super::transaction::NativeTransaction;
 use super::typed::{QuadInput, TermTuple};
 use super::{
-    changes, context_read, fork, import, input_terms, output, pattern, prepared_changes, quad_read,
-    read_input, term_output, union_read,
+    changes, context_read, fork, import, input_terms, output, pattern, pickled, prepared_changes,
+    quad_read, read_input, term_output, union_read,
 };
 use crate::document::Document;
 use crate::inference::InferenceOptions;
@@ -237,6 +239,24 @@ impl NativeStore {
             Ok(Self::from_store_with_policy(copied, self.policy()?))
         })
         .map_err(error)
+    }
+
+    /// The committed content for a pickle; [`Self::from_pickled`] reads it (ADR 0099).
+    fn pickled(&self, py: Python<'_>) -> PyResult<Py<PyBytes>> {
+        let bytes = py
+            .detach(|| {
+                let store = shacl_read::CommittedGraph(self.snapshot()?.read_snapshot());
+                pickled::write(&store, self.policy()?.request().original())
+            })
+            .map_err(error)?;
+        Ok(PyBytes::new(py, &bytes).unbind())
+    }
+
+    #[staticmethod]
+    fn from_pickled(py: Python<'_>, source: PyBackedBytes) -> PyResult<Self> {
+        let (store, conformance) = py.detach(|| pickled::read(&source)).map_err(error)?;
+        let policy = Arc::new(crate::conformance::Policy::resolve(&conformance)?);
+        Ok(Self::from_store_with_policy(store, policy))
     }
 
     pub(super) fn ensure_open(&self) -> PyResult<()> {

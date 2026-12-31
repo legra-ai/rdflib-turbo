@@ -45,7 +45,8 @@ graphs and did not change.
    literal and blank predicates, `@forSome` and `@keywords`, because the native
    store has the terms they give. An empty formula is a formula, and moves.
 6. **RDFLib's code runs on a moved graph.** SPARQL, SPARQL Update, set
-   operations, serializers, comparison and pickling are RDFLib's own. Documents
+   operations, serializers and comparison are RDFLib's own. Pickling follows ADR 0099,
+   with RDFLib's `Memory` in the pickle in place of our form. Documents
    in other formats are still read by our codecs, and then added. `LOAD` opens
    addresses and files. Three things in SPARQL are ours (`_formula_sparql.py`).
    `SERVICE` raises for now: RDFLib can join its answers to the wrong rows, and

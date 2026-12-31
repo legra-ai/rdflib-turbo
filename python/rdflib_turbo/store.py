@@ -1,6 +1,7 @@
 """Transactional Oxigraph storage owned by the shared native extension."""
 
 from contextlib import contextmanager
+from copy import deepcopy
 from os import fspath
 
 from ._conformance import _UNSET, _require
@@ -110,6 +111,12 @@ class Transaction(InferenceOperations):
             self._native.rollback()
             raise
 
+    def __reduce_ex__(self, protocol):
+        raise TypeError(
+            "a graph inside a transaction can't be pickled or deep-copied: "
+            "commit first, or use graph.copy()"
+        )
+
     def update(self, source, *, conformance=_UNSET):
         """Execute SPARQL Update inside the current transaction."""
         _require(self._native, conformance)
@@ -159,6 +166,35 @@ class Store(InferenceOperations):
         instance._native = native
         instance._last_inference = None
         return instance
+
+    def _travels(self):
+        if self._persistent:
+            raise TypeError(
+                "a store on disk can't be pickled or deep-copied: send its path and open it "
+                "there, or use graph.copy() for a copy in memory"
+            )
+
+    def __getstate__(self):
+        # The last inference belongs to this owner, as in `graph.copy()`.
+        self._travels()
+        return {**self.__dict__, "_native": self._native.pickled(), "_last_inference": None}
+
+    def __setstate__(self, state):
+        self.__dict__.update(state, _native=NativeStore.from_pickled(state["_native"]))
+
+    def __copy__(self):
+        """Another handle on the same storage."""
+        result = self._from_native(self._native)
+        result.__dict__.update(self.__dict__)
+        return result
+
+    def __deepcopy__(self, memo):
+        self._travels()
+        result = memo[id(self)] = self._from_native(self._native.fork_graph(None))
+        for name, value in self.__dict__.items():
+            if name not in ("_native", "_last_inference"):
+                result.__dict__[name] = deepcopy(value, memo)
+        return result
 
     def close(self):
         """Release the store; an active transaction must finish first."""

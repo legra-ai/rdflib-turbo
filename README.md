@@ -634,6 +634,25 @@ While `CUSTOM_EVALS` has an entry, every prepared query runs in RDFLib's evaluat
 raises `RuntimeError`, and `FROM` chooses graphs of the dataset and opens no address. Prepared
 updates raise `TypeError`: pass the text. See [ADR 0046](docs/adr/0046-owned-prepared-query-algebra.md).
 
+### Pickling and deep copies
+
+`pickle` and `copy.deepcopy` work for a `Graph`, `Dataset` and `Store` in memory, also with
+`multiprocessing`. They keep what RDFLib keeps: statements, names of blank nodes, prefixes and
+empty graphs. They also keep what RDFLib loses: the `base`, which graph is the `default_graph` of a
+`Dataset`, and the spelling of literals such as `"01"^^xsd:integer`. Only in a graph with N3
+formulas or variables does `"01"` become `"1"`, as in RDFLib, whose `Memory` holds it. See
+[ADR 0099](docs/adr/0099-pickle-graphs-in-a-form-of-our-own.md).
+
+- **A named graph takes its whole store along**, as in RDFLib. To send only that graph, send
+  `graph.copy()`.
+- A subclass of `Graph` comes back as `Graph`, without its own attributes, as in RDFLib.
+- A graph inside an open transaction and a store on disk raise `TypeError`. `graph.copy()` gives a
+  copy in memory, which can be pickled.
+- A pickle can be read on any platform, and by each version that knows its format. For files that
+  you keep for long, N-Quads is the better choice.
+- Python can run code from a pickle: load only those from sources that you trust. Our part of a
+  pickle has a hash, so damage in it is an error. Python's own part around it has none.
+
 ### N3 formulas and variables
 
 A graph that gets its first N3 formula (a `QuotedGraph`) or `Variable`, from a document
@@ -967,6 +986,14 @@ copies RDFLib and native inputs alike, so it also accepts what `rdflib.Graph()`
 builds under the import alias. The result is independent of its input; a Graph
 of either kind fills the default graph. Use the native object itself, not a copy,
 when no second owner is needed.
+
+If a program put another graph in `default_graph` of a `Dataset`, `Dataset.from_rdflib(dataset)`
+makes that graph of RDFLib the unnamed one, so queries read it, as in RDFLib. The unnamed graph of
+RDFLib becomes a graph with the name `urn:x-rdflib:default`, and `to_rdflib()` then loses its
+statements. For a `Dataset` of our own, queries read the unnamed graph, and `Dataset.from_rdflib`
+keeps all graphs but forgets the choice. With N3 formulas, queries read the chosen graph, as in
+RDFLib, and `Dataset.from_rdflib` keeps the choice. `to_rdflib()` puts the chosen graph and the
+unnamed one together. `copy()`, `deepcopy` and `pickle` keep all graphs and the choice.
 
 The canonical-facade integration requires coordinated provider and companion
 artifacts with matching runtime and engine identities; installed-wheel acceptance

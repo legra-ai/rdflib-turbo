@@ -417,6 +417,14 @@ Turtle, TriG and N3 with such names raised "relative IRI <#a> without a base". T
 
 RDF/XML bytes that call UTF-8 `utf_8`, `U8` or another name that Python has are read. Only `utf8` and `UTF-8` worked. `bnode_context` and `skolemize` work for N-Triples and N-Quads, so several documents can share their blank nodes.
 
+## Pickling and deep copies
+
+`pickle.dumps(graph)` and `copy.deepcopy(graph)` raised `TypeError: cannot pickle 'rdflib_turbo._native.NativeStore' object`, so graphs could not go to another process. Both work now for a `Graph`, `Dataset` and `Store` in memory. As in RDFLib, a named graph takes its whole store along; send `graph.copy()` for that graph alone. The README has the differences.
+
+**`graph.copy()` lost prefixes.** A copy of a graph that had not used its prefixes yet had none, instead of RDFLib's initial set. The same was true for `Dataset.copy()` and `Dataset.from_rdflib(graph)`. A graph with N3 formulas now comes back from a pickle as our `Graph`, and also after an inference.
+
+**`Dataset.copy()` lost the choice of a default graph.** If a program had put another graph in `default_graph`, the unnamed graph was the default again in the copy. The chosen graph now stays the default.
+
 ## Corrections in writing graphs
 
 **Turtle, long Turtle and N3 written by versions up to 0.2.52 can contain too many statements.** It happens at random, depending on the generated names of the blank nodes, when a list hangs below a blank node that is used twice, is part of a circle of blank nodes, or shares its cells. RDFLib 7.6.0 has the same fault. For example, `:s :p _:o . :t :p _:o . _:o :q [ :r ( :a :b :c ) ] .` was wrong in about one of three attempts. TriG, N-Triples, N-Quads and `xml` were not affected.
