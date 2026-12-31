@@ -266,7 +266,7 @@ def test_correct_output_stays_rdflibs(syntax):
         except ValueError:
             continue
         if isomorphic(graph, read):
-            name = permitted_format(reference, None, syntax)
+            name, _ = permitted_format(reference, None, syntax)
             assert reference.serialize(format=name) == written
             same += 1
     assert same >= 5

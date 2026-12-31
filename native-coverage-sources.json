@@ -12,7 +12,7 @@
     "reason": "Crate root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. The count of forks and the value of each process are measured in their own files."
   },
   "crates/rdf-io/src/codec.rs": {
-    "sha256": "d4ebe5d9f7cd854f7afd13c1ba689f097f60fdae0b48acac14a2ecfdb39a153e",
+    "sha256": "cbac6397a15edae926e8587775214ac0e0d592cacea08a91e14e11c7cde6c597",
     "reason": "Module declarations, re-exports and constants only, with no executable item, so instrumented builds emit no coverage mapping for these bytes. The codec modules that it declares remain measured."
   },
   "crates/rdf-io/src/lib.rs": {

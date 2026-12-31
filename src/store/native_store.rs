@@ -111,6 +111,19 @@ impl NativeStore {
         ))
     }
 
+    pub(super) fn first_rdf12_terms(
+        &self,
+        graph: Option<&str>,
+    ) -> crate::Result<output::Rdf12Terms> {
+        let graph = graph.map(pattern::graph).transpose()?;
+        output::rdf12_terms(self.snapshot()?.generalized_quads_for_pattern(
+            None,
+            None,
+            None,
+            graph.as_ref().map(|graph| graph.as_ref()),
+        ))
+    }
+
     pub(super) fn named_graphs_json(&self) -> crate::Result<String> {
         let graphs = self
             .snapshot()?

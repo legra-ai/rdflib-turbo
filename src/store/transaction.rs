@@ -10,7 +10,7 @@ use super::functions::Registered;
 use super::import::Batch;
 use super::nt_python_output::nt_python_output;
 use super::operations::{Operation, Reply};
-use super::output::Answer;
+use super::output::{Answer, Rdf12Terms};
 use super::session::Session;
 use super::typed::{QuadInput, TermTuple};
 use crate::document::Document;
@@ -395,6 +395,16 @@ impl NativeTransaction {
             Reply::Text(text) => Ok(text),
             _ => unreachable!("native transaction reply type"),
         })
+        .map_err(error)
+    }
+
+    fn rdf12_terms(&self, py: Python<'_>, graph: Option<String>) -> PyResult<Rdf12Terms> {
+        py.detach(
+            || match self.session.execute(Operation::Rdf12Terms(graph))? {
+                Reply::Rdf12Terms(found) => Ok(found),
+                _ => unreachable!("native RDF 1.2 terms reply type"),
+            },
+        )
         .map_err(error)
     }
 

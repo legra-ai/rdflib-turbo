@@ -32,6 +32,7 @@ from rdflib.plugins.sparql.update import (
 )
 
 from ._functions import as_native, own_exceptions
+from ._results import Result
 
 # The updates without a pattern. RDFLib takes the whole dataset for its default
 # graph in them, and so changes the other graphs too.
@@ -139,12 +140,16 @@ def _read(rows):
         yield from rows
 
 
+class _Result(Result, SPARQLResult):
+    """RDFLib's result, with our formats."""
+
+
 def evaluate_prepared(graph, query, bindings):
     """RDFLib's result for a prepared query that the native engine cannot translate.
 
     SELECT without ORDER BY finds its rows while the caller reads them, as in RDFLib.
     """
-    return SPARQLResult(LocalQueryProcessor(graph).query(query, bindings))
+    return _Result(LocalQueryProcessor(graph).query(query, bindings))
 
 
 class LocalUpdateProcessor(SPARQLUpdateProcessor):

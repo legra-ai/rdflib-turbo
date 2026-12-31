@@ -1153,9 +1153,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-jsonld-codec"
-version = "0.0.57"
+version = "0.0.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7ba30e09a94bdd13e69c982f0eb8ae1636c394c38bfd19f12e358ef03168d12"
+checksum = "7e23a48422f26b71e0a359ffd4e3b64771a1016d822e33afb64e5075e298692b"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -1261,9 +1261,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-xml-codec"
-version = "0.0.59"
+version = "0.0.60"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bcf4e77b532eefdd484269ef28e5c5c6983b24f6fc1bc0241e0600c5e696565"
+checksum = "a74c3ea30b653ec6aaae071546d8c8eed8ef7f18e3fc1f62f4c722ef9c2bfcba"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
@@ -1279,7 +1279,7 @@ dependencies = [
 
 [[package]]
 name = "rdflib-turbo-native"
-version = "0.2.87"
+version = "0.2.88"
 dependencies = [
  "blake3",
  "datalog-structural-model",

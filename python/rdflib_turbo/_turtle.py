@@ -28,6 +28,7 @@ from rdflib.term import Literal
 
 from ._lists import list_items
 from ._literal_text import corrected
+from ._rdf12 import TripleTerm
 
 NAME_START = (
     "A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02ff\u0370-\u037d\u037f-\u1fff\u200c\u200d"
@@ -48,6 +49,12 @@ class _Permitted:
     def label(self, node, position):
         written = super().label(node, position)
         return corrected(node, written, self._datatype) if isinstance(node, Literal) else written
+
+    def preprocessTriple(self, triple):
+        super().preprocessTriple(triple)
+        if type(triple[2]) is TripleTerm:
+            for node in triple[2].named_nodes():
+                self._references[node] += 1
 
     def _datatype(self, iri):
         return self.get_pname(iri, False) or f"<{iri}>"

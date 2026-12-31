@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use oxigraph::model::{GraphName, Quad, Term};
 use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, QueryTripleIter, SparqlEvaluator};
-use oxigraph::store::{StorageError, Store};
+use oxigraph::store::{GeneralizedQuadIter, LexicalTerm, StorageError, Store};
 use pyo3::prelude::*;
 use serde::Serialize;
 use turbo_rdf_io::{DocumentWriter, RdfSyntax};
@@ -11,7 +11,7 @@ use turbo_rdf_io::{DocumentWriter, RdfSyntax};
 use super::NativeStore;
 use super::operations::{invalid, runtime};
 use crate::Result;
-use crate::rdf12::JsonTerm;
+use crate::rdf12::{JsonTerm, LexicalTermExt};
 
 pub(super) fn prepare_query(
     source: &str,
@@ -156,6 +156,33 @@ pub(super) fn dump(
         writer.write(&quad.map_err(runtime)?).map_err(invalid)?;
     }
     writer.finish().map_err(runtime)
+}
+
+/// The first literal with a base direction and the first triple term of some statements,
+/// as RDF 1.2 text.
+pub(super) type Rdf12Terms = (Option<String>, Option<String>);
+
+pub(super) fn rdf12_terms(quads: GeneralizedQuadIter<'_>) -> Result<Rdf12Terms> {
+    let mut found = (None, None);
+    for row in quads.project_lexical(false, false, true) {
+        let [_, _, Some(object)] = row.map_err(runtime)? else {
+            continue;
+        };
+        let first = match &object {
+            LexicalTerm::Triple(_) => &mut found.1,
+            LexicalTerm::Literal {
+                direction: Some(_), ..
+            } => &mut found.0,
+            _ => continue,
+        };
+        if first.is_none() {
+            *first = Some(object.to_term().map_err(invalid)?.to_string());
+        }
+        if found.0.is_some() && found.1.is_some() {
+            break;
+        }
+    }
+    Ok(found)
 }
 
 pub(super) use super::nt_format::{GraphNtOutput, dump_graph_nt};
