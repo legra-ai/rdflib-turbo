@@ -16,7 +16,7 @@ use crate::expression::{
 use crate::model::{QuerySolutionIter, QueryTripleIter};
 use crate::outer_row::{OuterRow, OuterValues};
 use crate::service::ServiceHandlerRegistry;
-use crate::term_constructors;
+use crate::term_constructors::{self, BlankNodes};
 use crate::used_names::UsedNames;
 use crate::{
     AggregateFunctionAccumulator, CustomAggregateFunctionRegistry, QueryDatasetSpecification,
@@ -560,6 +560,8 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     base_iri: Option<Arc<Iri<String>>>,
     /// NOW() for this evaluation: read once on first use, shared by every clone.
     now: Rc<OnceCell<DateTime>>,
+    /// The nodes of BNODE with an argument, shared in the same way.
+    blank_nodes: Rc<OnceCell<BlankNodes>>,
     service_handler: Rc<ServiceHandlerRegistry>,
     custom_functions: Rc<CustomFunctionRegistry>,
     custom_aggregate_functions: Rc<CustomAggregateFunctionRegistry>,
@@ -599,6 +601,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             dataset: EvalDataset::new(dataset, dataset_spec, cancellation_token)?,
             base_iri,
             now: Rc::default(),
+            blank_nodes: Rc::default(),
             service_handler,
             custom_functions,
             custom_aggregate_functions,
@@ -3000,6 +3003,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             dataset: self.dataset.clone(),
             base_iri: self.base_iri.clone(),
             now: Rc::clone(&self.now),
+            blank_nodes: Rc::clone(&self.blank_nodes),
             service_handler: Rc::clone(&self.service_handler),
             custom_functions: Rc::clone(&self.custom_functions),
             custom_aggregate_functions: Rc::clone(&self.custom_aggregate_functions),
@@ -3172,6 +3176,10 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
 
     fn now(&mut self) -> DateTime {
         *self.evaluator.now.get_or_init(DateTime::now)
+    }
+
+    fn blank_nodes(&mut self) -> BlankNodes {
+        *self.evaluator.blank_nodes.get_or_init(BlankNodes::new)
     }
 
     fn base_iri(&mut self) -> Option<Arc<Iri<String>>> {

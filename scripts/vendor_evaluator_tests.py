@@ -75,6 +75,7 @@ GUARDS = (
     "dataset::scope_tests::graph_modes_and_all_term_masks_preserve_exact_results",
     "dataset::scope_tests::owned_call_patterns_can_drop_before_results_are_consumed",
     "dataset::scope_tests::invalid_statement_positions_stay_empty",
+    "tests::bnode_of_a_text_is_one_new_node_across_every_solution_of_an_evaluation",
 )
 DEFAULT_GUARD = "tests::custom_function_upstream_terms_default"
 UNION_ERROR_GUARD = (

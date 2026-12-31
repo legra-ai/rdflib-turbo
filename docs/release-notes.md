@@ -411,7 +411,9 @@ Turtle, TriG and N3 with such names raised "relative IRI <#a> without a base". T
 
 **RDF/XML as text still uses the `base` of the graph** if nothing else gives a base. Without one it is still an error: RDFLib keeps `#a` as it is, which means nothing outside the document. An RDF/XML file opened with `parse(file=...)` now has its path as base. `Store` has not changed.
 
-**`CONSTRUCT` and `DESCRIBE` give the terms of your data, as RDFLib does.** A blank node in the result had a new name, so you couldn't look it up in the graph you asked, and adding the result to that graph added its blank nodes again. Now it's the same node. Only the blank nodes of the template are new, such as `[]`. A result with a relative name, or with another term that N-Triples can't hold, such as `<http://e.org/{x}>`, raised `ValueError`. Now you get it.
+**`CONSTRUCT` and `DESCRIBE` give the terms of your data, as RDFLib does.** A blank node in the result had a new name, so you couldn't look it up in the graph you asked, and adding the result to that graph added its blank nodes again. Now it's the same node. Only the blank nodes of the template, such as `[]`, and those of `BNODE()` are new. A result with a relative name, or with another term that N-Triples can't hold, such as `<http://e.org/{x}>`, raised `ValueError`. Now you get it.
+
+**`BNODE("b1")` makes a new node in each query and each operation of an update.** It gave the node with the name `b1`, which could be a node of your data. **Check your data if you used `INSERT … WHERE` with `BNODE` and a text**: two updates with the same text wrote to the same node, and an update could add statements to a node that was already there. `SELECT` and `Store.query` had the same fault. Within one query the same text still gives the same node, as in RDFLib.
 
 **SPARQL without `BASE` accepts relative names**, as in RDFLib: `INSERT DATA { <a> <b> <c> }` adds exactly these names. It raised an error such as "expected GRAPH". Queries of RDFLib's `prepareQuery` accept them too, also in `BASE` and `FROM`: those raised "No scheme found in an absolute IRI".
 

@@ -779,6 +779,11 @@ Intentional differences from RDFLib:
 | An RDF/XML language tag that repeats a variant, as in `sl-rozaj-rozaj` | Read | Raises `ValueError`: the tag is not valid |
 | U+E01EF or U+EFFFF in a Turtle, TriG or N3 name | Read | Raises `ValueError`, because RFC 3987 does not allow it in an IRI |
 
+`BNODE("b1")` in a query or update makes a node that exists nowhere else, as in RDFLib, also for
+a `Store`. pyoxigraph calls it `b1`, and that can be a node of your data. As in RDFLib, the same
+text gives the same node in all rows of a query; SPARQL 1.1 (17.4.2.9) wants another one for each
+solution.
+
 Some SPARQL functions follow RDFLib where the standard has an error. Another engine may give
 nothing for `IRI(12)`, `IRI("abc")` without a `BASE`, `BNODE(12)`, `STRDT("a", "http://a/type")`,
 `STRLANG("a", "nl"@en)` or `MD5("a"@en)`. SPARQL 1.1 allows such values in section 17.6. It
