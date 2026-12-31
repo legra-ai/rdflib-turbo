@@ -196,8 +196,6 @@ def test_rdf_xml_without_a_base_is_an_error(folder):
         Graph().parse(opened, format="xml")
     with pytest.raises(ValueError, match="without a base"):
         Store().parse(data=text, format="xml")
-    with pytest.raises(ValueError, match="Invalid base IRI"):
-        Graph().parse(data=text, format="xml", publicID="rel/x")
     assert (URIRef("#a"), URIRef("urn:e:b"), URIRef("c")) in rdflib.Graph().parse(
         data=text, format="xml"
     )
@@ -233,6 +231,32 @@ def test_rdf_xml_does_not_use_a_relative_base_of_the_graph(folder):
         assert rows(Graph(base="rel/").parse(data=text, format="xml")) == expected
     with pytest.raises(ValueError, match="relative IRI <#a> without a base"):
         Graph(base="rel/").parse(data=XML.format(start=""), format="xml")
+
+
+@pytest.mark.parametrize(("original", "kind"), FAMILIES)
+def test_rdf_xml_does_not_use_a_relative_public_id(original, kind):
+    """RDFLib puts it before the names, so they stay relative, and the store has no such names."""
+    absolute = XML.replace('"#a"', '"urn:a"').replace('"c"', '"urn:c"')
+    absolute = absolute.replace("../é", "urn:e").replace("d?q=1", "urn:d")
+    for text in (XML.format(start='xml:base="http://t.example/"'), absolute.format(start="")):
+        options = {"data": text, "format": "xml", "publicID": "rel/x"}
+        expected = rows(original().parse(**options))
+        assert rows(kind().parse(**options)) == expected != []
+    # Another base than the one that the caller gave would be a silent mistake.
+    for base in (None, "http://b.example/"):
+        with pytest.raises(ValueError, match="relative IRI <#a> without a base"):
+            Graph(base=base).parse(data=XML.format(start=""), format="xml", publicID="rel/x")
+
+
+@pytest.mark.parametrize("syntax", ["turtle", "n3", "trig"])
+def test_a_name_that_is_only_a_query_keeps_the_file_name_of_the_base(syntax):
+    """As RFC 3986 says in 5.2.2. RDFLib drops the last part of the path."""
+    text = "@base <http://h.example/d/e> . <?q=1> <urn:p> <x> ."
+    found = []
+    for kind in (rdflib.Dataset, Dataset):
+        [subject] = {s for s, _, _, _ in kind().parse(data=text, format=syntax).quads()}
+        found.append(str(subject))
+    assert found == ["http://h.example/d/?q=1", "http://h.example/d/e?q=1"]
 
 
 ABSOLUTE = {
