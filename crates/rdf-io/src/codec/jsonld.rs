@@ -6,14 +6,15 @@ use std::sync::Mutex;
 use iri_rfc3987::Iri;
 use oxrdf::QuadRef;
 use rdf_jsonld_codec::{
-    DecodeError, IntegerForm, JsonLdReader, JsonLdWriter, LossKind, LostData, NoDocumentLoader,
-    QuadView, RdfDirection, ReadLimits, ReadOptions, ReaderBuffers, WriteOptions,
+    DataLoss, DecodeError, IntegerForm, JsonLdReader, JsonLdWriter, LossKind, LossKinds, LostData,
+    NoDocumentLoader, QuadView, RdfDirection, ReadLimits, ReadOptions, ReaderBuffers, WriteOptions,
 };
 use turbo_forks::OwnOfProcess;
 
 use super::ready::ready;
 use super::statements::Statements;
 use super::views::jsonld as views;
+use super::warnings::Warnings;
 use super::{LENGTH_LIMIT, SCOPE};
 use crate::{Declarations, DocumentParser, ParseError, WriteError};
 
@@ -35,40 +36,50 @@ fn scope() -> Iri<String> {
 /// caller hands documents that need one to RDFLib.
 pub(crate) struct JsonLdDocument<'a> {
     reader: JsonLdReader<&'a [u8], NoDocumentLoader>,
-    ignored: IgnoredTerms,
+    ignored: Ignored,
 }
 
-/// The terms of the document's contexts that have no valid IRI.
-#[derive(Default)]
-struct IgnoredTerms {
-    // bounded: `IgnoredTerms::SHOWN` messages.
-    warnings: Vec<String>,
-    more: u64,
+/// What is not read, but told: the terms of the document's contexts that have no
+/// valid IRI, the values of members that their object repeats, and those whose
+/// language is no language tag.
+struct Ignored {
+    terms: Warnings,
+    members: Warnings,
+    languages: Warnings,
 }
 
-impl IgnoredTerms {
-    /// How many terms of one document are named.
-    const SHOWN: usize = 5;
-
-    fn add(&mut self, term: &LostData) {
-        if self.warnings.len() == Self::SHOWN {
-            self.more += 1;
-            return;
+impl Ignored {
+    const fn new() -> Self {
+        Self {
+            terms: Warnings::new("JSON-LD term", "JSON-LD terms"),
+            members: Warnings::new("JSON-LD member", "JSON-LD members"),
+            languages: Warnings::new("JSON-LD language", "JSON-LD languages"),
         }
-        let place = term.position().map(|place| format!(" at {place}"));
-        self.warnings.push(format!(
-            "JSON-LD term {:?}{} is ignored: its definition has no valid IRI",
-            term.text(),
-            place.unwrap_or_default(),
-        ));
     }
 
-    fn into_warnings(mut self) -> Vec<String> {
-        if self.more > 0 {
-            let more = format!("{} more JSON-LD terms are ignored", self.more);
-            self.warnings.push(more);
-        }
-        self.warnings
+    fn add(&mut self, lost: &LostData) {
+        let (warnings, reason) = match lost.kind() {
+            LossKind::InvalidTerm => (&mut self.terms, "its definition has no valid IRI"),
+            LossKind::RepeatedMember => (
+                &mut self.members,
+                "its object has it again, and the last counts",
+            ),
+            LossKind::InvalidLanguage => (
+                &mut self.languages,
+                "it is no language tag, and its value is left out",
+            ),
+            // The codec tells what else JSON-LD leaves out, which RDFLib leaves
+            // out as well.
+            _ => return,
+        };
+        warnings.add(lost.text(), lost.position(), reason);
+    }
+
+    fn into_warnings(self) -> Vec<String> {
+        [self.terms, self.members, self.languages]
+            .into_iter()
+            .flat_map(Warnings::finish)
+            .collect()
     }
 }
 
@@ -85,6 +96,7 @@ impl<'a> JsonLdDocument<'a> {
         options.rdflib_scoped_contexts = true;
         options.ignore_null_datatypes = true;
         options.rdf_direction = Some(RdfDirection::DirLangString);
+        options.data_loss = DataLoss::refuse_only(LossKinds::from([LossKind::MissingLanguage]));
         options.limits = ReadLimits::default()
             .with_max_depth(NESTING_LIMIT)
             .with_max_value_bytes(LENGTH_LIMIT)
@@ -97,7 +109,7 @@ impl<'a> JsonLdDocument<'a> {
         JsonLdReader::with_buffers(text.as_bytes(), options, buffers.unwrap_or_default())
             .map(|reader| Self {
                 reader,
-                ignored: IgnoredTerms::default(),
+                ignored: Ignored::new(),
             })
             .map_err(|error| ParseError::Syntax(error.to_string()))
     }
@@ -141,25 +153,37 @@ impl<'a> JsonLdDocument<'a> {
             }
             self.look_at_losses()?;
         };
-        Err(ParseError::at(failure, self.reader.error_position()).into())
+        Err(self.failure(failure).into())
     }
 
     /// Refuse the document if a `@base` in it is no IRI: every relative IRI
-    /// under it would be left out, and the statements with it. Remember the
-    /// terms that are ignored. The codec tells what else JSON-LD leaves out,
-    /// which RDFLib leaves out as well.
+    /// under it would be left out, and the statements with it. Remember what
+    /// else is ignored.
     fn look_at_losses(&mut self) -> Result<(), ParseError> {
         while let Some(lost) = self.reader.next_loss() {
-            match lost.kind() {
-                LossKind::InvalidBase => {
-                    let reason = format!("invalid @base {:?}", lost.text());
-                    return Err(ParseError::at(reason, lost.position()));
-                }
-                LossKind::InvalidTerm => self.ignored.add(&lost),
-                _ => {}
+            if lost.kind() == LossKind::InvalidBase {
+                let reason = format!("invalid @base {:?}", lost.text());
+                return Err(ParseError::at(reason, lost.position()));
             }
+            self.ignored.add(&lost);
         }
         Ok(())
+    }
+
+    /// The error for a value that needs a language, as in the other syntaxes.
+    fn failure(&self, error: DecodeError) -> ParseError {
+        let place = self.reader.error_position();
+        match error {
+            DecodeError::DataLoss(lost) => {
+                let reason = format!(
+                    "the value {:?} has the datatype rdf:langString or rdf:dirLangString, \
+                     which needs a language tag",
+                    lost.text()
+                );
+                ParseError::at(reason, lost.position().or(place))
+            }
+            error => ParseError::at(error, place),
+        }
     }
 }
 

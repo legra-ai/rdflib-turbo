@@ -448,6 +448,11 @@ raises `ValueError` for a triple term. If another thread adds the first such ter
 RDF/XML, JSON-LD, HexTuples or TriX is being written, that raises an error as well, and the
 destination is then incomplete.
 
+As RDF/XML 1.2 requires, reading ignores `its:dir` and properties with
+`rdf:parseType="Triple"` where `rdf:version="1.2"` is missing: such a literal keeps its
+language only, and such a statement is left out. A warning in the log says so, and also
+names the direction of a literal without a language.
+
 ## RDFLib Graph and dataset facades
 
 `rdflib_turbo.Graph` and `rdflib_turbo.Dataset` are the native classes; with
@@ -742,6 +747,7 @@ Intentional differences from RDFLib:
 | `<x/y>` in Turtle or TriG against a base with dot segments, such as `http://e.org/a/../b` | `http://e.org/a/../x/y` | `http://e.org/x/y`, as RFC 3986 says and RDFLib reads it in RDF/XML |
 | An RDF/XML entity that contains markup, refers to itself, or could only be declared in an external DTD | Reads the document; leaves out an entity it does not know | Raises `ValueError`. Nothing external is ever fetched |
 | Text of an XML literal in RDF/XML (`rdf:parseType="Literal"`) | Leaves out the namespace of a prefix that only attributes use, or when another prefix already stands for that namespace, so the text may be no valid XML. Keeps the order of attributes, and may give an element another prefix of its namespace | Exclusive canonical XML: declares every prefix that elements and attributes use, sorts attributes, and keeps the prefix of each element. Otherwise the parsers give the same text, which RDFLib then normalizes by default, for example `<b></b>` to `<b/>` |
+| JSON-LD value of type `rdf:langString` or `rdf:dirLangString` without a language | Keeps it, as pyoxigraph does | Raises `ValueError`, as for every other format: RDF 1.2 has no such literal |
 | JSON-LD that expands far beyond its own size, such as a `@vocab` of 500 KB with 400 names | Reads it, with as much memory as that takes | Raises `ValueError` and leaves the graph unchanged |
 | Turtle, TriG and N3 names that the grammar forbids, such as `e:µm`, a prefix `1`, or a namespace cut inside `%E6` | Written, and refused by other readers | Written as full IRIs |
 | Equal literals whose language tags differ only in case, such as `"x"@en-GB` and `"x"@en-gb`, in several triples | A search by predicate shows one spelling for all of them | Each triple shows its own spelling. Both compare language tags without regard to case |
@@ -810,7 +816,8 @@ they follow each other by the IRI of their datatype, and all numbers stand where
 JSON-LD differs from releases up to 0.2.37 where an object repeats a member. The
 last one counts, as in RDFLib. Those releases raised an error for a repeated
 `@id`, `@value`, `@language`, `@context` or `@graph`, and kept all values of a
-repeated property or `@type`.
+repeated property or `@type`. A warning in the log names the member, and also a
+language that is no language tag, such as `"a b"`, whose value is left out.
 
 **The scope of a JSON-LD context is RDFLib's**, also where the JSON-LD 1.1 specification
 says something else:

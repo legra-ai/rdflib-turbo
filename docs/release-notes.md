@@ -459,6 +459,10 @@ SELECT DISTINCT ?cell WHERE {
 
 Now each format writes them if it can, and RDF Patch can be read with them. JSON-LD raises `UnrepresentableTermError` for a triple term, and HexTuples and TriX for both. An existing file then keeps its contents. Documents without these terms have not changed.
 
+**JSON-LD with a value of type `rdf:langString` or `rdf:dirLangString` but no language now raises `ValueError`**, like the other formats. The statement was left out without a message. The log now warns if a member is repeated, of which only the last counts, and if a value is left out because its language is no language tag.
+
+The log also warns if RDF/XML has `its:dir` or `rdf:parseType="Triple"` without `rdf:version="1.2"`. The standard ignores those, so the direction or the statement is not read. It also names a direction of a literal without a language.
+
 ## Language tags keep their case
 
 `"colour"@en-GB` stays `"colour"@en-GB`, in memory, on disk and in every format, as in RDFLib. Until now it came back as `"colour"@en-gb`. Tags are still compared without regard to case: a search for `"colour"@en-gb` finds it, and adding that adds nothing.
