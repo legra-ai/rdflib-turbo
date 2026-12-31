@@ -204,6 +204,41 @@ def run(program):
     assert ran.returncode == 0, ran.stderr
 
 
+def test_a_query_is_read_without_the_lock_after_the_limit(monkeypatch):
+    monkeypatch.setattr(_sparql_text, "LONGEST_WAIT", 0.01)
+    taken, go_on = threading.Event(), threading.Event()
+
+    def hold():
+        with _sparql_text.READING_SPARQL:
+            taken.set()
+            go_on.wait(60)
+
+    thread = threading.Thread(target=hold, daemon=True)
+    thread.start()
+    assert taken.wait(30)
+    try:
+        assert _sparql_text.parse_query("ASK { ?s ?p ?o }")
+        assert not _sparql_text.READING_SPARQL._is_owned()
+    finally:
+        go_on.set()
+        thread.join(30)
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
+def test_a_child_frees_the_lock_unless_its_own_thread_has_it(monkeypatch):
+    lock = threading.RLock()
+    monkeypatch.setattr(_sparql_text, "READING_SPARQL", lock)
+    with lock:
+        _sparql_text._in_the_child()
+        assert lock._is_owned()
+    other = threading.Thread(target=lock.acquire)
+    other.start()
+    other.join()
+    assert not lock.acquire(blocking=False)
+    _sparql_text._in_the_child()
+    assert lock.acquire(blocking=False)
+
+
 def ends_well(check):
     process = os.fork()
     if not process:

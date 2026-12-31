@@ -3,10 +3,11 @@
 import os
 import subprocess
 import sys
-from types import SimpleNamespace
+from importlib.util import module_from_spec, spec_from_file_location
+from types import ModuleType, SimpleNamespace
 
 import pytest
-from rdflib_turbo import Graph
+from rdflib_turbo import Graph, _functions
 
 NO_FORK = pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork")
 
@@ -380,3 +381,60 @@ def test_a_module_that_the_program_made_itself(monkeypatch):
         )
     graph = Graph().parse(data="<urn:a> <urn:p> 1 .", format="turtle")
     assert graph.query("ASK { ?s ?p 1 }").askAnswer
+
+
+@pytest.fixture
+def unfinished(monkeypatch):
+    """An engine that Python is still loading, in a program that has a plugin for it."""
+    engine = ModuleType("rdflib.plugins.sparql")
+    engine.CUSTOM_EVALS = {}
+    engine.__spec__ = SimpleNamespace(_initializing=True)
+    monkeypatch.setitem(sys.modules, engine.__name__, engine)
+    monkeypatch.setattr(_functions, "_has_evaluation_plugins", lambda: True)
+    monkeypatch.setattr(_functions, "_left_behind", None)
+    return engine
+
+
+def test_a_query_goes_on_when_another_thread_has_loaded_the_engine(unfinished, monkeypatch):
+    slept = []
+
+    def sleep(seconds):
+        slept.append(seconds)
+        if len(slept) == 2:
+            unfinished.CUSTOM_EVALS["a plugin"] = print
+            unfinished.__spec__._initializing = False
+
+    clock = SimpleNamespace(sleep=sleep, monotonic=lambda: 0)
+    monkeypatch.setattr(_functions, "time", clock)
+    assert _functions._custom_evals() == {"a plugin": print}
+    assert len(slept) == 2
+
+
+def test_a_query_waits_no_longer_than_the_limit(unfinished, monkeypatch):
+    monkeypatch.setattr(_functions, "_LONGEST_WAIT", 0.01)
+    with pytest.raises(RuntimeError, match=r"within 0\.01 seconds"):
+        _functions._custom_evals()
+
+
+def test_the_thread_that_loads_the_engine_gets_it_as_it_is(unfinished):
+    unfinished.CUSTOM_EVALS["an earlier plugin"] = print
+    unfinished.ask = _functions._custom_evals
+    exec("answer = ask()", vars(unfinished))
+    assert unfinished.answer == {"an earlier plugin": print}
+
+
+def test_a_child_does_not_wait_for_an_engine_that_was_left_behind(unfinished):
+    _functions._after_fork()
+    with pytest.raises(RuntimeError, match="before the fork"):
+        _functions._custom_evals()
+    unfinished.__spec__._initializing = False
+    _functions._after_fork()
+    assert _functions._left_behind is None
+
+
+@pytest.mark.parametrize("name", ["_functions", "_sparql_text"])
+def test_a_system_without_fork(name, monkeypatch):
+    monkeypatch.delattr(os, "register_at_fork", raising=False)
+    path = os.path.join(os.path.dirname(_functions.__file__), f"{name}.py")
+    spec = spec_from_file_location(f"rdflib_turbo.{name}", path)
+    spec.loader.exec_module(module_from_spec(spec))
