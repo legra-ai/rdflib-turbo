@@ -1,5 +1,8 @@
 """The graph of a CONSTRUCT or DESCRIBE has exactly the terms of the data, as in RDFLib."""
 
+import copy
+import pickle
+
 import pytest
 import rdflib
 import rdflib_turbo
@@ -106,6 +109,23 @@ def test_the_result_has_the_prefixes_that_rdflib_gives_it(query):
         found.append(set(graph.query(query).graph.namespaces()))
     assert found[1] == found[0]
     assert (("mine", URIRef("urn:mine#")) in found[0]) is query.startswith("DESCRIBE")
+
+
+@pytest.mark.parametrize("query", QUERIES)
+@pytest.mark.parametrize("again", [lambda value: pickle.loads(pickle.dumps(value)), copy.deepcopy])
+def test_the_graph_of_a_result_can_be_pickled_and_copied(query, again):
+    # A result itself cannot, as in RDFLib.
+    result = fill(Graph(conformance="current")).query(query).graph
+    expected = spelled(result)
+    assert expected
+    graph = again(result)
+    assert type(graph) is Graph
+    assert spelled(graph) == expected
+    assert graph.identifier == result.identifier
+    assert set(graph.namespaces()) == set(result.namespaces())
+    assert graph.conformance.canonical == result.conformance.canonical
+    graph.remove((None, None, None))
+    assert spelled(result) == expected
 
 
 def test_a_result_is_used_as_rdflib_uses_it():
