@@ -16,12 +16,12 @@ borrow-or-share = "0.2.4"
 iri-rfc3987 = "0.3.31"
 memchr = "2.8.4"
 rand = { version = "0.9", default-features = false, features = ["thread_rng"] }
-rdf-jsonld-codec = "0.0.57"
+rdf-jsonld-codec = "0.0.62"
 rdf-line-codec = "0.0.42"
-rdf-n3-codec = "0.0.20"
+rdf-n3-codec = "0.0.23"
 rdf-structural-model = "0.7.51"
-rdf-turtle-codec = "0.0.67"
-rdf-xml-codec = "0.0.59"
+rdf-turtle-codec = "0.0.71"
+rdf-xml-codec = "0.0.64"
 thiserror.workspace = true
 turbo-forks = { path = "../forks" }
 
