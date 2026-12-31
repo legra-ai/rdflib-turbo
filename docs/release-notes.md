@@ -38,6 +38,10 @@ Commands inside an open transaction cost about the same as in 0.2.82, and less w
 
 On Linux, all 20,000 children ended normally.
 
+It can still happen, very rarely, if threads of the parent parse or use transactions during the fork: 11 of 97,153 children on Linux crashed or hung, where 17 of 1,408 did before. Most of them ended in the system's own code for starting a thread. With the start method `spawn` this doesn't happen.
+
+**A child that opens a store on disk of its own no longer hangs if a thread of the parent was opening or closing another one.** A fork now waits until that is done, and the whole Python program with it. That is usually less than 0.1 second, but it takes longer on a busy computer (at most 2.4 seconds in our test), on a slow disk, or if a store is opened after a crash (2.6 seconds with 200,000 statements in one test).
+
 **Fork while no other thread uses the store, or use the start method `spawn`.** A child that uses a graph or store in memory that threads of the parent are using at that moment can still hang. On macOS it can also, rarely, get a wrong answer: a query found 0 statements in a store that wasn't empty. There is no error for this. It happens more often on a busy computer: once 6 times in 5,000 children. Earlier versions have it too:
 
 | The child uses the store that a thread of the parent is changing | 0.2.82, macOS | Now, macOS | Now, Linux |
@@ -45,6 +49,8 @@ On Linux, all 20,000 children ended normally.
 | Children | about 96,000 | about 155,000 | 83,584 |
 | Wrong answer | 8 | 15 | 0 |
 | Hung | about 2% | about 2% | 2.6% |
+
+How many hang depends on how busy that thread is. While it changed the store without a pause, 6 of 9 children hung on macOS and 4 of 9 on Linux. With 10 milliseconds between its changes, none of 541 did.
 
 A SHACL validation in the child can still hang if a thread of the parent was validating during the fork, also with a graph of its own.
 

@@ -873,7 +873,9 @@ with Store.read_only("./database") as store:
 
 `Store.read_only(path)` opens a store on disk that must exist already. Several processes can have it
 open at the same time, and every write raises `RuntimeError`. It must not be open while a
-process writes to the same directory: what is read then is undefined.
+process writes to the same directory: what is read then is undefined. Opening it can then fail with
+`Corruption` or `IO error`, although the store is not damaged. Opening it again helped in every
+such case of our test, at the latest the third time.
 
 Exceptions abort the transaction. A native operation failure also aborts it if its
 exception is caught inside the scope. Transaction handles become unusable after
@@ -888,7 +890,11 @@ A store on disk belongs to the process that opened it. In a child that is forked
 open, every read and every write raises `RuntimeError` before anything reaches the disk, and
 closing it there does nothing. The child can open the same directory itself: with
 `Store.read_only` while no process writes to it, or for writing after the parent has closed it.
-Until then, opening it for writing is an error too. It can open other directories at any time.
+Until then, opening it for writing is an error too. It can open other directories, also if another
+thread of the parent was opening or closing a store on disk at the moment of the fork: a fork waits
+until that is done, and the whole Python program with it. That is usually less than 0.1 second, but
+it takes longer on a busy computer (at most 2.4 seconds in our test), on a slow disk, or if a store is
+opened after a crash (2.6 seconds with 200,000 statements in one test).
 
 A transaction that was open at the moment of the fork belongs to the parent: in the child, its
 commands, a commit and writes to its store raise `RuntimeError`. If the store is in memory,
@@ -897,11 +903,16 @@ reads see the committed state. Rolling back or closing there does nothing and ra
 
 **Fork while no other thread uses the graph or store in memory, or use the start method
 `spawn`.** Load the data and fork before your threads start. If a thread of the parent reads or
-writes a graph in memory during the fork, a child that uses that same graph can hang. On macOS
-it can also, rarely, get a wrong answer: a query found 0 statements in a graph that wasn't empty.
-There is no error for this, and earlier versions have it too. A graph that the child
-makes itself is not affected. A SHACL validation in the child can hang too, also with a graph of
-its own, if a thread of the parent was validating.
+writes a graph in memory during the fork, a child that uses that same graph can hang. The busier
+that thread is, the more children hang: 10 of 18 while it wrote without a pause. On macOS
+a child can also, rarely, get a wrong answer: a query found 0 statements in a graph that wasn't empty.
+There is no error for this, and earlier versions have it too.
+
+A child that only uses graphs it makes itself can, very rarely, still crash or hang if threads of the
+parent parse or use transactions during the fork: 11 of 97,153 children on Linux. Most
+of them ended in the system's own code for starting a thread, which a transaction needs. A SHACL validation in the child
+can hang too, also with a graph of its own, if a thread of the parent was validating. With `spawn`
+none of this happens.
 
 Python wheels include RocksDB support; Store() still defaults to memory. Rust-only
 builds enable persistence with `--features persistence`. Closing a store releases

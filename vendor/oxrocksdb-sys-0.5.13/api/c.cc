@@ -1,6 +1,7 @@
 #include "c.h"
 
 #include <rocksdb/db.h>
+#include <rocksdb/env.h>
 #include <rocksdb/utilities/write_batch_with_index.h>
 
 #ifndef _WIN32
@@ -9,7 +10,10 @@
 #endif
 
 #include <atomic>
+#include <condition_variable>
 #include <cstring>
+#include <mutex>
+#include <new>
 #include <vector>
 
 using ROCKSDB_NAMESPACE::ColumnFamilyHandle;
@@ -28,8 +32,45 @@ using std::vector;
 // call on Linux. Without the handler it is that call.
 static std::atomic<uint64_t> forks{0};
 #ifndef _WIN32
+// Opening and closing a database holds locks of RocksDB and of the system that
+// every database shares. A child that is forked meanwhile would wait for them
+// forever. So a fork waits until no thread opens or closes one, and a thread
+// that wants to, waits for the fork. Nothing in between may wait for a caller.
+struct OpenOrClose {
+  std::mutex mutex;
+  std::condition_variable changed;
+  size_t threads = 0;
+  size_t forking = 0;
+};
+// Never destroyed: threads can still use it while the process ends.
+static OpenOrClose& open_or_close = *new OpenOrClose();
+
+// It calls pthread_atfork, whose lock the system can hold while a fork waits. So
+// this can't happen while a database is opened.
+static ROCKSDB_NAMESPACE::Env* const environment =
+    ROCKSDB_NAMESPACE::Env::Default();
+
+static void BeforeFork() {
+  std::unique_lock<std::mutex> lock(open_or_close.mutex);
+  open_or_close.forking++;
+  open_or_close.changed.wait(lock, [] { return open_or_close.threads == 0; });
+  lock.release();
+}
+
+static void AfterForkInParent() {
+  open_or_close.forking--;
+  open_or_close.mutex.unlock();
+  open_or_close.changed.notify_all();
+}
+
+static void AfterForkInChild() {
+  forks.fetch_add(1);
+  // Other threads of the parent can have been waiting for the old one.
+  new (&open_or_close) OpenOrClose();
+}
+
 static const int unwatched =
-    pthread_atfork(nullptr, nullptr, [] { forks.fetch_add(1); });
+    pthread_atfork(BeforeFork, AfterForkInParent, AfterForkInChild);
 #endif
 
 // From RocksDB
@@ -41,6 +82,24 @@ uint64_t oxrocksdb_process_number(void) {
   }
 #endif
   return forks.load(std::memory_order_relaxed);
+}
+
+void oxrocksdb_open_or_close_begin(void) {
+#ifndef _WIN32
+  (void)environment;
+  std::unique_lock<std::mutex> lock(open_or_close.mutex);
+  open_or_close.changed.wait(lock, [] { return open_or_close.forking == 0; });
+  open_or_close.threads++;
+#endif
+}
+
+void oxrocksdb_open_or_close_end(void) {
+#ifndef _WIN32
+  std::lock_guard<std::mutex> lock(open_or_close.mutex);
+  if (--open_or_close.threads == 0) {
+    open_or_close.changed.notify_all();
+  }
+#endif
 }
 
 struct rocksdb_t {

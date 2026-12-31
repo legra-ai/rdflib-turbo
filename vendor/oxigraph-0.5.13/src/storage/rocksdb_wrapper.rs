@@ -89,6 +89,25 @@ impl Opener {
     }
 }
 
+/// TURBO-PATCH: a database is being opened or closed, so a fork waits.
+///
+/// It holds locks that every database shares, and a forked child would wait for them forever.
+/// Nothing may call back or wait for a caller while this exists, and a thread has only one.
+struct OpenOrClose;
+
+impl OpenOrClose {
+    fn begin() -> Self {
+        unsafe { oxrocksdb_open_or_close_begin() };
+        Self
+    }
+}
+
+impl Drop for OpenOrClose {
+    fn drop(&mut self) {
+        unsafe { oxrocksdb_open_or_close_end() };
+    }
+}
+
 /// TURBO-PATCH: the directory of a database that can be written to.
 ///
 /// `RocksDB` opens its files by path. After the directory is moved, some of them would be
@@ -165,6 +184,7 @@ impl Drop for RwDbHandler {
         if !self.opener.is_this_process() {
             return;
         }
+        let _closing = OpenOrClose::begin();
         unsafe {
             for cf_handle in &self.cf_handles {
                 rocksdb_column_family_handle_destroy(*cf_handle);
@@ -204,6 +224,7 @@ impl Drop for RoDbHandler {
         if !self.opener.is_this_process() {
             return;
         }
+        let _closing = OpenOrClose::begin();
         unsafe {
             for cf_handle in &self.cf_handles {
                 rocksdb_column_family_handle_destroy(*cf_handle);
@@ -235,6 +256,7 @@ impl Db {
         // Before RocksDB opens it, so another one that replaces it is noticed.
         #[cfg(unix)]
         let directory = Directory::open(&path.real);
+        let opening = OpenOrClose::begin();
         unsafe {
             let options = Self::db_options(db_options)?;
             rocksdb_options_set_create_if_missing(options, 1);
@@ -348,6 +370,7 @@ impl Db {
                 cf_options,
                 path: path.real,
             };
+            drop(opening);
             // An error here drops the handler, which closes the database.
             #[cfg(unix)]
             {
@@ -363,9 +386,10 @@ impl Db {
         path: &Path,
         column_families: Vec<ColumnFamilyDefinition>,
     ) -> Result<Self, StorageError> {
+        let path = DatabasePath::new(path);
+        let c_path = path.to_cstring()?;
+        let _opening = OpenOrClose::begin();
         unsafe {
-            let path = DatabasePath::new(path);
-            let c_path = path.to_cstring()?;
             let options = Self::db_options(DbOptions::default())?;
             let (column_family_names, c_column_family_names, cf_options) =
                 Self::column_families_names_and_options(column_families, options);
@@ -689,6 +713,8 @@ impl Db {
             ));
         };
         db.check_write()?;
+        // The last step of making a new database.
+        let _opening = OpenOrClose::begin();
         unsafe {
             ffi_result!(rocksdb_flush_cfs(
                 db.db,

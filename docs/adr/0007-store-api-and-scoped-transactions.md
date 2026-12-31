@@ -115,11 +115,27 @@ rules follow:
   its parent. It can then open a database of its own, and end without waiting for
   threads that it doesn't have. The system keeps file locks per process, so a directory that
   the parent still has open is refused.
+- Opening and closing a database takes locks that all databases of the process share, such as that of
+  RocksDB's list of values per thread and that of the time zone in the system's library. A child
+  that is forked meanwhile would wait for them forever. So a fork waits until no thread opens or
+  closes a database, and a thread that wants to do so waits for the fork. Several threads can open
+  and close at the same time. The child starts with a new gate, because threads of the parent can
+  have been waiting for the old one.
+  - Between begin and end, nothing calls Python, waits for its lock, forks, or registers
+    a handler for forks. The thread that forks holds Python's lock, and on macOS also
+    that of the system's list of handlers, so each of these would wait forever. RocksDB registers its own handler
+    when the library is loaded, not when the first database is opened.
+  - Background threads of open databases do not go through the gate. A child that opens a database
+    while they write is tested, not proven.
 - A store in memory that threads of the parent are using during the fork is not safe in the
   child. Its indexes have a lock for each statement, which readers take too, so the child can
   hang. On macOS it can also find an index and a count of different moments, and give a wrong
   answer. Nothing detects this. Programs fork while no other thread uses the store, or start the
   child with `spawn`.
+- An explicit transaction in a child starts its owner thread there. On Linux, very few children
+  ended in that start (`double free or corruption` in glibc's `pthread_create`) when threads of the
+  parent parsed or used transactions during the fork. The cause inside glibc is not proven. Only
+  `spawn` rules it out. Implicit transactions run on the thread of the caller.
 - Two shared structures of dependencies are not ruled out as a cause of a hang or crash in such a
   child: the table of waiting threads of `parking_lot`, and PyO3's list of references to release
   later (`ReferencePool`). No test has shown either.

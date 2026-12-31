@@ -27,6 +27,11 @@ pools (`env/env_posix.cc`), the timer (`db/periodic_task_scheduler.cc`) and the 
 files (`env/fs_posix.cc`) by new, empty ones. It leaks the old ones, because another thread can
 have been changing them. Nothing changes in the parent, or without a fork.
 
+`oxrocksdb_open_or_close_begin` and `_end` in `api/` mark the time in which a thread opens or closes
+a database. A fork waits until there is no such thread, because the child would wait forever for
+locks that all databases share. `Env::Default` is called when the library is loaded: it calls
+`pthread_atfork`, which waits for a fork that is waiting. ADR 0007 has the rules.
+
 `oxrocksdb_process_number` in `api/` gives a number that changes in every forked child.
 `vendor/oxigraph-0.5.13` uses it to refuse a database of another process.
 `tests/test_forked_process.py` tests all of this.

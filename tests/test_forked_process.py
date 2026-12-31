@@ -711,6 +711,31 @@ DISK_PROGRAMS = {
         shared.close()
         goes_on(Store(path), everything)
         """,
+    "own-store-while-threads-open-and-close": """
+        Store(path).close()
+        stop = threading.Event()
+        def work(number):
+            while not stop.is_set():
+                Store.read_only(path).close()
+                with Store(f"{path}-{number}") as own:
+                    insert(own, number)
+        def own(number):
+            with Store.read_only(path) as shared:
+                assert len(shared) == 0
+            with Store(f"{path}-child-{number}") as own:
+                insert(own, 1)
+                assert numbers(own) == [1]
+        threads = [threading.Thread(target=work, args=(number,)) for number in range(4)]
+        for thread in threads:
+            thread.start()
+        try:
+            for number in range(100):
+                child(number, lambda: own(number))
+        finally:
+            stop.set()
+            for thread in threads:
+                thread.join()
+        """,
     "read-only-while-threads-query": """
         store = Store(path)
         store.parse(data="\\n".join(f"<urn:s:{n}> <urn:p> {n} ." for n in range(3000)))
