@@ -1144,6 +1144,15 @@ Source builds require Rust 1.99.1, a C++20 compiler and libclang. Both project c
 extracted inference code are MIT OR Apache-2.0; vendored sources retain licenses.
 Copyright 2026 DataRoad Inc, Delaware, USA, trading as Legra.
 
+## Shameless plugs
+
+Other open-source tools for RDF that we work on:
+
+- [Triplify](https://ekgf.org/triplify/) turns CSV files, spreadsheets and other data dumps into RDF, without a mapping first.
+- [GraphArch](https://ekgf.org/grapharch/) makes a documentation website or PDF from an ontology, SHACL shapes or a knowledge graph.
+- [graphfmt](https://ekgf.org/graphfmt/) formats graph files so that a small change is a small diff, and converts them to other formats.
+- [inference-engine](https://legra-ai.github.io/inference-engine/) finds what follows from your data with RDFS, OWL 2 RL and your own rules in SPARQL 1.2 RL, and checks it with SHACL 1.2, from the command line, Python or Rust.
+
 ## Development
 
 Development uses native uv project commands and the committed `uv.lock`.
