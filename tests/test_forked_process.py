@@ -644,8 +644,16 @@ DISK_PROGRAMS = {
         next(rows)
         def uses_it():
             global rows
-            for use in [*reads(shared), *writes(shared), lambda: next(rows)]:
-                elsewhere(use)
+            for read in [*reads(shared), lambda: list(rows)]:
+                elsewhere(read)
+            for write in writes(shared):
+                try:
+                    write()
+                except RuntimeError as error:
+                    # A write that reads first fails there already.
+                    assert "opened read-only" in str(error) or "Store.read_only" in str(error)
+                else:
+                    raise AssertionError("There was no error")
             with Store.read_only(path) as own:
                 assert numbers(own) == everything
                 ends("grandchild", lambda: elsewhere(lambda: len(own)))
