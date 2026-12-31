@@ -26,6 +26,8 @@ _NEED_LANGUAGE = {RDF.langString, URIRef(f"{RDF}dirLangString")}
 _NO_LANGUAGE = "direction", "its value has no language"
 _WRONG_LANGUAGE = "language", "it is no language tag, and its value is left out"
 _REPEATED = "member", "its object has it again, and the last counts"
+# The errors of the native reader.
+_INVALID = "JSON-LD processing failed: invalid"
 # As many of one sort as the native reader names for a document.
 _SHOWN = 5
 
@@ -92,7 +94,7 @@ class _CompleteParser(_copy.Parser):
                     "rdf:dirLangString, which needs a language tag"
                 )
             direction = _direction(context, term, node)
-            if direction is not None and found.datatype is None:
+            if direction is not None and (found.datatype is None or isinstance(node, dict)):
                 if found.language:
                     return DirectionalLiteral(found, found.language, direction)
                 self._ignored.add(_NO_LANGUAGE, direction)
@@ -113,10 +115,19 @@ def _direction(context, term, node):
             return None
         # A value object has only the direction that it names.
         [name, *_] = context.direction_names.intersection(node)
-        return BaseDirection(node[name])
+        if context.get_type(node) is not None:
+            raise ValueError(f"{_INVALID} value object: @type with @language or @direction")
+        return _base_direction(node[name], name)
     text = node[0] if isinstance(node, tuple) else node
     direction = context.direction_of(term and term.name) if isinstance(text, str) else None
-    return None if direction is None else BaseDirection(direction)
+    return None if direction is None else _base_direction(direction, direction)
+
+
+def _base_direction(direction, place):
+    try:
+        return BaseDirection(direction)
+    except ValueError:
+        raise ValueError(f"{_INVALID} base direction: {place}") from None
 
 
 _copy.Parser = _CompleteParser

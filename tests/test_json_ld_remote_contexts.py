@@ -83,11 +83,42 @@ def test_a_value_that_needs_a_language_is_refused(cls, name, tmp_path):
         assert len(data) == 0
 
 
-@pytest.mark.parametrize("direction", ("up", None))
+@pytest.mark.parametrize("direction", ("up", None, 3))
 def test_a_wrong_direction_is_refused(direction, tmp_path):
     for text in documents(tmp_path, {"p": P}, {"p": {**AR, "@direction": direction}}):
-        with pytest.raises(ValueError, match=r"[dD]irection"):
+        with pytest.raises(
+            ValueError, match="JSON-LD processing failed: invalid base direction: @direction"
+        ):
             Graph().parse(data=text, format="json-ld")
+
+
+@pytest.mark.parametrize(
+    ("context", "value", "message"),
+    (
+        ({"p": P, "@direction": "up", "@language": "ar"}, "x", "invalid base direction: up"),
+        (
+            {"p": P},
+            {**X, "@type": "urn:t", "@direction": "rtl"},
+            "invalid value object: @type with",
+        ),
+    ),
+)
+def test_other_errors_are_those_of_an_inline_context(context, value, message, tmp_path):
+    for text in documents(tmp_path, context, {"p": value}):
+        with pytest.raises(ValueError, match=message):
+            Graph().parse(data=text, format="json-ld")
+
+
+def test_the_direction_of_a_number_is_told_if_its_value_names_it(caplog, tmp_path):
+    context = {"p": P, "q": {"@id": "urn:q", "@direction": "rtl"}}
+    members = {"p": [{"@value": 1, "@direction": "rtl"}, {"@value": True, "@direction": "ltr"}]}
+    logged = []
+    for text in documents(tmp_path, context, {**members, "q": 2}):
+        caplog.clear()
+        assert len(Graph().parse(data=text, format="json-ld")) == 3
+        logged.append(without_places(caplog.records))
+    assert logged[0] == logged[1] == logged[2]
+    assert len(logged[1]) == 2
 
 
 def without_places(records):

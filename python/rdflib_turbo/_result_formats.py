@@ -2,19 +2,25 @@
 
 RDFLib reads and writes ``"x"@ar--rtl`` as ``"x"@ar``. SPARQL 1.2 has ``its:dir`` for the
 direction and ``triple`` for a triple term, in both formats. ``_results`` chooses these classes
-for our results. Results without such terms have the same text as before.
+for our results.
+
+As XML, RDFLib writes zeros (also a duration) and ``false`` without their text, and a carriage
+return as it is, which every XML reader takes for a line feed. Both are right here. All other
+results have the same text as RDFLib's.
 """
 
 import logging
 from contextlib import contextmanager
 from xml.dom import XML_NAMESPACE
+from xml.sax.saxutils import XMLGenerator
 
+from rdflib import RDF
 from rdflib.plugins.sparql.results import jsonresults, xmlresults
 from rdflib.term import Literal, URIRef, Variable
 
 from ._rdf12 import DirectionalLiteral, TripleTerm, term_record
 from ._rdf12_output import RDF12_TERMS, second_copy
-from ._results import Rdf12Formats
+from ._results import Result
 
 _ITS = "http://www.w3.org/2005/11/its"
 _SPARQL = xmlresults.SPARQL_XML_NAMESPACE
@@ -22,17 +28,24 @@ _ELEMENT = xmlresults.RESULTS_NS_ET
 _URI, _LITERAL, _TRIPLE = (_ELEMENT + name for name in ("uri", "literal", "triple"))
 _LANGUAGE = f"{{{XML_NAMESPACE}}}lang"
 _DIRECTION = f"{{{_ITS}}}dir"
+_LANG_STRING = str(RDF.langString)
+_DIR_LANG_STRING = f"{RDF}dirLangString"
 _PARTS = ("subject", "predicate", "object")
 
 _log = logging.getLogger(__name__)
 
 
-def _directed(text, datatype, language, direction):
-    if language and not datatype:
+def _described(text, datatype, language, direction):
+    """A literal with a direction, or with both a language and a datatype."""
+    if language and direction is not None and datatype in (None, "", _DIR_LANG_STRING):
         return DirectionalLiteral(text, language, direction)
-    # As in our other readers.
-    _log.warning("The direction %r of %r is ignored, because it has no language", direction, text)
-    return Literal(text, datatype=datatype)
+    if language and direction is None and datatype == _LANG_STRING:
+        return Literal(text, lang=language)
+    if not language and direction is not None:
+        # As in our other readers.
+        _log.warning("The direction %r of %r is ignored: it has no language", direction, text)
+    # RDFLib refuses a language with any other datatype.
+    return Literal(text, datatype=datatype or None, lang=language)
 
 
 class Rdf12JSONResultSerializer(jsonresults.JSONResultSerializer):
@@ -53,20 +66,28 @@ def _json_term(value):
     if kind == "uri":
         return URIRef(value["value"])
     if kind == "literal":
-        if "its:dir" in value:
-            return _directed(
-                value["value"], value.get("datatype"), value.get("xml:lang"), value["its:dir"]
-            )
-        return Literal(value["value"], datatype=value.get("datatype"), lang=value.get("xml:lang"))
+        datatype, language = value.get("datatype"), value.get("xml:lang")
+        if "its:dir" in value or (language and datatype):
+            return _described(value["value"], datatype, language, value.get("its:dir"))
+        return Literal(value["value"], datatype=datatype, lang=language)
     if kind == "triple":
         return TripleTerm(*(_json_term(value["value"][part]) for part in _PARTS))
     return jsonresults.parseJsonTerm(value)
 
 
-class Rdf12JSONResult(Rdf12Formats, jsonresults.JSONResult):
+class _Variables(dict):
+    """One object for each name: RDFLib makes one for each value."""
+
+    def __missing__(self, name):
+        self[name] = variable = Variable(name)
+        return variable
+
+
+class Rdf12JSONResult(Result, jsonresults.JSONResult):
     def _get_bindings(self):
+        variables = _Variables()
         return [
-            {Variable(name): _json_term(value) for name, value in row.items()}
+            {variables[name]: _json_term(value) for name, value in row.items()}
             for row in self.json["results"]["bindings"]
         ]
 
@@ -78,7 +99,50 @@ class Rdf12JSONResultParser(_json.JSONResultParser):
     pass
 
 
-class _Rdf12XMLWriter(xmlresults.SPARQLXMLWriter):
+def _xml_term(element):
+    kind = element.tag
+    if kind == _URI:
+        return URIRef(element.text)
+    if kind == _LITERAL:
+        text = element.text or ""
+        datatype, language = element.get("datatype"), element.get(_LANGUAGE)
+        direction = element.get(_DIRECTION)
+        if direction is not None or (language and datatype == _LANG_STRING):
+            return _described(text, datatype, language, direction)
+        if datatype:
+            # As in RDFLib, any other datatype goes before a language.
+            return Literal(text, datatype=URIRef(datatype))
+        return Literal(text, lang=language)
+    if kind == _TRIPLE:
+        parts = {part.tag: part for part in element}
+        # A comment can stand before the term too.
+        return TripleTerm(*(_xml_term(_first(parts[_ELEMENT + part])) for part in _PARTS))
+    return xmlresults.parseTerm(element)
+
+
+def _first(element):
+    return next(child for child in element if isinstance(child.tag, str))
+
+
+class _CompleteText(XMLGenerator):
+    def characters(self, content):
+        # The original leaves out what is false, such as the literal 0.
+        text = str(content)
+        if "\r" not in text:
+            super().characters(text)
+            return
+        first, *others = text.split("\r")
+        super().characters(first)
+        for part in others:
+            # Writes its text without escaping it.
+            self.ignorableWhitespace("&#13;")
+            super().characters(part)
+
+
+_xml = second_copy(xmlresults.XMLResultParser, parseTerm=_xml_term, XMLGenerator=_CompleteText)
+
+
+class _Rdf12XMLWriter(_xml.SPARQLXMLWriter):
     def write_rdf12_binding(self, name, term):
         with self._element("binding", {(None, "name"): str(name)}):
             self._write_term(term)
@@ -106,8 +170,7 @@ class _Rdf12XMLWriter(xmlresults.SPARQLXMLWriter):
             attributes[_ITS, "version"] = "2.0"
             attributes[_ITS, "dir"] = term.direction.value
         with self._element(kind, attributes):
-            # The writer leaves out what is false, such as the number 0.
-            self.writer.characters(str(term))
+            self.writer.characters(term)
         if directed:
             self.writer.endPrefixMapping("its")
 
@@ -139,35 +202,7 @@ class Rdf12XMLResultSerializer(xmlresults.XMLResultSerializer):
         writer.close()
 
 
-def _xml_term(element):
-    kind = element.tag
-    if kind == _URI:
-        return URIRef(element.text)
-    if kind == _LITERAL:
-        text = element.text or ""
-        datatype = element.get("datatype")
-        # As in RDFLib, a datatype goes before a language.
-        language = None if datatype else element.get(_LANGUAGE)
-        datatype = URIRef(datatype) if datatype else None
-        direction = element.get(_DIRECTION)
-        if direction:
-            return _directed(text, datatype, language, direction)
-        return Literal(text, datatype=datatype, lang=language)
-    if kind == _TRIPLE:
-        parts = {part.tag: part for part in element}
-        # A comment can stand before the term too.
-        return TripleTerm(*(_xml_term(_first(parts[_ELEMENT + part])) for part in _PARTS))
-    return xmlresults.parseTerm(element)
-
-
-def _first(element):
-    return next(child for child in element if isinstance(child.tag, str))
-
-
-_xml = second_copy(xmlresults.XMLResultParser, parseTerm=_xml_term)
-
-
-class Rdf12XMLResult(Rdf12Formats, xmlresults.XMLResult):
+class Rdf12XMLResult(Result, xmlresults.XMLResult):
     # The same steps, with the names of the second copy.
     __init__ = _xml.XMLResult.__init__
 

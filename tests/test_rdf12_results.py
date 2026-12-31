@@ -144,6 +144,78 @@ def test_a_direction_is_read_as_in_the_other_formats(format, caplog):
         read(xml_lang="ar", its_dir="up")
 
 
+LANG, DIR_LANG = f"{rdflib.RDF}langString", f"{rdflib.RDF}dirLangString"
+
+
+@pytest.mark.parametrize("format", ("json", "xml"))
+def test_a_language_with_its_own_datatype_is_kept(format, caplog):
+    def read(datatype, **attributes):
+        text = document(format, {"xml:lang": "ar", "datatype": datatype, **attributes})
+        return rows(rt.Result.parse(io.BytesIO(text.encode()), format=format))[0].popitem()[1]
+
+    rtl = {"its:dir": "rtl"}
+    assert read(DIR_LANG, **rtl) == DirectionalLiteral("x", "ar", "rtl")
+    assert read(LANG) == rdflib.Literal("x", lang="ar")
+    for datatype in (LANG, "urn:t"):
+        with pytest.raises(TypeError):
+            read(datatype, **rtl)
+    for datatype in (DIR_LANG, "urn:t"):
+        if format == "json":
+            with pytest.raises(TypeError):
+                read(datatype)
+        else:
+            # RDFLib's XML reader takes the datatype.
+            assert read(datatype) == rdflib.Literal("x", datatype=rdflib.URIRef(datatype))
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("format", ("json", "xml"))
+def test_zero_false_and_carriage_returns_are_written(format):
+    query = r"""SELECT * { VALUES ?x {
+        0 0.0 "0.0"^^<http://www.w3.org/2001/XMLSchema#double> false ""
+        "P0D"^^<http://www.w3.org/2001/XMLSchema#duration> "0"^^<urn:t> "a\r\nb\r" "\r"@en "\r&<"^^<urn:t> "&#13;" 1 } }"""
+    result = rt.Graph().query(query)
+    text = result.serialize(format=format)
+    assert len(result) == 12
+    assert rows(rt.Result.parse(io.BytesIO(text), format=format)) == rows(result)
+    assert rows(Result.parse(io.BytesIO(text), format=format)) == rows(result)
+
+
+def test_only_those_texts_differ_from_rdflib_in_xml():
+    result = rt.Graph().query(r'SELECT * { VALUES ?x { 0 false "a\rb" "c\nd" 1 } }')
+    text = result.serialize(format="xml")
+    integer, boolean = (
+        f'<literal datatype="{rdflib.XSD}{n}">'.encode() for n in ("integer", "boolean")
+    )
+    changes = (
+        (integer + b"0<", integer + b"<"),
+        (boolean + b"false<", boolean + b"<"),
+        (b"a&#13;b", b"a\rb"),
+    )
+    for ours, theirs in changes:
+        assert text.count(ours) == 1
+        text = text.replace(ours, theirs)
+    assert text == original(result, XMLResultSerializer)
+
+
+@pytest.mark.parametrize("language", ({}, {"xml:lang": "ar"}))
+def test_a_null_direction_is_none(language, caplog):
+    text = document("json", {**language, "its:dir": None})
+    [row] = rows(rt.Result.parse(io.BytesIO(text.encode()), format="json"))
+    assert list(row.values()) == [rdflib.Literal("x", lang=language.get("xml:lang"))]
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("format", ("json", "xml", "csv", "tsv"))
+def test_every_format_is_read_as_our_result(format):
+    text = "?x\n1\n" if format == "tsv" else rt.Graph().query("SELECT (1 AS ?x) {}")
+    text = text.encode() if format == "tsv" else text.serialize(format=format)
+    read = rt.Result.parse(io.BytesIO(text), format=format)
+    assert isinstance(read, rt.Result)
+    assert [str(term) for row in read for term in row] == ["1"]
+    assert rows(read) == rows(Result.parse(io.BytesIO(text), format=format))
+
+
 def test_xml_with_comments_in_a_triple_term_is_read():
     part = "<!-- c --><uri>urn:a</uri>"
     text = document("xml", {}).replace(

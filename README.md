@@ -463,6 +463,10 @@ RDFLib's `Result`. Read a document with `rdflib_turbo.Result.parse` to get these
 and its registered formats don't change, and a format that you registered yourself is used here
 too. CSV leaves out languages and directions by its standard.
 
+As XML, results of RDFLib have an empty literal for the numbers `0` and `0.0`, for `false` and
+for a duration of zero, and `"\r"` comes back as `"\n"`. Ours have the value, and write `"\r"` as
+`&#13;`.
+
 If a JSON-LD `context` gives strings a direction with `@direction`, a string that has a language
 but no direction is written in full, so that it gets none.
 

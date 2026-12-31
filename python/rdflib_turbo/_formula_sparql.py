@@ -32,7 +32,7 @@ from rdflib.plugins.sparql.update import (
 )
 
 from ._functions import as_native, own_exceptions
-from ._results import Rdf12Formats
+from ._results import Result
 
 # The updates without a pattern. RDFLib takes the whole dataset for its default
 # graph in them, and so changes the other graphs too.
@@ -140,7 +140,7 @@ def _read(rows):
         yield from rows
 
 
-class _Result(Rdf12Formats, SPARQLResult):
+class _Result(Result, SPARQLResult):
     """RDFLib's result, with our formats."""
 
 

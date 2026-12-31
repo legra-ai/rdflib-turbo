@@ -28,19 +28,21 @@ def _our_format(format, kind):
     return _OURS.get((registered.__module__, registered.__name__), format)
 
 
-class Rdf12Formats:
-    """The two methods of RDFLib's ``Result`` that choose a format."""
+class Result(RDFLibResult):
+    """RDFLib's ``Result``, whose JSON and XML have base directions and triple terms."""
 
     @staticmethod
     def parse(source=None, format=None, content_type=None, **kwargs):
         name = format or (content_type.split(";", 1)[0] if content_type else "xml")
-        return RDFLibResult.parse(source, _our_format(name, ResultParser), content_type, **kwargs)
+        found = RDFLibResult.parse(source, _our_format(name, ResultParser), content_type, **kwargs)
+        if type(found) is RDFLibResult:
+            # RDFLib's readers of the other formats make its own class.
+            result = Result(found.type)
+            vars(result).update(vars(found))
+            return result
+        return found
 
     def serialize(self, destination=None, encoding="utf-8", format="xml", **args):
         if self.type not in ("CONSTRUCT", "DESCRIBE"):
             format = _our_format(format, ResultSerializer)
         return super().serialize(destination, encoding, format, **args)
-
-
-class Result(Rdf12Formats, RDFLibResult):
-    """RDFLib's ``Result``, whose JSON and XML have base directions and triple terms."""
