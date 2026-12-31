@@ -895,10 +895,13 @@ commands, a commit and writes to its store raise `RuntimeError`. If the store is
 reads see the committed state. Rolling back or closing there does nothing and raises no error, so an exception or
 `sys.exit()` inside the `with` block ends the child as usual.
 
-A child that is forked while another thread reads or writes a graph in memory can hang when it
-uses that same graph. A SHACL validation in such a child can hang too, also with a graph of
-its own, if a thread of the parent was validating. The safe way is the start method
-`spawn`, or forking before any thread starts.
+**Fork while no other thread uses the graph or store in memory, or use the start method
+`spawn`.** Load the data and fork before your threads start. If a thread of the parent reads or
+writes a graph in memory during the fork, a child that uses that same graph can hang. On macOS
+it can also, rarely, get a wrong answer: a query found 0 statements in a graph that wasn't empty.
+There is no error for this, and all earlier versions have it too. A graph that the child
+makes itself is not affected. A SHACL validation in the child can hang too, also with a graph of
+its own, if a thread of the parent was validating.
 
 Python wheels include RocksDB support; Store() still defaults to memory. Rust-only
 builds enable persistence with `--features persistence`. Closing a store releases
