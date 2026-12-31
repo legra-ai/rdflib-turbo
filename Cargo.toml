@@ -35,6 +35,8 @@ turbo-conformance = { path = "crates/conformance" }
 # Every RDF document is read and written there (ADR 0093).
 turbo-rdf-io = { path = "crates/rdf-io" }
 turbo-forks = { path = "crates/forks" }
+# The generator of oxrdf and spareval, which a forked child gives a new seed.
+rand = { version = "0.9", default-features = false, features = ["thread_rng"] }
 # MAX_TRIPLE_TERM_DEPTH: parsing and Python conversion share the model's bound.
 rdf-structural-model = "0.7.32"
 serde = { version = "1", features = ["derive"] }

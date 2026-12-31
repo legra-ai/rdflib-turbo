@@ -12,6 +12,10 @@ pub(super) struct BlankNodes {
     /// Fresh for each document, so its identities occur nowhere else. A node
     /// keeps its identity without a table of the labels seen.
     keys: [RandomState; 2],
+    /// The keys of a thread start at one random place and count from there, so in a forked
+    /// child they repeat those of its parent. This number doesn't: the child's generator
+    /// has a new seed.
+    document: u128,
     /// Whether nodes that the document names keep that name.
     keep_labels: bool,
     /// The last two nodes that got an identity from `keys`, the latest first.
@@ -58,6 +62,7 @@ impl BlankNodes {
     pub(super) fn new(keep_labels: bool) -> Self {
         Self {
             keys: [RandomState::new(), RandomState::new()],
+            document: rand::random(),
             keep_labels,
             recent: Default::default(),
         }
@@ -109,7 +114,8 @@ impl BlankNodes {
 
     fn hashed(&self, label: &str) -> u128 {
         let [high, low] = &self.keys;
-        let id = (u128::from(high.hash_one(label)) << 64) | u128::from(low.hash_one(label));
+        let hash = (u128::from(high.hash_one(label)) << 64) | u128::from(low.hash_one(label));
+        let id = hash ^ self.document;
         // The identifier is written in hexadecimal. Starting it with a letter,
         // as the store's own identifiers do, makes it a valid XML name too.
         (id >> 4) | (0xa << 124)
@@ -150,6 +156,17 @@ mod tests {
         assert_eq!(nodes.unnamed("b1"), expected(&nodes, "b1"));
         assert_eq!(named(), BlankNode::new_unchecked("b1"));
         assert_ne!(named(), nodes.unnamed("b1"));
+    }
+
+    #[test]
+    fn the_same_keys_give_other_identities_in_another_document() {
+        // As in a forked child, whose keys are those of its parent.
+        let one = BlankNodes::new(false);
+        let other = BlankNodes {
+            keys: one.keys.clone(),
+            ..BlankNodes::new(false)
+        };
+        assert_ne!(one.unnamed("b1"), other.unnamed("b1"));
     }
 
     #[test]

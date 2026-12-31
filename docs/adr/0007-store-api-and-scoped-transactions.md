@@ -86,6 +86,15 @@ rules follow:
     nothing is missed. The same goes for a new program (`exec`, `posix_spawn`).
   - A child made without the handlers, by calling the `clone` system call directly, has the count of
     its parent and is not recognized. It must not use the library. Python makes no such child.
+- Random numbers come from one generator per thread. A child has a copy of that of the thread that
+  forked, and would make the same blank nodes and UUIDs as its parent and its siblings. So
+  importing the module registers a function with `os.register_at_fork` that gives this generator a new
+  seed in the child. Threads that start later get a seed of their own. Python runs such
+  functions also for programs that fork outside Python and then call `PyOS_AfterFork_Child`, which
+  Python requires of them.
+  - Every name that must be new uses this generator. The keys of the standard library's
+    `RandomState` repeat in a child and have no new seed, so they may only serve tables. The names of
+    the blank nodes of a document also contain a number from the generator.
 - The first use of a store imports no module of this package. A child that is forked while another
   thread imports a module waits for that import forever, because Python doesn't free the locks
   of modules in a child.

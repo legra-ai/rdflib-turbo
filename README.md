@@ -886,6 +886,7 @@ Named graphs and exact literal spelling/datatype identity survive commit and reo
 
 A forked child process can parse, query and open transactions on graphs and stores in memory,
 its own and its copy of what its parent had. Changes to that copy stay in the child.
+New blank nodes, `UUID()` and `RAND()` differ between the parent and all its children.
 A store on disk belongs to the process that opened it. In a child that is forked while it's
 open, every read and every write raises `RuntimeError` before anything reaches the disk, and
 closing it there does nothing. The child can open the same directory itself: with

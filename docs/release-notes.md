@@ -20,6 +20,10 @@ Commands inside an open transaction cost about the same as in 0.2.82, and less w
 
 **A transaction that is open at the moment of the fork can only be used by the process that opened it.** In the child, its commands and writes to its store now raise `RuntimeError` with that message. On Linux they waited forever, and on macOS they ended the child. Leaving the `with` block in the child without an exception raises the error too, because nothing can be committed there. If the store is in memory, reads of the committed state work.
 
+## Forked processes made the same blank nodes and UUIDs
+
+**Check your data if forked processes added blank nodes or used `UUID()`, `STRUUID()`, `RAND()` or `BNODE()`.** If the parent had made one before the fork, every child went on with the same random numbers. So several workers gave the same "new" IRI, or wrote to one blank node instead of each to their own. There was no error. This happened in queries, in updates with `[]`, in `Store.parse`, for the unnamed nodes of JSON-LD and rules in N3, in SHACL reports, and for the error messages of inference, in every version since 0.2.1. Now each child makes its own, as in RDFLib. The start method `spawn` never had this fault.
+
 ## A forked process could damage a store on disk
 
 **Check your data if a program opened `Store(path)`, then forked, and the child wrote to that store.** Every version since 0.2.1 let both processes write to the same files, each without knowing of the other. Statements of the parent or the child disappeared without an error, or the store couldn't be opened again (`Corruption: Sequence number is being set backwards during recovery`). A child that ended with `sys.exit()` was aborted with signal 6, even if it never used the store.
