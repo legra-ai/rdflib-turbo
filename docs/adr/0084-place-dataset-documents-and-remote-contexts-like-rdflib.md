@@ -27,6 +27,9 @@ pySHACL 0.40.2's upstream suite exposed two parser differences:
   into the native transaction sink, with the caller's options, public ID and
   system ID. The choice is made from the document before native parsing, never
   as a retry after a native error, as for explicit plugin options (ADR 0071).
+  The plugin is RDFLib's installed module, loaded a second time (`_jsonld_parser`), that keeps base directions and
+  reports the same losses and errors as the native parser. RDFLib's own stays as it
+  is, and so does a parser that the caller registered.
   Documents with only inline contexts, and non-JSON input, stay on the native
   parser, which reports syntax errors.
 

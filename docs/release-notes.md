@@ -449,6 +449,30 @@ SELECT DISTINCT ?cell WHERE {
 
 **Some `xsd:anyURI` texts are reported as in owlrl again.** Since 0.2.68 every text was accepted. Closures with `owlrl` or `both` again report one that starts with `:` or with a `%` without two hexadecimal digits, and one with a host in broken square brackets, such as `:a`, `%zz` and `http://[`. `?x` stays valid. SHACL and the rest of rdflib-turbo don't change.
 
+## RDF 1.2 terms were left out of documents
+
+**Write your documents again if your data has base directions, such as `"x"@en--ltr`, or triple terms.** `serialize` lost them without a message:
+
+- N-Triples, N-Quads and RDF Patch of a `Dataset`, and N-Triples of a `Graph` written to a file or stream, had `"x"@en`. JSON-LD, RDF/XML, HexTuples and TriX lost the direction in every case.
+- JSON-LD had `null` for a triple term, HexTuples left the statement out, and TriX and RDF/XML wrote something else.
+- Turtle, longturtle and N3 wrote a blank node as `[ ]` or as a list although a triple term mentions it, so the two were different nodes after reading.
+
+Now each format writes them if it can, and RDF Patch can be read with them. JSON-LD raises `UnrepresentableTermError` for a triple term, and HexTuples and TriX for both. An existing file then keeps its contents. Documents without these terms have not changed. `first_rdf12_terms()` of a `Graph` or `Dataset` tells whether your data has such terms.
+
+**Query results keep these terms too.** `serialize(format="json")` and `format="xml"` of a query result wrote `"x"@ar--rtl` as `"x"@ar`, and raised an error for a triple term. `Result.parse` lost the direction as well. Now results of rdflib-turbo write them as in the SPARQL 1.2 drafts, and the new `rdflib_turbo.Result.parse` reads them. RDFLib's own `Result` doesn't change.
+
+**Query results as XML lost every `0`, `0.0`, `false` and duration of zero.** `BIND(0 AS ?x)` was written as `<literal datatype="…#integer"></literal>`, as RDFLib still does. `"\r\n"` in a text came back as `"\n"`. Now the values are written, and `"\r"` as `&#13;`. If you saved results with `serialize(format="xml")`, an empty literal with a numeric, boolean or duration datatype was a zero or `false`: write them again. JSON and CSV results were right.
+
+**JSON-LD with `@direction` in your `context` gave strings a direction that they don't have.** `"y"@en` was written as `"y"`, and read as `"y"@en--ltr`. Now it's written with its language, in full.
+
+**JSON-LD whose `@context` is an address, or that is read with options such as `context`, lost every `@direction`,** and accepted `rdf:langString` without a language. RDFLib's parser reads such a document. Directions, errors and warnings are now the same as for a context in the document itself. Only repeated members aren't reported if you give such options.
+
+**The log warns if a JSON-LD direction is left out because its value has no language.** The result is the same as before.
+
+**JSON-LD with a value of type `rdf:langString` or `rdf:dirLangString` but no language now raises `ValueError`**, like the other formats. The statement was left out without a message. The log now warns if a member is repeated, of which only the last counts, and if a value is left out because its language is no language tag.
+
+The log also warns if RDF/XML has `its:dir` or `rdf:parseType="Triple"` without `rdf:version="1.2"`. The standard ignores those, so the direction or the statement is not read. It also names a direction of a literal without a language.
+
 ## Language tags keep their case
 
 `"colour"@en-GB` stays `"colour"@en-GB`, in memory, on disk and in every format, as in RDFLib. Until now it came back as `"colour"@en-gb`. Tags are still compared without regard to case: a search for `"colour"@en-gb` finds it, and adding that adds nothing.

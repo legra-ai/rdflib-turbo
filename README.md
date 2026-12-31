@@ -431,6 +431,55 @@ RDF 1.2 term, such as a SHACL report record, raises `UnrepresentableTermError`
 instead of dropping it. See
 [ADR 0086](https://github.com/legra-ai/rdflib-turbo/blob/main/docs/adr/0086-rdf12-term-mapping.md).
 
+`Graph.serialize` and `Dataset.serialize` write these terms, or raise
+`UnrepresentableTermError` before they open the destination:
+
+| Format | Base direction | Triple term |
+|---|---|---|
+| Turtle, longturtle, TriG, N3 | `"x"@en--ltr` | `<<( … )>>` |
+| N-Triples, N-Quads, RDF Patch | `"x"@en--ltr` | `<<( … )>>` |
+| RDF/XML (`xml`, `pretty-xml`) | `its:dir` | `rdf:parseType="Triple"` |
+| JSON-LD | `@direction` | Error |
+| HexTuples, TriX | Error | Error |
+| Query results as JSON (`json`) | `its:dir` | `"type": "triple"` |
+| Query results as XML (`xml`) | `its:dir` | `<triple>` |
+| Query results as CSV (`csv`) | Left out, like the language | As text |
+
+RDF/XML with such a term has `rdf:version="1.2"` on its first element. Its layout and your
+prefixes stay the same. `Store.serialize` writes both terms too, except that JSON-LD
+raises `ValueError` for a triple term. If another thread adds the first such term while
+RDF/XML, JSON-LD, HexTuples or TriX is being written, that raises an error as well, and the
+destination is then incomplete.
+
+`first_rdf12_terms()` of a `Graph` or `Dataset` tells whether it has such terms, before you give
+the data to a program that doesn't know them. It returns the first literal with a direction and
+the first triple term as text, such as `('"x"@en--ltr', None)`, and `(None, None)` for data
+without them. A `Dataset` searches all its graphs, a `Graph` only itself. It doesn't look inside
+N3 formulas.
+
+The results of our graphs, datasets and stores are `rdflib_turbo.Result` objects, a subclass of
+RDFLib's `Result`. Read a document with `rdflib_turbo.Result.parse` to get these terms back:
+`rdflib.query.Result.parse` is still RDFLib's, and leaves out directions. RDFLib's own results
+and its registered formats don't change, and a format that you registered yourself is used here
+too. CSV leaves out languages and directions by its standard.
+
+As XML, results of RDFLib have an empty literal for the numbers `0` and `0.0`, for `false` and
+for a duration of zero, and `"\r"` comes back as `"\n"`. Ours have the value, and write `"\r"` as
+`&#13;`.
+
+If a JSON-LD `context` gives strings a direction with `@direction`, a string that has a language
+but no direction is written in full, so that it gets none.
+
+As RDF/XML 1.2 requires, reading ignores `its:dir` and properties with
+`rdf:parseType="Triple"` where `rdf:version="1.2"` is missing: such a literal keeps its
+language only, and such a statement is left out. A warning in the log says so, and also
+names the direction of a literal without a language.
+
+JSON-LD keeps `@direction` for a string that has a language. The log warns of the direction of
+one without. RDFLib's parser still reads a document whose `@context` is an address, and loads it,
+but directions, errors and warnings are the same as for a context in the document itself. The
+one difference: repeated members aren't reported if you give parser options such as `context`.
+
 ## RDFLib Graph and dataset facades
 
 `rdflib_turbo.Graph` and `rdflib_turbo.Dataset` are the native classes; with
@@ -725,6 +774,7 @@ Intentional differences from RDFLib:
 | `<x/y>` in Turtle or TriG against a base with dot segments, such as `http://e.org/a/../b` | `http://e.org/a/../x/y` | `http://e.org/x/y`, as RFC 3986 says and RDFLib reads it in RDF/XML |
 | An RDF/XML entity that contains markup, refers to itself, or could only be declared in an external DTD | Reads the document; leaves out an entity it does not know | Raises `ValueError`. Nothing external is ever fetched |
 | Text of an XML literal in RDF/XML (`rdf:parseType="Literal"`) | Leaves out the namespace of a prefix that only attributes use, or when another prefix already stands for that namespace, so the text may be no valid XML. Keeps the order of attributes, and may give an element another prefix of its namespace | Exclusive canonical XML: declares every prefix that elements and attributes use, sorts attributes, and keeps the prefix of each element. Otherwise the parsers give the same text, which RDFLib then normalizes by default, for example `<b></b>` to `<b/>` |
+| JSON-LD value of type `rdf:langString` or `rdf:dirLangString` without a language | Keeps it, as pyoxigraph does | Raises `ValueError`, as for every other format: RDF 1.2 has no such literal |
 | JSON-LD that expands far beyond its own size, such as a `@vocab` of 500 KB with 400 names | Reads it, with as much memory as that takes | Raises `ValueError` and leaves the graph unchanged |
 | Turtle, TriG and N3 names that the grammar forbids, such as `e:µm`, a prefix `1`, or a namespace cut inside `%E6` | Written, and refused by other readers | Written as full IRIs |
 | Equal literals whose language tags differ only in case, such as `"x"@en-GB` and `"x"@en-gb`, in several triples | A search by predicate shows one spelling for all of them | Each triple shows its own spelling. Both compare language tags without regard to case |
@@ -793,7 +843,8 @@ they follow each other by the IRI of their datatype, and all numbers stand where
 JSON-LD differs from releases up to 0.2.37 where an object repeats a member. The
 last one counts, as in RDFLib. Those releases raised an error for a repeated
 `@id`, `@value`, `@language`, `@context` or `@graph`, and kept all values of a
-repeated property or `@type`.
+repeated property or `@type`. A warning in the log names the member, and also a
+language that is no language tag, such as `"a b"`, whose value is left out.
 
 **The scope of a JSON-LD context is RDFLib's**, also where the JSON-LD 1.1 specification
 says something else:
@@ -1092,6 +1143,15 @@ release files remain available.
 Source builds require Rust 1.99.1, a C++20 compiler and libclang. Both project code and
 extracted inference code are MIT OR Apache-2.0; vendored sources retain licenses.
 Copyright 2026 DataRoad Inc, Delaware, USA, trading as Legra.
+
+## Shameless plugs
+
+Other open-source tools for RDF that we work on:
+
+- [Triplify](https://ekgf.org/triplify/) turns CSV files, spreadsheets and other data dumps into RDF, without a mapping first.
+- [GraphArch](https://ekgf.org/grapharch/) makes a documentation website or PDF from an ontology, SHACL shapes or a knowledge graph.
+- [graphfmt](https://ekgf.org/graphfmt/) formats graph files so that a small change is a small diff, and converts them to other formats.
+- [inference-engine](https://legra-ai.github.io/inference-engine/) finds what follows from your data with RDFS, OWL 2 RL and your own rules in SPARQL 1.2 RL, and checks it with SHACL 1.2, from the command line, Python or Rust.
 
 ## Development
 

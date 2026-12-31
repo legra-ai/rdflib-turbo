@@ -1,5 +1,6 @@
 """Which parser reads a document: a native one, or one registered with RDFLib."""
 
+import re
 from collections.abc import Set
 from contextlib import contextmanager
 from typing import Any, Final, NamedTuple
@@ -8,10 +9,38 @@ from rdflib import plugin
 from rdflib.graph import QuotedGraph
 from rdflib.parser import InputSource, Parser
 from rdflib.plugins.parsers.nquads import NQuadsParser
-from rdflib.plugins.parsers.ntriples import NTParser
+from rdflib.plugins.parsers.ntriples import NTParser, r_wspace
+from rdflib.plugins.parsers.patch import RDFPatchParser
 from rdflib.util import guess_format
 
+from ._rdf12 import DirectionalLiteral, TripleTerm
+
+_TRIPLE_START: Final = re.compile(r"<<\([ \t]*")
+_TRIPLE_END: Final = re.compile(r"[ \t]*\)>>")
+_DIRECTION: Final = re.compile(r"--(ltr|rtl)")
 _HEXTUPLES: Final = ("rdflib.plugins.parsers.hext", "HextuplesParser")
+
+
+class Rdf12PatchParser(RDFPatchParser):
+    """RDFLib's reader of RDF Patch, with the triple terms and directions of N-Triples 1.2."""
+
+    def object(self, bnode_context=None):
+        if not self.peek("<<("):
+            return super().object(bnode_context)
+        self.eat(_TRIPLE_START)
+        subject = self.subject(bnode_context)
+        self.eat(r_wspace)
+        predicate = self.predicate()
+        self.eat(r_wspace)
+        term = TripleTerm(subject, predicate, self.object(bnode_context))
+        self.eat(_TRIPLE_END)
+        return term
+
+    def literal(self):
+        literal = super().literal()
+        if literal is False or not literal.language or not self.peek("--"):
+            return literal
+        return DirectionalLiteral(literal, literal.language, self.eat(_DIRECTION).group(1))
 
 
 class Reader(NamedTuple):
@@ -81,6 +110,7 @@ _NATIVE: Final = {
     ("rdflib.plugins.parsers.notation3", "TurtleParser"): Reader("turtle"),
     ("rdflib.plugins.parsers.nquads", "NQuadsParser"): Reader("nquads"),
     ("rdflib.plugins.parsers.ntriples", "NTParser"): Reader("nt"),
+    ("rdflib.plugins.parsers.patch", "RDFPatchParser"): Reader(None, Rdf12PatchParser),
     ("rdflib.plugins.parsers.rdfxml", "RDFXMLParser"): Reader("xml"),
     ("rdflib.plugins.parsers.trig", "TrigParser"): Reader("trig"),
 }

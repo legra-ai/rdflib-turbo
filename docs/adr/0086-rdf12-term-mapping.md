@@ -61,7 +61,10 @@ language tag `ar--rtl`. There is no RDFLib type to map these terms to.
    `UnrepresentableTermError` (a `NotImplementedError`) for SHACL report
    records and RDFLib prepared-query algebra, and `NotImplementedError` from
    the SHACL bindings' RDF 1.1 result records. A triple term is none of the
-   six SHACL node kinds.
+   six SHACL node kinds. SPARQL results in JSON and XML carry both terms in their SPARQL 1.2
+   form. Our queries return `rdflib_turbo.Result`, a subclass of RDFLib's `Result` that
+   chooses our readers and writers for these two formats. They are registered with RDFLib only
+   under names of their own, as our graph writers are, so RDFLib's own results stay the same.
 7. **Exact terms (ADRs 0006, 0014).** Lexical forms inside triple terms are
    stored and returned exactly, and so are language tags, exactly as for
    RDF 1.1 literals (ADR 0097). RDFC-1.0 canonical N-Quads (ADR 0080) write triple terms

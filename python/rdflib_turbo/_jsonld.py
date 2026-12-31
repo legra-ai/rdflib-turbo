@@ -5,16 +5,20 @@ RDFLib writes the doubles INF, -INF and NaN as ``Infinity``, ``-Infinity`` and
 former, and the latter loses the value. Here they are strings with their
 datatype.
 
+RDFLib leaves out the base direction of a string, and writes ``null`` for a triple term.
+Here the first is ``@direction``, and the second, which JSON-LD 1.1 has not, an error.
+
 With a context, RDFLib writes text that is no number, such as ``"x"^^xsd:double``,
 as a plain string. Here it keeps its datatype.
 
 RDFLib writes a list once for every node that mentions it, and leaves out blank
 nodes that only mention each other. Here every statement is written once.
+RDFLib ignores ``@direction`` in a context, so ``"x"@en`` written as ``"x"`` had that
+direction after reading. Here such a value has the long form, which has none.
 Everything else is unchanged.
 """
 
 import math
-from importlib.util import find_spec, module_from_spec
 from itertools import islice
 
 from rdflib import RDF, XSD, plugin
@@ -23,11 +27,13 @@ from rdflib.plugins.shared.jsonld.keys import LIST
 from rdflib.serializer import Serializer
 from rdflib.term import BNode, Literal, URIRef
 
+from ._jsonld_context import DIRECTION, DirectedContext
 from ._lists import list_items, mentions
 from ._literal_text import PYTHON_NAMES
+from ._rdf12 import DirectionalLiteral, TripleTerm
+from ._rdf12_output import first_terms, line_term, refuse, second_copy
 
 _NATIVE = {XSD.boolean, XSD.integer, XSD.double}
-
 
 _REST = RDF.rest
 
@@ -54,9 +60,24 @@ class _TermsForLists:
         if self._items is None:
             return None
         # RDFLib finds a term for lists only if its type is @id, @vocab or absent.
-        if term.type and any(isinstance(item, Literal) for item in self._items):
+        if term.type and any(
+            isinstance(item, Literal) or type(item) is TripleTerm for item in self._items
+        ):
             return None
         return term
+
+
+class _NoTerms:
+    """A context without terms, which would write a value without its direction."""
+
+    def __init__(self, context):
+        self._context = context
+
+    def __getattr__(self, name):
+        return getattr(self._context, name)
+
+    def find_term(self, *arguments, **options):
+        return None
 
 
 class _CompleteConverter(Converter):
@@ -65,6 +86,10 @@ class _CompleteConverter(Converter):
         self._full_context = self.context
         terms = self.context.terms.values()
         self._has_list_terms = any(LIST in term.container for term in terms)
+        # A finished context of RDFLib has no directions, and is written without them.
+        self._in_full = type(self.context) is DirectedContext and self.context.gives_direction()
+        if self._in_full:
+            self.add_to_node = self._add_beside_directions
         result = super().convert(graph)
         # An object with only "@graph" is the default graph if it is the whole document,
         # but a graph without a name if it is in a list.
@@ -121,6 +146,21 @@ class _CompleteConverter(Converter):
 
     def add_to_node(self, graph, s, p, o, s_node, nodemap):
         previous = self.context
+        kind = type(o)
+        if (
+            kind is DirectionalLiteral
+            or kind is TripleTerm
+            or (self._in_full and isinstance(o, Literal))
+        ):
+            if type(o) is TripleTerm:
+                refuse("JSON-LD", line_term(o))
+            # "@type" has only IRIs.
+            use_rdf_type, self.use_rdf_type = self.use_rdf_type, True
+            self.context = _NoTerms(self._full_context)
+            try:
+                return super().add_to_node(graph, s, p, o, s_node, nodemap)
+            finally:
+                self.context, self.use_rdf_type = previous, use_rdf_type
         if not self._has_list_terms:
             return super().add_to_node(graph, s, p, o, s_node, nodemap)
         # A term for lists has the items of one list as its value.
@@ -132,25 +172,46 @@ class _CompleteConverter(Converter):
         finally:
             self.context = previous
 
+    def _add_beside_directions(self, graph, s, p, o, s_node, nodemap):
+        if isinstance(o, Literal):
+            self._in_full = bool(o.language) and self._full_context.gives_direction_to(
+                p, o.language
+            )
+        _CompleteConverter.add_to_node(self, graph, s, p, o, s_node, nodemap)
+        # The items of a list are always in full, because RDFLib finds the member after them.
+        self._in_full = True
+
     def to_raw_value(self, graph, s, o, nodemap):
         if isinstance(o, Literal) and o.datatype in _NATIVE and not _is_json(o.value):
             return {
                 self.context.type_key: self.context.to_symbol(o.datatype),
                 self.context.value_key: PYTHON_NAMES.get(str(o), str(o)),
             }
+        if type(o) is DirectionalLiteral:
+            return {
+                self.context.lang_key: o.language,
+                DIRECTION: o.direction.value,
+                self.context.value_key: str(o),
+            }
+        if self._in_full and isinstance(o, Literal) and o.language:
+            return {self.context.lang_key: o.language, self.context.value_key: str(o)}
+        if type(o) is TripleTerm:
+            # An item of a list.
+            refuse("JSON-LD", line_term(o))
         return super().to_raw_value(graph, s, o, nodemap)
 
 
 # RDFLib's serializer finds its converter by name in its module. This is a second
 # copy of that module, so RDFLib's own serializer stays as it is.
-_spec = find_spec(JsonLDSerializer.__module__)
-_module = module_from_spec(_spec)
-_spec.loader.exec_module(_module)
-_module.Converter = _CompleteConverter
+_module = second_copy(JsonLDSerializer, Converter=_CompleteConverter, Context=DirectedContext)
 
 
 class PermittedJsonLDSerializer(_module.JsonLDSerializer):
-    pass
+    @staticmethod
+    def check(graph):
+        _, triple = first_terms(graph)
+        if triple:
+            refuse("JSON-LD", triple)
 
 
 PERMITTED = {JsonLDSerializer: "rdflib-turbo:PermittedJsonLDSerializer"}

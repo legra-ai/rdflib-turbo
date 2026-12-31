@@ -7,13 +7,13 @@ from typing import Self
 
 from rdflib import BNode, Literal, URIRef, Variable
 from rdflib.graph import Graph
-from rdflib.query import Result
 
 from ._conformance import _UNSET, _require
 from ._ignored import log_ignored
 from ._literal import restore
 from ._parsing import XML_FORMATS
 from ._rdf12 import DirectionalLiteral, TripleTerm
+from ._results import Result
 
 
 def _encode(value):

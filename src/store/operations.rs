@@ -76,6 +76,7 @@ pub(super) enum Operation {
     Query(String, bool, Option<String>, Functions),
     Dump(RdfSyntax),
     DumpGraphNt(Option<TermTuple>),
+    Rdf12Terms(Option<String>),
     CanonicalForm(
         crate::canonical::CanonicalScope,
         crate::canonical::TermIdentity,
@@ -102,6 +103,7 @@ pub(super) enum Reply {
     Count(usize),
     Text(String),
     GraphNt(super::output::GraphNtOutput),
+    Rdf12Terms(super::output::Rdf12Terms),
     Canonical(Box<crate::canonical::CanonicalForm>),
     Query(String, super::output::QueryOutput),
     Inference(crate::inference::InferenceOutcome),
@@ -149,6 +151,7 @@ impl Operation {
             | Self::QueryPrepared(..)
             | Self::Dump(_)
             | Self::DumpGraphNt(_)
+            | Self::Rdf12Terms(_)
             | Self::CanonicalForm(..) => false,
         }
     }
@@ -456,6 +459,14 @@ impl Operation {
                 Ok(Reply::Query(kind, output))
             }
             Self::Dump(format) => dump(transaction.iter(), format).map(Reply::Text),
+            Self::Rdf12Terms(graph) => {
+                let graph = graph.as_deref().map(pattern::graph).transpose()?;
+                let graph = graph.as_ref().map(|graph| graph.as_ref());
+                super::output::rdf12_terms(
+                    transaction.generalized_quads_for_pattern(None, None, None, graph),
+                )
+                .map(Reply::Rdf12Terms)
+            }
             Self::DumpGraphNt(graph) => {
                 let graph = typed::graph(graph)?;
                 super::output::dump_graph_nt(transaction.generalized_quads_for_pattern(
