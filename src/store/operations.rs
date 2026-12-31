@@ -103,7 +103,7 @@ pub(super) enum Reply {
     Text(String),
     GraphNt(super::output::GraphNtOutput),
     Canonical(Box<crate::canonical::CanonicalForm>),
-    Query(String, String),
+    Query(String, super::output::QueryOutput),
     Inference(crate::inference::InferenceOutcome),
 }
 

@@ -43,7 +43,10 @@ fn owner_accepts_parser_data_and_retains_generalized_json_roles() {
         assert_eq!(rows[0][0]["value"], "01");
         assert_eq!(rows[0][0]["datatype"], "urn:consumer:datatype");
         assert_eq!(rows[0][1]["type"], "literal");
-        assert_eq!(data.query(py, "ASK { ?s ?p ?o }", false).unwrap().1, "true");
+        assert_eq!(
+            data.query(py, "ASK { ?s ?p ?o }", false).unwrap().1.text(),
+            "true"
+        );
     });
 }
 
@@ -138,7 +141,7 @@ fn union_query_retains_default_named_and_from_scope_without_duplicating_rows() {
             ),
         ] {
             let result: Value =
-                serde_json::from_str(&data.query(py, query, union).unwrap().1).unwrap();
+                serde_json::from_str(data.query(py, query, union).unwrap().1.text()).unwrap();
             assert_eq!(result["rows"][0]["n"]["value"], count, "{query}");
         }
         assert_eq!(data.__len__().unwrap(), 4);

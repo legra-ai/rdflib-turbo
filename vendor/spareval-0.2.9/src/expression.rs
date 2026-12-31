@@ -5,7 +5,7 @@ use crate::big_number::{
     is_big_number, negate, round,
 };
 use crate::dataset::ExpressionTerm;
-use crate::term_constructors;
+use crate::term_constructors::{self, BlankNodes};
 use bigdecimal::RoundingMode;
 use md5::{Digest, Md5};
 use oxiri::Iri;
@@ -68,6 +68,8 @@ pub trait ExpressionEvaluatorContext<'a> {
     #[cfg(feature = "exact-custom-function-terms")]
     fn build_externalize_term(&mut self) -> impl Fn(Self::Term) -> Option<Term> + 'a;
     fn now(&mut self) -> DateTime;
+    /// The nodes of BNODE with an argument, the same ones in the whole evaluation.
+    fn blank_nodes(&mut self) -> BlankNodes;
     fn base_iri(&mut self) -> Option<Arc<Iri<String>>>;
     fn custom_functions(&mut self) -> &CustomFunctionRegistry;
     fn custom_function(
@@ -651,11 +653,8 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::BNode => match parameters.first() {
                 Some(id) => {
                     let id = build_term_evaluator(id, context)?;
-                    Rc::new(move |tuple| {
-                        Some(ExpressionTerm::BlankNode(term_constructors::blank_node(
-                            &id(tuple)?,
-                        )?))
-                    })
+                    let nodes = context.blank_nodes();
+                    Rc::new(move |tuple| Some(ExpressionTerm::BlankNode(nodes.of(&id(tuple)?)?)))
                 }
                 None => Rc::new(|_| Some(ExpressionTerm::BlankNode(BlankNode::default()))),
             },

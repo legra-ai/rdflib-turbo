@@ -283,8 +283,14 @@ and itself. SUBSTR accepts integers of any size.
 
 They accept the arguments that RDFLib accepts, also where SPARQL has an error; section
 17.6 allows that. IRI uses the text of any literal, and gives a relative IRI if the query
-has no base. BNODE accepts any literal; one that is no valid label gets a hash of the term
-as label. STRDT takes a text as datatype, and STRLANG the text of any literal as language.
+has no base. BNODE accepts any literal. Each evaluation of a query, or of an operation of an
+update, has a random secret (`BlankNodes`, shared like the value of NOW), and the label is a
+hash of that secret and the literal. So the same literal gives the same node in all rows and
+subqueries of an evaluation, as RDFLib does. SPARQL 1.1 (17.4.2.9) wants that only within one
+solution, and another node in each other solution, so the W3C test functions/bnode01 fails, on
+purpose. The node is never one that exists elsewhere, whatever the text is. Oxigraph 0.5.14
+uses the text itself as the label. STRDT takes a text as datatype, and STRLANG the text of any
+literal as language.
 MD5, the SHA functions and LANGMATCHES accept a text with a language. The value of STRDT
 must be a text without a language, and an empty language in STRLANG is an error: the W3C
 tests strdt01, strdt03-rdf11 and lang-basedir/strlang want that, and RDFLib fails them. A text with a space or another character that no IRI has is still an

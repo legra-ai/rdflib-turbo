@@ -769,14 +769,20 @@ Intentional differences from RDFLib:
 | `SERVICE <endpoint> { ... }` in a query | Asks the endpoint, once for each row found before it. With `SILENT`, a prefixed name or a variable as the endpoint, it asks nothing and gives no rows | Not supported: raises `RuntimeError`. **`SERVICE SILENT` gives no error:** the endpoint is never asked, and the rows come without its data, as if it had failed |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
 | A relative name such as `<#a>` in RDF/XML without a base: text, bytes and streams without `publicID` or `xml:base` | Keeps the name as it is written | Uses the `base` of the `Graph` if it is absolute, and otherwise raises `ValueError`. Give a `publicID`. A file given by its path is its own base in both |
+| The same with a relative `publicID`, such as `"rel/x"` | Puts it before the name: `rel/x#a` | Raises `ValueError`, also if the `Graph` has a `base`. Without relative names, or with an absolute `xml:base`, the document is read |
+| A name that is only a query, such as `<?q=1>`, in Turtle, N3 and TriG against `http://h/d/e` | Drops the file name: `http://h/d/?q=1` | Keeps it: `http://h/d/e?q=1`, as RFC 3986 says |
 | Relative names in a file that you open yourself, `parse(open("my file.ttl"))` | The base keeps a space, which is no IRI, and JSON-LD then loses statements. For RDF/XML the base is the name of the file as you gave it | The base is the full, escaped path, as in `parse("my file.ttl")`. For RDF/XML the `base` of the `Graph` is used, and without one it's an error |
-| `CONSTRUCT` or `DESCRIBE` whose result has a relative name | Gives the graph | Raises `ValueError` |
 | `BASE <http://e/a/> BASE <b/>` in one query | The second replaces the first: `b/` | The second is resolved against the first: `http://e/a/b/`, as SPARQL says. A query of RDFLib's `prepareQuery` has `b/` |
 | `FROM` and `USING` with a relative name | Opens a file of that name | Selects the graph of that name, and opens nothing |
 | Turtle and TriG that the grammars forbid: `@prefix`, `@base`, `PREFIX` or `BASE` inside `{ }` of TriG; a literal as subject; a literal, blank node or list as predicate; the N3 paths `:a!:p` and `:a^:p`; `@a`; a `;` directly after the subject; `[] .` or `(1 2) .` as a whole statement; `<g> = { }`; `\uD800`; names such as `e:µm` | Reads some or all of them | Raises `ValueError`, as the W3C tests want |
 | A relative path against a base without a path, as in `@base <urn:x> . <y> ...` | Refused in Turtle; RDF/XML keeps `y` | Raises `ValueError` in both |
 | An RDF/XML language tag that repeats a variant, as in `sl-rozaj-rozaj` | Read | Raises `ValueError`: the tag is not valid |
 | U+E01EF or U+EFFFF in a Turtle, TriG or N3 name | Read | Raises `ValueError`, because RFC 3987 does not allow it in an IRI |
+
+`BNODE("b1")` in a query or update makes a node that exists nowhere else, as in RDFLib, also for
+a `Store`. pyoxigraph calls it `b1`, and that can be a node of your data. As in RDFLib, the same
+text gives the same node in all rows of a query; SPARQL 1.1 (17.4.2.9) wants another one for each
+solution.
 
 Some SPARQL functions follow RDFLib where the standard has an error. Another engine may give
 nothing for `IRI(12)`, `IRI("abc")` without a `BASE`, `BNODE(12)`, `STRDT("a", "http://a/type")`,

@@ -52,6 +52,7 @@ use crate::expression::{
 };
 pub use crate::model::{QueryResults, QuerySolution, QuerySolutionIter, QueryTripleIter};
 use crate::service::ServiceHandlerRegistry;
+use crate::term_constructors::BlankNodes;
 pub use crate::service::{DefaultServiceHandler, ServiceHandler};
 pub use crate::source_identity::implementation_fingerprint;
 pub use crate::update::{DeleteInsertIter, DeleteInsertQuad};
@@ -484,6 +485,7 @@ impl QueryEvaluator {
     ) -> Option<ExpressionTerm> {
         struct Context<'a> {
             now: Option<DateTime>,
+            blank_nodes: Option<BlankNodes>,
             custom_functions: &'a CustomFunctionRegistry,
         }
 
@@ -560,6 +562,10 @@ impl QueryEvaluator {
                 *self.now.get_or_insert_with(DateTime::now)
             }
 
+            fn blank_nodes(&mut self) -> BlankNodes {
+                *self.blank_nodes.get_or_insert_with(BlankNodes::new)
+            }
+
             fn base_iri(&mut self) -> Option<Arc<Iri<String>>> {
                 None
             }
@@ -573,6 +579,7 @@ impl QueryEvaluator {
             expression,
             &mut Context {
                 now: None,
+                blank_nodes: None,
                 custom_functions: &self.custom_functions,
             },
         )
@@ -1415,6 +1422,40 @@ mod tests {
         }
         assert_eq!(count, 3);
         assert_eq!(instants.len(), 1);
+    }
+
+    // As in RDFLib. SPARQL 1.1 (17.4.2.9) wants the same node only within one solution, and
+    // another one for the same text in another solution.
+    #[test]
+    fn bnode_of_a_text_is_one_new_node_across_every_solution_of_an_evaluation() {
+        let data = Dataset::new();
+        let query = SparqlParser::new()
+            .parse_query(
+                "SELECT ?n ?m { VALUES ?x { 1 2 3 } BIND(BNODE(\"b1\") AS ?n) \
+                 { SELECT (BNODE(\"b1\") AS ?m) {} } \
+                 FILTER EXISTS { BIND(BNODE(\"b1\") AS ?o) FILTER(?o = ?n) } }",
+            )
+            .unwrap();
+        let nodes = || {
+            let Ok(QueryResults::Solutions(rows)) =
+                QueryEvaluator::new().prepare(&query).execute(&data)
+            else {
+                panic!("SELECT yields solutions");
+            };
+            let mut nodes = std::collections::BTreeSet::new();
+            let mut count = 0;
+            for row in rows {
+                let row = row.unwrap();
+                nodes.insert(row.get("n").unwrap().to_string());
+                nodes.insert(row.get("m").unwrap().to_string());
+                count += 1;
+            }
+            assert_eq!((count, nodes.len()), (3, 1));
+            nodes.pop_first().unwrap()
+        };
+        let (first, second) = (nodes(), nodes());
+        assert_ne!(first, second);
+        assert_ne!(first, "_:b1");
     }
 
     #[test]

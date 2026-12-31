@@ -4,10 +4,11 @@
 //! allows an implementation to return a value instead of such an error. Where a W3C test
 //! wants the error, there is one, although RDFLib returns a value.
 
-use md5::{Digest, Md5};
 use oxiri::{Iri, IriRef};
 use oxrdf::vocab::xsd;
 use oxrdf::{BlankNode, Literal, NamedNode, Term};
+use rand::random;
+use sha2::{Digest, Sha256};
 
 /// The text of a literal or IRI, or the label of a blank node.
 pub fn text(term: Term) -> String {
@@ -40,21 +41,46 @@ fn relative_iri(text: String) -> Option<NamedNode> {
         .then(|| NamedNode::new_unchecked(text))
 }
 
-/// The blank node of a literal: one for each term.
-pub fn blank_node(term: &Term) -> Option<BlankNode> {
-    let Term::Literal(literal) = term else {
-        return None;
-    };
-    if literal.datatype() == xsd::STRING
-        && let Ok(node) = BlankNode::new(literal.value())
-    {
-        return Some(node);
+/// The blank nodes of BNODE with an argument, for one evaluation of a query or of an operation
+/// of an update: one for each literal, and none that exists elsewhere.
+#[derive(Clone, Copy)]
+pub struct BlankNodes {
+    /// Without this secret, no text can be chosen that gives the name of an existing node.
+    secret: u128,
+}
+
+impl BlankNodes {
+    pub fn new() -> Self {
+        Self { secret: random() }
     }
-    let digest = Md5::new().chain_update(term.to_string()).finalize();
-    Some(BlankNode::new_unchecked(format!(
-        "literal{}",
-        hex::encode(digest)
-    )))
+
+    /// The name is a hash, so nothing is kept for each literal.
+    pub fn of(self, term: &Term) -> Option<BlankNode> {
+        let Term::Literal(literal) = term else {
+            return None;
+        };
+        let mut hash = Sha256::new();
+        hash.update(self.secret.to_le_bytes());
+        hash.update(literal.value());
+        // Not in UTF-8, so the parts cannot run into each other.
+        hash.update([0xFF]);
+        hash.update(literal.datatype().as_str());
+        if let Some(language) = literal.language() {
+            hash.update([0xFF]);
+            hash.update(language.to_ascii_lowercase());
+        }
+        #[cfg(feature = "sparql-12")]
+        if let Some(direction) = literal.direction() {
+            hash.update([0xFF]);
+            hash.update(direction.to_string());
+        }
+        let digest = hash.finalize();
+        let mut id = [0; 16];
+        id.copy_from_slice(&digest[..16]);
+        // RDF/XML needs a name that starts with a letter: a to f in hexadecimal.
+        id[0] = 0xA0 + (digest[16] % 6) * 0x10 + (id[0] & 0x0F);
+        Some(BlankNode::new_from_unique_id(u128::from_be_bytes(id)))
+    }
 }
 
 /// Only a text without a language can get a datatype: W3C tests strdt01 and strdt03-rdf11.

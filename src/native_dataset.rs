@@ -172,7 +172,7 @@ impl NativeDataset {
         py: Python<'_>,
         source: &str,
         default_union: bool,
-    ) -> PyResult<(String, String)> {
+    ) -> PyResult<store::output::Answer> {
         py.detach(|| {
             let parsed = spargebra::SparqlParser::new()
                 .parse_query(source)
@@ -197,7 +197,8 @@ impl NativeDataset {
                 query.on_queryable_dataset(&data.data).execute()
             }
             .map_err(|e| error(e.into()))?;
-            store::output::query_output(result, graph_kind).map_err(error)
+            let (kind, output) = store::output::query_output(result, graph_kind).map_err(error)?;
+            Ok((kind, output.into_python(Arc::default())))
         })
     }
 
