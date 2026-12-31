@@ -25,7 +25,8 @@ from rdflib_turbo._formulas import holds_formulas
 from rdflib_turbo._load import LoadError
 from rdflib_turbo._service import ServiceError
 from rdflib_turbo.graph import RDFLibStore
-from test_sparql_service import THERE, served, solutions
+
+from .test_sparql_service import THERE, served, solutions
 
 TWICE = URIRef("urn:f:twice")
 DOCUMENT = "@prefix e: <urn:e:> . <relative> e:p 1 . <urn:a> <urn:p> 2 ."

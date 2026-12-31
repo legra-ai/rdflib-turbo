@@ -496,9 +496,11 @@ class Graph(
             self.store.backend._require_conformance(conformance)
             if processor == "sparql":
                 # RDFLib's engine takes a while to load, and few graphs need it.
-                from ._formula_sparql import LocalQueryProcessor
+                from ._formula_sparql import RESULT, LocalQueryProcessor
 
                 processor = LocalQueryProcessor(self)
+                if result == "sparql":
+                    result = RESULT
             return RDFLibGraph.query(
                 self, query_object, processor, result, initNs, initBindings, False, **kwargs
             )
@@ -993,9 +995,11 @@ class StoreDataset(
             self.store.backend._require_conformance(conformance)
             if processor == "sparql":
                 # RDFLib's engine takes a while to load, and few graphs need it.
-                from ._formula_sparql import LocalQueryProcessor
+                from ._formula_sparql import RESULT, LocalQueryProcessor
 
                 processor = LocalQueryProcessor(self)
+                if result == "sparql":
+                    result = RESULT
             return RDFLibGraph.query(
                 self, query_object, processor, result, initNs, initBindings, False, **kwargs
             )

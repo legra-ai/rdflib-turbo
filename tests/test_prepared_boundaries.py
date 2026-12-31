@@ -82,11 +82,12 @@ def test_unknown_prepared_form_fails_explicitly():
         Graph().query(prepared)
 
 
-def test_an_unknown_prepared_pattern_fails_explicitly():
+@pytest.mark.parametrize("make", [ReferenceDataset, StoreDataset, Graph])
+def test_an_unknown_prepared_pattern_fails_as_in_rdflib(make):
     prepared = prepareQuery("SELECT ?s WHERE {?s ?p ?o}")
     prepared.algebra.p.p = CompValue("UnknownPattern")
-    with pytest.raises(NotImplementedError, match="graph algebra: UnknownPattern"):
-        Graph().query(prepared)
+    with pytest.raises(Exception, match="I dont know: UnknownPattern"):
+        list(make().query(prepared))
 
 
 def test_prepared_unknown_options_abort_the_active_transaction():

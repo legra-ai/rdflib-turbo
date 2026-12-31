@@ -369,13 +369,15 @@ def exact(pairs):
     return {str(s): (type(o), o.n3()) for s, o in pairs}
 
 
-@pytest.mark.parametrize("staged", [False, True])
-def test_directions_and_values_that_count_as_false_arrive_unchanged(endpoint, staged, stored):
+@pytest.mark.parametrize("kind", ["native", "transaction", "formulas"])
+def test_directions_and_values_that_count_as_false_arrive_unchanged(endpoint, kind):
     endpoint.given = AS_JSON
-    graph = stored(Graph())
+    graph = Graph()
+    if kind == "formulas":
+        move_to_memory(graph.store)
     expected = exact(EASILY_LOST.items())
     service = f"SERVICE <{endpoint.address}> {{ ?s <urn:p> ?o }}"
-    with graph.transaction() if staged else nullcontext(graph) as target:
+    with graph.transaction() if kind == "transaction" else nullcontext(graph) as target:
         found = target.query(f"SELECT ?s ?o {{ {service} }}")
         assert exact(found) == expected
         target.update(f"INSERT {{ ?s <urn:got> ?o }} WHERE {{ {service} }}")
@@ -394,7 +396,10 @@ def test_an_answer_can_be_written_and_read_again(endpoint, format, local):
     endpoint.given = AS_JSON
     found = local().query(f"SELECT * {{ SERVICE <{endpoint.address}> {{ ?s <urn:p> ?o }} }}")
     again = Result.parse(BytesIO(found.serialize(format=format)), format=format)
-    assert exact((row["s"], row["o"]) for row in again.bindings) == exact(EASILY_LOST.items())
+    # Both readers normalize numbers, as in RDFLib.
+    double = Literal("0.0E0", datatype=XSD.double)
+    expected = exact({**EASILY_LOST, "urn:zero-double": double}.items())
+    assert exact((row.s, row.o) for row in again) == expected
 
 
 @pytest.mark.parametrize("content_type", ["application/sparql-results+xml", None])

@@ -269,10 +269,17 @@ def test_only_the_words_of_the_statement_count(monkeypatch):
     assert len(graph) == 1
 
 
-@pytest.mark.parametrize("address", ["", "a b.ttl", "a{b}"])
+@pytest.mark.parametrize("address", ["a b.ttl", "a{b}"])
 def test_an_address_that_is_no_iri_is_an_error(address):
     with pytest.raises(ValueError):
         Graph().update(f"LOAD <{address}>")
+
+
+@pytest.mark.parametrize("make", [ReferenceGraph, Graph])
+def test_an_empty_address_is_the_working_directory(make):
+    """As a relative address, so it is no document."""
+    with pytest.raises(Exception, match="Could not load"):
+        make().update("LOAD <>")
 
 
 # Means to restrict what an update may read. RDFLib's security documentation names them.

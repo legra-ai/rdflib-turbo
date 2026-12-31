@@ -10,6 +10,7 @@ import pytest
 import rdflib
 import rdflib_turbo as rt
 from rdflib import plugin
+from rdflib.plugins.sparql.processor import SPARQLResult
 from rdflib.plugins.sparql.results.jsonresults import JSONResult, JSONResultSerializer
 from rdflib.plugins.sparql.results.xmlresults import XMLResult, XMLResultSerializer
 from rdflib.query import Result, ResultException
@@ -356,6 +357,27 @@ def test_the_default_format_is_xml_and_an_unknown_one_an_error():
     assert rt.Result.parse(io.BytesIO(text)).askAnswer is True
     with pytest.raises(plugin.PluginException):
         rt.Result.parse(io.BytesIO(text), format="nonsense")
+
+
+@pytest.mark.parametrize("format", ("json", "xml"))
+@pytest.mark.parametrize("make", (rt.Graph, rt.Dataset))
+def test_a_graph_with_formulas_has_the_same_formats(make, format):
+    data = make().parse(data="<urn:f> <urn:f> { <urn:a> <urn:b> <urn:c> } .", format="n3")
+    for text in ('"x"@ar--rtl', "0", "false", '""'):
+        data.parse(data=f"<urn:a> <urn:p> {text} .", format="turtle")
+    result = data.query("SELECT ?o { <urn:a> <urn:p> ?o }")
+    assert isinstance(result, rt.Result)
+    assert len(result) == 4
+    again = rt.Result.parse(io.BytesIO(result.serialize(format=format)), format=format)
+    assert {row.o.n3() for row in again} == {row.o.n3() for row in result}
+    assert DirectionalLiteral("x", "ar", "rtl") in {row.o for row in again}
+
+
+@pytest.mark.parametrize("make", (rt.Graph, rt.Dataset))
+def test_a_graph_with_formulas_uses_the_result_class_that_is_asked_for(make):
+    plugin.register("test:result", Result, SPARQLResult.__module__, SPARQLResult.__name__)
+    data = make().parse(data="<urn:f> <urn:f> { <urn:a> <urn:b> <urn:c> } .", format="n3")
+    assert type(data.query("ASK {}", result="test:result")) is SPARQLResult
 
 
 def test_a_prepared_query_evaluated_by_rdflib_has_the_same_formats():

@@ -14,7 +14,7 @@ from contextlib import nullcontext
 from types import MethodType
 
 from pyparsing import ParseResults
-from rdflib import BNode, IdentifiedNode, Literal, URIRef, Variable
+from rdflib import BNode, IdentifiedNode, Literal, URIRef, Variable, plugin
 from rdflib import Graph as RDFLibGraph
 from rdflib.graph import Dataset, QuotedGraph
 from rdflib.plugins.sparql.algebra import BGP, Join, translateQuery, translateUpdate, traverse
@@ -33,6 +33,7 @@ from rdflib.plugins.sparql.update import (
     evalMove,
     evalUpdate,
 )
+from rdflib.query import Result as RDFLibResult
 
 from ._facts import Facts
 from ._formulas import holds_formulas
@@ -213,8 +214,9 @@ def _with_answers(algebra, answers):
             return None
         if part.name in ("Builtin_EXISTS", "Builtin_NOTEXISTS"):
             # RDFLib evaluates this attribute. The entry with its name is the pattern before
-            # the translation.
+            # the translation: it still has each SERVICE, so it goes.
             part.graph = traverse(part.graph, visitPre=replace)
+            del part["graph"]
             return part
         if part.name != "ServiceGraphPattern":
             return None
@@ -306,6 +308,11 @@ def _read(rows):
 
 class _Result(Result, SPARQLResult):
     """RDFLib's result, with our formats."""
+
+
+# RDFLib's `query` takes the name of a result class.
+RESULT = "rdflib-turbo:SPARQLResult"
+plugin.register(RESULT, RDFLibResult, __name__, _Result.__name__)
 
 
 def evaluate_prepared(graph, query, bindings):

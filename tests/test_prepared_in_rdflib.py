@@ -514,7 +514,7 @@ def test_a_service_is_asked_as_for_the_text(body, factory, clause, no_addresses,
     asked = []
 
     class Answer(BytesIO):
-        status = 200
+        status, headers = 200, {}
 
     def answer(request):
         asked.append(request.full_url)
