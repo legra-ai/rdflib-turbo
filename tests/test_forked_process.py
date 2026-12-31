@@ -370,6 +370,37 @@ def test_a_forked_child_works_or_gets_an_error(name):
     assert ran.returncode == 0, ran.stderr
 
 
+FIRST_USES = """
+import sys
+
+from rdflib_turbo import Store
+
+before = set(sys.modules)
+with Store() as store:
+    store.parse(data="<urn:a> <urn:b> 1 .")
+    assert store.query("ASK { ?s ?p ?o }")
+    assert len(list(store.query("SELECT ?s { ?s ?p ?o }"))) == 1
+    store.update("INSERT DATA { <urn:a> <urn:b> 2 }")
+    with store.transaction() as writer:
+        writer.update("INSERT DATA { <urn:a> <urn:b> 3 }")
+    store.infer(inference="rdfs")
+    store.serialize()
+late = [name for name in set(sys.modules) - before if name.startswith("rdflib_turbo")]
+assert not late, late
+"""
+
+
+def test_the_first_uses_of_a_store_import_no_module_of_ours():
+    # A child that is forked while another thread imports a module waits for that import forever.
+    ran = subprocess.run(
+        [sys.executable, "-W", "ignore", "-c", FIRST_USES],
+        capture_output=True,
+        text=True,
+        timeout=150,
+    )
+    assert ran.returncode == 0, ran.stderr
+
+
 DISK = """
 import subprocess
 

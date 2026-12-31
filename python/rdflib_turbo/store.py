@@ -125,10 +125,8 @@ class Transaction(InferenceOperations):
 
 
 def _update(native, source):
-    from ._functions import refuse_raw, registered
-
-    refuse_raw(source)
-    native.update(source, functions=registered())
+    _functions.refuse_raw(source)
+    native.update(source, functions=_functions.registered())
 
 
 class Store(InferenceOperations):
@@ -256,3 +254,8 @@ class Store(InferenceOperations):
             raise
         else:
             native.commit()
+
+
+# At the end, because that module needs the classes above. Not at the first query: a child that is
+# forked while another thread imports a module waits for that import forever.
+from . import _functions  # noqa: E402

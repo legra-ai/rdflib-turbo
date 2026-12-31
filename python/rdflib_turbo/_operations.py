@@ -107,6 +107,7 @@ class GraphOperations:
     def query(self, query: str, *, default_union: bool = False, conformance=_UNSET) -> Result:
         """Execute SELECT, ASK, CONSTRUCT or DESCRIBE; return an RDFLib Result."""
         _require(self._native, conformance)
+        # Never the first import: the store has it.
         from ._functions import refuse_raw, registered
 
         refuse_raw(query)

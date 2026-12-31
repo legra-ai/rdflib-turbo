@@ -20,9 +20,9 @@ from rdflib.graph import Graph as RDFLibGraph
 from rdflib.namespace import XSD
 from rdflib.term import Identifier
 
-from ._formulas import holds_formulas
+# The store imports this module, so these two can still be unfinished here.
+from . import _formulas, _reads
 from ._operations import _term
-from ._reads import encode
 from .store import Transaction
 
 _SPARQL = "rdflib.plugins.sparql"
@@ -156,7 +156,7 @@ def update_in_rdflib(graph, update, processor, prefixes, bindings, **options):
         return RDFLibGraph.update(target, update, chosen, prefixes, bindings, False, **options)
 
     backend = graph.store.backend
-    if holds_formulas(graph):
+    if _formulas.holds_formulas(graph):
         return run(graph)
     if not isinstance(backend, Transaction):
         with graph.transaction() as transaction:
@@ -172,7 +172,7 @@ def evaluates_in_rdflib(graph, statement, processor, prefixes):
     """Whether only RDFLib's own engine can evaluate a statement: for the contents of the
     graph, or for what the program registered.
     """
-    if holds_formulas(graph):
+    if _formulas.holds_formulas(graph):
         return True
     if processor != "sparql" or not (isinstance(statement, str) or hasattr(statement, "algebra")):
         return False
@@ -274,7 +274,7 @@ def _call(name, arguments):
     function, raw = entry
     if raw:
         raise NotImplementedError(f"<{name}> was registered with raw=True while a query ran")
-    return encode(_value(iri, function, map(_argument, arguments)))
+    return _reads.encode(_value(iri, function, map(_argument, arguments)))
 
 
 class _Carried(BaseException):

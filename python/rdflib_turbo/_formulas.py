@@ -14,10 +14,10 @@ from rdflib.graph import QuotedGraph
 from rdflib.plugins.stores.memory import Memory
 from rdflib.util import from_n3
 
+from . import _reads
 from ._conformance import _UNSET, resolve_conformance
 from ._native import read_formulas
 from ._operations import _term
-from ._reads import physical_rows
 from .store import InferenceOperations, Store
 
 
@@ -92,7 +92,9 @@ def _copy_rows(store, memory):
 
     for name in json.loads(store.backend._native.named_graphs()):
         memory.add_graph(context(from_n3(name)))
-    for subject, predicate, obj, identifier in physical_rows(store, (None, None, None), None):
+    for subject, predicate, obj, identifier in _reads.physical_rows(
+        store, (None, None, None), None
+    ):
         memory.add((subject, predicate, obj), context(identifier))
 
 
