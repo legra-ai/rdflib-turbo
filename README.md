@@ -927,7 +927,8 @@ a second writer only in another process.
 
 Don't move, replace or delete the directory while the store is open. On Linux and macOS every
 later write raises `RuntimeError` and changes nothing. Close the store, and open it where the
-directory is now, with everything that was written before.
+directory is now, with everything that was written before. Do that also if the directory is back at
+its path: if RocksDB needed a file in the meantime, writes stay an error until then.
 
 **Close the store before you put a new directory at the old path.** RocksDB also writes files in the
 background, even after a read. If there is a new directory at the old path, such a file ends

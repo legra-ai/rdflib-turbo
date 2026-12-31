@@ -658,12 +658,18 @@ DISK_PROGRAMS = {
                 assert len(own) == 9000
             with Store(name) as own:
                 assert len(own) == 9000
-                # The child has a list of its own of the directories that are open.
-                os.rename(name, name + "-moved")
-                os.symlink(name + "-moved", name)
-                cannot_open(name)
-                cannot_open(name + "-moved")
                 insert(own, 1)
+            # The child has a list of its own of the directories that are open. This store is so
+            # small that RocksDB writes no file while its path leads nowhere.
+            small = name + "-small"
+            with Store(small) as own:
+                insert(own, 1)
+            with Store(small) as own:
+                os.rename(small, small + "-moved")
+                os.symlink(small + "-moved", small)
+                cannot_open(small)
+                cannot_open(small + "-moved")
+                insert(own, 2)
         def generations():
             own(path + "-child")
             ends("grandchild", lambda: own(path + "-grandchild"))
