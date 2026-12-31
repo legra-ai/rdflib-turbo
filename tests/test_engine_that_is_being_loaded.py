@@ -1,12 +1,17 @@
 """A native query works at every moment while RDFLib's SPARQL engine is being loaded."""
 
+import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
+from rdflib_turbo import Graph
+
+NO_FORK = pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork")
 
 SETUP = """
-import os, signal, sys, threading
+import importlib.util, os, signal, sys, threading
 from rdflib_turbo import Graph
 
 def check():
@@ -16,12 +21,20 @@ def check():
     assert str(value) == "1"
 
 class Meanwhile:
-    # While a module of the engine asks for the module with this name.
+    # Runs meanwhile() before the first line of the module with this name. Not when Python looks
+    # for the module: it has a lock then that a fork waits for.
     @staticmethod
     def find_spec(name, path=None, target=None):
-        if name == sys.argv[1]:
-            sys.meta_path.remove(Meanwhile)
+        if name != sys.argv[1]:
+            return None
+        sys.meta_path.remove(Meanwhile)
+        spec = importlib.util.find_spec(name)
+        execute = spec.loader.exec_module
+        def both(module):
             meanwhile()
+            execute(module)
+        spec.loader.exec_module = both
+        return spec
 
 def load():
     import rdflib.plugins.sparql
@@ -98,7 +111,7 @@ check()
         pytest.param(
             IN_A_CHILD,
             id="forked-child",
-            marks=pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork"),
+            marks=NO_FORK,
         ),
         pytest.param(AFTER_A_FAILURE, id="failed-import"),
     ],
@@ -107,3 +120,152 @@ def test_a_query_while_the_engine_is_being_loaded(program, module):
     command = [sys.executable, "-W", "ignore", "-c", SETUP + program, module]
     done = subprocess.run(command, capture_output=True, text=True, timeout=100, check=False)
     assert done.returncode == 0, done.stderr
+
+
+PLUGIN = """
+from rdflib import Literal, Variable
+
+def evaluate(context, part):
+    if part.name != "BGP":
+        raise NotImplementedError
+    answer = context.push()
+    answer[Variable("o")] = Literal(42)
+    return iter([answer.solution()])
+"""
+WITH_THE_PLUGIN = """
+import importlib.util, os, signal, sys, threading
+from rdflib_turbo import Graph
+
+graph = Graph().parse(data="<urn:a> <urn:p> 1 .", format="turtle")
+
+def ask():
+    [[value]] = graph.query("SELECT ?o { ?s ?p ?o }")
+    return value.toPython()
+
+def refused():
+    try:
+        value = ask()
+    except RuntimeError as error:
+        assert "rdf.plugins.sparqleval" in str(error), error
+    else:
+        raise AssertionError(value)
+
+class Meanwhile:
+    # Runs meanwhile() before the first line of the module with this name. Not when Python looks
+    # for the module: it has a lock then that a fork waits for.
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        if name != sys.argv[1]:
+            return None
+        sys.meta_path.remove(Meanwhile)
+        spec = importlib.util.find_spec(name)
+        execute = spec.loader.exec_module
+        def both(module):
+            meanwhile()
+            execute(module)
+        spec.loader.exec_module = both
+        return spec
+
+started, release = threading.Event(), threading.Event()
+def hold():
+    started.set()
+    release.wait(30)
+
+def load():
+    importlib.import_module("rdflib.plugins.sparql")
+"""
+WAITS = """
+meanwhile = hold
+sys.meta_path.insert(0, Meanwhile)
+loader = threading.Thread(target=load)
+loader.start()
+assert started.wait(30)
+answers = []
+asking = threading.Thread(target=lambda: answers.append(ask()))
+asking.start()
+asking.join(0.5)
+assert asking.is_alive() and not answers, answers
+release.set()
+asking.join(30)
+loader.join(30)
+assert answers == [42] and ask() == 42, answers
+"""
+REFUSES_IN_THE_SAME_THREAD = """
+meanwhile = refused
+sys.meta_path.insert(0, Meanwhile)
+assert ask() == 42
+assert Meanwhile not in sys.meta_path
+"""
+REFUSES_IN_A_CHILD = """
+meanwhile = hold
+sys.meta_path.insert(0, Meanwhile)
+loader = threading.Thread(target=load)
+loader.start()
+assert started.wait(30)
+child = os.fork()
+if not child:
+    signal.alarm(20)
+    refused()
+    os._exit(0)
+release.set()
+loader.join(30)
+status = os.waitpid(child, 0)[1]
+assert status == 0, f"The child ended with {status}"
+assert ask() == 42
+if not (child := os.fork()):
+    os._exit(ask() != 42)
+assert os.waitpid(child, 0)[1] == 0
+"""
+CHILD_OF_THE_LOADER = """
+child = None
+def meanwhile():
+    global child
+    child = os.fork()
+
+sys.meta_path.insert(0, Meanwhile)
+assert ask() == 42
+if not child:
+    os._exit(0)
+assert os.waitpid(child, 0)[1] == 0
+"""
+
+
+@pytest.mark.parametrize("module", ["pyparsing", "rdflib.plugins.sparql.processor", "the_plugin"])
+@pytest.mark.parametrize(
+    "program",
+    [
+        pytest.param(WAITS, id="waits-for-another-thread"),
+        pytest.param(REFUSES_IN_THE_SAME_THREAD, id="refuses-in-the-same-thread"),
+        pytest.param(REFUSES_IN_A_CHILD, id="refuses-in-a-child", marks=NO_FORK),
+        pytest.param(CHILD_OF_THE_LOADER, id="child-of-the-loader", marks=NO_FORK),
+    ],
+)
+def test_a_query_never_misses_an_installed_plugin(program, module, tmp_path):
+    (tmp_path / "the_plugin.py").write_text(PLUGIN)
+    metadata = tmp_path / "the_plugin-1.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text("Metadata-Version: 2.1\nName: the-plugin\nVersion: 1.0\n")
+    (metadata / "entry_points.txt").write_text(
+        "[rdf.plugins.sparqleval]\nanswer = the_plugin:evaluate\n"
+    )
+    command = [sys.executable, "-W", "ignore", "-c", WITH_THE_PLUGIN + program, module]
+    path = os.pathsep.join(filter(None, [str(tmp_path), os.environ.get("PYTHONPATH")]))
+    done = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        timeout=100,
+        check=False,
+        env={**os.environ, "PYTHONPATH": path},
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_module_that_the_program_made_itself(monkeypatch):
+    names = "rdflib.plugins.sparql", "rdflib.plugins.sparql.operators"
+    for name in names:
+        monkeypatch.setitem(
+            sys.modules, name, SimpleNamespace(CUSTOM_EVALS={}, _CUSTOM_FUNCTIONS={})
+        )
+    graph = Graph().parse(data="<urn:a> <urn:p> 1 .", format="turtle")
+    assert graph.query("ASK { ?s ?p 1 }").askAnswer

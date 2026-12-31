@@ -9,6 +9,7 @@ is the only place that calls an ordinary function.
 """
 
 import json
+import os
 import sys
 import warnings
 from contextlib import contextmanager
@@ -64,12 +65,17 @@ def warn_program(message, category):
     warnings.warn(message, category, stacklevel=level)
 
 
+def _is_loading(module):
+    """Whether Python has put a module there, but still runs it."""
+    return getattr(getattr(module, "__spec__", None), "_initializing", False)
+
+
 def _table():
     """RDFLib's functions with their raw flag. Without its engine nothing is registered."""
     operators = sys.modules.get(_OPERATORS)
-    # Python puts a module there before it runs it. Until it is complete, no other thread can
-    # register a function. Waiting for it here could last for ever, for example in a forked child.
-    if operators is None or getattr(operators.__spec__, "_initializing", False):
+    # Until the module is complete, no other thread can register a function. Waiting for it here
+    # could last for ever, for example in a forked child.
+    if operators is None or _is_loading(operators):
         return None
     return operators._CUSTOM_FUNCTIONS
 
@@ -109,12 +115,36 @@ def _has_evaluation_plugins():
     return bool(entry_points(group="rdf.plugins.sparqleval"))
 
 
+# The engine that a thread of the parent was loading at the fork. Nobody completes it in the child.
+_left_behind = None
+
+
+def _after_fork():
+    global _left_behind
+    sparql = sys.modules.get(_SPARQL)
+    _left_behind = sparql if _is_loading(sparql) else None
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork)
+
+
 def _custom_evals():
     sparql = sys.modules.get(_SPARQL)
-    if sparql is None and _has_evaluation_plugins():
-        # RDFLib loads the entries of installed packages with its engine.
-        from rdflib.plugins import sparql
-    # Another thread can have started to load the engine.
+    if (sparql is None or _is_loading(sparql)) and _has_evaluation_plugins():
+        # RDFLib loads the plugins of installed packages with its engine, as its last step. This
+        # waits for another thread that loads it, but a child would do so for ever.
+        if sparql is None or sparql is not _left_behind:
+            from rdflib.plugins import sparql
+        # Python gives the thread that loads a module the module as it is.
+        if _is_loading(sparql):
+            raise RuntimeError(
+                "This query needs the plugins that are installed for RDFLib's SPARQL engine "
+                "(rdf.plugins.sparqleval), but the engine is not completely loaded. A plugin "
+                "cannot query while it is loaded, and a forked child cannot query if another "
+                "thread of its parent was loading the engine: import rdflib.plugins.sparql first"
+            )
+    # Without such plugins, another thread can still have started to load the engine.
     return sparql is not None and getattr(sparql, "CUSTOM_EVALS", None)
 
 

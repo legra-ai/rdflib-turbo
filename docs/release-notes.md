@@ -4,6 +4,8 @@ Functional alpha of rdflib-turbo.
 
 A query, an update or a validation could end with `AttributeError: partially initialized module 'rdflib.plugins.sparql.operators'`, or not know the casts such as `xsd:string()`. This happened if another thread was loading that engine for the first time, for example when several threads each started their first validation. Now it works meanwhile.
 
+**Check your results if an installed package adds a plugin to RDFLib's SPARQL engine** (the entry point `rdf.plugins.sparqleval`) **and your program has threads.** The first queries could be answered without the plugin, and without a message, while another thread was loading the engine. Now such a query waits until the plugins are there. Where they can't be complete, it raises a `RuntimeError`: in the plugin's own module while that is being loaded, and in a child that was forked while another thread was loading the engine. Import `rdflib.plugins.sparql` before the fork to prevent that. Without such a plugin nothing changes.
+
 ## One directory could be opened twice, and lose statements
 
 **Check your data if a program opened one directory by two paths at the same time,** such as `Store("db")` and `Store("./db")`, an absolute path, a symbolic link, or `DB` where the file system ignores case. The same happened with a second mount of the directory, which is common in containers, with its path below `/System/Volumes/Data` on macOS, and with its new name after it was renamed while the store was open. On Linux and macOS both opened, and statements of one of them disappeared without an error, or the store couldn't be opened again. Every version since 0.2.1 did this. Now the second one is refused, as it always was with the same path.
