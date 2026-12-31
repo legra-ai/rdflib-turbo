@@ -30,6 +30,17 @@ class GraphOwnership:
         """The owner's latest successful invocation; provisional in a transaction."""
         return self.store.backend._last_inference
 
+    def first_rdf12_terms(self) -> tuple[str | None, str | None]:
+        """The first literal with a base direction and the first triple term, as RDF 1.2 text.
+
+        ``None`` stands for each that the graph doesn't have. A dataset is searched in all its
+        graphs. RDFLib and the formats and engines made for it have no such terms, so this tells
+        whether they can take the data.
+        """
+        from ._rdf12_output import first_terms
+
+        return first_terms(self)
+
     def copy(self):
         """Own an independent native copy of this scope, including pending writes."""
         from ._formulas import FormulaCopy, holds_formulas

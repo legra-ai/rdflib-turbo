@@ -9,6 +9,7 @@ import pytest
 import rdflib
 import rdflib_turbo as rt
 from rdflib.compare import isomorphic
+from rdflib.serializer import Serializer
 from rdflib.term import URIRef
 from rdflib_turbo import _jsonld, _rdf12_output, _rdfxml
 
@@ -263,6 +264,38 @@ def test_json_ld_keeps_the_direction_with_a_context(term):
     source.parse(data=f"<urn:a> <urn:p> ({TRIPLE}) .")
     with pytest.raises(rt.UnrepresentableTermError):
         source.serialize(format="json-ld", context=context)
+
+
+@pytest.mark.parametrize("cls", CLASSES)
+def test_the_first_rdf12_terms_are_found(cls):
+    data = graph(cls)
+    assert data.first_rdf12_terms() == (None, None)
+    data.parse(data=f"<urn:a> <urn:p> {DIRECTION} .", format="turtle")
+    assert data.first_rdf12_terms() == (DIRECTION, None)
+    data.parse(data=f"<urn:a> <urn:p> {TRIPLE} .", format="turtle")
+    assert data.first_rdf12_terms() == (DIRECTION, TRIPLE)
+    data.remove((None, None, None))
+    assert data.first_rdf12_terms() == (None, None)
+
+
+def test_each_graph_is_searched_for_itself_and_a_dataset_as_a_whole():
+    data = rt.Dataset().parse(data=f"<urn:g> {{<urn:a> <urn:p> {TRIPLE}}}", format="trig")
+    assert data.first_rdf12_terms() == (None, TRIPLE)
+    assert data.default_graph.first_rdf12_terms() == (None, None)
+    assert data.graph("urn:g").first_rdf12_terms() == (None, TRIPLE)
+    with data.transaction() as transaction:
+        transaction.remove((None, None, None))
+        assert transaction.first_rdf12_terms() == (None, None)
+    assert data.first_rdf12_terms() == (None, None)
+
+
+@pytest.mark.parametrize("format", XML)
+def test_our_xml_writers_take_a_graph_of_rdflib(format):
+    permitted = _rdfxml.PERMITTED[rdflib.plugin.get(format, Serializer)]
+    source = rdflib.Graph().parse(data=PLAIN, format="turtle")
+    assert source.serialize(format=permitted) == source.serialize(format=format)
+    source.add((URIRef("urn:a"), URIRef("urn:p"), rt.DirectionalLiteral("x", "en", "ltr")))
+    assert 'its:dir="ltr"' in source.serialize(format=permitted)
 
 
 def test_print_shows_both_terms(capsys):

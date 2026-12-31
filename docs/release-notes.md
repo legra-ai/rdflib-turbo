@@ -457,7 +457,7 @@ SELECT DISTINCT ?cell WHERE {
 - JSON-LD had `null` for a triple term, HexTuples left the statement out, and TriX and RDF/XML wrote something else.
 - Turtle, longturtle and N3 wrote a blank node as `[ ]` or as a list although a triple term mentions it, so the two were different nodes after reading.
 
-Now each format writes them if it can, and RDF Patch can be read with them. JSON-LD raises `UnrepresentableTermError` for a triple term, and HexTuples and TriX for both. An existing file then keeps its contents. Documents without these terms have not changed.
+Now each format writes them if it can, and RDF Patch can be read with them. JSON-LD raises `UnrepresentableTermError` for a triple term, and HexTuples and TriX for both. An existing file then keeps its contents. Documents without these terms have not changed. `first_rdf12_terms()` of a `Graph` or `Dataset` tells whether your data has such terms.
 
 **JSON-LD with a value of type `rdf:langString` or `rdf:dirLangString` but no language now raises `ValueError`**, like the other formats. The statement was left out without a message. The log now warns if a member is repeated, of which only the last counts, and if a value is left out because its language is no language tag.
 

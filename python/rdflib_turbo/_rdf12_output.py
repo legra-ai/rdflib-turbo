@@ -53,7 +53,8 @@ def first_terms(graph, whole=True):
 
     dataset = hasattr(graph, "default_graph")
     everything = dataset and (whole or graph.default_union)
-    if holds_formulas(graph):
+    # Our writers are registered with RDFLib, so they can get a graph of RDFLib too.
+    if not hasattr(graph.store, "backend") or holds_formulas(graph):
         rows = graph.quads() if everything else graph.triples((None, None, None))
         found = dict.fromkeys(RDF12_TERMS)
         for row in rows:

@@ -448,6 +448,11 @@ raises `ValueError` for a triple term. If another thread adds the first such ter
 RDF/XML, JSON-LD, HexTuples or TriX is being written, that raises an error as well, and the
 destination is then incomplete.
 
+`first_rdf12_terms()` of a `Graph` or `Dataset` tells whether it has such terms, before you give
+the data to a program that doesn't know them. It returns the first literal with a direction and
+the first triple term as text, such as `('"x"@en--ltr', None)`, and `(None, None)` for data
+without them. A `Dataset` searches all its graphs, a `Graph` only itself.
+
 As RDF/XML 1.2 requires, reading ignores `its:dir` and properties with
 `rdf:parseType="Triple"` where `rdf:version="1.2"` is missing: such a literal keeps its
 language only, and such a statement is left out. A warning in the log says so, and also
