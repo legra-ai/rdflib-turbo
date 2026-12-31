@@ -133,10 +133,12 @@ class _AnnouncingStream:
 class _Rdf12Xml:
     """Base directions and triple terms for both serializers."""
 
-    def serialize(self, stream, base=None, encoding=None, **args):
+    def serialize(self, stream, base=None, encoding=None, rdf12=None, **args):
         self._its = None
         names = self.store.namespace_manager
-        if any(first_terms(self.store._graph, whole=False)):
+        if rdf12 is None:
+            rdf12 = any(first_terms(self.store._graph, whole=False))
+        if rdf12:
             self._its = names.unused("its")
             attributes = (
                 f'\n   rdf:version="1.2"\n   xmlns:{self._its}="http://www.w3.org/2005/11/its"'
@@ -199,7 +201,7 @@ class PermittedXMLSerializer(_Rdf12Xml, XMLSerializer):
 
     @staticmethod
     def check(graph):
-        _check(graph, set(graph.predicates()))
+        return _check(graph, set(graph.predicates()))
 
 
 class _CompleteXmlGraph(_XmlGraph):
@@ -292,12 +294,12 @@ class PermittedPrettyXMLSerializer(_Rdf12Xml, PrettyXMLSerializer):
 
     @staticmethod
     def check(graph):
-        _check(graph, set(graph.predicates()).union(graph.objects(None, RDF.type)))
+        return _check(graph, set(graph.predicates()).union(graph.objects(None, RDF.type)))
 
 
 def _check(graph, terms):
     names = _XmlNames(graph.namespace_manager)
-    _, triple = first_terms(graph, whole=False)
+    directed, triple = first_terms(graph, whole=False)
     if triple:
         for term in graph.objects():
             while isinstance(term, TripleTerm):
@@ -306,6 +308,8 @@ def _check(graph, terms):
     for term in terms:
         if type(term) not in RDF12_TERMS:
             names.compute_qname_strict(term)
+    # The writer need not look for them again.
+    return {"rdf12": bool(directed or triple)}
 
 
 PERMITTED = {

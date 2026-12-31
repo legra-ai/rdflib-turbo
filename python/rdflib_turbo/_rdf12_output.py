@@ -21,7 +21,10 @@ RDF12_TERMS = (DirectionalLiteral, TripleTerm)
 
 
 def second_copy(serializer, **changes):
-    """A copy of the module of one of RDFLib's serializers, which itself stays as it is."""
+    """The installed module of one of RDFLib's classes, loaded once more and changed.
+
+    So RDFLib's own module stays as it is, and there is no copy of its code to keep up to date.
+    """
     spec = find_spec(serializer.__module__)
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
