@@ -32,7 +32,6 @@ from ._formulas import (
 from ._functions import evaluates_in_rdflib, registered, update_in_rdflib
 from ._ignored import log_ignored, tell_ignored
 from ._inference import GraphInference, _change_rows
-from ._load import LoadingUpdate
 from ._namespaces import NamespaceBindings, StagedBindings
 from ._native import FormulaDocumentError, NativeStore
 from ._operations import _encode, _term
@@ -70,6 +69,8 @@ from ._reads import (
 )
 from ._results import Result
 from ._serialization import DatasetSerialization, GraphSerialization
+from ._service import ServiceError, Services, mentions, prepared_text, refuse_changed_algebra
+from ._update import SteppedUpdate
 from ._validation import GraphValidation
 from .store import Store, Transaction
 
@@ -274,6 +275,11 @@ class RDFLibStore(ReferenceStore):
     ):
         try:
             self.backend._require_conformance(conformance)
+            union = queryGraph == "__UNION__"
+            graph = None if union else "" if queryGraph is None else self._graph(queryGraph)
+            bindings = json.dumps(
+                {str(Variable(name)): _encode(term) for name, term in initBindings.items()}
+            )
             prepared = False
             if type(query) is not str:
                 from rdflib.plugins.sparql.sparql import Query
@@ -282,13 +288,17 @@ class RDFLibStore(ReferenceStore):
             if prepared:
                 if kwargs:
                     raise TypeError(f"Unsupported native query options: {sorted(kwargs)}")
+                text = prepared_text(query)
+                services = text and self._answers(
+                    text, (bindings, graph, union), _source_graph is None, query
+                )
+                if not services:
+                    source = snapshot(query, dataset_context=_dataset_context)
             else:
                 source = self._query_source(query, initNs, kwargs)
-            bindings = json.dumps(
-                {str(Variable(name)): _encode(term) for name, term in initBindings.items()}
-            )
-            if prepared:
-                source = snapshot(query, dataset_context=_dataset_context)
+                services = mentions(query, "service") and self._answers(
+                    source, (bindings, graph, union), _source_graph is None
+                )
         except UnsupportedPrepared:
             # Nothing has been evaluated yet, so this is the only evaluation.
             if _source_graph is None and not query.algebra.datasetClause:
@@ -299,16 +309,15 @@ class RDFLibStore(ReferenceStore):
             if isinstance(self.backend, Transaction):
                 self.backend._native.rollback()
             raise
-        if source is None:
+        if services:
+            kind, payload = services.query()
+        elif source is None:
             return self._query_in_rdflib(query, initBindings, queryGraph, _source_graph)
-        if prepared:
-            union = queryGraph == "__UNION__"
-            graph = None if union else "" if queryGraph is None else self._graph(queryGraph)
+        elif prepared:
             kind, payload = self.backend._native.query_prepared(source, graph, union, bindings)
-        elif queryGraph == "__UNION__":
+        elif union:
             kind, payload = self.backend._native.query(source, True, bindings, registered())
         else:
-            graph = "" if queryGraph is None else self._graph(queryGraph)
             kind, payload = self.backend._native.query_graph(source, graph, bindings, registered())
         result = Result(kind)
         result.conformance = self.backend.conformance
@@ -330,6 +339,19 @@ class RDFLibStore(ReferenceStore):
                     if known.get(prefix) != namespace:
                         result.graph.bind(prefix, namespace)
         return result
+
+    def _answers(self, source, scope, foreign, prepared=None):
+        """The services of a query with their answers, or None if it has none."""
+        services = Services.of(self.backend, source, scope)
+        try:
+            if services and prepared is not None:
+                refuse_changed_algebra(prepared, source)
+            return services and services.ask()
+        except NotImplementedError as error:
+            if foreign:
+                # A graph class of RDFLib would now evaluate the query itself, and ask again.
+                raise ServiceError(str(error)) from error
+            raise
 
     def _query_in_rdflib(self, query, bindings, name, graph):
         """Evaluate a prepared query, of which nothing has been evaluated yet, in RDFLib."""
@@ -375,12 +397,13 @@ class RDFLibStore(ReferenceStore):
                 None if _dataset_context or queryGraph == "__UNION__" else self._graph(queryGraph)
             )
             scope = graph, queryGraph == "__UNION__"
-            # Most updates have no LOAD. The prefixes in the source may be longer than the update.
-            loading = "load" in update.lower() and LoadingUpdate.of(source, bindings, scope)
-            if loading:
+            steps = mentions(update, "load", "service") and SteppedUpdate.of(
+                self.backend, source, bindings, scope
+            )
+            if steps:
                 if _owner is None:
-                    raise NotImplementedError("LOAD needs the graph: use Graph.update()")
-                loading.run(_owner, Graph)
+                    raise NotImplementedError("LOAD and SERVICE need the graph: use Graph.update()")
+                steps.run(_owner, Graph)
                 return
         except BaseException:
             if isinstance(self.backend, Transaction):

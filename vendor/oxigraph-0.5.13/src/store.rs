@@ -60,12 +60,12 @@ use crate::storage::StorageOptions;
 use crate::storage::map_thread_result;
 use crate::storage::numeric_encoder::{Decoder, EncodedQuad, EncodedTerm};
 pub use crate::storage::{CorruptionError, StorageError};
-#[cfg(feature = "document-io")]
-pub use crate::storage::{LoaderError, SerializerError};
 use crate::storage::{
     DEFAULT_BULK_LOAD_BATCH_SIZE, DecodingGraphIterator, DecodingQuadIterator, Storage,
     StorageBulkLoader, StorageReadableTransaction, StorageReader,
 };
+#[cfg(feature = "document-io")]
+pub use crate::storage::{LoaderError, SerializerError};
 #[cfg(not(target_family = "wasm"))]
 use std::cmp::max;
 use std::fmt;
@@ -76,7 +76,10 @@ use std::io::{Read, Write};
 use std::mem::swap;
 #[cfg(not(target_family = "wasm"))]
 use std::num::NonZero;
-#[cfg(all(not(target_family = "wasm"), any(feature = "document-io", feature = "rocksdb")))]
+#[cfg(all(
+    not(target_family = "wasm"),
+    any(feature = "document-io", feature = "rocksdb")
+))]
 use std::path::Path;
 #[cfg(feature = "document-io")]
 use std::sync::Arc;
@@ -1135,6 +1138,27 @@ impl Store {
 
     pub(super) fn storage(&self) -> &Storage {
         &self.storage
+    }
+
+    /// The current state, for several queries that must see the same quads.
+    ///
+    /// It does not hold up writers.
+    pub fn snapshot(&self) -> StoreSnapshot {
+        StoreSnapshot {
+            reader: self.storage.snapshot(),
+        }
+    }
+}
+
+/// A state of a [`Store`], which later changes do not reach.
+#[must_use]
+pub struct StoreSnapshot {
+    reader: StorageReader<'static>,
+}
+
+impl StoreSnapshot {
+    pub(super) fn reader(&self) -> StorageReader<'static> {
+        self.reader.clone()
     }
 }
 

@@ -261,6 +261,11 @@ def evaluates_in_rdflib(graph, statement, processor, prefixes):
     return raw_function(statement) is not None
 
 
+def needs_own_evaluation(text):
+    """Whether only RDFLib's own engine can evaluate this text, whatever the graph holds."""
+    return bool(_custom_evals()) or raw_function(text) is not None
+
+
 def refuse_raw(statement):
     """For the Store, which has no graph that RDFLib's engine could read."""
     if (name := raw_function(statement)) is not None:

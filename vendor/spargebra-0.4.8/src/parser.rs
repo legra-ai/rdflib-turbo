@@ -13,8 +13,9 @@ use rand::random;
 #[cfg(feature = "standard-unicode-escaping")]
 use std::borrow::Cow;
 use std::char;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem::take;
+use std::ops::Range;
 #[cfg(feature = "standard-unicode-escaping")]
 use std::str::Chars;
 use std::str::FromStr;
@@ -131,11 +132,28 @@ impl SparqlParser {
     /// assert_eq!(query.to_string(), query_str);
     /// # Ok::<_, spargebra::SparqlSyntaxError>(())
     /// ```
+    pub fn parse_query(self, query: &str) -> Result<Query, SparqlSyntaxError> {
+        Ok(self.read_query(query, None)?.0)
+    }
+
+    /// Parse a query, and keep the text of its `SERVICE` parts for a caller that asks
+    /// the endpoints itself. In the algebra each has [`ServiceCall::id`] as its name.
+    pub fn parse_query_with_services(
+        self,
+        query: &str,
+    ) -> Result<(Query, Vec<ServiceCall>), SparqlSyntaxError> {
+        self.read_query(query, Some(BTreeMap::new()))
+    }
+
     #[cfg_attr(
         not(feature = "standard-unicode-escaping"),
         expect(clippy::needless_borrow)
     )]
-    pub fn parse_query(self, query: &str) -> Result<Query, SparqlSyntaxError> {
+    fn read_query(
+        self,
+        query: &str,
+        services: Option<BTreeMap<usize, ServiceSource>>,
+    ) -> Result<(Query, Vec<ServiceCall>), SparqlSyntaxError> {
         let mut state = ParserState::new(
             self.base_iri,
             self.prefixes,
@@ -144,9 +162,12 @@ impl SparqlParser {
         state.external_variables = self.external_variables;
         state.rdflib_query_context = self.rdflib_query_context;
         state.keep_relative_iris = self.rdflib_query_context;
+        state.services = services;
         #[cfg(feature = "standard-unicode-escaping")]
         let query = unescape_unicode_codepoints(query);
-        Ok(parser::QueryUnit(&query, &mut state).map_err(SparqlSyntaxErrorKind::Syntax)?)
+        let parsed =
+            parser::QueryUnit(&query, &mut state).map_err(SparqlSyntaxErrorKind::Syntax)?;
+        Ok((parsed, state.service_calls(&query)))
     }
 
     /// Parse the given update string using the already set options.
@@ -159,26 +180,101 @@ impl SparqlParser {
     /// assert_eq!(update.to_string().trim(), update_str);
     /// # Ok::<_, spargebra::SparqlSyntaxError>(())
     /// ```
+    pub fn parse_update(self, update: &str) -> Result<Update, SparqlSyntaxError> {
+        Ok(self.read_update(update, None)?.0)
+    }
+
+    /// Parse an update as [`Self::parse_query_with_services`] parses a query.
+    pub fn parse_update_with_services(
+        self,
+        update: &str,
+    ) -> Result<(Update, Vec<ServiceCall>), SparqlSyntaxError> {
+        self.read_update(update, Some(BTreeMap::new()))
+    }
+
     #[cfg_attr(
         not(feature = "standard-unicode-escaping"),
         expect(clippy::needless_borrow)
     )]
-    pub fn parse_update(self, update: &str) -> Result<Update, SparqlSyntaxError> {
+    fn read_update(
+        self,
+        update: &str,
+        services: Option<BTreeMap<usize, ServiceSource>>,
+    ) -> Result<(Update, Vec<ServiceCall>), SparqlSyntaxError> {
         let mut state = ParserState::new(
             self.base_iri,
             self.prefixes,
             self.custom_aggregate_functions,
         );
         state.keep_relative_iris = self.rdflib_query_context;
+        state.services = services;
         #[cfg(feature = "standard-unicode-escaping")]
         let update = unescape_unicode_codepoints(update);
         let operations =
             parser::UpdateInit(&update, &mut state).map_err(SparqlSyntaxErrorKind::Syntax)?;
         check_if_insert_data_are_sharing_blank_nodes(&operations)?;
-        Ok(Update {
-            operations,
-            base_iri: state.base_iri,
-        })
+        let calls = state.service_calls(&update);
+        Ok((
+            Update {
+                operations,
+                base_iri: state.base_iri,
+            },
+            calls,
+        ))
+    }
+}
+
+/// A `SERVICE` part of a query or update, as its text has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceCall {
+    /// The name of the part in the algebra, which stands for this call only.
+    pub id: NamedNode,
+    /// The endpoint.
+    pub name: NamedNodePattern,
+    /// Whether the part has `SILENT`.
+    pub silent: bool,
+    /// The group pattern for the endpoint, with its braces.
+    pub pattern: String,
+    /// The byte in the text at which the pattern starts, counted without `\u` escapes.
+    pub start: usize,
+    /// The `BASE` and `PREFIX` lines that the pattern may need.
+    pub prologue: String,
+}
+
+struct ServiceSource {
+    id: NamedNode,
+    name: NamedNodePattern,
+    silent: bool,
+    pattern: Range<usize>,
+    base_iri: Option<Iri<String>>,
+    prefixes: HashMap<String, String>,
+}
+
+impl ServiceSource {
+    fn call(self, source: &str) -> ServiceCall {
+        let start = self.pattern.start;
+        let pattern = source[self.pattern].to_owned();
+        let mut prologue = String::new();
+        if let Some(base_iri) = self.base_iri {
+            prologue.push_str(&format!("BASE <{base_iri}>\n"));
+        }
+        let mut prefixes = self
+            .prefixes
+            .into_iter()
+            .filter(|(name, _)| pattern.contains(&format!("{name}:")))
+            .collect::<Vec<_>>();
+        prefixes.sort_unstable();
+        for (name, iri) in prefixes {
+            prologue.push_str(&format!("PREFIX {name}: <{iri}>\n"));
+        }
+        ServiceCall {
+            id: self.id,
+            name: self.name,
+            silent: self.silent,
+            pattern,
+            start,
+            prologue,
+        }
     }
 }
 
@@ -977,9 +1073,53 @@ pub struct ParserState {
     used_bnodes: HashSet<BlankNode>,
     currently_used_bnodes: HashSet<BlankNode>,
     aggregates: Vec<Vec<(Variable, AggregateExpression)>>,
+    /// By place in the text, because the parser may read a part more than once.
+    services: Option<BTreeMap<usize, ServiceSource>>,
 }
 
 impl ParserState {
+    fn service_calls(&mut self, source: &str) -> Vec<ServiceCall> {
+        self.services
+            .take()
+            .into_iter()
+            .flat_map(BTreeMap::into_values)
+            .map(|service| service.call(source))
+            .collect()
+    }
+
+    fn service(
+        &mut self,
+        name: NamedNodePattern,
+        silent: bool,
+        inner: GraphPattern,
+        pattern: Range<usize>,
+    ) -> GraphPattern {
+        let Some(services) = &mut self.services else {
+            return GraphPattern::Service {
+                name,
+                inner: Box::new(inner),
+                silent,
+            };
+        };
+        let id = NamedNode::new_unchecked(format!("urn:x-service:{}", pattern.start));
+        services.insert(
+            pattern.start,
+            ServiceSource {
+                id: id.clone(),
+                name,
+                silent,
+                pattern,
+                base_iri: self.base_iri.clone(),
+                prefixes: self.prefixes.clone(),
+            },
+        );
+        GraphPattern::Service {
+            name: id.into(),
+            inner: Box::new(inner),
+            silent,
+        }
+    }
+
     pub(crate) fn new(
         base_iri: Option<Iri<String>>,
         prefixes: HashMap<String, String>,
@@ -996,6 +1136,7 @@ impl ParserState {
             used_bnodes: HashSet::new(),
             currently_used_bnodes: HashSet::new(),
             aggregates: Vec::new(),
+            services: None,
         }
     }
 
@@ -1653,8 +1794,8 @@ parser! {
         }
 
         rule ServiceGraphPattern() -> PartialGraphPattern =
-            i("SERVICE") _ i("SILENT") _ name:VarOrIri() _ p:GroupGraphPattern() { PartialGraphPattern::Other(GraphPattern::Service { name, inner: Box::new(p), silent: true }) } /
-            i("SERVICE") _ name:VarOrIri() _ p:GroupGraphPattern() { PartialGraphPattern::Other(GraphPattern::Service{ name, inner: Box::new(p), silent: false }) }
+            i("SERVICE") _ i("SILENT") _ name:VarOrIri() _ start:position!() p:GroupGraphPattern() end:position!() { PartialGraphPattern::Other(state.service(name, true, p, start..end)) } /
+            i("SERVICE") _ name:VarOrIri() _ start:position!() p:GroupGraphPattern() end:position!() { PartialGraphPattern::Other(state.service(name, false, p, start..end)) }
 
         rule Bind() -> PartialGraphPattern = i("BIND") _ "(" _ e:Expression() _ i("AS") _ v:Var() _ ")" {
             PartialGraphPattern::Bind(e, v)

@@ -3,18 +3,21 @@ prepared queries that the native engine cannot translate (ADR 0046), and for fun
 need its own expressions or algebra (ADR 0098).
 
 LOAD opens addresses and files, as in RDFLib. FROM and USING do not: they choose
-graphs of the dataset, as on a native graph. SERVICE is refused, because RDFLib's
-evaluation can join answers to the wrong rows, and never asks a SILENT service.
+graphs of the dataset, as on a native graph. SERVICE gets its answers as on a native
+graph, before the evaluation: RDFLib's own can join them to the wrong rows, and never
+asks a SILENT service.
 """
 
+import json
 from collections import OrderedDict, defaultdict
 from contextlib import nullcontext
 from types import MethodType
 
+from pyparsing import ParseResults
 from rdflib import BNode, IdentifiedNode, Literal, URIRef, Variable
 from rdflib import Graph as RDFLibGraph
 from rdflib.graph import Dataset, QuotedGraph
-from rdflib.plugins.sparql.algebra import BGP, Join, translateQuery, translateUpdate
+from rdflib.plugins.sparql.algebra import BGP, Join, translateQuery, translateUpdate, traverse
 from rdflib.plugins.sparql.algebra import Graph as GraphPattern
 from rdflib.plugins.sparql.evaluate import evalPart
 from rdflib.plugins.sparql.parserutils import CompValue
@@ -31,12 +34,23 @@ from rdflib.plugins.sparql.update import (
     evalUpdate,
 )
 
+from ._facts import Facts
 from ._formulas import holds_formulas
-from ._functions import as_native, own_exceptions
+from ._functions import as_native, needs_own_evaluation, own_exceptions
 from ._load import Load
+from ._operations import _encode, _term
 from ._results import Result
+from ._service import (
+    ATTEMPTS,
+    ServiceError,
+    Services,
+    mentions,
+    prepared_text,
+    refuse_changed_algebra,
+)
 from ._sparql_text import parse_query, parse_update
 from .graph import Graph
+from .store import Store
 
 # The updates without a pattern. RDFLib takes the whole dataset for its default
 # graph in them, and so changes the other graphs too.
@@ -67,11 +81,151 @@ def asks_a_service(part):
 
 
 def _refuse_services(part):
+    """RDFLib would open the addresses itself."""
     if asks_a_service(part):
         raise RuntimeError(
-            "SPARQL SERVICE is not supported on a graph with N3 formulas or variables, or with "
-            "a raw=True function or CUSTOM_EVALS of RDFLib"
+            "SPARQL SERVICE is not supported in an algebra that did not come from the text of "
+            "its query or update"
         )
+
+
+def _text(statement, prefixes, base=None):
+    """The text of a query or update, also of a prepared one, with its prefixes."""
+    if not isinstance(statement, str):
+        return prepared_text(statement) or ""
+    lines = [f"BASE <{base}>"] if base else []
+    lines += [f"PREFIX {prefix}: <{namespace}>" for prefix, namespace in (prefixes or {}).items()]
+    return "\n".join([*lines, statement])
+
+
+def _statements(graph):
+    # bounded: as many as the graph, which Memory holds anyway.
+    return set(graph.quads() if isinstance(graph, Dataset) else graph)
+
+
+def _answers(graph, statement, text, bindings, *, update=False):
+    """The text for RDFLib's parser, and the endpoint and solutions of each SERVICE in it.
+
+    A native copy of the facts tells which values the endpoints need. In it a formula is
+    a blank node, and those never go to an endpoint. Memory has no snapshots, so we ask
+    again if the graph changed meanwhile.
+    """
+    # Most statements end here.
+    if not mentions(text, "service"):
+        return text, []
+    if needs_own_evaluation(text) or not holds_formulas(graph):
+        _refuse_with_own_evaluation(text, update)
+        return text, []
+    for _ in range(ATTEMPTS):
+        statements = _statements(graph)
+        services = _services(graph, text, bindings, update)
+        if services is None:
+            return text, []
+        if not isinstance(statement, str):
+            refuse_changed_algebra(statement, text)
+        services.ask()
+        if _statements(graph) == statements:
+            tables = [
+                (URIRef(address), start, pattern, json.loads(solutions))
+                for address, start, pattern, solutions in services.native.tables()
+            ]
+            return _without_patterns(text, tables), [
+                (address, _solutions(table)) for address, _, _, table in tables
+            ]
+    raise ServiceError("The graph changed each time while SERVICE got its answers")
+
+
+def _refuse_with_own_evaluation(text, update):
+    """RDFLib calls these functions itself, so the native engine cannot tell what to ask.
+
+    This comes before RDFLib's parser, which never ends for a SERVICE inside a SERVICE.
+    """
+    if Services.of(Store(), text, ("{}", None, False), update):
+        raise NotImplementedError(
+            "SERVICE does not work together with a raw=True function or CUSTOM_EVALS of RDFLib. "
+            "Register the function without raw=True"
+        )
+
+
+def _services(graph, text, bindings, update):
+    facts = Facts(graph)
+    store = facts.graph.store
+    given = {
+        str(Variable(name)): _encode(facts.name_of(term)) for name, term in (bindings or {}).items()
+    }
+    if isinstance(graph, Dataset):
+        scope = None if update or graph.default_union else "", graph.default_union
+    else:
+        scope = store._graph(facts.graph), False
+    return Services.of(store.backend, text, (json.dumps(given), *scope), update)
+
+
+def _without_patterns(text, tables):
+    """The text with only the variables of each pattern that an endpoint has answered.
+
+    RDFLib's parser never ends for a SERVICE inside a SERVICE.
+    """
+    # The places do not count escapes.
+    if "\\u" in text.lower():
+        return text
+    source = text.encode()
+    for _, start, pattern, table in reversed(tables):
+        names = " ".join(f"?{name}" for name in table["variables"])
+        short = f"{{ SELECT {names} {{ }} }}" if names else "{ }"
+        source = source[:start] + short.encode() + source[start + len(pattern.encode()) :]
+    return source.decode()
+
+
+def _solutions(table):
+    return [{Variable(name): _term(term) for name, term in row.items()} for row in table["rows"]]
+
+
+def _service_parts(part):
+    """The SERVICE parts of a parsed statement, in the order of the text."""
+    if isinstance(part, CompValue):
+        if part.name == "ServiceGraphPattern":
+            yield part
+            return
+        part = part.values()
+    elif not isinstance(part, (list, tuple, ParseResults)):
+        return
+    for inner in part:
+        yield from _service_parts(inner)
+
+
+def _number_services(parsed):
+    for place, part in enumerate(_service_parts(parsed)):
+        part["place"] = place
+    return parsed
+
+
+def _check_all_used(answers, used):
+    if len(used) != len(answers):
+        raise RuntimeError("A SERVICE of this statement could not get its answers")
+
+
+def _with_answers(algebra, answers):
+    """The algebra with the solutions of each SERVICE in its place."""
+    used = set()
+
+    def replace(part):
+        if not isinstance(part, CompValue):
+            return None
+        if part.name in ("Builtin_EXISTS", "Builtin_NOTEXISTS"):
+            # RDFLib evaluates this attribute. The entry with its name is the pattern before
+            # the translation.
+            part.graph = traverse(part.graph, visitPre=replace)
+            return part
+        if part.name != "ServiceGraphPattern":
+            return None
+        address, rows = answers[part.place]
+        if part.term != address:
+            raise RuntimeError(f"SERVICE {part.term} got the answers of {address}")
+        used.add(part.place)
+        return CompValue("ToMultiSet", p=CompValue("values", res=rows), _vars=part._vars)
+
+    algebra = traverse(algebra, visitPre=replace)
+    return algebra, used
 
 
 def _own(part):
@@ -127,7 +281,13 @@ class LocalQueryProcessor(SPARQLProcessor):
 
     def query(self, strOrQuery, initBindings=None, initNs=None, base=None, DEBUG=False):
         query = strOrQuery
-        if isinstance(query, str):
+        text = _text(query, initNs, base)
+        text, answers = _answers(self.graph, query, text, initBindings)
+        if answers:
+            query = translateQuery(_number_services(parse_query(text)))
+            query.algebra, used = _with_answers(query.algebra, answers)
+            _check_all_used(answers, used)
+        elif isinstance(query, str):
             query = translateQuery(parse_query(query), base, initNs)
         algebra = _own(query.algebra)
         _refuse_services(algebra)
@@ -161,9 +321,10 @@ def documents_of(graph, update, prefixes):
     if isinstance(update, str):
         if prefixes is None:
             prefixes = dict(graph.namespaces())
+        text = _text(update, prefixes)
+        if mentions(text, "service"):
+            _refuse_with_own_evaluation(text, True)
         update = translateUpdate(parse_update(update), initNs=prefixes)
-    for operation in update.algebra:
-        _refuse_services(operation)
     return update, LocalUpdateProcessor.loads(graph, update.algebra)
 
 
@@ -183,7 +344,17 @@ class LocalUpdateProcessor(SPARQLUpdateProcessor):
         All documents are read before the first change (ADR 0101).
         """
         update = strOrQuery
-        if isinstance(update, str):
+        text = _text(update, initNs)
+        text, answers = _answers(self._reader, update, text, initBindings, update=True)
+        if answers:
+            update = translateUpdate(_number_services(parse_update(text)))
+            used = set()
+            for operation in update.algebra:
+                if operation.name == "Modify":
+                    operation["where"], found = _with_answers(operation.where, answers)
+                    used |= found
+            _check_all_used(answers, used)
+        elif isinstance(update, str):
             update = translateUpdate(parse_update(update), initNs=initNs)
         operations = _own(update.algebra)
         for operation in operations:

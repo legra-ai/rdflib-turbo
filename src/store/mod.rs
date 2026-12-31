@@ -34,6 +34,7 @@ mod read_input;
 #[cfg(test)]
 mod read_quads_tests;
 mod registration;
+mod service;
 mod session;
 mod shacl;
 mod shacl_inference;

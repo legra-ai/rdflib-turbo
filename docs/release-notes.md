@@ -7,7 +7,9 @@ Functional alpha of rdflib-turbo.
 RDF format. Validating was right, and so was the report as text. Update rdflib-turbo; pyshacl-turbo itself doesn't
 have to change.
 
-## LOAD in SPARQL updates
+## LOAD and SERVICE in SPARQL
+
+**`SERVICE <endpoint>` in SPARQL queries and updates now works.** It raised `RuntimeError` before. The endpoint gets one request for every 100 different rows, where RDFLib sends one for each row, and the answers are joined on all shared variables. **`SERVICE SILENT` now really asks the endpoint.** Until now it gave the rows as if the endpoint had failed, without an error. If you run queries that others wrote, they can now make your process contact other servers, as in RDFLib: see "Queries and updates from others" in the README for how to restrict it.
 
 **`LOAD <address>` in SPARQL updates now works**, with `INTO GRAPH` and `SILENT`, for the formats that RDFLib tries: Turtle, RDF/XML, N3 and N-Triples. It raised `RuntimeError` before, except on graphs with N3 formulas. A document that cannot be read no longer leaves part of an update behind there. **An update can therefore now read web addresses and local files, as in RDFLib.** If you run updates that others wrote, see "Queries and updates from others" in the README for how to restrict it.
 
@@ -316,8 +318,6 @@ statement[2]
 ```
 
 `Graph` reads N3 formulas too, and both read variables (`?x`), as RDFLib does. Such a graph uses RDFLib's own `Memory` store from then on, and has RDFLib's speed. All other graphs stay as fast as they were.
-
-`SERVICE` raises an error on such a graph, also with `SILENT`.
 
 For SHACL validation of a `Dataset` with formulas you need the next version of pyshacl-turbo. owlrl-turbo refuses graphs with formulas or variables with a clear error. The README lists the details and the remaining differences.
 

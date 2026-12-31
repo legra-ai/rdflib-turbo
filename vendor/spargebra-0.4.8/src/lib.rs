@@ -11,7 +11,7 @@ mod query;
 pub mod term;
 mod update;
 
-pub use parser::{SparqlParser, SparqlSyntaxError};
+pub use parser::{ServiceCall, SparqlParser, SparqlSyntaxError};
 pub use query::*;
 pub use update::*;
 

@@ -226,8 +226,9 @@ def pattern(value):
 def snapshot(query, *, dataset_context=False):
     """The algebra for the native engine, or `UnsupportedPrepared`.
 
-    A SERVICE at any depth is a RuntimeError, as in the text of a query. RDFLib's own graph
-    classes catch a NotImplementedError of a store, and would then open the address.
+    A SERVICE at any depth is a RuntimeError here: only the text of a query tells what to ask.
+    RDFLib's own graph classes catch a NotImplementedError of a store, and would then open the
+    address.
     """
     from rdflib.plugins.sparql.sparql import Query
 
@@ -249,7 +250,10 @@ def snapshot(query, *, dataset_context=False):
         return _transport(query, form, clauses)
     except (NotImplementedError, TypeError):
         if asks_a_service(algebra):
-            raise RuntimeError("SPARQL SERVICE is not supported in a prepared query") from None
+            raise RuntimeError(
+                "SPARQL SERVICE is not supported in an algebra that did not come from the text of "
+                "its query or update"
+            ) from None
         raise
 
 

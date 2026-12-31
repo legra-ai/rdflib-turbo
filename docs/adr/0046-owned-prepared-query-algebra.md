@@ -41,7 +41,7 @@ such a query over our graph.
    initial binding or an interruption never starts a second evaluation. While
    `CUSTOM_EVALS` has an entry, RDFLib evaluates every query (ADR 0098).
 2. **RDFLib gets the prepared algebra**, with the changes that a caller made to it, and
-   never the text. Each evaluation has its own copy. RDFLib keeps the current row in an
+   never the text, except for `SERVICE` (point 4). Each evaluation has its own copy. RDFLib keeps the current row in an
    expression while it evaluates it, so threads that share a prepared query would lose
    rows or get values of other rows.
 3. **The results are RDFLib's**, also where the native engine differs from it; the README
@@ -49,9 +49,10 @@ such a query over our graph.
    caller reads them, so errors can come then too, also because the transaction has
    closed. A result graph is a graph of ours. Registered functions
    follow the rules of ADR 0098, as in the text of a query.
-4. **No address is opened.** A `SERVICE` at any depth raises `RuntimeError`, as in the
-   text of a query, also if a caller put it into the algebra. RDFLib's own graph classes
-   would take a `NotImplementedError` as a reason to evaluate the query themselves, and
+4. **This evaluation opens no address.** A query whose text has a `SERVICE` runs natively,
+   from its text (ADR 0096). A `SERVICE` that a caller put into the algebra raises
+   `RuntimeError` at any depth. RDFLib's own graph classes would take a
+   `NotImplementedError` as a reason to evaluate the query themselves, and
    then open the address. `FROM` chooses graphs of the dataset; an unknown graph
    is empty, as in ADR 0094. RDFLib's own `Graph` and `Dataset` classes on our store
    evaluate for themselves, except for a query with `FROM`, which our store evaluates.

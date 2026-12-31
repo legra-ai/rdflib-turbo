@@ -2,6 +2,7 @@ use oxigraph::model::Dataset;
 use oxigraph::sparql::CancellationToken;
 use oxigraph::store::Transaction;
 use pyshacl_turbo_engine::{CompiledShapes, Options};
+use std::ops::Range;
 use std::sync::Arc;
 use turbo_rdf_io::{Declarations, DocumentParser, RdfSyntax};
 
@@ -12,6 +13,7 @@ use crate::{Error, Result};
 use super::functions::Functions;
 use super::output::{dump, prepare_query, query_output};
 use super::pattern::{self, Pattern};
+use super::service::{self, Question, ServiceUpdate};
 use super::typed::{self, QuadInput, TermTuple};
 use super::update::{UpdateScope, execute_update};
 
@@ -68,6 +70,10 @@ pub(super) enum Operation {
     UpdateGraph(String, String, Option<String>, Functions),
     UpdateUnion(String, Option<String>, Functions),
     UpdatePart(super::update::Part, Functions),
+    ServiceRows(Question, Functions),
+    ServiceQuery(Question, &'static str, Functions),
+    ServicesAreCurrent(Box<ServiceUpdate>, Functions),
+    ServiceUpdate(Box<ServiceUpdate>, Range<usize>, Functions),
     Infer(String, Option<String>, crate::inference::InferenceRequest),
     InferGraph {
         mode: String,
@@ -108,6 +114,7 @@ pub(super) enum Reply {
     Rdf12Terms(super::output::Rdf12Terms),
     Canonical(Box<crate::canonical::CanonicalForm>),
     Query(String, super::output::QueryOutput),
+    Rows(Vec<Vec<oxigraph::model::Term>>),
     Inference(crate::inference::InferenceOutcome),
 }
 
@@ -135,6 +142,7 @@ impl Operation {
             | Self::UpdateGraph(..)
             | Self::UpdateUnion(..)
             | Self::UpdatePart(..)
+            | Self::ServiceUpdate(..)
             | Self::Infer(..)
             | Self::InferGraph { .. } => true,
             Self::ExpandRules { .. }
@@ -152,6 +160,9 @@ impl Operation {
             | Self::Len
             | Self::Query(..)
             | Self::QueryPrepared(..)
+            | Self::ServiceRows(..)
+            | Self::ServiceQuery(..)
+            | Self::ServicesAreCurrent(..)
             | Self::Dump(_)
             | Self::DumpGraphNt(_)
             | Self::Rdf12Terms(_)
@@ -165,7 +176,12 @@ impl Operation {
             | Self::QueryGraph(.., functions)
             | Self::Update(.., functions)
             | Self::UpdateGraph(.., functions)
-            | Self::UpdateUnion(.., functions) => functions.stop_signal(),
+            | Self::UpdateUnion(.., functions)
+            | Self::UpdatePart(.., functions)
+            | Self::ServiceRows(.., functions)
+            | Self::ServiceQuery(.., functions)
+            | Self::ServicesAreCurrent(.., functions)
+            | Self::ServiceUpdate(.., functions) => functions.stop_signal(),
             _ => None,
         }
     }
@@ -453,6 +469,22 @@ impl Operation {
                 execute_update(transaction, source, bindings, graph, functions)?;
                 Ok(Reply::Done)
             }
+            Self::ServiceRows(question, functions) => {
+                let query = question.prepare(functions);
+                service::rows(query.on_transaction(transaction).execute()?).map(Reply::Rows)
+            }
+            Self::ServiceQuery(question, kind, functions) => {
+                let query = question.prepare(functions);
+                let (kind, output) =
+                    query_output(query.on_transaction(transaction).execute()?, kind)?;
+                Ok(Reply::Query(kind, output))
+            }
+            Self::ServicesAreCurrent(update, functions) => {
+                update.is_current(transaction, &functions).map(Reply::Bool)
+            }
+            Self::ServiceUpdate(update, range, functions) => update
+                .execute(transaction, range, functions)
+                .map(|()| Reply::Done),
             Self::UpdatePart(part, functions) => {
                 part.execute(transaction, functions).map(|()| Reply::Done)
             }

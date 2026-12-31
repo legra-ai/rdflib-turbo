@@ -13,7 +13,8 @@ from rdflib.graph import Dataset as ReferenceDataset
 from rdflib.graph import Graph as ReferenceGraph
 from rdflib.plugins import sparql
 from rdflib_turbo import Dataset, Graph, Store, StoreDataset
-from rdflib_turbo._load import LoadError, LoadingUpdate
+from rdflib_turbo._load import LoadError
+from rdflib_turbo._update import SteppedUpdate
 
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 DEFAULT = URIRef("urn:x-rdflib:default")
@@ -260,10 +261,10 @@ def test_the_word_load_in_a_literal_loads_nothing(make):
 
 
 def test_only_the_words_of_the_statement_count(monkeypatch):
-    # The prefixes of the graph may have the word, and most updates end there.
+    # The prefixes of the graph may have these words, and most statements end there.
     graph = Graph()
-    graph.bind("load", "urn:load:")
-    monkeypatch.setattr(LoadingUpdate, "of", None)
+    graph.bind("load", "urn:service:")
+    monkeypatch.setattr(SteppedUpdate, "of", None)
     graph.update("INSERT DATA { <urn:s> <urn:p> 1 }")
     assert len(graph) == 1
 

@@ -1,8 +1,10 @@
 """Prepared queries without a native translation give RDFLib's results (ADR 0046)."""
 
+import json
 import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from operator import attrgetter
 from threading import Barrier
 
@@ -508,12 +510,37 @@ def no_addresses(monkeypatch):
     ],
 )
 @pytest.mark.parametrize("clause", ["", "FROM :g1"])
-def test_a_service_is_refused(body, factory, clause, no_addresses):
+def test_a_service_is_asked_as_for_the_text(body, factory, clause, no_addresses, monkeypatch):
+    asked = []
+
+    class Answer(BytesIO):
+        status = 200
+
+    def answer(request):
+        asked.append(request.full_url)
+        row = {name: {"type": "uri", "value": str(A)} for name in ("s", "o")}
+        found = {"head": {"vars": ["s", "o"]}, "results": {"bindings": [row]}}
+        return Answer(json.dumps(found).encode())
+
+    monkeypatch.setattr("rdflib_turbo._service.urlopen", answer)
     target = factory()
     getattr(target, "default_context", target).add((A, URIRef("http://e/p"), A))
-    with pytest.raises(RuntimeError, match="SERVICE is not supported") as failure:
-        list(target.query(prepared(f"SELECT * {clause} {{ {body} }}")))
-    assert type(failure.value) is RuntimeError
+    source = f"SELECT * {clause} {{ {body} }}"
+    from_text = list(target.query(PREFIXES + source))
+    requests = len(asked)
+    assert list(target.query(prepared(source))) == from_text
+    assert len(asked) == 2 * requests
+    assert clause or requests
+    assert all(url.startswith("http://localhost:9/?query=") for url in asked)
+
+
+@pytest.mark.parametrize(
+    "factory", [Graph, lambda: ReferenceGraph(store=RDFLibStore())], ids=["ours", "RDFLib's"]
+)
+@pytest.mark.parametrize("prepare", [str, prepareQuery])
+def test_a_variable_address_is_never_left_to_rdflib(factory, prepare, no_addresses):
+    with pytest.raises(RuntimeError, match="variable"):
+        list(factory().query(prepare("SELECT * { SERVICE ?endpoint { ?s ?p ?o } }")))
 
 
 def test_a_service_that_replaces_a_part_is_found(no_addresses):

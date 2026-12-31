@@ -213,7 +213,8 @@ impl Expression {
         }
     }
 
-    fn walk<'a>(&'a self, callback: &mut impl FnMut(&'a Self)) {
+    /// Visit this expression and those in it, but not inside the pattern of an `EXISTS`.
+    pub fn walk<'a>(&'a self, callback: &mut impl FnMut(&'a Self)) {
         callback(self);
         match self {
             Self::Variable(_)
