@@ -143,4 +143,8 @@ impl GraphWrite for Rdf11Transaction<'_, '_> {
         }
         self.inner.insert_quad(quad)
     }
+
+    fn take_back(&mut self, quad: QuadRef<'_>) -> Result<()> {
+        self.inner.take_back(quad)
+    }
 }

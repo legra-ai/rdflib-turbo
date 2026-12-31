@@ -4,8 +4,8 @@ use crate::RdfSyntax;
 use oxigraph::model::*;
 
 use crate::{
-    CompiledShapes, Error, ExtensionGraph, ExtensionHost, ExtensionResult, Extensions, Options,
-    Result, parse_dataset,
+    CompiledShapes, Error, ExtensionGraph, ExtensionHost, ExtensionResult, Extensions, HostChanges,
+    Options, Result, parse_dataset,
 };
 
 const PREFIXES: &str = "@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <urn:ex:> . \
@@ -21,6 +21,8 @@ struct Host {
     javascript: Option<bool>,
     /// The subject of what its rule gives, instead of the focus node.
     rule_subject: Option<Term>,
+    /// What its functions change in the data while one rule after the other runs.
+    changes: Mutex<std::collections::VecDeque<HostChanges>>,
 }
 
 impl Host {
@@ -81,6 +83,10 @@ impl ExtensionHost for Host {
         self.record(format!("targets {}", named(shape)));
         Ok((!matches!(declaration, Term::NamedNode(_)))
             .then(|| vec![NamedNode::new_unchecked("urn:ex:a").into()]))
+    }
+
+    fn take_changes(&self) -> Result<HostChanges> {
+        Ok(self.changes.lock().unwrap().pop_front().unwrap_or_default())
     }
 
     fn runs_validator(&self, _shape: &Term, _component: &NamedNode) -> Result<Option<bool>> {
@@ -636,6 +642,113 @@ fn host_rules_add_their_triples_before_validation() {
     let mut data = data();
     let report = compiled.validate(&mut data, options(&host)).unwrap();
     assert!(report.conforms, "{}", report.text);
+}
+
+fn statement(predicate: &str) -> Triple {
+    Triple::new(
+        NamedNode::new_unchecked("urn:ex:a"),
+        NamedNode::new_unchecked(format!("urn:ex:{predicate}")),
+        NamedNode::new_unchecked("urn:ex:b"),
+    )
+}
+
+fn changes(added: &[&str], removed: &[&str]) -> HostChanges {
+    let all = |names: &[&str]| names.iter().map(|name| statement(name)).collect();
+    HostChanges {
+        added: all(added),
+        removed: all(removed),
+    }
+}
+
+const CALLER: &str = "ex:S a sh:NodeShape ; sh:targetNode ex:a ; sh:order 1 ; sh:rule [
+    a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:called ; sh:object [ ex:f ( sh:this ) ] ] .";
+const READER: &str = "ex:R a sh:NodeShape ; sh:targetSubjectsOf ex:q ; sh:order 2 ; sh:rule [
+    a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:read ; sh:object [ sh:path ex:q ] ] .";
+
+/// The predicates that the rules added, and whether the data conforms afterwards.
+fn run_rules(
+    shapes: &str,
+    iterate_rules: bool,
+    script: impl Fn() -> Vec<HostChanges>,
+) -> (Vec<String>, bool) {
+    let compiled = program(shapes, true);
+    let given = || {
+        let host = Arc::new(Host {
+            function_result: Some(Literal::from(true).into()),
+            changes: Mutex::new(script().into()),
+            ..Host::default()
+        });
+        Options {
+            iterate_rules,
+            ..options(&host)
+        }
+    };
+    let delta = compiled.expand_rules_delta(&mut data(), given()).unwrap();
+    let mut added: Vec<_> = delta
+        .graph
+        .iter()
+        .map(|quad| quad.predicate.as_str().replace("urn:ex:", ""))
+        .collect();
+    added.sort();
+    let staged = compiled.validate_delta(&data(), given()).unwrap();
+    assert_eq!(staged.additions.len(), delta.graph.len());
+    let store = oxigraph::store::Store::new().unwrap();
+    store
+        .extend(data().iter().map(QuadRef::into_owned))
+        .unwrap();
+    let stored = compiled.validate_store(&store, given(), true).unwrap();
+    assert_eq!(store.len().unwrap(), 2 + delta.graph.len());
+    let report = compiled.validate(&mut data(), given()).unwrap();
+    assert_eq!(report.conforms, staged.report.conforms);
+    assert_eq!(report.conforms, stored.conforms);
+    (added, report.conforms)
+}
+
+#[test]
+fn what_runs_after_a_rule_sees_what_a_host_function_added() {
+    let adds = || vec![changes(&["q", "q"], &[])];
+    let shapes = format!(
+        "{CALLER} ex:T a sh:NodeShape ; sh:targetNode ex:a ; sh:property [ sh:path ex:q ; sh:maxCount 0 ] ."
+    );
+    let (added, conforms) = run_rules(&shapes, false, adds);
+    assert_eq!(added, ["called", "q"]);
+    assert!(!conforms);
+    // The target and the path of a later rule.
+    let (added, conforms) = run_rules(&format!("{CALLER} {READER}"), false, adds);
+    assert_eq!(added, ["called", "q", "read"]);
+    assert!(conforms);
+}
+
+#[test]
+fn what_a_host_function_added_can_go_again() {
+    // `p` was in the data before, so no callback can have added it.
+    let script = || {
+        vec![
+            changes(&["q", "p"], &[]),
+            changes(&[], &["q", "p", "called"]),
+        ]
+    };
+    let second = CALLER
+        .replace("ex:S", "ex:S2")
+        .replace("sh:order 1", "sh:order 2")
+        .replace("ex:called", "ex:called2");
+    let reader = READER.replace("sh:order 2", "sh:order 3");
+    let (added, _) = run_rules(&format!("{CALLER} {second} {reader}"), false, script);
+    assert_eq!(added, ["called", "called2"]);
+}
+
+#[test]
+fn repeated_rules_see_what_a_host_function_added_and_still_end() {
+    let shapes = CALLER.replacen(
+        "sh:rule [",
+        "sh:rule [ a sh:TripleRule ; sh:order 0 ; sh:subject sh:this ; sh:predicate ex:read ;
+           sh:object [ sh:path ex:q ] ] , [ sh:order 1 ;",
+        1,
+    );
+    // The same statement after each rule of each pass.
+    let script = || (0..50).map(|_| changes(&["q"], &[])).collect();
+    let (added, _) = run_rules(&shapes, true, script);
+    assert_eq!(added, ["called", "q", "read"]);
 }
 
 #[test]

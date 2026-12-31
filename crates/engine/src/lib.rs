@@ -20,7 +20,7 @@ mod expression;
 mod extensions;
 #[cfg(test)]
 mod extensions_tests;
-pub use extensions::{ExtensionGraph, ExtensionHost, ExtensionResult, Extensions};
+pub use extensions::{ExtensionGraph, ExtensionHost, ExtensionResult, Extensions, HostChanges};
 mod registered;
 #[cfg(test)]
 mod registered_tests;

@@ -67,6 +67,15 @@ pub struct ExtensionResult {
     pub text: String,
 }
 
+/// What callbacks have changed in the data that they got.
+#[derive(Default)]
+pub struct HostChanges {
+    /// New statements for the default graph.
+    pub added: Vec<Triple>,
+    /// Statements that an earlier `added` had. Others stay as they are.
+    pub removed: Vec<Triple>,
+}
+
 /// A host implementing SHACL extensions registered outside this engine.
 pub trait ExtensionHost: Send + Sync {
     /// The optional flag of each parameter of a host function, or `None` when
@@ -115,6 +124,13 @@ pub trait ExtensionHost: Send + Sync {
         rule: &Term,
         focus: &Term,
     ) -> Result<Option<Vec<GeneralizedTriple>>>;
+
+    /// What callbacks have changed in their data since the last call of this.
+    ///
+    /// The engine asks after each rule, so that what runs later sees it.
+    fn take_changes(&self) -> Result<HostChanges> {
+        Ok(HostChanges::default())
+    }
 
     /// The engine changed the data after an earlier callback read it.
     fn data_changed(&self) {}

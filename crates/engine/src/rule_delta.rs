@@ -52,6 +52,13 @@ impl<G: GraphRead + ?Sized> GraphWrite for RuleDelta<'_, G> {
         }
         Ok(self.additions.get_or_insert_default().insert(quad))
     }
+
+    fn take_back(&mut self, quad: QuadRef<'_>) -> Result<()> {
+        if let Some(additions) = &mut self.additions {
+            additions.remove(quad);
+        }
+        Ok(())
+    }
 }
 
 impl<'source, G: GraphRead + ?Sized> GraphRead for RuleDelta<'source, G> {
@@ -136,6 +143,7 @@ mod tests {
         let source: Dataset = [quad("a")].into_iter().collect();
         let mut delta = RuleDelta::new(&source);
         assert!(delta.additions.is_none());
+        delta.take_back(quad("a").as_ref()).unwrap();
         assert_eq!(objects(&delta), [Literal::new_simple_literal("a").into()]);
         assert!(!delta.insert_quad(quad("a").as_ref()).unwrap());
         assert!(
@@ -150,6 +158,13 @@ mod tests {
                 Literal::new_simple_literal("b").into()
             ]
         );
+        // Only what was added can go again, not what the source has.
+        delta.take_back(quad("a").as_ref()).unwrap();
+        assert_eq!(objects(&delta).len(), 2);
+        delta.take_back(quad("b").as_ref()).unwrap();
+        assert_eq!(objects(&delta), [Literal::new_simple_literal("a").into()]);
+        assert!(!delta.has_additions());
+        assert!(delta.insert_quad(quad("b").as_ref()).unwrap());
         assert_eq!(delta.into_additions().len(), 1);
         assert!(RuleDelta::new(&source).into_additions().is_empty());
     }

@@ -41,6 +41,69 @@ impl Additions {
     }
 }
 
+/// Insert a statement that no graph of `data` has yet, and say whether it was new.
+fn insert_new(
+    data: &mut (impl GraphWrite + ?Sized),
+    quad: Quad,
+    delta: &mut Option<&mut Dataset>,
+) -> Result<bool> {
+    let present = data
+        .matching_quads(
+            Some(quad.subject.as_ref().into()),
+            Some(quad.predicate.as_ref().into()),
+            Some(quad.object.as_ref()),
+            None,
+        )
+        .next()
+        .transpose()?
+        .is_some();
+    if present || !data.insert_quad(quad.as_ref())? {
+        return Ok(false);
+    }
+    if let Some(delta) = delta.as_deref_mut() {
+        delta.insert(&quad);
+    }
+    Ok(true)
+}
+
+/// The statements that are in the data only because a callback has added them.
+#[derive(Default)]
+struct FromHost {
+    // bounded: what the callbacks of the caller add themselves.
+    statements: HashSet<Quad>,
+}
+
+impl FromHost {
+    /// Do in `data` what callbacks have done in theirs, and say whether that changed something.
+    fn take(
+        &mut self,
+        host: &crate::Extensions,
+        data: &mut (impl GraphWrite + ?Sized),
+        delta: &mut Option<&mut Dataset>,
+    ) -> Result<bool> {
+        let changes = host.take_changes()?;
+        let mut changed = false;
+        for triple in changes.removed {
+            let quad = triple.in_graph(GraphName::DefaultGraph);
+            if self.statements.remove(&quad) {
+                data.take_back(quad.as_ref())?;
+                if let Some(delta) = delta.as_deref_mut() {
+                    delta.remove(&quad);
+                }
+                changed = true;
+            }
+        }
+        for triple in changes.added {
+            let quad = triple.in_graph(GraphName::DefaultGraph);
+            if insert_new(data, quad.clone(), delta)? {
+                self.statements.insert(quad);
+                changed = true;
+            }
+        }
+        Ok(changed)
+    }
+}
+
 impl CompiledShapes {
     /// Mutates only this explicitly supplied store. Python validates a fresh store
     /// and commits additions to the caller's Graph only after successful execution.
@@ -105,6 +168,7 @@ impl CompiledShapes {
         if self.has_active_rules(&options) {
             self.activate_extensions(&options, &mut evaluation)?;
         }
+        let mut from_host = FromHost::default();
         for &index in &self.execution_order {
             let shape = &self.shapes[index];
             if !options.use_shapes.is_empty() && !options.use_shapes.contains(&shape.node) {
@@ -139,6 +203,12 @@ impl CompiledShapes {
                     // rules see the complete batch of additions.
                     let mut rule_changed = false;
                     let mut unseen_by_host = false;
+                    if let Some(active) = &evaluation.extensions
+                        && from_host.take(active.host(), data, &mut delta)?
+                    {
+                        // This is no work of the rule, so it is no reason to repeat the rules.
+                        evaluation.clear_traversals();
+                    }
                     for fact in additions.about_literals {
                         // Inference can have given it too, and then the graph already has it.
                         let present = data
@@ -156,22 +226,7 @@ impl CompiledShapes {
                         }
                     }
                     for quad in additions.quads {
-                        let present = data
-                            .matching_quads(
-                                Some(quad.subject.as_ref().into()),
-                                Some(quad.predicate.as_ref().into()),
-                                Some(quad.object.as_ref()),
-                                None,
-                            )
-                            .next()
-                            .transpose()?
-                            .is_some();
-                        if !present && data.insert_quad(quad.as_ref())? {
-                            rule_changed = true;
-                            if let Some(delta) = delta.as_deref_mut() {
-                                delta.insert(&quad);
-                            }
-                        }
+                        rule_changed |= insert_new(data, quad, &mut delta)?;
                     }
                     if unseen_by_host && let Some(active) = &evaluation.extensions {
                         active.host().facts_about_literals();
