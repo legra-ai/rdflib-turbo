@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use oxigraph::store::Store;
 
 use super::operations::{Operation, Reply};
+use super::output::QueryOutput;
 use super::session::{Control, Session};
 
 fn control() -> Arc<Mutex<Control>> {
@@ -25,7 +26,7 @@ fn update_initial_context_preserves_terms_overrides_and_statement_isolation() {
     session.execute(Operation::Update(
         "INSERT {?s <urn:p> ?v} WHERE {}; INSERT {?s <urn:q> ?v} WHERE {BIND(<urn:b> AS ?s)}; INSERT {?s <urn:r> ?v} WHERE {}".into(),
         Some(bindings.into()), Default::default())).unwrap();
-    let Reply::Query(_, result) = session
+    let Reply::Query(_, QueryOutput::Text(result)) = session
         .execute(Operation::Query(
             "ASK { <urn:a> <urn:p> ?v; <urn:r> ?v . <urn:b> <urn:q> ?v FILTER(STR(?v) = '01') }"
                 .into(),
@@ -46,7 +47,7 @@ fn update_initial_context_preserves_terms_overrides_and_statement_isolation() {
             Default::default(),
         ))
         .unwrap();
-    let Reply::Query(_, result) = session
+    let Reply::Query(_, QueryOutput::Text(result)) = session
         .execute(Operation::Query(
             "ASK { <urn:a> <urn:hidden> 'projected' }".into(),
             false,
@@ -184,7 +185,7 @@ fn inference_uses_pending_writes_and_the_same_commit_boundary() {
                 Default::default(),
             ))
             .unwrap();
-        let Reply::Query(_, result) = session
+        let Reply::Query(_, QueryOutput::Text(result)) = session
             .execute(Operation::Query(
                 "ASK { GRAPH <urn:inferred> { <urn:a> a <urn:D> } }".into(),
                 false,

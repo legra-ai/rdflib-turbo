@@ -1,11 +1,14 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use oxigraph::model::{GraphNameRef, Quad, Term};
-use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, SparqlEvaluator};
-use oxigraph::store::StorageError;
+use oxigraph::model::{GraphName, Quad, Term};
+use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, QueryTripleIter, SparqlEvaluator};
+use oxigraph::store::{StorageError, Store};
+use pyo3::prelude::*;
 use serde::Serialize;
 use turbo_rdf_io::{DocumentWriter, RdfSyntax};
 
+use super::NativeStore;
 use super::operations::{invalid, runtime};
 use crate::Result;
 use crate::rdf12::JsonTerm;
@@ -59,12 +62,64 @@ impl From<&Term> for OwnedTermOutput {
     }
 }
 
+/// What a query gives.
+pub(crate) enum QueryOutput {
+    /// The answer of an ASK, or the rows of a SELECT in JSON.
+    Text(String),
+    /// The statements of a CONSTRUCT or DESCRIBE, with exactly the terms of the data. As
+    /// text they would lose the names of blank nodes, and not every name that RDFLib
+    /// accepts can be read back, such as a relative one.
+    Graph(Store),
+}
+
+/// The kind of a query and what it gives, as Python gets them.
+pub(crate) type Answer = (String, PythonOutput);
+
+/// [`QueryOutput`] for Python.
+#[derive(IntoPyObject)]
+pub(crate) enum PythonOutput {
+    Text(String),
+    Graph(NativeStore),
+}
+
+#[cfg(test)]
+impl PythonOutput {
+    pub(crate) fn text(&self) -> &str {
+        let Self::Text(text) = self else {
+            panic!("a graph is no text");
+        };
+        text
+    }
+}
+
+impl QueryOutput {
+    fn graph(triples: QueryTripleIter<'_>) -> Result<Self> {
+        let store = Store::new().map_err(runtime)?;
+        let mut output = store.start_transaction().map_err(runtime)?;
+        for triple in triples {
+            output.insert(&triple?.in_graph(GraphName::DefaultGraph));
+        }
+        output.commit().map_err(runtime)?;
+        Ok(Self::Graph(store))
+    }
+
+    /// For Python, where a graph follows the same policy as the store that was asked.
+    pub(crate) fn into_python(self, policy: Arc<crate::conformance::Policy>) -> PythonOutput {
+        match self {
+            Self::Text(text) => PythonOutput::Text(text),
+            Self::Graph(store) => {
+                PythonOutput::Graph(NativeStore::from_store_with_policy(store, policy))
+            }
+        }
+    }
+}
+
 pub(crate) fn query_output(
     results: QueryResults<'_>,
     graph_kind: &str,
-) -> Result<(String, String)> {
+) -> Result<(String, QueryOutput)> {
     match results {
-        QueryResults::Boolean(value) => Ok(("ASK".into(), value.to_string())),
+        QueryResults::Boolean(value) => Ok(("ASK".into(), QueryOutput::Text(value.to_string()))),
         QueryResults::Solutions(solutions) => {
             let mut output = Solutions {
                 variables: solutions
@@ -85,18 +140,10 @@ pub(crate) fn query_output(
             }
             Ok((
                 "SELECT".into(),
-                serde_json::to_string(&output).map_err(runtime)?,
+                QueryOutput::Text(serde_json::to_string(&output).map_err(runtime)?),
             ))
         }
-        QueryResults::Graph(triples) => {
-            let mut writer = DocumentWriter::new(RdfSyntax::NQuads);
-            for triple in triples {
-                writer
-                    .write(triple?.as_ref().in_graph(GraphNameRef::DefaultGraph))
-                    .map_err(runtime)?;
-            }
-            Ok((graph_kind.into(), writer.finish().map_err(runtime)?))
-        }
+        QueryResults::Graph(triples) => Ok((graph_kind.into(), QueryOutput::graph(triples)?)),
     }
 }
 
@@ -116,8 +163,7 @@ pub(super) use super::nt_format::{GraphNtOutput, dump_graph_nt};
 #[cfg(test)]
 mod nt_serialization_tests {
     use super::*;
-    use oxigraph::model::{BlankNode, GeneralizedQuad, GraphName, Literal, NamedNode};
-    use oxigraph::store::Store;
+    use oxigraph::model::{BlankNode, GeneralizedQuad, Literal, NamedNode};
 
     #[test]
     fn generalized_subject_and_predicate_use_reference_n3_roles() {

@@ -377,7 +377,7 @@ impl NativeStore {
         graph: Option<&str>,
         union: bool,
         bindings: Option<&str>,
-    ) -> PyResult<(String, String)> {
+    ) -> PyResult<output::Answer> {
         py.detach(|| self.prepared_query_output(source, graph, union, bindings))
             .map_err(error)
     }
@@ -390,7 +390,7 @@ impl NativeStore {
         default_union: bool,
         bindings: Option<&str>,
         functions: Option<Registered>,
-    ) -> PyResult<(String, String)> {
+    ) -> PyResult<output::Answer> {
         Registered::run(functions, py, |functions| {
             self.query_text_output(source, default_union, bindings, functions)
         })
@@ -467,7 +467,7 @@ impl NativeStore {
         graph: &str,
         bindings: Option<&str>,
         functions: Option<Registered>,
-    ) -> PyResult<(String, String)> {
+    ) -> PyResult<output::Answer> {
         Registered::run(functions, py, |functions| {
             self.graph_query_output(source, graph, bindings, functions)
         })

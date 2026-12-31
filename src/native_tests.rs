@@ -163,7 +163,7 @@ fn poisoned_dataset_locks_fail_every_public_native_operation() {
             native.load(py, "", "turtle", None, false).unwrap_err(),
             native.dump(py, "turtle").unwrap_err(),
             native.quads_json(py).unwrap_err(),
-            native.query(py, "ASK {}", false).unwrap_err(),
+            native.query(py, "ASK {}", false).err().unwrap(),
             native
                 .infer(py, "owlrl", None, false, false, None)
                 .unwrap_err(),
@@ -236,7 +236,8 @@ fn native_input_validation_checks_formats_bases_modes_and_query_failures() {
             assert!(
                 native
                     .query(py, query, false)
-                    .unwrap_err()
+                    .err()
+                    .unwrap()
                     .is_instance_of::<PyRuntimeError>(py)
             );
         }
@@ -274,14 +275,16 @@ fn generalized_chain_key_schema_and_named_graph_inference_remain_supported() {
             native
                 .query(py, "ASK { <urn:x> a <urn:D> }", false)
                 .unwrap()
-                .1,
+                .1
+                .text(),
             "true"
         );
         assert_eq!(
             native
                 .query(py, "ASK { GRAPH <urn:g> { <urn:x> a <urn:D> } }", false)
                 .unwrap()
-                .1,
+                .1
+                .text(),
             "false"
         );
         native

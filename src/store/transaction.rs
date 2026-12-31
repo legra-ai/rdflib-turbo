@@ -10,6 +10,7 @@ use super::functions::Registered;
 use super::import::Batch;
 use super::nt_python_output::nt_python_output;
 use super::operations::{Operation, Reply};
+use super::output::Answer;
 use super::session::Session;
 use super::typed::{QuadInput, TermTuple};
 use crate::document::Document;
@@ -340,7 +341,7 @@ impl NativeTransaction {
         graph: Option<String>,
         union: bool,
         bindings: Option<String>,
-    ) -> PyResult<(String, String)> {
+    ) -> PyResult<Answer> {
         let reply = py
             .detach(|| {
                 self.session
@@ -348,7 +349,7 @@ impl NativeTransaction {
             })
             .map_err(error)?;
         match reply {
-            Reply::Query(kind, text) => Ok((kind, text)),
+            Reply::Query(kind, output) => Ok((kind, output.into_python(self.session.policy()))),
             _ => unreachable!("native prepared query reply type"),
         }
     }
@@ -361,12 +362,12 @@ impl NativeTransaction {
         default_union: bool,
         bindings: Option<String>,
         functions: Option<Registered>,
-    ) -> PyResult<(String, String)> {
+    ) -> PyResult<Answer> {
         let reply = Registered::run_in(functions, py, &self.session, |functions| {
             Operation::Query(source, default_union, bindings, functions)
         })?;
         match reply {
-            Reply::Query(kind, text) => Ok((kind, text)),
+            Reply::Query(kind, output) => Ok((kind, output.into_python(self.session.policy()))),
             _ => unreachable!("native transaction reply type"),
         }
     }
@@ -446,12 +447,12 @@ impl NativeTransaction {
         graph: String,
         bindings: Option<String>,
         functions: Option<Registered>,
-    ) -> PyResult<(String, String)> {
+    ) -> PyResult<Answer> {
         let reply = Registered::run_in(functions, py, &self.session, |functions| {
             Operation::QueryGraph(source, graph, bindings, functions)
         })?;
         match reply {
-            Reply::Query(kind, text) => Ok((kind, text)),
+            Reply::Query(kind, output) => Ok((kind, output.into_python(self.session.policy()))),
             _ => unreachable!("native graph query reply type"),
         }
     }

@@ -321,9 +321,13 @@ class RDFLibStore(ReferenceStore):
             ]
         else:
             # A requested graph result is newly owned output, never a copy of input storage.
-            result.graph = Graph(conformance=result.conformance.requested).parse(
-                data=payload, format="nt"
-            )
+            result.graph = Graph._from_result(payload)
+            if kind == "DESCRIBE":
+                # Binding those of a new graph again costs more than a small query.
+                known = dict(result.graph.namespaces())
+                for prefix, namespace in self.namespaces():
+                    if known.get(prefix) != namespace:
+                        result.graph.bind(prefix, namespace)
         return result
 
     def _query_in_rdflib(self, query, bindings, name, graph):
@@ -406,6 +410,12 @@ class Graph(
     """RDFLib Graph facade with exact-term native storage and native SPARQL."""
 
     _turbo_native_graph = True
+
+    @classmethod
+    def _from_result(cls, native):
+        """Own the statements of a CONSTRUCT or DESCRIBE, which are in the default graph."""
+        name = BNode()
+        return cls(RDFLibStore(Store._from_native(native), default_identifier=name), name)
 
     def __init__(
         self,

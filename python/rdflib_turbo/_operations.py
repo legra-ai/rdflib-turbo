@@ -12,7 +12,6 @@ from rdflib.query import Result
 from ._conformance import _UNSET, _require
 from ._ignored import log_ignored
 from ._literal import restore
-from ._native import NativeDataset
 from ._parsing import XML_FORMATS
 from ._rdf12 import DirectionalLiteral, TripleTerm
 
@@ -123,9 +122,9 @@ class GraphOperations:
                 {Variable(name): _term(term) for name, term in row.items()} for row in value["rows"]
             ]
         else:
-            native = NativeDataset()
-            native.load(payload, "nquads", None, True)
+            from .graph import Graph as NativeGraph
+
             result.graph = Graph()
-            for subject, predicate, obj, _ in json.loads(native.quads_json()):
-                result.graph.add((_term(subject), _term(predicate), _term(obj)))
+            for triple in NativeGraph._from_result(payload):
+                result.graph.add(triple)
         return result

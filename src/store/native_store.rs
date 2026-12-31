@@ -3,6 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use oxigraph::model::GraphNameRef;
+use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
 
 use super::functions::Functions;
@@ -34,13 +35,18 @@ impl NativeStore {
         Session::execute_inline(self.control.clone(), operation).map(|_| ())
     }
 
+    fn answer(&self, results: QueryResults<'_>, kind: &str) -> crate::Result<output::Answer> {
+        let (kind, output) = output::query_output(results, kind)?;
+        Ok((kind, output.into_python(self.policy()?)))
+    }
+
     pub(super) fn prepared_query_output(
         &self,
         source: &str,
         graph: Option<&str>,
         union: bool,
         bindings: Option<&str>,
-    ) -> crate::Result<(String, String)> {
+    ) -> crate::Result<output::Answer> {
         let store = self.snapshot()?;
         let bindings = bindings::InitialBindings::parse(bindings)?;
         let (mut query, kind) = prepared::prepare(source, union, bindings.names())?;
@@ -52,7 +58,7 @@ impl NativeStore {
                 .set_default_graph(vec![pattern::graph(graph)?]);
         }
         let query = bindings.apply(query)?;
-        output::query_output(query.on_store(&store).execute()?, kind)
+        self.answer(query.on_store(&store).execute()?, kind)
     }
 
     pub(super) fn query_text_output(
@@ -61,7 +67,7 @@ impl NativeStore {
         default_union: bool,
         bindings: Option<&str>,
         functions: Functions,
-    ) -> crate::Result<(String, String)> {
+    ) -> crate::Result<output::Answer> {
         let store = self.snapshot()?;
         let (query, kind) = output::prepare_query(
             source,
@@ -70,7 +76,7 @@ impl NativeStore {
             functions.evaluator(),
         )?;
         let query = bindings::apply(query, bindings)?;
-        output::query_output(query.on_store(&store).execute()?, kind)
+        self.answer(query.on_store(&store).execute()?, kind)
     }
 
     pub(super) fn graph_query_output(
@@ -79,7 +85,7 @@ impl NativeStore {
         graph: &str,
         bindings: Option<&str>,
         functions: Functions,
-    ) -> crate::Result<(String, String)> {
+    ) -> crate::Result<output::Answer> {
         let store = self.snapshot()?;
         let (mut query, kind) =
             output::prepare_query(source, false, bindings.is_some(), functions.evaluator())?;
@@ -89,7 +95,7 @@ impl NativeStore {
                 .set_default_graph(vec![pattern::graph(graph)?]);
         }
         let query = bindings::apply(query, bindings)?;
-        output::query_output(query.on_store(&store).execute()?, kind)
+        self.answer(query.on_store(&store).execute()?, kind)
     }
 
     pub(super) fn graph_nt_output(
