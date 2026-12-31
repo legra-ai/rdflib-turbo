@@ -40,12 +40,13 @@ pub(crate) struct JsonLdDocument<'a> {
 }
 
 /// What is not read, but told: the terms of the document's contexts that have no
-/// valid IRI, the values of members that their object repeats, and those whose
-/// language is no language tag.
+/// valid IRI, the values of members that their object repeats, those whose
+/// language is no language tag, and directions without a language.
 struct Ignored {
     terms: Warnings,
     members: Warnings,
     languages: Warnings,
+    directions: Warnings,
 }
 
 impl Ignored {
@@ -54,6 +55,7 @@ impl Ignored {
             terms: Warnings::new("JSON-LD term", "JSON-LD terms"),
             members: Warnings::new("JSON-LD member", "JSON-LD members"),
             languages: Warnings::new("JSON-LD language", "JSON-LD languages"),
+            directions: Warnings::new("JSON-LD direction", "JSON-LD directions"),
         }
     }
 
@@ -68,6 +70,7 @@ impl Ignored {
                 &mut self.languages,
                 "it is no language tag, and its value is left out",
             ),
+            LossKind::Direction => (&mut self.directions, "its value has no language"),
             // The codec tells what else JSON-LD leaves out, which RDFLib leaves
             // out as well.
             _ => return,
@@ -76,7 +79,7 @@ impl Ignored {
     }
 
     fn into_warnings(self) -> Vec<String> {
-        [self.terms, self.members, self.languages]
+        [self.terms, self.members, self.languages, self.directions]
             .into_iter()
             .flat_map(Warnings::finish)
             .collect()

@@ -122,6 +122,7 @@ if TYPE_CHECKING:
     from ._rdf12 import TripleTerm as TripleTerm
     from ._rdf12 import TripleTermNestingError as TripleTermNestingError
     from ._rdf12 import UnrepresentableTermError as UnrepresentableTermError
+    from ._results import Result as Result
     from .graph import Graph, StoreDataset
     from .graph import StoreDataset as Dataset
     from .store import Store, Transaction, ValidationError
@@ -180,6 +181,7 @@ __all__ = [
     "HashAlgorithm",
     "Graph",
     "InferenceOutput",
+    "Result",
     "Store",
     "StoreDataset",
     "RegisteredFunctionWarning",
@@ -224,6 +226,10 @@ def __getattr__(name: str) -> object:
         from . import _output
 
         return _output.InferenceOutput
+    if name == "Result":
+        from ._results import Result
+
+        return Result
     if name == "release_input_copy":
         from ._native import shacl
 

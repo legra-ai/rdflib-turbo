@@ -459,6 +459,14 @@ SELECT DISTINCT ?cell WHERE {
 
 Now each format writes them if it can, and RDF Patch can be read with them. JSON-LD raises `UnrepresentableTermError` for a triple term, and HexTuples and TriX for both. An existing file then keeps its contents. Documents without these terms have not changed. `first_rdf12_terms()` of a `Graph` or `Dataset` tells whether your data has such terms.
 
+**Query results keep these terms too.** `serialize(format="json")` and `format="xml"` of a query result wrote `"x"@ar--rtl` as `"x"@ar`, and raised an error for a triple term. `Result.parse` lost the direction as well. Now results of rdflib-turbo write them as in the SPARQL 1.2 drafts, and the new `rdflib_turbo.Result.parse` reads them. RDFLib's own `Result` doesn't change.
+
+**JSON-LD with `@direction` in your `context` gave strings a direction that they don't have.** `"y"@en` was written as `"y"`, and read as `"y"@en--ltr`. Now it's written with its language, in full.
+
+**JSON-LD whose `@context` is an address, or that is read with options such as `context`, lost every `@direction`,** and accepted `rdf:langString` without a language. RDFLib's parser reads such a document. Directions, errors and warnings are now the same as for a context in the document itself. Only repeated members aren't reported if you give such options.
+
+**The log warns if a JSON-LD direction is left out because its value has no language.** The result is the same as before.
+
 **JSON-LD with a value of type `rdf:langString` or `rdf:dirLangString` but no language now raises `ValueError`**, like the other formats. The statement was left out without a message. The log now warns if a member is repeated, of which only the last counts, and if a value is left out because its language is no language tag.
 
 The log also warns if RDF/XML has `its:dir` or `rdf:parseType="Triple"` without `rdf:version="1.2"`. The standard ignores those, so the direction or the statement is not read. It also names a direction of a literal without a language.

@@ -106,8 +106,8 @@ class DirectionalLiteral(Literal):
         }
 
 
-def _record(term: URIRef | BNode | Literal | TripleTerm) -> dict[str, object]:
-    """The SPARQL 1.2 Results JSON form of one triple-term component."""
+def term_record(term: URIRef | BNode | Literal | TripleTerm) -> dict[str, object]:
+    """The SPARQL 1.2 Results JSON form of a term."""
     if isinstance(term, TripleTerm):
         return {"type": "triple", "value": term.components_record()}
     if isinstance(term, URIRef):
@@ -209,9 +209,9 @@ class TripleTerm(Identifier):
     def components_record(self) -> dict[str, object]:
         """The components in the SPARQL 1.2 Results JSON form."""
         return {
-            "subject": _record(self._subject),
-            "predicate": _record(self._predicate),
-            "object": _record(self._object),
+            "subject": term_record(self._subject),
+            "predicate": term_record(self._predicate),
+            "object": term_record(self._object),
         }
 
     @property

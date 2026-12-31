@@ -441,6 +441,9 @@ instead of dropping it. See
 | RDF/XML (`xml`, `pretty-xml`) | `its:dir` | `rdf:parseType="Triple"` |
 | JSON-LD | `@direction` | Error |
 | HexTuples, TriX | Error | Error |
+| Query results as JSON (`json`) | `its:dir` | `"type": "triple"` |
+| Query results as XML (`xml`) | `its:dir` | `<triple>` |
+| Query results as CSV (`csv`) | Left out, like the language | As text |
 
 RDF/XML with such a term has `rdf:version="1.2"` on its first element. Its layout and your
 prefixes stay the same. `Store.serialize` writes both terms too, except that JSON-LD
@@ -451,12 +454,27 @@ destination is then incomplete.
 `first_rdf12_terms()` of a `Graph` or `Dataset` tells whether it has such terms, before you give
 the data to a program that doesn't know them. It returns the first literal with a direction and
 the first triple term as text, such as `('"x"@en--ltr', None)`, and `(None, None)` for data
-without them. A `Dataset` searches all its graphs, a `Graph` only itself.
+without them. A `Dataset` searches all its graphs, a `Graph` only itself. It doesn't look inside
+N3 formulas.
+
+The results of our graphs, datasets and stores are `rdflib_turbo.Result` objects, a subclass of
+RDFLib's `Result`. Read a document with `rdflib_turbo.Result.parse` to get these terms back:
+`rdflib.query.Result.parse` is still RDFLib's, and leaves out directions. RDFLib's own results
+and its registered formats don't change, and a format that you registered yourself is used here
+too. CSV leaves out languages and directions by its standard.
+
+If a JSON-LD `context` gives strings a direction with `@direction`, a string that has a language
+but no direction is written in full, so that it gets none.
 
 As RDF/XML 1.2 requires, reading ignores `its:dir` and properties with
 `rdf:parseType="Triple"` where `rdf:version="1.2"` is missing: such a literal keeps its
 language only, and such a statement is left out. A warning in the log says so, and also
 names the direction of a literal without a language.
+
+JSON-LD keeps `@direction` for a string that has a language. The log warns of the direction of
+one without. RDFLib's parser still reads a document whose `@context` is an address, and loads it,
+but directions, errors and warnings are the same as for a context in the document itself. The
+one difference: repeated members aren't reported if you give parser options such as `context`.
 
 ## RDFLib Graph and dataset facades
 
