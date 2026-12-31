@@ -53,3 +53,8 @@ call of a function by its IRI. Regression: the tests in src/called_functions.rs.
 ## The spelling of language tags (rdflib-turbo ADR 0097)
 
 The parser keeps a language tag as written; upstream makes it lower case.
+
+## Relative addresses of LOAD
+
+`LOAD` accepts a relative address when the request has no base, and keeps it as it is.
+rdflib-turbo then resolves it against the working directory, as RDFLib does.

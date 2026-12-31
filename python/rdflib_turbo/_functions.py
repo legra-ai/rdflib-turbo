@@ -209,6 +209,7 @@ def raw_function(statement):
 
 def update_in_rdflib(graph, update, processor, prefixes, bindings, **options):
     """RDFLib's evaluation of an update. A native graph gets all changes or none."""
+    loads = None
 
     def run(target):
         chosen = processor
@@ -216,20 +217,29 @@ def update_in_rdflib(graph, update, processor, prefixes, bindings, **options):
             # RDFLib's engine takes a while to load, and few graphs need it.
             from ._formula_sparql import LocalUpdateProcessor
 
-            chosen = LocalUpdateProcessor(target)
+            chosen = LocalUpdateProcessor(target, loads)
         return RDFLibGraph.update(target, update, chosen, prefixes, bindings, False, **options)
 
-    backend = graph.store.backend
     if _formulas.holds_formulas(graph):
         return run(graph)
-    if not isinstance(backend, Transaction):
-        with graph.transaction() as transaction:
-            return run(transaction)
+    backend = graph.store.backend
     try:
-        return run(graph)
+        if processor == "sparql":
+            from ._formula_sparql import documents_of
+
+            # Before a transaction opens, because an address can take a while to answer.
+            update, loads = documents_of(graph, update, prefixes)
+            if any(load.document is not None and load.document.formulas for load in loads):
+                _formulas.move_to_memory(graph.store)
+                return run(graph)
+        if isinstance(backend, Transaction):
+            return run(graph)
     except BaseException:
-        backend._native.rollback()
+        if isinstance(backend, Transaction):
+            backend._native.rollback()
         raise
+    with graph.transaction() as transaction:
+        return run(transaction)
 
 
 def evaluates_in_rdflib(graph, statement, processor, prefixes):

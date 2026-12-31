@@ -20,5 +20,6 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(super::functions::shape_functions, module)?)?;
+    module.add_function(wrap_pyfunction!(super::update::update_loads, module)?)?;
     Ok(())
 }
