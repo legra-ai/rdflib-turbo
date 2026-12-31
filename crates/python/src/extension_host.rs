@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use pyo3::prelude::*;
 use pyshacl_turbo_engine::oxigraph::model::*;
 use pyshacl_turbo_engine::{
-    Error, ExtensionGraph, ExtensionHost, ExtensionResult, Extensions, Result,
+    Error, ExtensionGraph, ExtensionHost, ExtensionResult, Extensions, HostChanges, Result,
 };
 
 use crate::host_values;
@@ -41,6 +41,9 @@ type PythonResult = (
     Vec<Record>,
     String,
 );
+
+/// A statement as Python gives it.
+type Statement = (Record, Record, Record);
 
 impl PythonExtensions {
     /// Wrap an optional Python host; `None` keeps validation fully native.
@@ -147,6 +150,19 @@ fn named(record: Record) -> PyResult<NamedNode> {
             "Extension returned {other} where an IRI is required"
         ))),
     }
+}
+
+fn statement((s, p, o): Statement) -> PyResult<Triple> {
+    let subject = match term(s)? {
+        Term::NamedNode(node) => NamedOrBlankNode::from(node),
+        Term::BlankNode(node) => node.into(),
+        other => {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "Extension changed a statement about {other}"
+            )));
+        }
+    };
+    Ok(Triple::new(subject, named(p)?, term(o)?))
 }
 
 impl ExtensionHost for PythonExtensions {
@@ -305,6 +321,25 @@ impl ExtensionHost for PythonExtensions {
                         .collect()
                 })
                 .transpose()
+        })
+    }
+
+    fn take_changes(&self) -> Result<HostChanges> {
+        self.call(|py| {
+            let host = self.host.bind(py);
+            // Older versions of pyshacl-turbo only write them to the caller's data at the end.
+            if !host.hasattr("take_changes")? {
+                return Ok(HostChanges::default());
+            }
+            let (added, removed): (Vec<Statement>, Vec<Statement>) =
+                host.call_method0("take_changes")?.extract()?;
+            Ok(HostChanges {
+                added: added.into_iter().map(statement).collect::<PyResult<_>>()?,
+                removed: removed
+                    .into_iter()
+                    .map(statement)
+                    .collect::<PyResult<_>>()?,
+            })
         })
     }
 
