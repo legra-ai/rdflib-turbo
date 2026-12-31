@@ -177,3 +177,51 @@ def test_queries_after_from_rdflib_read_the_default_graph_that_a_program_chose(n
     again = Dataset.from_rdflib(native)
     assert again.default_graph.identifier == Dataset().default_graph.identifier
     assert set(again.query("SELECT ?s { ?s ?p ?o }")) == {(EX.mine,)}
+    assert set(again.quads()) == set(native.quads())
+
+
+def add_formula(dataset):
+    dataset.graph(EX.n3).parse(data="{ <urn:a> <urn:b> <urn:c> } <urn:p> <urn:o> .", format="n3")
+
+
+def test_from_rdflib_keeps_what_queries_read_if_formulas_come_later():
+    source = Dataset()
+    source.add((EX.unnamed, EX.p, EX.o))
+    source.graph(EX.mine).add((EX.mine, EX.p, EX.o))
+    source.default_graph = source.graph(EX.mine)
+    result = Dataset.from_rdflib(source)
+    add_formula(result)
+    query = "SELECT ?s { ?s ex:p ?o }"
+    for dataset in (source, result, Dataset.from_rdflib(result)):
+        assert set(dataset.query(query, initNs={"ex": EX})) == {(EX.unnamed,)}
+
+
+@pytest.mark.parametrize("name", [EX.mine, BNode("mine")])
+@pytest.mark.parametrize("removed", [None, "before", "after"])
+def test_from_rdflib_of_a_dataset_with_formulas_keeps_the_chosen_default_graph(name, removed):
+    """RDFLib evaluates queries there, and reads the chosen graph."""
+
+    def remove_formula(dataset):
+        dataset.graph(EX.n3).remove((None, URIRef("urn:p"), None))
+
+    datasets = []
+    for kind in (ReferenceDataset, Dataset):
+        dataset = kind()
+        dataset.add((EX.unnamed, EX.p, EX.o))
+        dataset.graph(name).add((EX.mine, EX.p, EX.o))
+        add_formula(dataset)
+        dataset.default_graph = dataset.graph(name)
+        if removed == "before":
+            remove_formula(dataset)
+        datasets.append(dataset)
+    result = Dataset.from_rdflib(datasets[1])
+    if removed == "after":
+        remove_formula(result)
+    assert result.default_graph.identifier == name
+    for query in (
+        "SELECT ?s { ?s ex:p ?o }",
+        "SELECT ?s { GRAPH ?g { ?s ex:p ?o } }",
+        "SELECT ?s { GRAPH <urn:x-rdflib:default> { ?s ex:p ?o } }",
+    ):
+        found = [set(d.query(query, initNs={"ex": EX})) for d in (*datasets, result)]
+        assert found[2] == found[1] == found[0] != set()

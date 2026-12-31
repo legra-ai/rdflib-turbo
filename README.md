@@ -990,9 +990,10 @@ when no second owner is needed.
 If a program put another graph in `default_graph` of a `Dataset`, `Dataset.from_rdflib(dataset)`
 makes that graph of RDFLib the unnamed one, so queries read it, as in RDFLib. The unnamed graph of
 RDFLib becomes a graph with the name `urn:x-rdflib:default`, and `to_rdflib()` then loses its
-statements. For a `Dataset` of our own, queries always read the unnamed graph, and `to_rdflib()`
-puts the chosen graph and the unnamed one together. `copy()`, `deepcopy` and `pickle` keep all
-graphs and the choice.
+statements. For a `Dataset` of our own, queries read the unnamed graph, and `Dataset.from_rdflib`
+keeps all graphs but forgets the choice. With N3 formulas, queries read the chosen graph, as in
+RDFLib, and `Dataset.from_rdflib` keeps the choice. `to_rdflib()` puts the chosen graph and the
+unnamed one together. `copy()`, `deepcopy` and `pickle` keep all graphs and the choice.
 
 The canonical-facade integration requires coordinated provider and companion
 artifacts with matching runtime and engine identities; installed-wheel acceptance

@@ -784,9 +784,11 @@ class StoreDataset(
         """Fork a native scope, placing an ordinary Graph's rows in the default graph."""
         graph.store.backend._require_conformance(conformance)
         if isinstance(graph, RDFLibDataset):
-            union, _, base, *names = dataset_settings(graph)
-            store = graph.copy().store
-            return restore_dataset(cls, store, union, DATASET_DEFAULT_GRAPH_ID, base, *names)
+            union, chosen, base, *names = dataset_settings(graph)
+            # Only RDFLib, which evaluates the queries if there are formulas, reads the chosen graph.
+            if not holds_formulas(graph):
+                chosen = DATASET_DEFAULT_GRAPH_ID
+            return restore_dataset(cls, graph.copy().store, union, chosen, base, *names)
         native = graph.store.backend._native.fork_graph(
             graph.store._graph(graph), into_default=True
         )
