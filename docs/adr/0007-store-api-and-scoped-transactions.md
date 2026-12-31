@@ -51,8 +51,27 @@ rules follow:
   park again in a forked child: the system ends the child, even if it uses a new store.
   The standard library's `RwLock` parks too, so the memory store uses mutexes for its
   counts and its last statement. They are held only to copy or look up a small value.
-- Nothing waits for a lock that all graphs of the process share: the cache of query plans and
-  the kept buffers of the document readers. While one is taken, the work goes on without it.
+- A lock that is free in a child proves nothing about the data behind it. The threads of the
+  parent go on during the fork, and macOS doesn't copy all memory at one moment. The child can get
+  a free lock and half-changed data, with pointers to memory that the parent had already
+  freed. Data that changes only under Python's own lock is safe, because the thread that forks
+  holds that lock.
+- What all graphs of the process share exists once per process: the cache of query plans and the
+  kept buffers of the document readers. A child starts with empty ones. It never reads or frees
+  those of its parent, and leaves their memory behind on purpose. `OwnOfProcess` in
+  `crates/forks` is the only way to keep such a value. No work waits for these locks: while
+  one is taken, the work goes on without it.
+- A process is known by the count of forks since the library was loaded, not by its number. A
+  handler of `pthread_atfork` raises the count in the child and does nothing else. Importing the
+  module registers it once, and the import fails if that fails. The count is a read of memory,
+  while asking for the number of the process is a system call on Linux.
+  - A process that loads the library after a fork starts at zero with memory of its own, so
+    nothing is missed. The same goes for a new program (`exec`, `posix_spawn`).
+  - A child made without the handlers, by calling the `clone` system call directly, has the count of
+    its parent and is not recognized. It must not use the library. Python makes no such child.
+- The first use of a store imports no module of this package. A child that is forked while another
+  thread imports a module waits for that import forever, because Python doesn't free the locks
+  of modules in a child.
 - Importing the module makes one empty store and reads an empty Turtle and N3 document. That
   takes the locks of a first use before any thread can hold them during a fork.
 - A transaction, its channels and the writer reservation know their process. In
@@ -65,7 +84,8 @@ rules follow:
   flushes, compacts, loads files or makes a backup. In another process the function
   returns an error before RocksDB is called. This is the only place with this rule, so
   every route to the disk has it. The number is a count of forks in memory, so the
-  comparison makes no system call.
+  comparison makes no system call. RocksDB keeps its own count with its own handler, so that the
+  files stay safe without the rest of the library.
 - Reads of a database on disk are refused as well. A background thread of the parent can hold
   a lock of RocksDB at the moment of the fork, and the parent can remove files
   that the child hasn't opened yet. This also holds for a database that was opened read-only:
@@ -78,6 +98,14 @@ rules follow:
   its parent. It can then open a database of its own, and end without waiting for
   threads that it doesn't have. The system keeps file locks per process, so a directory that
   the parent still has open is refused.
+- A store in memory that threads of the parent are using during the fork is not safe in the
+  child. Its indexes have a lock for each statement, which readers take too, so the child can
+  hang. On macOS it can also find an index and a count of different moments, and give a wrong
+  answer. Nothing detects this. Programs fork while no other thread uses the store, or start the
+  child with `spawn`.
+- Two shared structures of dependencies are not ruled out as a cause of a hang or crash in such a
+  child: the table of waiting threads of `parking_lot`, and PyO3's list of references to release
+  later (`ReferencePool`). No test has shown either.
 
 The transaction retains changed data in Oxigraph's native delta. Never clone the
 base dataset for rollback. RDF parsing feeds quads incrementally to the transaction;

@@ -1301,6 +1301,7 @@ dependencies = [
  "thiserror",
  "toml",
  "turbo-conformance",
+ "turbo-forks",
  "turbo-rdf-io",
  "turbo-store",
  "xsd-datatypes",
@@ -1781,6 +1782,13 @@ name = "turbo-conformance"
 version = "0.7.0"
 dependencies = [
  "thiserror",
+]
+
+[[package]]
+name = "turbo-forks"
+version = "0.7.0"
+dependencies = [
+ "turbo-forks",
 ]
 
 [[package]]

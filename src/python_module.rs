@@ -35,6 +35,8 @@ pub(crate) fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
 ///
 /// A child that another thread forks in that moment would wait for it forever.
 fn first_uses() -> Result<(), String> {
+    // From here on, a forked child knows that it is one. What follows is made after that.
+    turbo_forks::watch().map_err(|failed| failed.to_string())?;
     // The first store asks the system for the number of processors.
     oxigraph::store::Store::new().map_err(|failed| failed.to_string())?;
     // The readers of these two syntaxes each have a table of names.
