@@ -190,11 +190,14 @@ asking.join(30)
 loader.join(30)
 assert answers == [42] and ask() == 42, answers
 """
-REFUSES_IN_THE_SAME_THREAD = """
-meanwhile = refused
+THE_LOADER_GOES_ON = """
+before = []
+def meanwhile():
+    before.append(ask())  # The plugin is not there yet.
+
 sys.meta_path.insert(0, Meanwhile)
 assert ask() == 42
-assert Meanwhile not in sys.meta_path
+assert before == [1], before
 """
 REFUSES_IN_A_CHILD = """
 meanwhile = hold
@@ -235,23 +238,130 @@ assert os.waitpid(child, 0)[1] == 0
     "program",
     [
         pytest.param(WAITS, id="waits-for-another-thread"),
-        pytest.param(REFUSES_IN_THE_SAME_THREAD, id="refuses-in-the-same-thread"),
+        pytest.param(THE_LOADER_GOES_ON, id="the-loader-goes-on"),
         pytest.param(REFUSES_IN_A_CHILD, id="refuses-in-a-child", marks=NO_FORK),
         pytest.param(CHILD_OF_THE_LOADER, id="child-of-the-loader", marks=NO_FORK),
     ],
 )
 def test_a_query_never_misses_an_installed_plugin(program, module, tmp_path):
-    (tmp_path / "the_plugin.py").write_text(PLUGIN)
-    metadata = tmp_path / "the_plugin-1.0.dist-info"
-    metadata.mkdir()
-    (metadata / "METADATA").write_text("Metadata-Version: 2.1\nName: the-plugin\nVersion: 1.0\n")
-    (metadata / "entry_points.txt").write_text(
-        "[rdf.plugins.sparqleval]\nanswer = the_plugin:evaluate\n"
+    install(tmp_path, the_plugin=PLUGIN)
+    run_with(tmp_path, WITH_THE_PLUGIN + program, module)
+
+
+ASKS = """
+import sys
+from the_graph import ask
+answers = [ask()]
+"""
+IN_A_THREAD = """
+import sys, threading
+from the_graph import ask
+answers = []
+def work():
+    try:
+        answers.append(ask())
+    except RuntimeError as error:
+        answers.append(str(error))
+
+thread = threading.Thread(target=work)
+thread.start()
+thread.join()
+"""
+THE_GRAPH = """
+import sys
+import rdflib, rdflib_turbo
+
+kind = rdflib.graph.Graph if sys.argv[1] == "rdflib" else rdflib_turbo.Graph
+graph = kind().parse(data="<urn:a> <urn:p> 1 .", format="turtle")
+
+def ask():
+    [[value]] = graph.query("SELECT ?o { ?s ?p ?o }")
+    return value.toPython()
+"""
+ALL_ANSWERS = """
+import the_graph
+from rdflib_turbo import _functions
+_functions._LONGEST_WAIT = 0.5
+after = the_graph.ask()
+print([*(sys.modules[name].answers for name in sys.argv[2:]), after, the_graph.ask()])
+"""
+
+
+@pytest.mark.parametrize("asks", [("first",), ("second",), ("first", "second")])
+def test_a_plugin_that_asks_while_it_is_loaded_gets_the_answer_of_rdflib(asks, tmp_path):
+    plugins = {name: (ASKS if name in asks else "") + PLUGIN for name in ("first", "second")}
+    if asks == ("first",):
+        del plugins["second"]
+    install(tmp_path, **plugins)
+    (tmp_path / "the_graph.py").write_text(THE_GRAPH)
+    ours, original = (
+        run_with(tmp_path, "import sys\n" + ALL_ANSWERS, graph, *asks)
+        for graph in ("ours", "rdflib")
     )
-    command = [sys.executable, "-W", "ignore", "-c", WITH_THE_PLUGIN + program, module]
-    path = os.pathsep.join(filter(None, [str(tmp_path), os.environ.get("PYTHONPATH")]))
+    assert ours == original
+    assert ours.endswith(", 42, 42]\n")
+    # One of two plugins finds the other one there already.
+    assert len(asks) == 1 or "[1], [42]" in ours or "[42], [1]" in ours
+
+
+def test_a_plugin_that_waits_for_a_query_in_a_thread_does_not_wait_for_ever(tmp_path):
+    install(tmp_path, first=IN_A_THREAD + PLUGIN)
+    (tmp_path / "the_graph.py").write_text(THE_GRAPH)
+    answer = run_with(tmp_path, "import sys\n" + ALL_ANSWERS, "ours", "first")
+    assert "within 0.5 seconds" in answer and answer.endswith(", 42, 42]\n")
+
+
+NEEDS_A_LOCK_OF_THE_PROGRAM = """
+import the_graph
+with the_graph.lock:
+    pass
+"""
+ASKS_WITH_THAT_LOCK = """
+import importlib, sys, threading
+import the_graph
+from rdflib_turbo import _functions
+
+_functions._LONGEST_WAIT = 0.5
+the_graph.lock = threading.Lock()
+loader = threading.Thread(target=importlib.import_module, args=["rdflib.plugins.sparql"])
+with the_graph.lock:
+    loader.start()
+    while "first" not in sys.modules:
+        pass
+    try:
+        print(the_graph.ask())
+    except RuntimeError as error:
+        print(error)
+loader.join(30)
+print(the_graph.ask())
+"""
+
+
+def test_a_query_with_a_lock_that_a_plugin_needs_does_not_wait_for_ever(tmp_path):
+    install(tmp_path, first=NEEDS_A_LOCK_OF_THE_PROGRAM + PLUGIN)
+    (tmp_path / "the_graph.py").write_text(THE_GRAPH)
+    error, after = run_with(tmp_path, ASKS_WITH_THAT_LOCK, "ours").splitlines()
+    assert "within 0.5 seconds" in error and after == "42"
+
+
+def install(folder, **plugins):
+    """Packages that each have a module with this source and register its plugin."""
+    for name, source in plugins.items():
+        (folder / f"{name}.py").write_text(source)
+        metadata = folder / f"{name}-1.0.dist-info"
+        metadata.mkdir()
+        (metadata / "METADATA").write_text(
+            f"Metadata-Version: 2.1\nName: {name.replace('_', '-')}\nVersion: 1.0\n"
+        )
+        (metadata / "entry_points.txt").write_text(
+            f"[rdf.plugins.sparqleval]\n{name} = {name}:evaluate\n"
+        )
+
+
+def run_with(folder, program, *arguments):
+    path = os.pathsep.join(filter(None, [str(folder), os.environ.get("PYTHONPATH")]))
     done = subprocess.run(
-        command,
+        [sys.executable, "-W", "ignore", "-c", program, *arguments],
         capture_output=True,
         text=True,
         timeout=100,
@@ -259,6 +369,7 @@ def test_a_query_never_misses_an_installed_plugin(program, module, tmp_path):
         env={**os.environ, "PYTHONPATH": path},
     )
     assert done.returncode == 0, done.stderr
+    return done.stdout
 
 
 def test_a_module_that_the_program_made_itself(monkeypatch):

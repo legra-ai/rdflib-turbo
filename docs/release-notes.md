@@ -4,7 +4,9 @@ Functional alpha of rdflib-turbo.
 
 A query, an update or a validation could end with `AttributeError: partially initialized module 'rdflib.plugins.sparql.operators'`, or not know the casts such as `xsd:string()`. This happened if another thread was loading that engine for the first time, for example when several threads each started their first validation. Now it works meanwhile.
 
-**Check your results if an installed package adds a plugin to RDFLib's SPARQL engine** (the entry point `rdf.plugins.sparqleval`) **and your program has threads.** The first queries could be answered without the plugin, and without a message, while another thread was loading the engine. Now such a query waits until the plugins are there. Where they can't be complete, it raises a `RuntimeError`: in the plugin's own module while that is being loaded, and in a child that was forked while another thread was loading the engine. Import `rdflib.plugins.sparql` before the fork to prevent that. Without such a plugin nothing changes.
+**Check your results if an installed package adds a plugin to RDFLib's SPARQL engine** (the entry point `rdf.plugins.sparqleval`) **and your program has threads.** The first queries could be answered without the plugin, and without a message, while another thread was loading the engine. Now such a query waits until the plugins are there. It raises a `RuntimeError` after 10 seconds, and at once in a child that was forked while another thread was loading the engine. Import `rdflib.plugins.sparql` before the fork to prevent that. A plugin that asks while it is being loaded itself still gets its answer at once, as in RDFLib. Without such a plugin nothing changes.
+
+Several threads that each started their first query could also end with a `TypeError` in RDFLib's SPARQL parser, and then every later query of the program could too. This happened for graphs with N3 formulas and for programs with such a plugin. Now one thread at a time uses that parser. RDFLib itself has no such lock, so call `prepareQuery` or `parseQuery` in one thread first if your program uses them in several.
 
 ## One directory could be opened twice, and lose statements
 
