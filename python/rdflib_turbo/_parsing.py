@@ -123,9 +123,11 @@ def document_base(
     if not isinstance(name, str):
         name = ""
     if native_format == "xml":
-        if given or _is_absolute(name):
+        if given:
             # A relative public ID leaves relative names without a base, which is an error.
-            return name if _is_absolute(name) else None
+            return name if urlsplit(name).scheme else None
+        if _is_absolute(name):
+            return name
         return own_base if own_base and _is_absolute(own_base) else None
     # A full IRI doesn't need the folder, which takes longer than reading a short document.
     if _is_absolute(name) and not re.match("file:(?!/)", name, re.IGNORECASE):
@@ -146,7 +148,7 @@ def document_base(
 
 
 def _is_absolute(place: str) -> bool:
-    # One letter is the drive of a Windows path.
+    # One letter is the drive of a Windows path. A public ID is no path.
     return len(urlsplit(place).scheme) > 1
 
 

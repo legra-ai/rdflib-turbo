@@ -248,6 +248,16 @@ def test_rdf_xml_does_not_use_a_relative_public_id(original, kind):
             Graph(base=base).parse(data=XML.format(start=""), format="xml", publicID="rel/x")
 
 
+@pytest.mark.parametrize("public_id", ["x:y/z", "C:/w/f.rdf"])
+@pytest.mark.parametrize("syntax", ["xml", "turtle"])
+def test_a_public_id_is_no_windows_path(syntax, public_id):
+    xml = XML.format(start="").replace('"c"', '"urn:c"').replace("../é", "urn:e")
+    text = {"xml": xml.replace("d?q=1", "urn:d"), "turtle": "<#a> <urn:e:b> <urn:c> ."}[syntax]
+    for source in (text, text.encode()):
+        read = Graph().parse(data=source, format=syntax, publicID=public_id)
+        assert URIRef(f"{public_id}#a") in set(read.subjects())
+
+
 @pytest.mark.parametrize("syntax", ["turtle", "n3", "trig"])
 def test_a_name_that_is_only_a_query_keeps_the_file_name_of_the_base(syntax):
     """As RFC 3986 says in 5.2.2. RDFLib drops the last part of the path."""
