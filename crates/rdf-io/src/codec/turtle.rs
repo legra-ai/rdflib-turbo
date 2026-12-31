@@ -9,6 +9,7 @@ use rdf_turtle_codec::{
     DatasetItemView, Nesting, QuadView, RdfVersion, ReadError, ReadLimits, ReaderBuffers, Syntax,
     TurtleReader, TurtleWriter,
 };
+use turbo_forks::OwnOfProcess;
 
 use super::ready::ready;
 use super::statements::Statements;
@@ -19,7 +20,8 @@ use crate::{DocumentParser, ParseError, RdfSyntax, WriteError};
 
 /// The allocations of the last reader, for the next small document.
 /// bounded: one reader's buffers, its memory budget and about 30 KiB.
-static BUFFERS: Mutex<Option<ReaderBuffers>> = Mutex::new(None);
+/// Nobody waits for the lock. A forked child has its own.
+pub(super) static BUFFERS: OwnOfProcess<Mutex<Option<ReaderBuffers>>> = OwnOfProcess::new();
 
 fn scope() -> Iri<String> {
     Iri::parse_owned(SCOPE.to_owned()).expect("the constant scope is an IRI")
@@ -33,7 +35,11 @@ pub(crate) struct TurtleDocument<'a> {
 impl<'a> TurtleDocument<'a> {
     pub(crate) fn new(parser: &DocumentParser<'_>, text: &'a str) -> Result<Self, ParseError> {
         let base = parser.base_iri()?;
-        let buffers = BUFFERS.lock().ok().and_then(|mut kept| kept.take());
+        let buffers = BUFFERS
+            .get(Mutex::default)
+            .try_lock()
+            .ok()
+            .and_then(|mut kept| kept.take());
         let mut reader = TurtleReader::with_buffers(
             text.as_bytes(),
             if parser.syntax.has_named_graphs() {
@@ -71,7 +77,7 @@ impl<'a> TurtleDocument<'a> {
                 .map(|(prefix, namespace)| (prefix.to_owned(), namespace.to_owned()))
                 .collect()
         });
-        if let Ok(mut kept) = BUFFERS.lock() {
+        if let Ok(mut kept) = BUFFERS.get(Mutex::default).try_lock() {
             *kept = Some(self.reader.into_buffers());
         }
         prefixes

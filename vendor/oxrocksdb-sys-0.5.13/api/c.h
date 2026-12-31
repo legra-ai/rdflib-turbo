@@ -6,6 +6,15 @@
 extern "C" {
 #endif
 
+// Changes in every forked child, so a database whose number was read when it was
+// opened belongs to this process only while the number is the same.
+extern ROCKSDB_LIBRARY_API uint64_t oxrocksdb_process_number(void);
+
+// No thread forks this process between these two. Every begin needs its end in the
+// same thread, and a thread can't begin twice.
+extern ROCKSDB_LIBRARY_API void oxrocksdb_open_or_close_begin(void);
+extern ROCKSDB_LIBRARY_API void oxrocksdb_open_or_close_end(void);
+
 typedef struct rocksdb_ingestexternalfilearg_t {
   rocksdb_column_family_handle_t* column_family;
   char const* const* external_files;

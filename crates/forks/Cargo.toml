@@ -1,0 +1,18 @@
+[package]
+name = "turbo-forks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Internal count of forks, for values that a forked child may not share with its parent"
+
+[features]
+# For tests only: run a check in a forked child.
+test-child = []
+
+[dev-dependencies]
+turbo-forks = { path = ".", features = ["test-child"] }
+
+[lints.rust]
+missing_docs = "deny"

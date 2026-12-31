@@ -69,7 +69,7 @@ pub(super) fn from_records(
     policy: Arc<crate::conformance::Policy>,
 ) -> PyResult<NativeStore> {
     let owner = py
-        .detach(|| NativeStore::open_with_policy(None, policy))
+        .detach(|| NativeStore::open_with_policy(None, false, policy))
         .map_err(error)?;
     let session = py
         .detach(|| Session::start(owner.control.clone()))

@@ -205,10 +205,15 @@ impl NativeStore {
     }
 
     #[new]
-    #[pyo3(signature = (path=None, *, conformance="current"))]
-    pub(super) fn new(py: Python<'_>, path: Option<String>, conformance: &str) -> PyResult<Self> {
+    #[pyo3(signature = (path=None, *, conformance="current", read_only=false))]
+    pub(super) fn new(
+        py: Python<'_>,
+        path: Option<String>,
+        conformance: &str,
+        read_only: bool,
+    ) -> PyResult<Self> {
         let policy = Arc::new(crate::conformance::Policy::resolve(conformance)?);
-        py.detach(|| Self::open_with_policy(path, policy))
+        py.detach(|| Self::open_with_policy(path, read_only, policy))
             .map_err(error)
     }
 

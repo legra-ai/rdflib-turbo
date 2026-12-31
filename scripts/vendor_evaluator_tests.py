@@ -85,8 +85,11 @@ EXACT_GUARD = "tests::custom_function_exact_terms_opt_in"
 RDF12_GUARD = "construct_tests::construct_quoted_triples_keep_nested_and_directional_identity"
 # bounded: the fixed critical regression inventory, independent of input RDF size.
 GENERALIZED_RDF12_GUARD = "dataset::generalized_query_tests::generalized_quoted_roles_and_directional_literals_remain_borrowed"
-PLAN_CACHE_GUARD = (
-    "plan_cache::tests::a_plan_keeps_what_minus_does_not_share_and_is_not_reused_without_it"
+PLAN_CACHE_GUARDS = (
+    "plan_cache::tests::a_forked_child_starts_without_plans",
+    "plan_cache::tests::a_lock_that_stays_taken_stops_no_query",
+    "plan_cache::tests::threads_with_the_same_queries_keep_each_plan_once",
+    "plan_cache::tests::a_plan_keeps_what_minus_does_not_share_and_is_not_reused_without_it",
 )
 INFERENCE_RDF12_GUARD = "inference_construct_tests::inference_construct_retains_quoted_roles_and_propagates_nested_template_errors"
 ALL_GUARDS = (
@@ -97,7 +100,7 @@ ALL_GUARDS = (
     RDF12_GUARD,
     GENERALIZED_RDF12_GUARD,
     INFERENCE_RDF12_GUARD,
-    PLAN_CACHE_GUARD,
+    *PLAN_CACHE_GUARDS,
 )
 
 
@@ -119,7 +122,7 @@ def run(root):
                 RDF12_GUARD,
                 GENERALIZED_RDF12_GUARD,
                 INFERENCE_RDF12_GUARD,
-                PLAN_CACHE_GUARD,
+                *PLAN_CACHE_GUARDS,
             ),
         ),
     )

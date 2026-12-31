@@ -89,6 +89,12 @@ class ThreadLocalPtr {
   // initialized will be no-op.
   static void InitSingletons();
 
+  // TURBO-PATCH: a fork holds the mutex of all instances, so no other thread can
+  // have it, and the child gets a new one and a list that isn't half changed.
+  static void BeforeFork();
+  static void AfterForkInParent();
+  static void AfterForkInChild();
+
   class StaticMeta;
 
  private:

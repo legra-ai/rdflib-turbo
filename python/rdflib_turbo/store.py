@@ -125,10 +125,8 @@ class Transaction(InferenceOperations):
 
 
 def _update(native, source):
-    from ._functions import refuse_raw, registered
-
-    refuse_raw(source)
-    native.update(source, functions=registered())
+    _functions.refuse_raw(source)
+    native.update(source, functions=_functions.registered())
 
 
 class Store(InferenceOperations):
@@ -159,6 +157,17 @@ class Store(InferenceOperations):
             yield program.validate_store(
                 self._native, settings, False, ontology=_native_ontology(ontology)
             )
+
+    @classmethod
+    def read_only(cls, path, *, conformance="current"):
+        """Opens a read-only store from disk.
+
+        Several processes can have it open at the same time. It must not be open while a
+        process writes to it: what is read then is undefined.
+        """
+        store = cls._from_native(NativeStore(fspath(path), conformance=conformance, read_only=True))
+        store._persistent = True
+        return store
 
     @classmethod
     def _from_native(cls, native):
@@ -245,3 +254,8 @@ class Store(InferenceOperations):
             raise
         else:
             native.commit()
+
+
+# At the end, because that module needs the classes above. Not at the first query: a child that is
+# forked while another thread imports a module waits for that import forever.
+from . import _functions  # noqa: E402

@@ -60,7 +60,84 @@ enum DbKind {
     ReadWrite(Arc<RwDbHandler>),
 }
 
+/// TURBO-PATCH: the process that opened a database, which no other process can use.
+///
+/// A forked child has the memory of its parent, but not its background threads, and it can
+/// have locks that a missing thread holds. Both processes would also write the same log, each
+/// with its own numbers. So a child gets an error before anything reaches `RocksDB`, for reads
+/// too, and it leaks what it would otherwise close.
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct Opener(u64);
+
+impl Opener {
+    fn this_process() -> Self {
+        Self(unsafe { oxrocksdb_process_number() })
+    }
+
+    fn is_this_process(self) -> bool {
+        self == Self::this_process()
+    }
+
+    fn check(self) -> Result<(), StorageError> {
+        if self.is_this_process() {
+            return Ok(());
+        }
+        Err(StorageError::Other(
+            "This store was opened by another process, before this one was forked from it. Open it in this process: with Store.read_only while no process writes to it, or for writing after the other process has closed it"
+                .into(),
+        ))
+    }
+}
+
+/// TURBO-PATCH: a database is being opened or closed, so a fork waits.
+///
+/// It holds locks that every database shares, and a forked child would wait for them forever.
+/// Nothing may call back or wait for a caller while this exists, and a thread has only one.
+struct OpenOrClose;
+
+impl OpenOrClose {
+    fn begin() -> Self {
+        unsafe { oxrocksdb_open_or_close_begin() };
+        Self
+    }
+}
+
+impl Drop for OpenOrClose {
+    fn drop(&mut self) {
+        unsafe { oxrocksdb_open_or_close_end() };
+    }
+}
+
+/// TURBO-PATCH: the directory of a database that can be written to.
+///
+/// `RocksDB` opens its files by path. After the directory is moved, some of them would be
+/// written elsewhere or nowhere, and statements disappear. Windows doesn't move a directory
+/// that has open files.
+#[cfg(unix)]
+struct Directory {
+    // While it's open, the system doesn't give its number to another directory.
+    open: std::fs::File,
+}
+
+#[cfg(unix)]
+impl Directory {
+    fn open(path: &Path) -> io::Result<Self> {
+        Ok(Self {
+            open: std::fs::File::open(path)?,
+        })
+    }
+
+    fn is_at(&self, path: &Path) -> io::Result<bool> {
+        use std::os::unix::fs::MetadataExt;
+        let (open, found) = (self.open.metadata()?, std::fs::metadata(path)?);
+        Ok((open.dev(), open.ino()) == (found.dev(), found.ino()))
+    }
+}
+
 struct RwDbHandler {
+    opener: Opener,
+    #[cfg(unix)]
+    directory: Option<Directory>,
     db: *mut rocksdb_t,
     options: *mut rocksdb_options_t,
     read_options: *mut rocksdb_readoptions_t,
@@ -76,12 +153,38 @@ struct RwDbHandler {
     path: PathBuf,
 }
 
+impl RwDbHandler {
+    /// Everything that writes calls this first.
+    fn check_write(&self) -> Result<(), StorageError> {
+        self.opener.check()?;
+        #[cfg(unix)]
+        if let Some(directory) = &self.directory {
+            let found = directory.is_at(&self.path);
+            if !matches!(found, Ok(true)) {
+                let reason = found.err().map(|e| format!(" ({e})")).unwrap_or_default();
+                return Err(StorageError::Other(
+                    format!(
+                        "The directory of this store is no longer at {}, so nothing can be written to it{reason}. It was moved, replaced or deleted while the store was open. Close the store, and open it where its directory is now",
+                        self.path.display()
+                    )
+                    .into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 unsafe impl Send for RwDbHandler {}
 
 unsafe impl Sync for RwDbHandler {}
 
 impl Drop for RwDbHandler {
     fn drop(&mut self) {
+        if !self.opener.is_this_process() {
+            return;
+        }
+        let _closing = OpenOrClose::begin();
         unsafe {
             for cf_handle in &self.cf_handles {
                 rocksdb_column_family_handle_destroy(*cf_handle);
@@ -103,6 +206,7 @@ impl Drop for RwDbHandler {
 }
 
 struct RoDbHandler {
+    opener: Opener,
     db: *mut rocksdb_t,
     options: *mut rocksdb_options_t,
     read_options: *mut rocksdb_readoptions_t,
@@ -117,6 +221,10 @@ unsafe impl Sync for RoDbHandler {}
 
 impl Drop for RoDbHandler {
     fn drop(&mut self) {
+        if !self.opener.is_this_process() {
+            return;
+        }
+        let _closing = OpenOrClose::begin();
         unsafe {
             for cf_handle in &self.cf_handles {
                 rocksdb_column_family_handle_destroy(*cf_handle);
@@ -140,7 +248,15 @@ impl Db {
         column_families: Vec<ColumnFamilyDefinition>,
         db_options: DbOptions,
     ) -> Result<Self, StorageError> {
-        let c_path = path_to_cstring(path)?;
+        // As RocksDB does it: only the last directory can be a new one.
+        // If there is no directory after this, RocksDB says why.
+        drop(std::fs::create_dir(path));
+        let path = DatabasePath::new(path);
+        let c_path = path.to_cstring()?;
+        // Before RocksDB opens it, so another one that replaces it is noticed.
+        #[cfg(unix)]
+        let directory = Directory::open(&path.real);
+        let opening = OpenOrClose::begin();
         unsafe {
             let options = Self::db_options(db_options)?;
             rocksdb_options_set_create_if_missing(options, 1);
@@ -188,7 +304,7 @@ impl Db {
                 }
                 rocksdb_options_destroy(options);
                 rocksdb_block_based_options_destroy(block_based_table_options);
-                e
+                path.name_as_given(e)
             })?;
             assert!(!db.is_null(), "rocksdb_create returned null");
             for handle in &cf_handles {
@@ -235,22 +351,33 @@ impl Db {
                 "rocksdb_compactoptions_create returned null"
             );
 
+            #[cfg_attr(not(unix), expect(unused_mut))]
+            let mut handler = RwDbHandler {
+                opener: Opener::this_process(),
+                #[cfg(unix)]
+                directory: None,
+                db,
+                options,
+                read_options,
+                write_options,
+                flush_options,
+                env_options,
+                ingest_external_file_options,
+                compaction_options,
+                block_based_table_options,
+                column_family_names,
+                cf_handles,
+                cf_options,
+                path: path.real,
+            };
+            drop(opening);
+            // An error here drops the handler, which closes the database.
+            #[cfg(unix)]
+            {
+                handler.directory = Some(directory?);
+            }
             Ok(Self {
-                inner: DbKind::ReadWrite(Arc::new(RwDbHandler {
-                    db,
-                    options,
-                    read_options,
-                    write_options,
-                    flush_options,
-                    env_options,
-                    ingest_external_file_options,
-                    compaction_options,
-                    block_based_table_options,
-                    column_family_names,
-                    cf_handles,
-                    cf_options,
-                    path: path.into(),
-                })),
+                inner: DbKind::ReadWrite(Arc::new(handler)),
             })
         }
     }
@@ -259,8 +386,10 @@ impl Db {
         path: &Path,
         column_families: Vec<ColumnFamilyDefinition>,
     ) -> Result<Self, StorageError> {
+        let path = DatabasePath::new(path);
+        let c_path = path.to_cstring()?;
+        let _opening = OpenOrClose::begin();
         unsafe {
-            let c_path = path_to_cstring(path)?;
             let options = Self::db_options(DbOptions::default())?;
             let (column_family_names, c_column_family_names, cf_options) =
                 Self::column_families_names_and_options(column_families, options);
@@ -285,7 +414,7 @@ impl Db {
                     rocksdb_options_destroy(*cf_option);
                 }
                 rocksdb_options_destroy(options);
-                e
+                path.name_as_given(e)
             })?;
             assert!(
                 !db.is_null(),
@@ -306,6 +435,7 @@ impl Db {
 
             Ok(Self {
                 inner: DbKind::ReadOnly(Arc::new(RoDbHandler {
+                    opener: Opener::this_process(),
                     db,
                     options,
                     read_options,
@@ -443,9 +573,13 @@ impl Db {
                 }
                 DbKind::ReadWrite(db) => {
                     let options = oxrocksdb_readoptions_create_copy(db.read_options);
-                    let snapshot = rocksdb_create_snapshot(db.db);
-                    assert!(!snapshot.is_null(), "rocksdb_create_snapshot returned null");
-                    rocksdb_readoptions_set_snapshot(options, snapshot);
+                    let mut snapshot = ptr::null();
+                    // In another process each read of this reader is an error.
+                    if db.opener.is_this_process() {
+                        snapshot = rocksdb_create_snapshot(db.db);
+                        assert!(!snapshot.is_null(), "rocksdb_create_snapshot returned null");
+                        rocksdb_readoptions_set_snapshot(options, snapshot);
+                    }
                     Reader {
                         inner: InnerReader::ReadWrite(Arc::new(SnapshotReader {
                             db: Arc::clone(db),
@@ -461,9 +595,10 @@ impl Db {
     pub fn start_transaction(&self) -> Result<Transaction, StorageError> {
         let DbKind::ReadWrite(db) = &self.inner else {
             return Err(StorageError::Other(
-                "Transaction are only possible on read-write instances".into(),
+                "This store was opened read-only, so nothing can be written to it".into(),
             ));
         };
+        db.opener.check()?;
         let batch = unsafe { rocksdb_writebatch_create() };
         assert!(!batch.is_null(), "rocksdb_writebatch_create returned null");
         Ok(Transaction {
@@ -475,9 +610,10 @@ impl Db {
     pub fn start_readable_transaction(&self) -> Result<ReadableTransaction<'_>, StorageError> {
         let DbKind::ReadWrite(db) = &self.inner else {
             return Err(StorageError::Other(
-                "Transaction are only possible on read-write instances".into(),
+                "This store was opened read-only, so nothing can be written to it".into(),
             ));
         };
+        db.opener.check()?;
         let (batch, read_options, snapshot) = unsafe {
             let snapshot = rocksdb_create_snapshot(db.db);
             let options = oxrocksdb_readoptions_create_copy(db.read_options);
@@ -499,10 +635,11 @@ impl Db {
         column_family: &ColumnFamily,
         key: &[u8],
     ) -> Result<Option<PinnableSlice>, StorageError> {
-        let (db, read_options) = match &self.inner {
-            DbKind::ReadOnly(db) => (db.db, db.read_options),
-            DbKind::ReadWrite(db) => (db.db, db.read_options),
+        let (opener, db, read_options) = match &self.inner {
+            DbKind::ReadOnly(db) => (db.opener, db.db, db.read_options),
+            DbKind::ReadWrite(db) => (db.opener, db.db, db.read_options),
         };
+        opener.check()?;
         let slice = unsafe {
             ffi_result!(oxrocksdb_get_pinned_cf_v2(
                 db,
@@ -520,10 +657,11 @@ impl Db {
         column_family: &ColumnFamily,
         key: &[u8],
     ) -> Result<bool, StorageError> {
-        let (db, read_options) = match &self.inner {
-            DbKind::ReadOnly(db) => (db.db, db.read_options),
-            DbKind::ReadWrite(db) => (db.db, db.read_options),
+        let (opener, db, read_options) = match &self.inner {
+            DbKind::ReadOnly(db) => (db.opener, db.db, db.read_options),
+            DbKind::ReadWrite(db) => (db.opener, db.db, db.read_options),
         };
+        opener.check()?;
         let mut value_len = 0;
         let mut found = 0;
         unsafe {
@@ -553,6 +691,7 @@ impl Db {
                 "Inserts are only possible on read-write instances".into(),
             ));
         };
+        db.check_write()?;
         unsafe {
             ffi_result!(rocksdb_put_cf(
                 db.db,
@@ -573,6 +712,9 @@ impl Db {
                 "Flush is only possible on read-write instances".into(),
             ));
         };
+        db.check_write()?;
+        // The last step of making a new database.
+        let _opening = OpenOrClose::begin();
         unsafe {
             ffi_result!(rocksdb_flush_cfs(
                 db.db,
@@ -590,6 +732,7 @@ impl Db {
                 "Compact are only possible on read-write instances".into(),
             ));
         };
+        db.check_write()?;
         unsafe {
             rocksdb_compact_range_cf_opt(
                 db.db,
@@ -610,6 +753,7 @@ impl Db {
                 "SST creation is only possible on read-write instances".into(),
             ));
         };
+        db.check_write()?;
         let path = db.path.join(format!("bulk-{}.sst", random::<u128>()));
         unsafe {
             let writer = rocksdb_sstfilewriter_create(db.env_options, db.options);
@@ -634,6 +778,7 @@ impl Db {
                 "SST ingestion is only possible on read-write instances".into(),
             ));
         };
+        db.check_write()?;
         if ssts_for_cf.is_empty() {
             return Ok(()); // Rocksdb does not support empty lists
         }
@@ -668,12 +813,14 @@ impl Db {
     }
 
     pub fn backup(&self, target_directory: &Path) -> Result<(), StorageError> {
+        let (opener, db) = match &self.inner {
+            DbKind::ReadOnly(db) => (db.opener, db.db),
+            DbKind::ReadWrite(db) => (db.opener, db.db),
+        };
+        opener.check()?;
         let path = path_to_cstring(target_directory)?;
         unsafe {
-            let checkpoint = ffi_result!(rocksdb_checkpoint_object_create(match &self.inner {
-                DbKind::ReadOnly(db) => db.db,
-                DbKind::ReadWrite(db) => db.db,
-            }))?;
+            let checkpoint = ffi_result!(rocksdb_checkpoint_object_create(db))?;
             assert!(
                 !checkpoint.is_null(),
                 "rocksdb_checkpoint_object_create returned null"
@@ -709,6 +856,16 @@ enum InnerReader<'a> {
     Transaction(TransactionReader<'a>),
 }
 
+impl InnerReader<'_> {
+    fn opener(&self) -> Opener {
+        match self {
+            Self::ReadOnly(inner) => inner.opener,
+            Self::ReadWrite(inner) => inner.db.opener,
+            Self::Transaction(inner) => inner.db.opener,
+        }
+    }
+}
+
 struct SnapshotReader {
     db: Arc<RwDbHandler>,
     snapshot: *const rocksdb_snapshot_t,
@@ -719,7 +876,9 @@ unsafe impl Sync for SnapshotReader {}
 
 impl Drop for SnapshotReader {
     fn drop(&mut self) {
-        unsafe { rocksdb_release_snapshot(self.db.db, self.snapshot) }
+        if self.db.opener.is_this_process() {
+            unsafe { rocksdb_release_snapshot(self.db.db, self.snapshot) }
+        }
     }
 }
 
@@ -753,6 +912,7 @@ impl<'a> Reader<'a> {
         column_family: &ColumnFamily,
         key: &[u8],
     ) -> Result<Option<PinnableSlice>, StorageError> {
+        self.inner.opener().check()?;
         let slice = unsafe {
             match &self.inner {
                 InnerReader::ReadOnly(inner) => ffi_result!(oxrocksdb_get_pinned_cf_v2(
@@ -789,6 +949,7 @@ impl<'a> Reader<'a> {
         column_family: &ColumnFamily,
         key: &[u8],
     ) -> Result<bool, StorageError> {
+        self.inner.opener().check()?;
         let mut value_len = 0;
         let mut found = 0;
         unsafe {
@@ -852,12 +1013,25 @@ impl<'a> Reader<'a> {
             bound
         });
 
+        let opener = self.inner.opener();
         unsafe {
             let options = oxrocksdb_readoptions_create_copy(self.options);
             assert!(
                 !options.is_null(),
                 "rocksdb_readoptions_create returned null"
             );
+            if !opener.is_this_process() {
+                // Its status is the error.
+                return Iter {
+                    inner: ptr::null_mut(),
+                    opener,
+                    options,
+                    _upper_bound: upper_bound,
+                    _reader: self.clone(),
+                    is_currently_valid: false,
+                    has_failed: false,
+                };
+            }
             if let Some(upper_bound) = &upper_bound {
                 rocksdb_readoptions_set_iterate_upper_bound(
                     options,
@@ -890,10 +1064,12 @@ impl<'a> Reader<'a> {
             let is_currently_valid = rocksdb_iter_valid(iter) != 0;
             Iter {
                 inner: iter,
+                opener,
                 options,
                 _upper_bound: upper_bound,
                 _reader: self.clone(),
                 is_currently_valid,
+                has_failed: false,
             }
         }
     }
@@ -973,6 +1149,7 @@ impl Transaction {
     }
 
     pub fn commit(self) -> Result<(), StorageError> {
+        self.db.check_write()?;
         unsafe {
             ffi_result!(rocksdb_write(self.db.db, self.db.write_options, self.batch))?;
         }
@@ -995,7 +1172,9 @@ impl Drop for ReadableTransaction<'_> {
         unsafe {
             rocksdb_writebatch_wi_destroy(self.batch);
             rocksdb_readoptions_destroy(self.read_options);
-            rocksdb_release_snapshot(self.db.db, self.snapshot);
+            if self.db.opener.is_this_process() {
+                rocksdb_release_snapshot(self.db.db, self.snapshot);
+            }
         }
     }
 }
@@ -1040,6 +1219,7 @@ impl ReadableTransaction<'_> {
     }
 
     pub fn commit(self) -> Result<(), StorageError> {
+        self.db.check_write()?;
         unsafe {
             ffi_result!(rocksdb_write_writebatch_wi(
                 self.db.db,
@@ -1132,7 +1312,9 @@ impl From<Buffer> for Vec<u8> {
 
 pub struct Iter<'a> {
     inner: *mut rocksdb_iterator_t,
+    opener: Opener,
     is_currently_valid: bool,
+    has_failed: bool,
     _upper_bound: Option<Vec<u8>>,
     _reader: Reader<'a>, // needed to ensure that DB still lives while iter is used
     options: *mut rocksdb_readoptions_t, /* needed to ensure that options still lives while iter is used */
@@ -1141,7 +1323,9 @@ pub struct Iter<'a> {
 impl Drop for Iter<'_> {
     fn drop(&mut self) {
         unsafe {
-            rocksdb_iter_destroy(self.inner);
+            if self.opener.is_this_process() {
+                rocksdb_iter_destroy(self.inner);
+            }
             rocksdb_readoptions_destroy(self.options);
         }
     }
@@ -1156,7 +1340,20 @@ impl Iter<'_> {
         self.is_currently_valid
     }
 
+    /// TURBO-PATCH: the error that ends the rows, only once. ASK looks for a row behind an
+    /// error, so with the same error again and again it never ended.
+    pub fn take_error(&mut self) -> Option<StorageError> {
+        if self.has_failed {
+            return None;
+        }
+        let error = self.status().err()?;
+        self.has_failed = true;
+        self.is_currently_valid = false;
+        Some(error)
+    }
+
     pub fn status(&self) -> Result<(), StorageError> {
+        self.opener.check()?;
         unsafe {
             ffi_result!(rocksdb_iter_get_error(self.inner))?;
         }
@@ -1164,6 +1361,10 @@ impl Iter<'_> {
     }
 
     pub fn next(&mut self) {
+        if !self.opener.is_this_process() {
+            self.is_currently_valid = false;
+            return;
+        }
         unsafe {
             rocksdb_iter_next(self.inner);
             self.is_currently_valid = rocksdb_iter_valid(self.inner) != 0;
@@ -1236,6 +1437,51 @@ impl SstFileWriter {
             ffi_result!(rocksdb_sstfilewriter_finish(self.writer))?;
         }
         Ok(self.path.clone())
+    }
+}
+
+/// TURBO-PATCH: the directory of a database.
+///
+/// `RocksDB` remembers which directories this process has open for writing by the text of
+/// their path, so it gets the real path. With `db` and `./db` it would open one directory
+/// twice, and the two writers would destroy each other's data. The real path also stays right
+/// when the program goes to another directory. On Windows the system refuses to open the lock
+/// file twice, whatever its path is, so there an absolute path is enough.
+struct DatabasePath {
+    given: PathBuf,
+    real: PathBuf,
+}
+
+impl DatabasePath {
+    fn new(given: &Path) -> Self {
+        #[cfg(unix)]
+        let real = given.canonicalize();
+        #[cfg(not(unix))]
+        let real = std::path::absolute(given);
+        Self {
+            given: given.into(),
+            real: real.unwrap_or_else(|_| given.into()),
+        }
+    }
+
+    fn to_cstring(&self) -> Result<CString, StorageError> {
+        // The path that was given must be text, but its parents can have any name.
+        drop(path_to_cstring(&self.given)?);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            Ok(CString::new(self.real.as_os_str().as_bytes()).map_err(io::Error::from)?)
+        }
+        #[cfg(not(unix))]
+        path_to_cstring(&self.real)
+    }
+
+    /// The error of opening it, with the path as the caller wrote it.
+    fn name_as_given(&self, error: ErrorStatus) -> ErrorStatus {
+        let (Some(given), Some(real)) = (self.given.to_str(), self.real.to_str()) else {
+            return error;
+        };
+        CString::new(error.message().replace(real, given)).map_or(error, ErrorStatus)
     }
 }
 
@@ -1340,6 +1586,10 @@ fn available_file_descriptors() -> io::Result<Option<u64>> {
 #[cfg(test)]
 #[path = "rocksdb_wrapper_prefix_tests.rs"]
 mod prefix_tests;
+
+#[cfg(test)]
+#[path = "rocksdb_wrapper_process_tests.rs"]
+mod process_tests;
 
 #[cfg(test)]
 mod tests {

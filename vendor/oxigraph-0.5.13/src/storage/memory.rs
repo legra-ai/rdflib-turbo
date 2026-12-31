@@ -22,7 +22,7 @@ use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::marker::PhantomData;
 use std::mem::{take, transmute};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, RwLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 
 /// In-memory storage working with MVCC
 ///
@@ -32,14 +32,17 @@ use std::sync::{Arc, Condvar, Mutex, RwLock, Weak};
 pub struct MemoryStorage {
     content: Arc<Content>,
     id2str: Arc<DashMap<StrHash, Arc<str>, BuildHasherDefault<StrHashHasher>>>,
-    published: Arc<RwLock<PublishedCounts>>,
+    // A mutex, because a thread that waits for the standard library's RwLock parks. On macOS
+    // it can't park again in a forked child. Held only to copy or look up counts.
+    published: Arc<Mutex<PublishedCounts>>,
     transaction_counter: Arc<AtomicUsize>,
     transaction_lock: Arc<Lock>,
 }
 
 struct Content {
     quad_set: DashSet<Arc<QuadListNode>, BuildHasherDefault<FxHasher>>,
-    last_quad: RwLock<Option<Weak<QuadListNode>>>,
+    // A mutex for the same reason. Held only to copy or replace the pointer.
+    last_quad: Mutex<Option<Weak<QuadListNode>>>,
     last_quad_by_subject:
         DashMap<EncodedTerm, (Weak<QuadListNode>, u64), BuildHasherDefault<FxHasher>>,
     last_quad_by_predicate:
@@ -58,7 +61,7 @@ impl MemoryStorage {
         Self {
             content: Arc::new(Content {
                 quad_set: DashSet::default(),
-                last_quad: RwLock::new(None),
+                last_quad: Mutex::new(None),
                 last_quad_by_subject: DashMap::default(),
                 last_quad_by_predicate: DashMap::default(),
                 last_quad_by_object: DashMap::default(),
@@ -67,18 +70,21 @@ impl MemoryStorage {
                 respelled: DashMap::default(),
             }),
             id2str: Arc::new(DashMap::default()),
-            published: Arc::new(RwLock::new(PublishedCounts::default())),
+            published: Arc::new(Mutex::new(PublishedCounts::default())),
             transaction_counter: Arc::new(AtomicUsize::new(usize::MAX >> 1)),
             transaction_lock: Arc::new(Lock::new()),
         }
     }
 
     pub fn snapshot(&self) -> MemoryStorageReader<'static> {
-        let published = self.published.read().unwrap();
+        let (snapshot_id, quad_count) = {
+            let published = self.published.lock().unwrap();
+            (published.version, published.total)
+        };
         MemoryStorageReader {
             storage: self.clone(),
-            snapshot_id: published.version,
-            quad_count: published.total,
+            snapshot_id,
+            quad_count,
             #[cfg(test)]
             visited_nodes: Arc::new(AtomicUsize::new(0)),
             #[cfg(test)]
@@ -91,7 +97,7 @@ impl MemoryStorage {
         // We ensure there is only one transaction running
         let transaction_guard = self.transaction_lock.lock();
         let transaction_id = self.transaction_counter.fetch_add(1, Ordering::Acquire);
-        let published = self.published.read().unwrap();
+        let published = self.published.lock().unwrap();
         let snapshot_id = published.version;
         let counts = PendingCounts::new(published.total, published.default_count);
         drop(published);
@@ -108,7 +114,7 @@ impl MemoryStorage {
     }
 
     pub fn graph_len(&self, graph: &EncodedTerm) -> usize {
-        self.published.read().unwrap().graph_len(graph)
+        self.published.lock().unwrap().graph_len(graph)
     }
 
     pub fn bulk_loader(&self) -> MemoryStorageBulkLoader<'_> {
@@ -207,7 +213,7 @@ impl<'a> MemoryStorageReader<'a> {
             (graph_name_start, QuadIteratorKind::GraphName)
         } else {
             (
-                self.storage.content.last_quad.read().unwrap().clone(),
+                self.storage.content.last_quad.lock().unwrap().clone(),
                 QuadIteratorKind::All,
             )
         };
@@ -282,7 +288,7 @@ impl<'a> MemoryStorageReader<'a> {
         let expected_quad_len = self.storage.content.node_count() as u64;
 
         // last quad chain
-        let mut next = self.storage.content.last_quad.read().unwrap().clone();
+        let mut next = self.storage.content.last_quad.lock().unwrap().clone();
         let mut count_last_quad = 0;
         while let Some(current) = next.take().and_then(|c| c.upgrade()) {
             count_last_quad += 1;
@@ -454,13 +460,13 @@ pub struct MemoryStorageTransaction<'a> {
 impl MemoryStorageTransaction<'_> {
     pub fn graph_len(&self, graph: &EncodedTerm) -> usize {
         self.counts.graph_len(graph, || {
-            self.storage.published.read().unwrap().graph_len(graph)
+            self.storage.published.lock().unwrap().graph_len(graph)
         })
     }
 
     fn record_count(&mut self, graph: &EncodedTerm, added: bool) {
         self.counts.change(graph, added, || {
-            self.storage.published.read().unwrap().graph_len(graph)
+            self.storage.published.lock().unwrap().graph_len(graph)
         });
     }
 
@@ -506,10 +512,12 @@ impl MemoryStorageTransaction<'_> {
                 }
             }
         } else {
+            // Ends here, before the locks of the indexes below.
+            let previous = self.storage.content.last_quad.lock().unwrap().clone();
             let node = Arc::new(QuadListNode {
                 quad: encoded.clone(),
                 range: QuadRangeMutex::new(VersionRange::Start(self.transaction_id)),
-                previous: self.storage.content.last_quad.read().unwrap().clone(),
+                previous,
                 previous_subject: self
                     .storage
                     .content
@@ -536,7 +544,7 @@ impl MemoryStorageTransaction<'_> {
             } else {
                 self.storage.content.quad_set.insert(Arc::clone(&node));
             }
-            *self.storage.content.last_quad.write().unwrap() = Some(Arc::downgrade(&node));
+            *self.storage.content.last_quad.lock().unwrap() = Some(Arc::downgrade(&node));
             self.storage
                 .content
                 .last_quad_by_subject
@@ -769,7 +777,7 @@ impl MemoryStorageTransaction<'_> {
         let counts = std::mem::replace(&mut self.counts, PendingCounts::new(0, 0));
         self.storage
             .published
-            .write()
+            .lock()
             .unwrap()
             .publish(counts, new_version_id);
         self.committed = true;

@@ -866,7 +866,16 @@ with Store() as store:                 # In-memory default
 
 with Store("./database") as store:     # Persistent RocksDB directory
     store.update('INSERT DATA { <urn:alice> <urn:name> "Alice" }')
+
+with Store.read_only("./database") as store:
+    assert store.query("ASK { <urn:alice> ?p ?o }")
 ```
+
+`Store.read_only(path)` opens a store on disk that must exist already. Several processes can have it
+open at the same time, and every write raises `RuntimeError`. It must not be open while a
+process writes to the same directory: what is read then is undefined. Opening it can then fail with
+`Corruption` or `IO error`, although the store is not damaged. Opening it again helped in every
+such case of our test, at the latest the third time.
 
 Exceptions abort the transaction. A native operation failure also aborts it if its
 exception is caught inside the scope. Transaction handles become unusable after
@@ -875,9 +884,61 @@ or close on the same handle fails immediately while a transaction is active.
 Store queries use the default graph unless default_union=True is requested.
 Named graphs and exact literal spelling/datatype identity survive commit and reopen.
 
+A forked child process can parse, query and open transactions on graphs and stores in memory,
+its own and its copy of what its parent had. Changes to that copy stay in the child.
+New blank nodes, `UUID()` and `RAND()` differ between the parent and all its children.
+A store on disk belongs to the process that opened it. In a child that is forked while it's
+open, every read and every write raises `RuntimeError` before anything reaches the disk, and
+closing it there does nothing. The child can open the same directory itself: with
+`Store.read_only` while no process writes to it, or for writing after the parent has closed it.
+Until then, opening it for writing is an error too. It can open other directories, also if another
+thread of the parent was opening or closing a store on disk at the moment of the fork, or a thread that
+used one was ending: a fork waits until that is done, and the whole Python program with it. That is usually about 0.1 second or less, but
+it takes longer on a busy computer (at most 3.4 seconds in our test), on a slow disk, or if a store is
+opened after a crash (2.6 seconds with 200,000 statements in one test).
+
+A transaction that was open at the moment of the fork belongs to the parent: in the child, its
+commands, a commit and writes to its store raise `RuntimeError`. If the store is in memory,
+reads see the committed state. Rolling back or closing there does nothing and raises no error, so an exception or
+`sys.exit()` inside the `with` block ends the child as usual.
+
+**If you call `os.fork()` in a thread other than the main one, end the child with `os._exit()`,** as
+`multiprocessing` does. On Linux, if that thread just returns in the child after the child has opened a store on disk of its own,
+the child doesn't end. Forking in the main thread is safe too.
+
+**Fork while no other thread uses the graph or store in memory, or use the start method
+`spawn`.** Load the data and fork before your threads start. If a thread of the parent reads or
+writes a graph in memory during the fork, a child that uses that same graph can hang. The busier
+that thread is, the more children hang: 10 of 18 while it wrote without a pause. On macOS
+a child can also, rarely, get a wrong answer: a query found 0 statements in a graph that wasn't empty.
+There is no error for this, and earlier versions have it too.
+
+A child that only uses graphs it makes itself can, very rarely, still crash or hang if threads of the
+parent parse or use transactions during the fork: 11 of 97,153 children on Linux. Most
+of them ended in the system's own code for starting a thread, which a transaction needs. A SHACL validation in the child
+can hang too, also with a graph of its own, if a thread of the parent was validating. With `spawn`
+none of this happens.
+
 Python wheels include RocksDB support; Store() still defaults to memory. Rust-only
 builds enable persistence with `--features persistence`. Closing a store releases
-its database handle. Store and transaction inference use the existing rdfs, owlrl
+its database handle. A directory has one open store for writing, in all processes together,
+also if it is reached by another path, a link or a second mount.
+
+**Don't open one directory with `rdflib_turbo` and `pyoxigraph` (or `oxrdflib`) in one process
+at the same time.** On Linux and macOS both open it. Statements disappear without an error, or
+the store can't be opened again. Each library has a RocksDB of its own, and the system refuses
+a second writer only in another process.
+
+Don't move, replace or delete the directory while the store is open. On Linux and macOS every
+later write raises `RuntimeError` and changes nothing. Close the store, and open it where the
+directory is now, with everything that was written before. Do that also if the directory is back at
+its path: if RocksDB needed a file in the meantime, writes stay an error until then.
+
+**Close the store before you put a new directory at the old path.** RocksDB also writes files in the
+background, even after a read. If there is a new directory at the old path, such a file ends
+up there, and neither directory can be opened afterwards. Windows refuses to move the directory.
+
+Store and transaction inference use the existing rdfs, owlrl
 and both compatibility modes directly on the native transaction:
 
 ```python

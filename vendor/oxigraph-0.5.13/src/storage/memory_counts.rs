@@ -114,19 +114,19 @@ mod tests {
     use super::super::numeric_encoder::StrHash;
     use super::*;
     use std::cell::Cell;
-    use std::sync::RwLock;
+    use std::sync::Mutex;
 
     #[test]
     fn default_count_publication_does_not_hash_a_named_graph_key() {
-        let published = RwLock::new(PublishedCounts::default());
+        let published = Mutex::new(PublishedCounts::default());
         let mut pending = PendingCounts::new(0, 0);
         pending.change(&EncodedTerm::DefaultGraph, true, || {
             published
-                .read()
+                .lock()
                 .unwrap()
                 .graph_len(&EncodedTerm::DefaultGraph)
         });
-        let mut published = published.write().unwrap();
+        let mut published = published.lock().unwrap();
         published.publish(pending, 1);
         assert_eq!(published.graph_len(&EncodedTerm::DefaultGraph), 1);
         assert_eq!(published.total, 1);

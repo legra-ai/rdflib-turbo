@@ -9,6 +9,7 @@ use rdf_line_codec::{
     LineEncoder, LineError, LineReader, LineSyntax, QuadView, RdfVersion, ReaderBuffers,
 };
 use rdf_structural_model::GraphName;
+use turbo_forks::OwnOfProcess;
 
 use super::ready::ready;
 use super::statements::Statements;
@@ -19,7 +20,8 @@ use crate::{ParseError, RdfSyntax, WriteError};
 
 /// The allocations of the last reader, for the next small document.
 /// bounded: one reader's buffers, twice its memory budget at most.
-static BUFFERS: Mutex<Option<ReaderBuffers>> = Mutex::new(None);
+/// Nobody waits for the lock. A forked child has its own.
+pub(super) static BUFFERS: OwnOfProcess<Mutex<Option<ReaderBuffers>>> = OwnOfProcess::new();
 
 fn scope() -> Iri<String> {
     Iri::parse_owned(SCOPE.to_owned()).expect("the constant scope is an IRI")
@@ -33,7 +35,11 @@ pub(crate) struct LineDocument<'a> {
 
 impl<'a> LineDocument<'a> {
     pub(crate) fn new(syntax: RdfSyntax, text: &'a str) -> Self {
-        let buffers = BUFFERS.lock().ok().and_then(|mut kept| kept.take());
+        let buffers = BUFFERS
+            .get(Mutex::default)
+            .try_lock()
+            .ok()
+            .and_then(|mut kept| kept.take());
         Self {
             reader: LineReader::with_buffers(
                 text.as_bytes(),
@@ -50,7 +56,7 @@ impl<'a> LineDocument<'a> {
         statements: Statements<'_, impl FnMut(QuadRef<'_>) -> Result<(), E>>,
     ) -> Result<Prefixes, E> {
         let read = ready(self.statements(statements));
-        if let Ok(mut kept) = BUFFERS.lock() {
+        if let Ok(mut kept) = BUFFERS.get(Mutex::default).try_lock() {
             *kept = Some(self.reader.into_buffers());
         }
         // Neither syntax has prefixes.

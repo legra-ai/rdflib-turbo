@@ -2,6 +2,8 @@
 
 mod blank_nodes;
 mod jsonld;
+#[cfg(test)]
+mod kept_buffers_tests;
 mod line;
 mod n3;
 mod ready;

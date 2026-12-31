@@ -1,5 +1,65 @@
 Functional alpha of rdflib-turbo.
 
+## One directory could be opened twice, and lose statements
+
+**Check your data if a program opened one directory by two paths at the same time,** such as `Store("db")` and `Store("./db")`, an absolute path, a symbolic link, or `DB` where the file system ignores case. The same happened with a second mount of the directory, which is common in containers, with its path below `/System/Volumes/Data` on macOS, and with its new name after it was renamed while the store was open. On Linux and macOS both opened, and statements of one of them disappeared without an error, or the store couldn't be opened again. Every version since 0.2.1 did this. Now the second one is refused, as it always was with the same path.
+
+**Check your data too if the directory of an open store, or one above it, was moved.** Some of the later writes were lost without an error. Now every write after that raises `RuntimeError` and changes nothing. Close the store, and open it where the directory is now.
+
+One case is still open on Linux and macOS: `pyoxigraph` and `rdflib_turbo` in one process can both open a directory for writing. Then statements disappear, or the store can't be opened again. Each has a RocksDB of its own, which doesn't know of the other. Don't do that.
+
+A store that was opened by a relative path now also stays in its directory when the program changes its working directory. Before, larger writes failed after such a change (`No such file or directory`).
+
+## Parsing works in a forked process on macOS
+
+**On macOS, a forked child crashed every time it parsed something, if its parent had parsed something before.** It ended with signal 5 (`SIGTRAP`), in N-Triples, N3, Turtle, RDF/XML and JSON-LD. Opening a transaction crashed too. `multiprocessing` with the start method `fork` had this too. Now the child works like its parent. Linux had no such crash.
+
+Threads that shared a `Store` had the same fault without a transaction: once a thread had waited for another one, a forked child could end when its own threads shared a store.
+
+Commands inside an open transaction cost about the same as in 0.2.82, and less when several threads each write to a store of their own.
+
+**A transaction that is open at the moment of the fork can only be used by the process that opened it.** In the child, its commands and writes to its store now raise `RuntimeError` with that message. On Linux they waited forever, and on macOS they ended the child. Leaving the `with` block in the child without an exception raises the error too, because nothing can be committed there. If the store is in memory, reads of the committed state work.
+
+## Forked processes made the same blank nodes and UUIDs
+
+**Check your data if forked processes added blank nodes or used `UUID()`, `STRUUID()`, `RAND()` or `BNODE()`.** If the parent had made one before the fork, every child went on with the same random numbers. So several workers gave the same "new" IRI, or wrote to one blank node instead of each to their own. There was no error. This happened in queries, in updates with `[]`, in `Store.parse`, for the unnamed nodes of JSON-LD and rules in N3, in SHACL reports, and for the error messages of inference, in every version since 0.2.1. Now each child makes its own, as in RDFLib. The start method `spawn` never had this fault.
+
+## A forked process could damage a store on disk
+
+**Check your data if a program opened `Store(path)`, then forked, and the child wrote to that store.** Every version since 0.2.1 let both processes write to the same files, each without knowing of the other. Statements of the parent or the child disappeared without an error, or the store couldn't be opened again (`Corruption: Sequence number is being set backwards during recovery`). A child that ended with `sys.exit()` was aborted with signal 6, even if it never used the store.
+
+**A store on disk can now only be used by the process that opened it.** In a forked child, every read and every write raises `RuntimeError` before anything reaches the disk. Reads too, because the parent can replace files and the child can wait forever for a lock that a thread of the parent held. Closing the store in the child does nothing, and the child ends as usual. If no process writes, the child can open the store itself with the new `Store.read_only(path)`. Several processes can have it open like that. To write in the child, open it there after the parent has closed it. While the parent has it open, that is an error, so there is never more than one process that writes.
+
+## A child could crash or hang while other threads of the parent worked
+
+**This happened even if the child only used a store of its own.** All queries of a process shared one store of query plans. A child could wait for its lock forever, and on macOS it could crash (signal 11 or 6), because macOS doesn't copy the memory of a process at one moment. Now a child starts with its own. We forked children on macOS 15 while 8 threads of the parent sent queries:
+
+| The child uses its own store | 0.2.82 | Now, in memory | Now, `Store.read_only` |
+| --- | --- | --- | --- |
+| Children | 2,400 | 20,000 | 20,000 |
+| Crashed | 37 | 0 | 0 |
+| Hung | 263 | 0 | 0 |
+
+On Linux, all 20,000 children ended normally.
+
+It can still happen, very rarely, if threads of the parent parse or use transactions during the fork: 11 of 97,153 children on Linux crashed or hung, where 17 of 1,408 did before. Most of them ended in the system's own code for starting a thread. With the start method `spawn` this doesn't happen.
+
+**A child that opens a store on disk of its own no longer hangs if a thread of the parent was opening or closing another one, or if a thread that had used one was ending.** A fork now waits until that is done, and the whole Python program with it. That is usually about 0.1 second or less, but it takes longer on a busy computer (at most 3.4 seconds in our test), on a slow disk, or if a store is opened after a crash (2.6 seconds with 200,000 statements in one test).
+
+**Fork while no other thread uses the store, or use the start method `spawn`.** A child that uses a graph or store in memory that threads of the parent are using at that moment can still hang. On macOS it can also, rarely, get a wrong answer: a query found 0 statements in a store that wasn't empty. There is no error for this. It happens more often on a busy computer: once 6 times in 5,000 children. Earlier versions have it too:
+
+| The child uses the store that a thread of the parent is changing | 0.2.82, macOS | Now, macOS | Now, Linux |
+| --- | --- | --- | --- |
+| Children | about 96,000 | about 155,000 | 83,584 |
+| Wrong answer | 8 | 15 | 0 |
+| Hung | about 2% | about 2% | 2.6% |
+
+How many hang depends on how busy that thread is. While it changed the store without a pause, 6 of 9 children hung on macOS and 4 of 9 on Linux. With 10 milliseconds between its changes, none of 541 did.
+
+A child that was forked with `os.fork()` by a thread other than the main one no longer crashes when that thread returns in the child. On Linux, such a child still doesn't end if it has opened a store on disk of its own. End it with `os._exit()`, use `multiprocessing`, or fork in the main thread.
+
+A SHACL validation in the child can still hang if a thread of the parent was validating during the fork, also with a graph of its own.
+
 ## Updates could delete or change too many statements
 
 **Check your data if you use `DELETE` or `INSERT` with `GRAPH ?g` and choose the graph in a nested group. Earlier versions changed every named graph, without a message.** For example:

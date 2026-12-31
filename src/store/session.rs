@@ -1,7 +1,7 @@
 //! A transaction stays on its native owner thread; no borrowed handle escapes.
 #[cfg(all(test, feature = "allocation-profiling"))]
 use crate::allocation_tests::trace;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle, ThreadId};
 
 use oxigraph::store::{Store, Transaction};
@@ -9,12 +9,14 @@ use pyshacl_turbo_engine::Options;
 
 use crate::{Error, Result};
 
+use super::channel::{Ended, Process, Receiver, Sender, channel};
 use super::functions::{Request, Route, Stopped};
 use super::operations::{Operation, Reply};
 
 pub(super) struct Control {
     pub store: Option<Store>,
-    active_writer: bool,
+    /// The process whose transaction writes to this store.
+    writer: Option<Process>,
     pub policy: Arc<crate::conformance::Policy>,
 }
 
@@ -27,7 +29,7 @@ impl Control {
     pub fn with_policy(store: Store, policy: Arc<crate::conformance::Policy>) -> Self {
         Self {
             store: Some(store),
-            active_writer: false,
+            writer: None,
             policy,
         }
     }
@@ -36,9 +38,10 @@ impl Control {
         self.store.clone().ok_or_else(closed)
     }
 
+    /// A forked child can close its handle: the transaction there belongs to its parent.
     pub fn close(&mut self) -> Result<()> {
-        if self.active_writer {
-            return Err(Error::Runtime("Store has an active transaction".into()));
+        if self.writer.is_some_and(Process::is_current) {
+            return Err(active());
         }
         self.store.take();
         Ok(())
@@ -47,7 +50,7 @@ impl Control {
     /// Close the store while the caller's own writer holds it, so that no other
     /// writer gets in between: a statement it added would be lost.
     pub fn retire(&mut self) -> Result<()> {
-        if !self.active_writer {
+        if self.writer.is_none() {
             return Err(Error::Runtime("Retiring a store needs its writer".into()));
         }
         self.store.take();
@@ -57,6 +60,19 @@ impl Control {
 
 fn closed() -> Error {
     Error::Runtime("Store or transaction is closed".into())
+}
+
+fn active() -> Error {
+    Error::Runtime("Store has an active transaction".into())
+}
+
+/// A forked child has no copy of the thread that owns the transaction.
+fn elsewhere() -> Error {
+    Error::Runtime(
+        "This process was forked while the store had an active transaction, which only the \
+         process that opened it can use"
+            .into(),
+    )
 }
 
 fn failed() -> Error {
@@ -75,57 +91,62 @@ impl Drop for WriterPermit {
     fn drop(&mut self) {
         // Poison remains visible to callers; never recover a possibly invalid store.
         if let Ok(mut control) = self.0.lock() {
-            control.active_writer = false;
+            control.writer = None;
         }
     }
 }
 
 enum Command {
-    Execute(Box<Operation>, mpsc::SyncSender<Result<Reply>>),
-    Finish(bool, mpsc::SyncSender<Result<Reply>>),
-    FinishChanges(mpsc::SyncSender<Result<Reply>>),
-    PrepareChanges(mpsc::SyncSender<Result<Reply>>),
-    ReadChanges(bool, mpsc::SyncSender<Result<Reply>>),
-    AcceptChanges(mpsc::SyncSender<Result<Reply>>),
-    DiscardRemovals(mpsc::SyncSender<Result<Reply>>),
-    AcceptValidation(u64, mpsc::SyncSender<Result<Reply>>),
+    Execute(Box<Operation>, Sender<Result<Reply>>),
+    Finish(bool, Sender<Result<Reply>>),
+    FinishChanges(Sender<Result<Reply>>),
+    PrepareChanges(Sender<Result<Reply>>),
+    ReadChanges(bool, Sender<Result<Reply>>),
+    AcceptChanges(Sender<Result<Reply>>),
+    DiscardRemovals(Sender<Result<Reply>>),
+    AcceptValidation(u64, Sender<Result<Reply>>),
 }
 
 struct Connection {
-    sender: Option<mpsc::SyncSender<Command>>,
+    sender: Option<Sender<Command>>,
     worker: Option<JoinHandle<()>>,
+    process: Process,
 }
 
 impl Connection {
+    /// End the worker and wait for it. In a forked child there is none.
     fn join(&mut self) -> Result<()> {
         self.sender.take();
-        if let Some(worker) = self.worker.take() {
+        let worker = self.worker.take();
+        if !self.process.is_current() {
+            // Even letting go of the handle would touch a thread that isn't there.
+            std::mem::forget(worker);
+            return Err(elsewhere());
+        }
+        if let Some(worker) = worker {
             worker.join().map_err(|_| failed())?;
         }
         Ok(())
     }
 
-    fn call(
-        &mut self,
-        command: impl FnOnce(mpsc::SyncSender<Result<Reply>>) -> Command,
-    ) -> Result<Reply> {
+    fn call(&mut self, command: impl FnOnce(Sender<Result<Reply>>) -> Command) -> Result<Reply> {
         self.call_serving(command, || ())
     }
 
     fn call_serving(
         &mut self,
-        command: impl FnOnce(mpsc::SyncSender<Result<Reply>>) -> Command,
+        command: impl FnOnce(Sender<Result<Reply>>) -> Command,
         serve: impl FnOnce(),
     ) -> Result<Reply> {
         let sender = self.sender.as_ref().ok_or_else(closed)?;
         // bounded: one synchronous request and one response per caller, no queued jobs.
-        let (reply, receiver) = mpsc::sync_channel(0);
+        let (reply, receiver) = channel();
         let result = sender
             .send(command(reply))
-            .map_err(|_| failed())
+            .map_err(|Ended| failed())
             .and_then(|()| {
                 serve();
-                receiver.recv().map_err(|_| failed())?
+                receiver.recv().map_err(|Ended| failed())?
             });
         if result.is_err() {
             self.join()?;
@@ -143,6 +164,7 @@ impl Drop for Connection {
 
 pub(super) struct Session {
     connection: Mutex<Connection>,
+    process: Process,
     policy: Arc<crate::conformance::Policy>,
     /// The thread that runs a registered function for the current operation.
     calling: Mutex<Option<ThreadId>>,
@@ -152,10 +174,14 @@ fn reserve_writer(control: &Arc<Mutex<Control>>) -> Result<(Store, WriterPermit)
     let store = {
         let mut state = lock(control)?;
         let store = state.read()?;
-        if state.active_writer {
-            return Err(Error::Runtime("Store has an active transaction".into()));
+        if let Some(writer) = state.writer {
+            return Err(if writer.is_current() {
+                active()
+            } else {
+                elsewhere()
+            });
         }
-        state.active_writer = true;
+        state.writer = Some(Process::current());
         store
     };
     Ok((store, WriterPermit(control.clone())))
@@ -169,6 +195,10 @@ impl Session {
     /// The connection, unless a function that this transaction calls asks for it: the
     /// transaction waits for that function, so both would wait forever.
     fn connection(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {
+        // Another thread may have held these locks when the process was forked.
+        if !self.process.is_current() {
+            return Err(elsewhere());
+        }
         if *lock(&self.calling)? == Some(thread::current().id()) {
             return Err(Error::Runtime(
                 "A registered function cannot use the transaction that calls it".into(),
@@ -238,9 +268,9 @@ impl Session {
     pub fn start(control: Arc<Mutex<Control>>) -> Result<Self> {
         let policy = lock(&control)?.policy.clone();
         let (store, permit) = reserve_writer(&control)?;
-        // bounded: rendezvous channels retain at most the current command/response.
-        let (sender, receiver) = mpsc::sync_channel(0);
-        let (ready, started) = mpsc::sync_channel(0);
+        // bounded: channels retain at most the current command/response.
+        let (sender, receiver) = channel();
+        let (ready, started) = channel();
         let worker = thread::Builder::new()
             .name("rdf-transaction".into())
             .spawn(move || {
@@ -262,15 +292,18 @@ impl Session {
                 }
             })
             .map_err(|e| Error::Runtime(e.to_string()))?;
+        let process = Process::current();
         let session = Self {
             connection: Mutex::new(Connection {
                 sender: Some(sender),
                 worker: Some(worker),
+                process,
             }),
+            process,
             policy,
             calling: Mutex::new(None),
         };
-        started.recv().map_err(|_| failed())??;
+        started.recv().map_err(|Ended| failed())??;
         Ok(session)
     }
 
@@ -283,7 +316,7 @@ impl Session {
     pub fn execute_with_calls(
         &self,
         operation: Operation,
-        requests: mpsc::Receiver<Request>,
+        requests: Receiver<Request>,
         serve: impl Fn(Request),
     ) -> Result<Reply> {
         let mut connection = self.connection()?;
@@ -291,7 +324,11 @@ impl Session {
         let result = connection.call_serving(
             |reply| Command::Execute(Box::new(operation), reply),
             // The senders are part of the operation, so this ends with it.
-            move || requests.into_iter().for_each(serve),
+            move || {
+                while let Ok(request) = requests.recv() {
+                    serve(request);
+                }
+            },
         );
         *lock(&self.calling)? = None;
         result
@@ -307,8 +344,8 @@ impl Session {
             return self.execute(operation(options));
         };
         // bounded: the evaluation waits for each answer.
-        let (sender, requests) = mpsc::sync_channel(0);
-        options.registered = Some(registered.through(Arc::new(Route::Caller(sender))));
+        let (sender, requests) = channel();
+        options.registered = Some(registered.through(Arc::new(Route::Caller(Arc::new(sender)))));
         self.execute_with_calls(operation(options), requests, |request| {
             request.answer_with(|name, arguments| {
                 registered.call(name, arguments).map_err(|_| Stopped)
@@ -322,7 +359,11 @@ impl Session {
             .map(|_| ())
     }
 
+    /// Commit or roll back. A forked child has nothing to roll back.
     pub fn finish(&self, commit: bool) -> Result<()> {
+        if !commit && !self.process.is_current() {
+            return Ok(());
+        }
         let mut connection = self.connection()?;
         if connection.sender.is_none() && !commit {
             return Ok(());
@@ -333,7 +374,7 @@ impl Session {
     }
 }
 
-fn run(mut transaction: Transaction<'_>, receiver: mpsc::Receiver<Command>) {
+fn run(mut transaction: Transaction<'_>, receiver: Receiver<Command>) {
     let mut revision = 0_u64;
     let mut pending: Option<(u64, super::shacl::ValidationDelta)> = None;
     let mut changes: Option<super::prepared_changes::StagedRows> = None;

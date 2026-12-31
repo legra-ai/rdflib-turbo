@@ -47,6 +47,14 @@ LANGUAGE_TESTS = (
     "store::language_tests::disk_keeps_the_first_spelling_of_each_statement",
 )
 
+# bounded: a database on disk belongs to the process that opened it (ADR 0007).
+PROCESS_TESTS = (
+    "storage::rocksdb_wrapper::process_tests::a_database_whose_directory_moved_writes_nothing",
+    "storage::rocksdb_wrapper::process_tests::nothing_of_another_process_reaches_the_disk",
+    "storage::rocksdb_wrapper::process_tests::a_read_only_database_belongs_to_its_process_too",
+    "storage::rocksdb_wrapper::process_tests::letting_go_in_another_process_does_not_close_the_database",
+)
+
 # bounded: only the three native owner cohorts are selected, never unrelated suites.
 COHORTS = ("storage::", "store::generalized::", "store::language_tests::")
 
@@ -63,6 +71,7 @@ REQUIRED_TESTS = (
     *PREFIX_TESTS,
     *COMPACT_GRAPH_TESTS,
     *LANGUAGE_TESTS,
+    *PROCESS_TESTS,
     "storage::memory::lock_tests::quad_range_first_lock_does_not_allocate",
     "storage::generalized_decoder_tests::generalized_strict_decoder_rejects_first_position_before_later_dictionary_reads",
     "storage::generalized_decoder_tests::generalized_decoder_propagates_actual_dictionary_read_failure",

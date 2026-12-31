@@ -792,6 +792,26 @@ def test_one_changed_method_is_enough_for_a_store_of_a_caller(name, on_instance)
     assert store._has_own_names() and not RDFLibStore()._has_own_names()
 
 
+@pytest.mark.parametrize("name", ("bind", "prefix", "namespace"))
+def test_a_method_replaced_on_our_own_class_gets_the_calls_of_rdflib(name, monkeypatch):
+    """The class itself, not a subclass: the store is then still of our own type."""
+    found = []
+    for graph_type, kind in ((Graph, RDFLibStore), (ReferenceGraph, Memory)):
+        calls, original = [], getattr(kind, name)
+
+        def replaced(self, *arguments, original=original, calls=calls, **options):
+            calls.append((tuple(map(str, arguments)), options))
+            return original(self, *arguments, **options)
+
+        monkeypatch.setattr(kind, name, replaced)
+        graph = graph_type(bind_namespaces="none")
+        graph.bind("ns1", "urn:given:")
+        calls.clear()
+        found.append((graph.namespace_manager.qname("urn:own:p"), calls))
+    assert found[0][1]
+    assert found[0] == found[1]
+
+
 def test_an_error_of_the_store_of_a_caller_binds_nothing():
     class Refusing(RDFLibStore):
         def bind(self, prefix, namespace, override=True):

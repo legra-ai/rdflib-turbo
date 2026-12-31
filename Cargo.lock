@@ -1290,6 +1290,7 @@ dependencies = [
  "pyo3",
  "pyshacl-turbo-engine",
  "pyshacl-turbo-python",
+ "rand 0.9.5",
  "rdf-reasoning",
  "rdf-structural-model",
  "roxmltree",
@@ -1301,6 +1302,7 @@ dependencies = [
  "thiserror",
  "toml",
  "turbo-conformance",
+ "turbo-forks",
  "turbo-rdf-io",
  "turbo-store",
  "xsd-datatypes",
@@ -1571,6 +1573,7 @@ dependencies = [
  "spargebra",
  "sparopt",
  "thiserror",
+ "turbo-forks",
 ]
 
 [[package]]
@@ -1784,6 +1787,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "turbo-forks"
+version = "0.7.0"
+dependencies = [
+ "turbo-forks",
+]
+
+[[package]]
 name = "turbo-rdf-io"
 version = "0.7.0"
 dependencies = [
@@ -1792,6 +1802,7 @@ dependencies = [
  "memchr",
  "oxigraph",
  "oxrdf",
+ "rand 0.9.5",
  "rdf-jsonld-codec",
  "rdf-line-codec",
  "rdf-n3-codec",
@@ -1799,6 +1810,7 @@ dependencies = [
  "rdf-turtle-codec",
  "rdf-xml-codec",
  "thiserror",
+ "turbo-forks",
 ]
 
 [[package]]
