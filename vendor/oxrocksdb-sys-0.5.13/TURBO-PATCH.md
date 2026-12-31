@@ -30,3 +30,12 @@ have been changing them. Nothing changes in the parent, or without a fork.
 `oxrocksdb_process_number` in `api/` gives a number that changes in every forked child.
 `vendor/oxigraph-0.5.13` uses it to refuse a database of another process.
 `tests/test_forked_process.py` tests all of this.
+
+# One file with two paths
+
+`LockFile` refused a file that the process had locked before by comparing paths. Two mounts, or a
+directory that was renamed, give one file two paths, and the system refuses a second lock
+only to another process. So one process could write to a database twice, and statements
+disappeared. The list of locked files in `env/fs_posix.cc` now has the device and inode number of
+each file too. The look at the list, the lock and the new entry are under the mutex that was there.
+Closing removes the entry. `tests/test_store_paths.py` tests this.

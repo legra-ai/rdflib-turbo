@@ -906,7 +906,22 @@ its own, if a thread of the parent was validating.
 Python wheels include RocksDB support; Store() still defaults to memory. Rust-only
 builds enable persistence with `--features persistence`. Closing a store releases
 its database handle. A directory has one open store for writing, in all processes together,
-however its path is written. Store and transaction inference use the existing rdfs, owlrl
+also if it is reached by another path, a link or a second mount.
+
+**Don't open one directory with `rdflib_turbo` and `pyoxigraph` (or `oxrdflib`) in one process
+at the same time.** On Linux and macOS both open it. Statements disappear without an error, or
+the store can't be opened again. Each library has a RocksDB of its own, and the system refuses
+a second writer only in another process.
+
+Don't move, replace or delete the directory while the store is open. On Linux and macOS every
+later write raises `RuntimeError` and changes nothing. Close the store, and open it where the
+directory is now, with everything that was written before.
+
+**Close the store before you put a new directory at the old path.** RocksDB also writes files in the
+background, even after a read. If there is a new directory at the old path, such a file ends
+up there, and neither directory can be opened afterwards. Windows refuses to move the directory.
+
+Store and transaction inference use the existing rdfs, owlrl
 and both compatibility modes directly on the native transaction:
 
 ```python

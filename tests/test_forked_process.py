@@ -658,6 +658,12 @@ DISK_PROGRAMS = {
                 assert len(own) == 9000
             with Store(name) as own:
                 assert len(own) == 9000
+                # The child has a list of its own of the directories that are open.
+                os.rename(name, name + "-moved")
+                os.symlink(name + "-moved", name)
+                cannot_open(name)
+                cannot_open(name + "-moved")
+                insert(own, 1)
         def generations():
             own(path + "-child")
             ends("grandchild", lambda: own(path + "-grandchild"))

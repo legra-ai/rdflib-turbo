@@ -90,9 +90,30 @@ inline mode_t GetDBFileMode(bool allow_non_owner_access) {
 struct LockHoldingInfo {
   int64_t acquire_time;
   uint64_t acquiring_thread;
+  // TURBO-PATCH: the file itself, whatever its path is.
+  dev_t device;
+  ino_t inode;
 };
 static std::map<std::string, LockHoldingInfo> locked_files;
 static port::Mutex mutex_locked_files;
+
+// TURBO-PATCH: one file can have several paths, such as those of two mounts, or
+// of a directory that was renamed. The system refuses a second lock only to
+// another process. A file in the list is open, so the system can't give its
+// number to a new one.
+static std::map<std::string, LockHoldingInfo>::iterator FindLockedFile(
+    const std::string& fname) {
+  auto held = locked_files.find(fname);
+  struct stat file;
+  if (held == locked_files.end() && stat(fname.c_str(), &file) == 0) {
+    held = std::find_if(locked_files.begin(), locked_files.end(),
+                        [&file](const auto& locked) {
+                          return locked.second.device == file.st_dev &&
+                                 locked.second.inode == file.st_ino;
+                        });
+  }
+  return held;
+}
 
 static int LockOrUnlock(int fd, bool lock) {
   errno = 0;
@@ -773,9 +794,9 @@ class PosixFileSystem : public FileSystem {
     // Otherwise, we will open a new file descriptor. Locks are associated with
     // a process, not a file descriptor and when *any* file descriptor is
     // closed, all locks the process holds for that *file* are released
-    const auto it_success = locked_files.insert({fname, lhi});
-    if (it_success.second == false) {
-      LockHoldingInfo prev_info = it_success.first->second;
+    const auto held = FindLockedFile(fname);
+    if (held != locked_files.end()) {
+      LockHoldingInfo prev_info = held->second;
       mutex_locked_files.Unlock();
       errno = ENOLCK;
       // Note that the thread ID printed is the same one as the one in
@@ -789,6 +810,7 @@ class PosixFileSystem : public FileSystem {
 
     IOStatus result = IOStatus::OK();
     int fd;
+    struct stat file;
     int flags = cloexec_flags(O_RDWR | O_CREAT, nullptr);
 
     {
@@ -800,18 +822,18 @@ class PosixFileSystem : public FileSystem {
     } else if (LockOrUnlock(fd, true) == -1) {
       result = IOError("While lock file", fname, errno);
       close(fd);
+    } else if (fstat(fd, &file) == -1) {
+      result = IOError("While fstat a file for lock", fname, errno);
+      close(fd);
     } else {
+      lhi.device = file.st_dev;
+      lhi.inode = file.st_ino;
+      locked_files.insert({fname, lhi});
       SetFD_CLOEXEC(fd, nullptr);
       PosixFileLock* my_lock = new PosixFileLock;
       my_lock->fd_ = fd;
       my_lock->filename = fname;
       *lock = my_lock;
-    }
-    if (!result.ok()) {
-      // If there is an error in locking, then remove the pathname from
-      // locked_files. (If we got this far, it did not exist in locked_files
-      // before this call.)
-      locked_files.erase(fname);
     }
 
     mutex_locked_files.Unlock();

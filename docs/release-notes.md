@@ -2,25 +2,29 @@ Functional alpha of rdflib-turbo.
 
 ## One directory could be opened twice, and lose statements
 
-**Check your data if a program opened one directory by two paths at the same time,** such as `Store("db")` and `Store("./db")`, an absolute path, a symbolic link, or `DB` where the file system ignores case. On Linux and macOS both opened, and statements of one of them disappeared without an error. Every version since 0.2.1 did this. Now the second one is refused, as it always was with the same path.
+**Check your data if a program opened one directory by two paths at the same time,** such as `Store("db")` and `Store("./db")`, an absolute path, a symbolic link, or `DB` where the file system ignores case. The same happened with a second mount of the directory, which is common in containers, with its path below `/System/Volumes/Data` on macOS, and with its new name after it was renamed while the store was open. On Linux and macOS both opened, and statements of one of them disappeared without an error, or the store couldn't be opened again. Every version since 0.2.1 did this. Now the second one is refused, as it always was with the same path.
+
+**Check your data too if the directory of an open store, or one above it, was moved.** Some of the later writes were lost without an error. Now every write after that raises `RuntimeError` and changes nothing. Close the store, and open it where the directory is now.
+
+One case is still open on Linux and macOS: `pyoxigraph` and `rdflib_turbo` in one process can both open a directory for writing. Then statements disappear, or the store can't be opened again. Each has a RocksDB of its own, which doesn't know of the other. Don't do that.
 
 A store that was opened by a relative path now also stays in its directory when the program changes its working directory. Before, larger writes failed after such a change (`No such file or directory`).
 
-## A forked process could damage a store on disk
-
-**Check your data if a program opened `Store(path)`, then forked, and the child wrote to that store.** Every version since 0.2.1 let both processes write to the same files, each without knowing of the other. Statements of the parent or the child disappeared without an error, or the store couldn't be opened again (`Corruption: Sequence number is being set backwards during recovery`). A child that ended with `sys.exit()` was aborted with signal 6, even if it never used the store.
-
-**A store on disk can now only be used by the process that opened it.** In a forked child, every read and every write raises `RuntimeError` before anything reaches the disk. Reads too, because the parent can replace files and the child can wait forever for a lock that a thread of the parent held. Closing the store in the child does nothing, and the child ends as usual. If no process writes, the child can open the store itself with the new `Store.read_only(path)`. Several processes can have it open like that. To write in the child, open it there after the parent has closed it. While the parent has it open, that is an error, so there is never more than one process that writes.
-
 ## Parsing works in a forked process on macOS
 
-On macOS, a forked child ended with signal 5 (`SIGTRAP`) as soon as it parsed or opened a transaction, if its parent had parsed something before. `multiprocessing` with the start method `fork` had this too. Now the child works like its parent. Linux had no such crash.
+**On macOS, a forked child crashed every time it parsed something, if its parent had parsed something before.** It ended with signal 5 (`SIGTRAP`), in N-Triples, N3, Turtle, RDF/XML and JSON-LD. Opening a transaction crashed too. `multiprocessing` with the start method `fork` had this too. Now the child works like its parent. Linux had no such crash.
 
 Threads that shared a `Store` had the same fault without a transaction: once a thread had waited for another one, a forked child could end when its own threads shared a store.
 
 Commands inside an open transaction cost about the same as in 0.2.82, and less when several threads each write to a store of their own.
 
 **A transaction that is open at the moment of the fork can only be used by the process that opened it.** In the child, its commands and writes to its store now raise `RuntimeError` with that message. On Linux they waited forever, and on macOS they ended the child. Leaving the `with` block in the child without an exception raises the error too, because nothing can be committed there. If the store is in memory, reads of the committed state work.
+
+## A forked process could damage a store on disk
+
+**Check your data if a program opened `Store(path)`, then forked, and the child wrote to that store.** Every version since 0.2.1 let both processes write to the same files, each without knowing of the other. Statements of the parent or the child disappeared without an error, or the store couldn't be opened again (`Corruption: Sequence number is being set backwards during recovery`). A child that ended with `sys.exit()` was aborted with signal 6, even if it never used the store.
+
+**A store on disk can now only be used by the process that opened it.** In a forked child, every read and every write raises `RuntimeError` before anything reaches the disk. Reads too, because the parent can replace files and the child can wait forever for a lock that a thread of the parent held. Closing the store in the child does nothing, and the child ends as usual. If no process writes, the child can open the store itself with the new `Store.read_only(path)`. Several processes can have it open like that. To write in the child, open it there after the parent has closed it. While the parent has it open, that is an error, so there is never more than one process that writes.
 
 ## A child could crash or hang while other threads of the parent worked
 

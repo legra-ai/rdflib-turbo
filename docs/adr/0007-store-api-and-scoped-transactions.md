@@ -37,11 +37,28 @@ and writer reservation release complete before returning. No Rust callback from
 that thread invokes Python. Future inference/SHACL adapters execute there against
 the same transaction.
 
-A directory has at most one writer. RocksDB remembers the open directories of a process
-by the text of their path, so it gets the real path: absolute, without links, `.` or
-`..`, and with the case that the file system has. A new directory is made first, so it has a
-real path too. Windows itself refuses a second writer, so there the path is only made
+A directory has at most one writer, whatever its path is. The system refuses a second lock on
+the `LOCK` file of a database only to another process. In one process, RocksDB keeps a
+list of the locked files. It compares their paths, and also their device and inode number,
+because two mounts or a renamed directory give one file two real paths. The number comes
+from the open file, which stays open until the database is closed, so it can't belong to another
+file. One mutex covers the look at the list, the lock and the entry.
+Windows itself refuses to open the file twice, by any path.
+
+RocksDB gets the real path of the directory: absolute, without links, `.` or `..`, so it stays in
+its directory when the program changes its working directory or a link. A new
+directory is made first, so it has a real path too. On Windows the path is only made
 absolute. Errors while opening name the path that the caller wrote.
+
+RocksDB opens its files by path. So before every write the path must still lead to the
+directory that was opened; otherwise the write is an error. The database keeps the directory open, so
+its number can't belong to a new one. This costs two calls of the system per commit, and nothing
+per statement. Windows doesn't move a directory with open files. The check doesn't cover what
+RocksDB writes in the background, which can start after a read too. If a new directory is at the
+old path by then, a file ends up there, and the database can't be opened. The README warns of this.
+
+Another library in the same process that has a RocksDB of its own, such as `pyoxigraph`, has
+its own list. On Linux and macOS neither can see the other, and the README warns of this.
 
 A forked child has a copy of the memory, but not of the owner thread. These
 rules follow:

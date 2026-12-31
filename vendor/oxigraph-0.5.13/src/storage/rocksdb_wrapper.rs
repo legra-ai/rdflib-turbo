@@ -89,8 +89,36 @@ impl Opener {
     }
 }
 
+/// TURBO-PATCH: the directory of a database that can be written to.
+///
+/// `RocksDB` opens its files by path. After the directory is moved, some of them would be
+/// written elsewhere or nowhere, and statements disappear. Windows doesn't move a directory
+/// that has open files.
+#[cfg(unix)]
+struct Directory {
+    // While it's open, the system doesn't give its number to another directory.
+    open: std::fs::File,
+}
+
+#[cfg(unix)]
+impl Directory {
+    fn open(path: &Path) -> io::Result<Self> {
+        Ok(Self {
+            open: std::fs::File::open(path)?,
+        })
+    }
+
+    fn is_at(&self, path: &Path) -> io::Result<bool> {
+        use std::os::unix::fs::MetadataExt;
+        let (open, found) = (self.open.metadata()?, std::fs::metadata(path)?);
+        Ok((open.dev(), open.ino()) == (found.dev(), found.ino()))
+    }
+}
+
 struct RwDbHandler {
     opener: Opener,
+    #[cfg(unix)]
+    directory: Option<Directory>,
     db: *mut rocksdb_t,
     options: *mut rocksdb_options_t,
     read_options: *mut rocksdb_readoptions_t,
@@ -104,6 +132,28 @@ struct RwDbHandler {
     cf_handles: Vec<*mut rocksdb_column_family_handle_t>,
     cf_options: Vec<*mut rocksdb_options_t>,
     path: PathBuf,
+}
+
+impl RwDbHandler {
+    /// Everything that writes calls this first.
+    fn check_write(&self) -> Result<(), StorageError> {
+        self.opener.check()?;
+        #[cfg(unix)]
+        if let Some(directory) = &self.directory {
+            let found = directory.is_at(&self.path);
+            if !matches!(found, Ok(true)) {
+                let reason = found.err().map(|e| format!(" ({e})")).unwrap_or_default();
+                return Err(StorageError::Other(
+                    format!(
+                        "The directory of this store is no longer at {}, so nothing can be written to it{reason}. It was moved, replaced or deleted while the store was open. Close the store, and open it where its directory is now",
+                        self.path.display()
+                    )
+                    .into(),
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 unsafe impl Send for RwDbHandler {}
@@ -182,6 +232,9 @@ impl Db {
         drop(std::fs::create_dir(path));
         let path = DatabasePath::new(path);
         let c_path = path.to_cstring()?;
+        // Before RocksDB opens it, so another one that replaces it is noticed.
+        #[cfg(unix)]
+        let directory = Directory::open(&path.real);
         unsafe {
             let options = Self::db_options(db_options)?;
             rocksdb_options_set_create_if_missing(options, 1);
@@ -276,23 +329,32 @@ impl Db {
                 "rocksdb_compactoptions_create returned null"
             );
 
+            #[cfg_attr(not(unix), expect(unused_mut))]
+            let mut handler = RwDbHandler {
+                opener: Opener::this_process(),
+                #[cfg(unix)]
+                directory: None,
+                db,
+                options,
+                read_options,
+                write_options,
+                flush_options,
+                env_options,
+                ingest_external_file_options,
+                compaction_options,
+                block_based_table_options,
+                column_family_names,
+                cf_handles,
+                cf_options,
+                path: path.real,
+            };
+            // An error here drops the handler, which closes the database.
+            #[cfg(unix)]
+            {
+                handler.directory = Some(directory?);
+            }
             Ok(Self {
-                inner: DbKind::ReadWrite(Arc::new(RwDbHandler {
-                    opener: Opener::this_process(),
-                    db,
-                    options,
-                    read_options,
-                    write_options,
-                    flush_options,
-                    env_options,
-                    ingest_external_file_options,
-                    compaction_options,
-                    block_based_table_options,
-                    column_family_names,
-                    cf_handles,
-                    cf_options,
-                    path: path.real,
-                })),
+                inner: DbKind::ReadWrite(Arc::new(handler)),
             })
         }
     }
@@ -605,7 +667,7 @@ impl Db {
                 "Inserts are only possible on read-write instances".into(),
             ));
         };
-        db.opener.check()?;
+        db.check_write()?;
         unsafe {
             ffi_result!(rocksdb_put_cf(
                 db.db,
@@ -626,7 +688,7 @@ impl Db {
                 "Flush is only possible on read-write instances".into(),
             ));
         };
-        db.opener.check()?;
+        db.check_write()?;
         unsafe {
             ffi_result!(rocksdb_flush_cfs(
                 db.db,
@@ -644,7 +706,7 @@ impl Db {
                 "Compact are only possible on read-write instances".into(),
             ));
         };
-        db.opener.check()?;
+        db.check_write()?;
         unsafe {
             rocksdb_compact_range_cf_opt(
                 db.db,
@@ -665,7 +727,7 @@ impl Db {
                 "SST creation is only possible on read-write instances".into(),
             ));
         };
-        db.opener.check()?;
+        db.check_write()?;
         let path = db.path.join(format!("bulk-{}.sst", random::<u128>()));
         unsafe {
             let writer = rocksdb_sstfilewriter_create(db.env_options, db.options);
@@ -690,7 +752,7 @@ impl Db {
                 "SST ingestion is only possible on read-write instances".into(),
             ));
         };
-        db.opener.check()?;
+        db.check_write()?;
         if ssts_for_cf.is_empty() {
             return Ok(()); // Rocksdb does not support empty lists
         }
@@ -1061,7 +1123,7 @@ impl Transaction {
     }
 
     pub fn commit(self) -> Result<(), StorageError> {
-        self.db.opener.check()?;
+        self.db.check_write()?;
         unsafe {
             ffi_result!(rocksdb_write(self.db.db, self.db.write_options, self.batch))?;
         }
@@ -1131,7 +1193,7 @@ impl ReadableTransaction<'_> {
     }
 
     pub fn commit(self) -> Result<(), StorageError> {
-        self.db.opener.check()?;
+        self.db.check_write()?;
         unsafe {
             ffi_result!(rocksdb_write_writebatch_wi(
                 self.db.db,

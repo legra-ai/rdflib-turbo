@@ -102,3 +102,34 @@ fn letting_go_in_another_process_does_not_close_the_database() {
         .expect("There was no error");
     assert!(error.to_string().contains("lock"), "{error}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_database_whose_directory_moved_writes_nothing() {
+    let above = TempDir::new().unwrap();
+    let (path, moved) = (above.path().join("db"), above.path().join("moved"));
+    let db = Db::open_read_write(&path, vec![], DbOptions::default()).unwrap();
+    let cf = db.column_family("default").unwrap();
+    db.insert(&cf, KEY, b"value").unwrap();
+    let refused = |result: Result<(), StorageError>| {
+        let error = result.expect_err("There was no error").to_string();
+        assert!(error.contains("no longer at"), "{error}");
+    };
+    std::fs::rename(&path, &moved).unwrap();
+    for replaced in [false, true] {
+        if replaced {
+            std::fs::create_dir(&path).unwrap();
+        }
+        refused(db.insert(&cf, KEY, b"other"));
+        refused(db.flush());
+        refused(db.compact(&cf));
+        refused(db.new_sst_file().map(|_| ()));
+        refused(db.insert_stt_files(&[]));
+        refused(db.start_transaction().unwrap().commit());
+        refused(db.start_readable_transaction().unwrap().commit());
+    }
+    std::fs::remove_dir_all(&path).unwrap();
+    std::fs::rename(&moved, &path).unwrap();
+    db.insert(&cf, KEY, b"other").unwrap();
+    assert_eq!(&*db.get(&cf, KEY).unwrap().unwrap(), b"other");
+}
