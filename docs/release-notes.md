@@ -18,9 +18,31 @@ On macOS, a forked child ended with signal 5 (`SIGTRAP`) as soon as it parsed or
 
 Threads that shared a `Store` had the same fault without a transaction: once a thread had waited for another one, a forked child could end when its own threads shared a store.
 
+Commands inside an open transaction cost about the same as in 0.2.82, and less when several threads each write to a store of their own.
+
 **A transaction that is open at the moment of the fork can only be used by the process that opened it.** In the child, its commands and writes to its store now raise `RuntimeError` with that message. On Linux they waited forever, and on macOS they ended the child. Leaving the `with` block in the child without an exception raises the error too, because nothing can be committed there. If the store is in memory, reads of the committed state work.
 
-**A child that is forked while another thread reads or writes a graph in memory can still hang** when it uses that same graph. With a graph of its own it no longer waits: queries, and readers of documents, shared locks that could stay taken in the child for ever. A SHACL validation in the child can still hang if a thread of the parent was validating during the fork, also with a graph of its own. Use the start method `spawn`, or fork before any thread starts.
+## A child could crash or hang while other threads of the parent worked
+
+**This happened even if the child only used a store of its own.** All queries of a process shared one store of query plans. A child could wait for its lock forever, and on macOS it could crash (signal 11 or 6), because macOS doesn't copy the memory of a process at one moment. Now a child starts with its own. We forked children on macOS 15 while 8 threads of the parent sent queries:
+
+| The child uses its own store | 0.2.82 | Now, in memory | Now, `Store.read_only` |
+| --- | --- | --- | --- |
+| Children | 2,400 | 20,000 | 20,000 |
+| Crashed | 37 | 0 | 0 |
+| Hung | 263 | 0 | 0 |
+
+On Linux, all 20,000 children ended normally.
+
+**Fork while no other thread uses the store, or use the start method `spawn`.** A child that uses a graph or store in memory that threads of the parent are using at that moment can still hang. On macOS it can also, rarely, get a wrong answer: a query found 0 statements in a store that wasn't empty. There is no error for this. It happens more often on a busy computer: once 6 times in 5,000 children. Earlier versions have it too:
+
+| The child uses the store that a thread of the parent is changing | 0.2.82, macOS | Now, macOS | Now, Linux |
+| --- | --- | --- | --- |
+| Children | about 96,000 | about 155,000 | 83,584 |
+| Wrong answer | 8 | 15 | 0 |
+| Hung | about 2% | about 2% | 2.6% |
+
+A SHACL validation in the child can still hang if a thread of the parent was validating during the fork, also with a graph of its own.
 
 ## Updates could delete or change too many statements
 

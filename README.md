@@ -899,7 +899,7 @@ reads see the committed state. Rolling back or closing there does nothing and ra
 `spawn`.** Load the data and fork before your threads start. If a thread of the parent reads or
 writes a graph in memory during the fork, a child that uses that same graph can hang. On macOS
 it can also, rarely, get a wrong answer: a query found 0 statements in a graph that wasn't empty.
-There is no error for this, and all earlier versions have it too. A graph that the child
+There is no error for this, and earlier versions have it too. A graph that the child
 makes itself is not affected. A SHACL validation in the child can hang too, also with a graph of
 its own, if a thread of the parent was validating.
 
