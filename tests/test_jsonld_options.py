@@ -8,9 +8,9 @@ from rdflib import Dataset as ReferenceDataset
 from rdflib import Graph as ReferenceGraph
 from rdflib.compare import isomorphic
 from rdflib.parser import StringInputSource
-from rdflib.plugins.parsers.jsonld import JsonLDParser
 from rdflib.plugins.stores.memory import Memory
 from rdflib_turbo import Graph, StoreDataset
+from rdflib_turbo._jsonld_parser import CompleteJsonLDParser
 from rdflib_turbo.graph import RDFLibStore
 
 DOCUMENT = json.dumps(
@@ -59,7 +59,7 @@ def test_explicit_base_uses_native_parser(monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("native-supported options must not invoke a Python parser")
 
-    monkeypatch.setattr(JsonLDParser, "parse", forbidden)
+    monkeypatch.setattr(CompleteJsonLDParser, "parse", forbidden)
     actual = Graph().parse(
         data='{"@id":"item","urn:p":{"@id":"object"}}',
         format="json-ld",
@@ -95,7 +95,7 @@ def test_partial_plugin_failure_rolls_back_data_and_namespaces(monkeypatch):
         sink.bind("fresh", URIRef("urn:fresh:"))
         raise ValueError("late parser failure")
 
-    monkeypatch.setattr(JsonLDParser, "parse", fail)
+    monkeypatch.setattr(CompleteJsonLDParser, "parse", fail)
     with pytest.raises(ValueError, match="late parser failure"):
         graph.parse(data=DOCUMENT, format="json-ld", context={"p": "urn:p"})
     assert set(graph) == before
@@ -117,7 +117,7 @@ def test_namespace_callback_failure_rolls_back_plugin_writes(monkeypatch):
         sink.bind("fresh", URIRef("urn:fresh:"))
 
     monkeypatch.setattr(RDFLibStore, "bind", bind)
-    monkeypatch.setattr(JsonLDParser, "parse", parse)
+    monkeypatch.setattr(CompleteJsonLDParser, "parse", parse)
     with pytest.raises(ValueError, match="namespace callback failed"):
         graph.parse(data=DOCUMENT, format="json-ld", context={"p": "urn:p"})
     assert not graph
@@ -204,7 +204,7 @@ def test_default_jsonld_parse_still_uses_native_parser(monkeypatch, rdf_format):
     def forbidden(*args, **kwargs):
         raise AssertionError("default parser dispatched to Python")
 
-    monkeypatch.setattr(JsonLDParser, "parse", forbidden)
+    monkeypatch.setattr(CompleteJsonLDParser, "parse", forbidden)
     assert len(Graph().parse(data=DOCUMENT, format=rdf_format)) == 1
 
 

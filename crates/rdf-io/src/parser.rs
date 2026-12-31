@@ -131,7 +131,7 @@ impl<'a> DocumentParser<'a> {
                 TurtleDocument::new(&self, text)?.read(Statements::new(&self, sink))
             }
             RdfSyntax::RdfXml => {
-                XmlDocument::from_text(&self, text)?.read(Statements::new(&self, sink))
+                return XmlDocument::from_text(&self, text)?.read(Statements::new(&self, sink));
             }
             RdfSyntax::JsonLd => {
                 return JsonLdDocument::new(&self, text)?.read(Statements::new(&self, sink));
@@ -156,8 +156,7 @@ impl<'a> DocumentParser<'a> {
         if self.syntax != RdfSyntax::RdfXml {
             return self.parse(ParseError::check_utf_8(document)?, sink);
         }
-        let read = XmlDocument::from_bytes(&self, document)?.read(Statements::new(&self, sink))?;
-        Ok(read.into())
+        XmlDocument::from_bytes(&self, document)?.read(Statements::new(&self, sink))
     }
 
     /// As [`Self::parse`], also for the N3 statements that RDF does not allow

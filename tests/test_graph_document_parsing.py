@@ -77,7 +77,7 @@ def test_inline_json_ld_contexts_stay_on_the_native_parser(monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("an inline context needs no document loader")
 
-    monkeypatch.setattr(rdflib_turbo._parsing.plugin, "get", forbidden)
+    monkeypatch.setattr(rdflib.plugin, "get", forbidden)
     document = json.dumps(
         {"@context": {"name": "urn:document:name"}, "@id": "urn:document:a", "name": "A"}
     )

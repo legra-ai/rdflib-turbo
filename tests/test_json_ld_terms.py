@@ -1,4 +1,4 @@
-"""A JSON-LD term without a valid IRI is ignored, and said so in the log."""
+"""What JSON-LD and RDF/XML documents have that is ignored is said so in the log."""
 
 import logging
 
@@ -80,9 +80,116 @@ def test_only_a_few_terms_are_named(caplog):
     assert messages[-1] == "995 more JSON-LD terms are ignored"
 
 
+RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+
+
+@pytest.mark.parametrize("name", ["langString", "dirLangString"])
+@pytest.mark.parametrize("use", ["{}", '{{"@list": [1, {}]}}'])
+@pytest.mark.parametrize("make", [Graph, Dataset, Store])
+def test_a_value_that_needs_a_language_is_refused(make, use, name):
+    value = use.format(f'{{"@value": "x", "@type": "{RDF}{name}"}}')
+    data = make()
+    with pytest.raises(
+        ValueError,
+        match=rf"line 1, byte \d+: the value \"x\" has the datatype .*{name}.* needs a language tag",
+    ):
+        data.parse(data=f'{{"@id": "urn:s", "urn:p": {value}, "urn:q": 1}}', format="json-ld")
+    assert len(data) == 0
+
+
+def test_repeated_members_are_logged(caplog):
+    graph = Graph().parse(
+        data='{"@id": "urn:s", "urn:p": "x", "urn:p": "y", "urn:q": 1}', format="json-ld"
+    )
+    assert {str(term) for term in graph.objects()} == {"y", "1"}
+    (record,) = caplog.records
+    assert record.getMessage().startswith('JSON-LD member "urn:p"')
+    assert record.getMessage().endswith("its object has it again, and the last counts")
+
+
+@pytest.mark.parametrize("direction", ["", ', "@direction": "ltr"'])
+def test_a_value_with_a_wrong_language_tag_is_logged(caplog, direction):
+    value = f'{{"@value": "x", "@language": "a b"{direction}}}'
+    graph = Graph().parse(
+        data=f'{{"@id": "urn:s", "urn:p": {value}, "urn:q": 1}}', format="json-ld"
+    )
+    assert [str(term) for term in graph.objects()] == ["1"]
+    (record,) = caplog.records
+    assert record.getMessage().startswith('JSON-LD language "a b"')
+    assert record.getMessage().endswith("it is no language tag, and its value is left out")
+
+
 def test_nothing_is_logged_for_a_document_that_is_refused(caplog):
     with pytest.raises(ValueError, match="byte"):
         Graph().parse(data=document(BAD["relative"])[:-1], format="json-ld")
+    assert not caplog.records
+
+
+def test_a_value_that_needs_a_language_is_refused_after_many_losses():
+    wrong = ",".join(['{"@value": "x", "@language": "a b"}'] * 3_000)
+    value = f'{{"@value": "y", "@type": "{RDF}langString"}}'
+    with pytest.raises(ValueError, match='the value "y" has the datatype'):
+        Graph().parse(data=f'{{"@id": "urn:s", "urn:p": [{wrong}, {value}]}}', format="json-ld")
+
+
+def rdf_xml(properties, version=""):
+    return (
+        f'<rdf:RDF xmlns:rdf="{RDF}" xmlns:its="http://www.w3.org/2005/11/its" xmlns:e="urn:"'
+        f'{version}><rdf:Description rdf:about="urn:s"><e:kept>k</e:kept>{properties}'
+        "</rdf:Description></rdf:RDF>"
+    )
+
+
+TRIPLE = (
+    '<e:p rdf:parseType="Triple"><rdf:Description rdf:about="urn:a"><e:q>z</e:q>'
+    "</rdf:Description></e:p>"
+)
+VERSION = ' rdf:version="1.2" its:version="2.0"'
+
+
+@pytest.mark.parametrize("make", [Graph, Dataset, Store])
+@pytest.mark.parametrize("encode", [str, str.encode])
+@pytest.mark.parametrize(
+    ("properties", "version", "statements", "start", "end"),
+    [
+        (TRIPLE, "", 1, 'property "urn:p"', 'parseType="Triple" needs rdf:version="1.2" around it'),
+        ('<e:p xml:lang="en" its:dir="rtl">x</e:p>', "", 2, 'direction "rtl"',
+         'its:dir needs rdf:version="1.2" around it'),
+        ('<e:p its:dir="ltr">x</e:p>', VERSION, 2, 'direction "ltr"', "its literal has no language"),
+    ],
+)  # fmt: skip
+def test_what_rdf_xml_ignores_is_logged(
+    make, encode, properties, version, statements, start, end, caplog
+):
+    data = make()
+    data.parse(data=encode(rdf_xml(properties, version)), format="xml")
+    assert len(data) == statements
+    (record,) = caplog.records
+    assert record.name == "rdflib_turbo"
+    assert record.getMessage().startswith(f"RDF/XML {start} at line 1, byte ")
+    assert record.getMessage().endswith(end)
+
+
+def test_only_a_few_losses_of_rdf_xml_are_named(caplog):
+    # The codec keeps 128 of them at one place.
+    many = '<e:p xml:lang="en" its:dir="ltr">x</e:p>' + TRIPLE * 1_000
+    Graph().parse(data=rdf_xml(many), format="xml")
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == 7
+    assert messages[5] == "995 more RDF/XML properties are ignored"
+
+
+@pytest.mark.parametrize(
+    "properties",
+    [
+        f'<e:p xml:lang="en" rdf:datatype="{RDF}HTML">x</e:p>',
+        '<e:p xml:id="i">x</e:p>',
+        "<e:p>x</e:p>",
+    ],
+)
+def test_what_rdflib_ignores_in_rdf_xml_too_is_not_logged(properties, caplog):
+    assert len(Graph().parse(data=rdf_xml(properties), format="xml")) == 2
+    assert len(Graph().parse(data=rdf_xml(TRIPLE, VERSION), format="xml")) == 2
     assert not caplog.records
 
 

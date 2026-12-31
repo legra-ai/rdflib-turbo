@@ -4,26 +4,34 @@ from rdflib import plugin
 from rdflib.plugins.serializers.nt import NT11Serializer, NTSerializer
 from rdflib.serializer import Serializer
 
-from . import _jsonld, _rdfxml, _turtle
+from . import _jsonld, _rdf12_output, _rdfxml, _turtle
 from ._reads import encode_graph
 
-_PERMITTED = {**_turtle.PERMITTED, **_rdfxml.PERMITTED, **_jsonld.PERMITTED}
+_PERMITTED = {
+    **_rdf12_output.PERMITTED,
+    **_turtle.PERMITTED,
+    **_rdfxml.PERMITTED,
+    **_jsonld.PERMITTED,
+}
 
 
 def permitted_format(graph, destination, format):
-    """The plugin name of our variant, if RDFLib's own serializer has `format`."""
+    """The plugin name of our variant, if RDFLib's own serializer has `format`.
+
+    With it, what the check before writing found, as an option for the serializer.
+    """
     try:
         permitted = _PERMITTED.get(plugin.get(format, Serializer))
     except plugin.PluginException:
         # RDFLib reports the unknown format itself.
-        return format
+        return format, {}
     if permitted is None:
-        return format
+        return format, {}
     check = getattr(plugin.get(permitted, Serializer), "check", None)
     if check is not None and destination is not None:
-        # RDFLib opens the destination before it looks at the names.
-        check(graph)
-    return permitted
+        # RDFLib opens the destination before it looks at the names and terms.
+        return permitted, check(graph) or {}
+    return permitted, {}
 
 
 class GraphSerialization:
@@ -46,13 +54,11 @@ class GraphSerialization:
             return self.store.backend._native._dump_graph_nt(
                 encode_graph(self.store, self), as_bytes=encoding is not None
             )
-        return super().serialize(
-            destination, permitted_format(self, destination, format), base, encoding, **args
-        )
+        format, found = permitted_format(self, destination, format)
+        return super().serialize(destination, format, base, encoding, **found, **args)
 
 
 class DatasetSerialization:
     def serialize(self, destination=None, format="trig", base=None, encoding=None, **args):
-        return super().serialize(
-            destination, permitted_format(self, destination, format), base, encoding, **args
-        )
+        format, found = permitted_format(self, destination, format)
+        return super().serialize(destination, format, base, encoding, **found, **args)

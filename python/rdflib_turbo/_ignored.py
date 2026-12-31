@@ -12,3 +12,12 @@ def log_ignored(warnings):
         # The document has been read: a failing handler must not undo that.
         with contextlib.suppress(Exception):
             _logger.warning("%s", warning)
+
+
+def tell_ignored(graph, warnings):
+    """Warn of each now, or after the commit of the caller, who collects them."""
+    staged = getattr(graph, "_ignored", None)
+    if staged is None:
+        log_ignored(warnings)
+    else:
+        staged.extend(warnings)

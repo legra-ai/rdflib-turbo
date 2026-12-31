@@ -5,13 +5,23 @@ from collections import Counter
 from rdflib import RDF
 from rdflib.term import BNode
 
+from ._rdf12 import TripleTerm
+
 # Looking a name up in RDFLib's namespace takes longer than comparing it.
 _FIRST, _REST, _NIL = RDF.first, RDF.rest, RDF.nil
 
 
 def mentions(graph):
-    """How many statements have each blank node as object."""
-    return Counter(node for node in graph.objects() if isinstance(node, BNode))
+    """How many statements have each blank node as object, or more if it needs its name."""
+    return Counter(_mentioned(graph))
+
+
+def _mentioned(graph):
+    for node in graph.objects():
+        if isinstance(node, BNode):
+            yield node
+        elif type(node) is TripleTerm:  # An isinstance() of this class is slow.
+            yield from node.named_nodes()
 
 
 def list_items(graph, head, is_free):

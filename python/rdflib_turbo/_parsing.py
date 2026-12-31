@@ -8,10 +8,7 @@ from io import BytesIO
 from pathlib import Path
 from urllib.parse import urldefrag, urljoin, urlsplit
 
-from rdflib import plugin
-from rdflib.parser import InputSource, Parser, PythonInputSource, StringInputSource
-
-from ._parsers import batched
+from rdflib.parser import InputSource, PythonInputSource, StringInputSource
 
 # bounded: the seven named options in RDFLib's JSON-LD parser contract.
 JSONLD_OPTIONS = frozenset(
@@ -233,22 +230,24 @@ class JsonLdOptions:
             if not self.is_jsonld or not (
                 isinstance(source, PythonInputSource) or _context_metadata(source)
             ):
-                return False
+                return None
             options = self.requested_options
         # Selected option capability, never a retry after a native parser error.
-        with batched(sink.store):
-            plugin.get("json-ld", Parser)().parse(source, sink, **options)
-        return True
+        from ._jsonld_parser import parse_json_ld
+
+        return parse_json_ld(source, sink, options)
 
     def parse_remote_contexts(self, document, source, sink):
         """Parse a read document through RDFLib's JSON-LD plugin when it loads contexts.
 
         Selected from the document itself before native parsing, never as a retry.
+        Like ``parse_plugin``, return what the document has that is ignored, or
+        ``None`` if the native parser is the one to read it.
         """
         if not self.is_jsonld or not references_remote_context(document):
-            return False
+            return None
         selected = StringInputSource(document.encode("utf-8"), system_id=source.getSystemId())
         selected.setPublicId(source.getPublicId())
-        with batched(sink.store):
-            plugin.get("json-ld", Parser)().parse(selected, sink, **(self.requested_options or {}))
-        return True
+        from ._jsonld_parser import parse_json_ld
+
+        return parse_json_ld(selected, sink, self.requested_options or {}, document)

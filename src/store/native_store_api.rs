@@ -407,6 +407,10 @@ impl NativeStore {
             .map_err(error)
     }
 
+    fn rdf12_terms(&self, py: Python<'_>, graph: Option<&str>) -> PyResult<output::Rdf12Terms> {
+        py.detach(|| self.first_rdf12_terms(graph)).map_err(error)
+    }
+
     #[pyo3(signature = (graph, as_bytes=false))]
     fn _dump_graph_nt(
         &self,

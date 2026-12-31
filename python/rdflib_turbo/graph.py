@@ -15,7 +15,6 @@ from rdflib.graph import Dataset as RDFLibDataset
 from rdflib.graph import Graph as RDFLibGraph
 from rdflib.namespace import NamespaceManager
 from rdflib.parser import create_input_source
-from rdflib.query import Result
 from rdflib.store import Store as ReferenceStore
 from rdflib.util import from_n3
 
@@ -31,7 +30,7 @@ from ._formulas import (
     move_to_memory,
 )
 from ._functions import evaluates_in_rdflib, registered, update_in_rdflib
-from ._ignored import log_ignored
+from ._ignored import log_ignored, tell_ignored
 from ._inference import GraphInference, _change_rows
 from ._namespaces import NamespaceBindings, StagedBindings
 from ._native import FormulaDocumentError, NativeStore
@@ -68,6 +67,7 @@ from ._reads import (
     physical_rows,
     union_rows,
 )
+from ._results import Result
 from ._serialization import DatasetSerialization, GraphSerialization
 from ._validation import GraphValidation
 from .store import Store, Transaction
@@ -551,7 +551,9 @@ class Graph(
                     # resolving its base, even when the document has no prefixes.
                     if options.format in {"turtle", "trig"}:
                         self.namespace_manager  # Binds the initial set.
-                    if options.parse_plugin(input_source, self):
+                    ignored = options.parse_plugin(input_source, self)
+                    if ignored is not None:
+                        tell_ignored(self, ignored)
                         return self
                     document = given_bytes(source, data) if options.is_xml else None
                     encoding = None
@@ -565,7 +567,9 @@ class Graph(
                                 document = document.decode(
                                     bytes_encoding(input_source) if options.is_jsonld else "utf-8"
                                 )
-                    if options.parse_remote_contexts(document, input_source, self):
+                    ignored = options.parse_remote_contexts(document, input_source, self)
+                    if ignored is not None:
+                        tell_ignored(self, ignored)
                         return self
                     base = options.base or document_base(
                         input_source, options.format, document, self.base
@@ -597,11 +601,7 @@ class Graph(
             except BaseException:
                 self.store.backend._native.rollback()
                 raise
-            staged = getattr(self, "_ignored", None)
-            if staged is None:
-                log_ignored(ignored)
-            else:
-                staged.extend(ignored)
+            tell_ignored(self, ignored)
         else:
             # Dataset parsing uses its default Graph's policy, independently
             # of a manager assigned to the Dataset itself.

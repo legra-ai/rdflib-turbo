@@ -10,6 +10,7 @@ mod ready;
 mod statements;
 mod turtle;
 mod views;
+mod warnings;
 mod xml;
 mod xml_literal;
 mod xml_start;

@@ -1,0 +1,48 @@
+"""Query results that keep RDF 1.2 terms in JSON and XML. RDFLib's own results stay as they are."""
+
+from rdflib import plugin
+from rdflib.query import Result as RDFLibResult
+from rdflib.query import ResultParser, ResultSerializer
+
+_FORMATS = "rdflib_turbo._result_formats"
+# Our readers and writers have names of their own, so RDFLib uses them only for our results.
+_OURS = {
+    (f"rdflib.plugins.sparql.results.{name.lower()}results", f"{name}{kind.__name__}"): (
+        f"rdflib-turbo:Rdf12{name}{kind.__name__}"
+    )
+    for name in ("JSON", "XML")
+    for kind in (ResultParser, ResultSerializer)
+}
+for (_, _original), _name in _OURS.items():
+    _kind = ResultParser if _original.endswith("Parser") else ResultSerializer
+    plugin.register(_name, _kind, _FORMATS, f"Rdf12{_original}")
+
+
+def _our_format(format, kind):
+    """The plugin name of our variant, if RDFLib's own class has `format`."""
+    try:
+        registered = plugin.get(format, kind)
+    except plugin.PluginException:
+        # RDFLib reports the unknown format itself.
+        return format
+    return _OURS.get((registered.__module__, registered.__name__), format)
+
+
+class Result(RDFLibResult):
+    """RDFLib's ``Result``, whose JSON and XML have base directions and triple terms."""
+
+    @staticmethod
+    def parse(source=None, format=None, content_type=None, **kwargs):
+        name = format or (content_type.split(";", 1)[0] if content_type else "xml")
+        found = RDFLibResult.parse(source, _our_format(name, ResultParser), content_type, **kwargs)
+        if type(found) is RDFLibResult:
+            # RDFLib's readers of the other formats make its own class.
+            result = Result(found.type)
+            vars(result).update(vars(found))
+            return result
+        return found
+
+    def serialize(self, destination=None, encoding="utf-8", format="xml", **args):
+        if self.type not in ("CONSTRUCT", "DESCRIBE"):
+            format = _our_format(format, ResultSerializer)
+        return super().serialize(destination, encoding, format, **args)

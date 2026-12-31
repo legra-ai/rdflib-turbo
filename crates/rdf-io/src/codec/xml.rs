@@ -6,17 +6,17 @@ use iri_rfc3987::Iri;
 use oxrdf::QuadRef;
 use rdf_structural_model::{BlankNodeLabel, GraphName};
 use rdf_xml_codec::{
-    CharacterEncoding, Config, Error, RdfXmlReader, ReaderBuffers, Writer, XmlLiteralMode,
+    CharacterEncoding, Config, Error, LossKind, RdfXmlReader, ReaderBuffers, Writer, XmlLiteralMode,
 };
 use turbo_forks::OwnOfProcess;
 
 use super::ready::ready;
 use super::statements::Statements;
 use super::views::xml as views;
+use super::warnings::Warnings;
 use super::xml_start::XmlStart;
 use super::{LENGTH_LIMIT, SCOPE, TRIPLE_TERM_LIMIT};
-use crate::parser::Prefixes;
-use crate::{DocumentParser, ParseError, WriteError};
+use crate::{Declarations, DocumentParser, ParseError, WriteError};
 
 /// The allocations of the last reader, for the next small document.
 /// bounded: one reader's buffers, its memory budget and what it keeps of its
@@ -32,6 +32,56 @@ fn scope() -> Iri<String> {
 pub(crate) struct XmlDocument<'a> {
     bytes: &'a [u8],
     reader: RdfXmlReader<&'a [u8]>,
+    ignored: Ignored,
+}
+
+/// What is not read, but told, because RDF/XML 1.2 needs something for it that is
+/// not there. What else the codec tells, RDFLib leaves out as well.
+struct Ignored {
+    properties: Warnings,
+    directions: Warnings,
+}
+
+impl Ignored {
+    const fn new() -> Self {
+        Self {
+            properties: Warnings::new("RDF/XML property", "RDF/XML properties"),
+            directions: Warnings::new("RDF/XML direction", "RDF/XML directions"),
+        }
+    }
+
+    fn look_at(&mut self, reader: &mut RdfXmlReader<&[u8]>) {
+        while let Some(lost) = reader.next_loss() {
+            let (warnings, reason) = match lost.kind() {
+                LossKind::TripleTerm => (
+                    &mut self.properties,
+                    "rdf:parseType=\"Triple\" needs rdf:version=\"1.2\" around it",
+                ),
+                LossKind::Direction => (
+                    &mut self.directions,
+                    "its:dir needs rdf:version=\"1.2\" around it",
+                ),
+                LossKind::DirectionWithoutLanguage => {
+                    (&mut self.directions, "its literal has no language")
+                }
+                _ => continue,
+            };
+            warnings.add(lost.text(), Some(lost.position()), reason);
+        }
+    }
+
+    fn into_warnings(mut self, reader: &RdfXmlReader<&[u8]>) -> Vec<String> {
+        // The codec keeps only some of what is lost at one place, but counts all.
+        self.properties
+            .count(reader.losses_of(LossKind::TripleTerm));
+        self.directions.count(
+            reader.losses_of(LossKind::Direction)
+                + reader.losses_of(LossKind::DirectionWithoutLanguage),
+        );
+        let mut warnings = self.properties.finish();
+        warnings.append(&mut self.directions.finish());
+        warnings
+    }
 }
 
 impl<'a> XmlDocument<'a> {
@@ -83,26 +133,31 @@ impl<'a> XmlDocument<'a> {
         Ok(Self {
             bytes,
             reader: RdfXmlReader::with_buffers(bytes, config, buffers.unwrap_or_default()),
+            ignored: Ignored::new(),
         })
     }
 
     pub(crate) fn read<E: From<ParseError>>(
         mut self,
         statements: Statements<'_, impl FnMut(QuadRef<'_>) -> Result<(), E>>,
-    ) -> Result<Prefixes, E> {
+    ) -> Result<Declarations, E> {
         let read = ready(self.statements(statements));
-        let prefixes = read.map(|()| {
-            self.reader
-                .prefix_declarations()
-                .map(|(label, namespace)| {
-                    (label.as_str().to_owned(), namespace.as_str().to_owned())
-                })
-                .collect()
+        let declarations = read.map(|()| {
+            let prefixes = self.reader.prefix_declarations();
+            let mut declarations = Declarations::from(
+                prefixes
+                    .map(|(label, namespace)| {
+                        (label.as_str().to_owned(), namespace.as_str().to_owned())
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            declarations.warnings = self.ignored.into_warnings(&self.reader);
+            declarations
         });
         if let Ok(mut kept) = BUFFERS.get(Mutex::default).try_lock() {
             *kept = Some(self.reader.into_buffers());
         }
-        prefixes
+        declarations
     }
 
     async fn statements<E: From<ParseError>>(
@@ -118,9 +173,13 @@ impl<'a> XmlDocument<'a> {
                         BlankNodeLabel::document_label(node.label())
                     })?;
                 }
-                Ok(None) => return Ok(()),
+                Ok(None) => {
+                    self.ignored.look_at(reader);
+                    return Ok(());
+                }
                 Err(error) => break error,
             }
+            self.ignored.look_at(reader);
         };
         if reader.encoding() == Some(CharacterEncoding::UTF_8)
             && let Err(invalid) = ParseError::check_utf_8(self.bytes)
