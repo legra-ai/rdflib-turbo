@@ -11,21 +11,23 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 /// The process that owns something which a forked child can't use.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Process(u32);
+pub(super) struct Process(u64);
 
 impl Process {
     pub(super) fn current() -> Self {
-        Self(std::process::id())
+        // A read of memory. The number of the process is a call of the system on Linux, which a
+        // short command would make several times.
+        Self(turbo_forks::forks())
     }
 
     pub(super) fn is_current(self) -> bool {
         self == Self::current()
     }
 
-    /// No process has this number, so a test can stand in for a forked child.
+    /// No process has this count, so a test can stand in for a forked child.
     #[cfg(test)]
     pub(super) fn another() -> Self {
-        Self(0)
+        Self(u64::MAX)
     }
 }
 
