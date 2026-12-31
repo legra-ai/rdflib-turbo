@@ -642,24 +642,14 @@ DISK_PROGRAMS = {
         shared = Store.read_only(path)
         rows = Dataset(store=shared).triples((None, None, None))
         next(rows)
-        def read_only(write):
-            try:
-                write()
-            except RuntimeError as error:
-                assert "read-only" in str(error), error
-            else:
-                raise AssertionError("There was no error")
         def uses_it():
             global rows
-            for read in reads(shared):
-                read()
-            for write in writes(shared):
-                read_only(write)
-            assert numbers(shared) == everything
-            assert len(list(rows)) == 2999
+            for use in [*reads(shared), *writes(shared), lambda: next(rows)]:
+                elsewhere(use)
             with Store.read_only(path) as own:
                 assert numbers(own) == everything
-                ends("grandchild", lambda: numbers(own) == numbers(shared) or 1 / 0)
+                ends("grandchild", lambda: elsewhere(lambda: len(own)))
+                assert numbers(own) == everything
             del rows
             gc.collect()
             shared.close()
@@ -682,19 +672,21 @@ DISK_PROGRAMS = {
         store.close()
         shared = Store.read_only(path)
         stop = threading.Event()
-        def ask(number):
-            assert shared.query(f"ASK {{ <urn:s:{number % 3000}> <urn:p> {number % 3000} }}")
+        def ask(store, number):
+            number %= 3000
+            assert store.query(f"ASK {{ <urn:s:{number}> <urn:p> {number} }}")
         def work(number):
             while not stop.is_set():
                 number += 7919
-                ask(number)
+                ask(shared, number)
         threads = [threading.Thread(target=work, args=(number,)) for number in range(8)]
         for thread in threads:
             thread.start()
         def reads_it():
-            for number in range(50):
-                ask(number)
-            assert len(shared) == 3000
+            with Store.read_only(path) as own:
+                for number in range(50):
+                    ask(own, number)
+                assert len(own) == 3000
         try:
             for number in range(100):
                 child(number, reads_it)

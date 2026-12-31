@@ -66,22 +66,16 @@ enum DbKind {
 /// have locks that a missing thread holds. Both processes would also write the same log, each
 /// with its own numbers. So a child gets an error before anything reaches `RocksDB`, for reads
 /// too, and it leaks what it would otherwise close.
-///
-/// Reading a database that was opened read-only is the exception: nothing writes, and no
-/// background thread works on it.
 #[derive(Clone, Copy, Eq, PartialEq)]
-struct Opener(Option<u64>);
+struct Opener(u64);
 
 impl Opener {
-    /// Of what every process can use.
-    const ANY: Self = Self(None);
-
     fn this_process() -> Self {
-        Self(Some(unsafe { oxrocksdb_process_number() }))
+        Self(unsafe { oxrocksdb_process_number() })
     }
 
     fn is_this_process(self) -> bool {
-        self == Self::ANY || self == Self::this_process()
+        self == Self::this_process()
     }
 
     fn check(self) -> Result<(), StorageError> {
@@ -89,7 +83,7 @@ impl Opener {
             return Ok(());
         }
         Err(StorageError::Other(
-            "This store was opened by another process for writing, before this one was forked from it. If no process writes, open it with Store.read_only, before the fork or in this process. To write, open it in this process after the other one has closed it"
+            "This store was opened by another process, before this one was forked from it. Open it in this process: with Store.read_only while no process writes to it, or for writing after the other process has closed it"
                 .into(),
         ))
     }
@@ -556,7 +550,7 @@ impl Db {
         key: &[u8],
     ) -> Result<Option<PinnableSlice>, StorageError> {
         let (opener, db, read_options) = match &self.inner {
-            DbKind::ReadOnly(db) => (Opener::ANY, db.db, db.read_options),
+            DbKind::ReadOnly(db) => (db.opener, db.db, db.read_options),
             DbKind::ReadWrite(db) => (db.opener, db.db, db.read_options),
         };
         opener.check()?;
@@ -578,7 +572,7 @@ impl Db {
         key: &[u8],
     ) -> Result<bool, StorageError> {
         let (opener, db, read_options) = match &self.inner {
-            DbKind::ReadOnly(db) => (Opener::ANY, db.db, db.read_options),
+            DbKind::ReadOnly(db) => (db.opener, db.db, db.read_options),
             DbKind::ReadWrite(db) => (db.opener, db.db, db.read_options),
         };
         opener.check()?;
@@ -777,7 +771,7 @@ enum InnerReader<'a> {
 impl InnerReader<'_> {
     fn opener(&self) -> Opener {
         match self {
-            Self::ReadOnly(_) => Opener::ANY,
+            Self::ReadOnly(inner) => inner.opener,
             Self::ReadWrite(inner) => inner.db.opener,
             Self::Transaction(inner) => inner.db.opener,
         }

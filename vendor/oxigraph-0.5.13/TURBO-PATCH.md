@@ -88,9 +88,8 @@ them. See ADR 0007 and `tests/test_forked_process.py`.
 
 A RocksDB database can be used only by the process that opened it. `Opener` in
 `src/storage/rocksdb_wrapper.rs` compares a number that changes in every forked child. In
-another process every read and write is an error before RocksDB is called, except reads of a
-database that was opened read-only. The `Drop` of a database, snapshot, cursor or transaction
-leaks it.
+another process every read and write is an error before RocksDB is called, and the
+`Drop` of a database, snapshot, cursor or transaction leaks it.
 `rocksdb_wrapper_process_tests.rs` and `tests/test_forked_process.py` test this.
 
 `DatabasePath` in the same file gives RocksDB the real path of a directory, or on Windows the

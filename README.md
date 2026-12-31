@@ -886,10 +886,9 @@ A forked child process can parse, query and open transactions on graphs and stor
 its own and its copy of what its parent had. Changes to that copy stay in the child.
 A store on disk belongs to the process that opened it. In a child that is forked while it's
 open, every read and every write raises `RuntimeError` before anything reaches the disk, and
-closing it there does nothing. If no process writes, open it with `Store.read_only`, before
-the fork or in each child: that works in all of them at the same time. To write, a child opens
-the directory itself after the parent has closed it. Until then, that is an error too. It can
-open other directories at any time.
+closing it there does nothing. The child can open the same directory itself: with
+`Store.read_only` while no process writes to it, or for writing after the parent has closed it.
+Until then, opening it for writing is an error too. It can open other directories at any time.
 
 A transaction that was open at the moment of the fork belongs to the parent: in the child, its
 commands, a commit and writes to its store raise `RuntimeError`. If the store is in memory,

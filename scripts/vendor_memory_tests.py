@@ -50,7 +50,7 @@ LANGUAGE_TESTS = (
 # bounded: a database on disk belongs to the process that opened it (ADR 0007).
 PROCESS_TESTS = (
     "storage::rocksdb_wrapper::process_tests::nothing_of_another_process_reaches_the_disk",
-    "storage::rocksdb_wrapper::process_tests::another_process_can_read_a_read_only_database",
+    "storage::rocksdb_wrapper::process_tests::a_read_only_database_belongs_to_its_process_too",
     "storage::rocksdb_wrapper::process_tests::letting_go_in_another_process_does_not_close_the_database",
 )
 
