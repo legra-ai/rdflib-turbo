@@ -67,7 +67,11 @@ def warn_program(message, category):
 def _table():
     """RDFLib's functions with their raw flag. Without its engine nothing is registered."""
     operators = sys.modules.get(_OPERATORS)
-    return operators and operators._CUSTOM_FUNCTIONS
+    # Python puts a module there before it runs it. Until it is complete, no other thread can
+    # register a function. Waiting for it here could last for ever, for example in a forked child.
+    if operators is None or getattr(operators.__spec__, "_initializing", False):
+        return None
+    return operators._CUSTOM_FUNCTIONS
 
 
 def _is_cast(entry):
@@ -110,7 +114,8 @@ def _custom_evals():
     if sparql is None and _has_evaluation_plugins():
         # RDFLib loads the entries of installed packages with its engine.
         from rdflib.plugins import sparql
-    return sparql is not None and sparql.CUSTOM_EVALS
+    # Another thread can have started to load the engine.
+    return sparql is not None and getattr(sparql, "CUSTOM_EVALS", None)
 
 
 def _names_in(statement):
