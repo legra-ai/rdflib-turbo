@@ -20,7 +20,7 @@ Threads that shared a `Store` had the same fault without a transaction: once a t
 
 **A transaction that is open at the moment of the fork can only be used by the process that opened it.** In the child, its commands and writes to its store now raise `RuntimeError` with that message. On Linux they waited forever, and on macOS they ended the child. Leaving the `with` block in the child without an exception raises the error too, because nothing can be committed there. If the store is in memory, reads of the committed state work.
 
-**A child that is forked while another thread reads or writes a graph in memory can still hang** when it uses that same graph. With a graph of its own it no longer waits: queries, and readers of documents, shared locks that could stay taken in the child for ever. Use the start method `spawn`, or fork before any thread starts.
+**A child that is forked while another thread reads or writes a graph in memory can still hang** when it uses that same graph. With a graph of its own it no longer waits: queries, and readers of documents, shared locks that could stay taken in the child for ever. A SHACL validation in the child can still hang if a thread of the parent was validating during the fork, also with a graph of its own. Use the start method `spawn`, or fork before any thread starts.
 
 ## Updates could delete or change too many statements
 

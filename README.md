@@ -896,7 +896,8 @@ reads see the committed state. Rolling back or closing there does nothing and ra
 `sys.exit()` inside the `with` block ends the child as usual.
 
 A child that is forked while another thread reads or writes a graph in memory can hang when it
-uses that same graph. The safe way is the start method
+uses that same graph. A SHACL validation in such a child can hang too, also with a graph of
+its own, if a thread of the parent was validating. The safe way is the start method
 `spawn`, or forking before any thread starts.
 
 Python wheels include RocksDB support; Store() still defaults to memory. Rust-only

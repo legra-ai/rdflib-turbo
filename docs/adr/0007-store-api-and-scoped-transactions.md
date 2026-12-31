@@ -53,8 +53,8 @@ rules follow:
   counts and its last statement. They are held only to copy or look up a small value.
 - Nothing waits for a lock that all graphs of the process share: the cache of query plans and
   the kept buffers of the document readers. While one is taken, the work goes on without it.
-- Importing the module makes one empty store. That takes the lock of a first use before
-  any thread can hold it during a fork.
+- Importing the module makes one empty store and reads an empty Turtle and N3 document. That
+  takes the locks of a first use before any thread can hold them during a fork.
 - A transaction, its channels and the writer reservation know their process. In
   another process every command and every write to that store fails with an error that
   says so. Rollback, close and handle destruction do nothing there and never wait, take
@@ -70,7 +70,8 @@ rules follow:
   a lock of RocksDB at the moment of the fork, and the parent can remove files
   that the child hasn't opened yet. This also holds for a database that was opened read-only:
   nothing removes its files, but another thread can hold the lock of the store at the moment
-  of the fork. A child opens its own, which has no lock that another process knows.
+  of the fork. Without this rule, 4 of about 12,000 children hung on Linux while 8 threads of
+  the parent queried the store. A child opens its own, which has a new lock.
 - In another process, closing or dropping a database, a snapshot or a cursor leaks it.
   Nothing is joined, flushed or closed.
 - A forked child forgets the background threads, the timer and the list of file locks of
