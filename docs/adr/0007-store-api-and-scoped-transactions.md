@@ -134,6 +134,14 @@ rules follow:
     a handler for forks. The thread that forks holds Python's lock, and on macOS also
     that of the system's list of handlers, so each of these would wait forever. RocksDB registers its own handler
     when the library is loaded, not when the first database is opened.
+  - The first use of a database by a thread, and the end of that thread, do not go through the gate, but
+    take the mutex of RocksDB's list of values per thread. So the fork takes that mutex too, after the
+    gate, and the child gets a new one. RocksDB runs nothing under it that waits for another lock.
+  - If a child was forked by another thread than the main one and that thread returns, the system's library
+    ends the process from the end of its last thread. RocksDB has freed the values of that thread by
+    then, so it also clears its pointer to them, because its cleanup at the end of the process looks there again.
+  - RocksDB's background threads never end by themselves. If such a child has opened a database, they keep it
+    alive on Linux after its last Python thread has returned. It must end with `os._exit`.
   - Background threads of open databases do not go through the gate. A child that opens a database
     while they write is tested, not proven.
 - A store in memory that threads of the parent are using during the fork is not safe in the

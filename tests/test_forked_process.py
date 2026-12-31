@@ -742,6 +742,52 @@ DISK_PROGRAMS = {
             for thread in threads:
                 thread.join()
         """,
+    "own-store-while-threads-end": """
+        store = Store(path)
+        insert(store, 1)
+        stop = threading.Event()
+        def starts_others():
+            # The first use of a store by a thread, and its end, take a lock of all stores.
+            while not stop.is_set():
+                other = threading.Thread(target=len, args=(store,))
+                other.start()
+                other.join()
+        def own(number):
+            with Store(f"{path}-child-{number}") as own:
+                insert(own, 1)
+                assert numbers(own) == [1]
+        threads = [threading.Thread(target=starts_others) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        try:
+            for number in range(100):
+                child(number, lambda: own(number))
+        finally:
+            stop.set()
+            for thread in threads:
+                thread.join()
+        goes_on(store, [1])
+        """,
+    "a-thread-that-forks-and-returns": """
+        store = Store(path)
+        statuses = []
+        def forks(number):
+            insert(store, number)
+            # Only a read gives the thread values of its own in RocksDB.
+            assert len(store) == number + 1
+            process = os.fork()
+            if process:
+                statuses.append(os.waitpid(process, 0)[1])
+            else:
+                # It ends with this thread, which has used the store and isn't the main one.
+                signal.alarm(20)
+        for number in range(5):
+            thread = threading.Thread(target=forks, args=(number,))
+            thread.start()
+            thread.join()
+        assert statuses == [0] * 5, statuses
+        goes_on(store, list(range(5)))
+        """,
     "read-only-while-threads-query": """
         store = Store(path)
         store.parse(data="\\n".join(f"<urn:s:{n}> <urn:p> {n} ." for n in range(3000)))

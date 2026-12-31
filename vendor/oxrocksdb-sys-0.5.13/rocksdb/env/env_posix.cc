@@ -535,10 +535,15 @@ Env* Env::Default() {
   STATIC_AVOID_DESTRUCTION(PosixEnv, default_env);
   // This destructor must be called on exit
   static PosixEnv::JoinThreadsOnExit thread_joiner(default_env);
-  // TURBO-PATCH: what a forked child can't use is replaced in the child.
+  // TURBO-PATCH: what a forked child can't use is replaced in the child. A thread
+  // that ends holds the mutex of ThreadLocalPtr, so a fork takes it first. The
+  // handler of api/c.cc is registered later, so it runs before this one.
   static const bool forgets = [] {
     ThreadPoolImpl::PthreadCall(
-        "atfork", pthread_atfork(nullptr, nullptr, [] {
+        "atfork",
+        pthread_atfork(ThreadLocalPtr::BeforeFork,
+                       ThreadLocalPtr::AfterForkInParent, [] {
+          ThreadLocalPtr::AfterForkInChild();
           default_env.ForgetInheritedThreads();
           ForgetInheritedTimer();
           ForgetInheritedFileLocks();

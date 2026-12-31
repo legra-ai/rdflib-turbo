@@ -10,6 +10,7 @@
 #include "util/thread_local.h"
 
 #include <cstdlib>
+#include <new>
 
 #include "port/likely.h"
 #include "util/mutexlock.h"
@@ -277,6 +278,9 @@ void ThreadLocalPtr::StaticMeta::OnThreadExit(void* ptr) {
   // dies.
   auto* inst = tls->inst;
   pthread_setspecific(inst->pthread_key_, nullptr);
+  // TURBO-PATCH: this runs again at the end of the process, in the last thread, if
+  // that isn't the main one, as in a child that another thread forked.
+  tls_ = nullptr;
 
   MutexLock l(inst->MemberMutex());
   inst->RemoveThreadData(tls);
@@ -437,6 +441,15 @@ void ThreadLocalPtr::StaticMeta::Fold(uint32_t id, FoldFunc func, void* res) {
       }
     }
   }
+}
+
+void ThreadLocalPtr::BeforeFork() { StaticMeta::Mutex()->Lock(); }
+
+void ThreadLocalPtr::AfterForkInParent() { StaticMeta::Mutex()->Unlock(); }
+
+void ThreadLocalPtr::AfterForkInChild() {
+  // Other threads of the parent can have been waiting for the old one.
+  new (StaticMeta::Mutex()) port::Mutex();
 }
 
 uint32_t ThreadLocalPtr::TEST_PeekId() { return Instance()->PeekId(); }

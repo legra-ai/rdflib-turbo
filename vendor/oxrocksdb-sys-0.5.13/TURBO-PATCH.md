@@ -32,6 +32,15 @@ a database. A fork waits until there is no such thread, because the child would 
 locks that all databases share. `Env::Default` is called when the library is loaded: it calls
 `pthread_atfork`, which waits for a fork that is waiting. ADR 0007 has the rules.
 
+A thread that uses a database for the first time, or ends after it used one, takes the mutex of
+`ThreadLocalPtr` (`util/thread_local.cc`) without that mark. So the handler of `Env::Default` takes the
+mutex before a fork, frees it in the parent and makes a new one in the child. It is registered before
+the handler of `api/`, so the system runs it after that one before a fork, and before it afterwards.
+
+`OnThreadExit` in the same file clears the thread's pointer to the values that it frees. If the last
+thread of a process isn't its main one, as in a child that another thread forked, the cleanup at the
+end of the process runs in that thread too, and used the freed values again.
+
 `oxrocksdb_process_number` in `api/` gives a number that changes in every forked child.
 `vendor/oxigraph-0.5.13` uses it to refuse a database of another process.
 `tests/test_forked_process.py` tests all of this.

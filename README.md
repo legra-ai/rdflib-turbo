@@ -892,15 +892,19 @@ open, every read and every write raises `RuntimeError` before anything reaches t
 closing it there does nothing. The child can open the same directory itself: with
 `Store.read_only` while no process writes to it, or for writing after the parent has closed it.
 Until then, opening it for writing is an error too. It can open other directories, also if another
-thread of the parent was opening or closing a store on disk at the moment of the fork: a fork waits
-until that is done, and the whole Python program with it. That is usually less than 0.1 second, but
-it takes longer on a busy computer (at most 2.4 seconds in our test), on a slow disk, or if a store is
+thread of the parent was opening or closing a store on disk at the moment of the fork, or a thread that
+used one was ending: a fork waits until that is done, and the whole Python program with it. That is usually about 0.1 second or less, but
+it takes longer on a busy computer (at most 3.4 seconds in our test), on a slow disk, or if a store is
 opened after a crash (2.6 seconds with 200,000 statements in one test).
 
 A transaction that was open at the moment of the fork belongs to the parent: in the child, its
 commands, a commit and writes to its store raise `RuntimeError`. If the store is in memory,
 reads see the committed state. Rolling back or closing there does nothing and raises no error, so an exception or
 `sys.exit()` inside the `with` block ends the child as usual.
+
+**If you call `os.fork()` in a thread other than the main one, end the child with `os._exit()`,** as
+`multiprocessing` does. On Linux, if that thread just returns in the child after the child has opened a store on disk of its own,
+the child doesn't end. Forking in the main thread is safe too.
 
 **Fork while no other thread uses the graph or store in memory, or use the start method
 `spawn`.** Load the data and fork before your threads start. If a thread of the parent reads or
