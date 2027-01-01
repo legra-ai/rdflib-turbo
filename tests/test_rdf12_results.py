@@ -362,3 +362,54 @@ def test_a_prepared_query_evaluated_by_rdflib_has_the_same_formats():
     data = rt.Graph().parse(data='<urn:a> <urn:p> "x"@ar--rtl .')
     result = evaluate_prepared(data, "SELECT ?o { ?s ?p ?o }", {})
     assert b'its:dir="rtl"' in result.serialize(format="xml")
+
+
+# What Python's `splitlines` takes for the end of a line, and CSV and TSV don't.
+NO_LINE_BREAKS = "\v\f\x1c\x1d\x1e\x85\u2028\u2029"
+
+
+class OnlyRead:
+    """The least that RDFLib asks of a source."""
+
+    def __init__(self, data):
+        self.read = io.BytesIO(data).read
+
+
+@pytest.mark.parametrize("source", (io.BytesIO, OnlyRead, lambda data: io.StringIO(data.decode())))
+@pytest.mark.parametrize(
+    ("format", "end"),
+    [
+        ("csv", "\n"),
+        ("csv", "\r\n"),
+        ("text/csv", "\n"),
+        # TSV has no other line break, and RDFLib refuses one.
+        ("tsv", "\n"),
+        ("text/tab-separated-values", "\n"),
+    ],
+)
+def test_only_a_line_break_ends_a_row(format, end, source):
+    values = [f"a{character}b" for character in NO_LINE_BREAKS] + ["é", NO_LINE_BREAKS]
+    if "csv" in format:
+        text = end.join(["x,y", *(f'{value},"{value}"' for value in values), ""])
+    else:
+        text = end.join(["?x\t?y", *(f'"{value}"\t"{value}"' for value in values), ""])
+    result = rt.Result.parse(source(text.encode()), format=format)
+    assert [[str(term) for term in row] for row in result] == [[value] * 2 for value in values]
+
+
+def test_csv_keeps_line_breaks_inside_quotes_and_leaves_the_source_open():
+    values = ["a\nb", "a\rb", "a\r\nb", 'a"b,c', "\u2028\n\u2028"]
+    result = rt.Graph().query("SELECT * { VALUES ?x { 1 } }")
+    name = result.vars[0]
+    result.bindings = [{name: rdflib.Literal(value)} for value in values]
+    source = io.BytesIO(result.serialize(format="csv"))
+    assert [str(row[0]) for row in rt.Result.parse(source, format="csv")] == values
+    assert not source.closed
+    with pytest.raises(UnicodeDecodeError):
+        rt.Result.parse(io.BytesIO(b"x\n\xff\n"), format="csv")
+
+
+def test_rdflib_still_reads_csv_as_before():
+    text = "x\na\u2028b\n".encode()
+    assert len(Result.parse(io.BytesIO(text), format="csv").bindings) == 2
+    assert len(rt.Result.parse(io.BytesIO(text), format="csv").bindings) == 1
