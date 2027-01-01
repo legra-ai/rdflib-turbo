@@ -1279,7 +1279,7 @@ dependencies = [
 
 [[package]]
 name = "rdflib-turbo-native"
-version = "0.2.93"
+version = "0.2.94"
 dependencies = [
  "blake3",
  "datalog-structural-model",
