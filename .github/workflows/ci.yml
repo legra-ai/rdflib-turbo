@@ -85,7 +85,7 @@ jobs:
         with:
           fetch-depth: 0
       - id: release
-        uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@3a7632da6f6060b0f558c12123876521a014560b
+        uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@c0dbb3b21b64e8f07f6d746348ddd88ebf7e9b81
         with:
           release-bump: patch
           breaking-change-bump: minor
@@ -174,7 +174,7 @@ jobs:
       - name: Preserve the wheel-policy controller before preparing historical source
         run: cp scripts/release_wheel_policy.py "$RUNNER_TEMP/release-wheel-policy.py" || exit 1
       - id: release
-        uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@3a7632da6f6060b0f558c12123876521a014560b
+        uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@c0dbb3b21b64e8f07f6d746348ddd88ebf7e9b81
         with:
           release-bump: patch
           breaking-change-bump: minor
@@ -567,7 +567,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - uses: legra-ai/github-actions/.github/actions/tag-tested-release@3a7632da6f6060b0f558c12123876521a014560b
+      - uses: legra-ai/github-actions/.github/actions/tag-tested-release@c0dbb3b21b64e8f07f6d746348ddd88ebf7e9b81
         with:
           version: ${{ needs.prepare.outputs.cargo-version }}
           revision: ${{ needs.prepare.outputs.revision }}
