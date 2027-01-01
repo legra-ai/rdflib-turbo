@@ -106,9 +106,6 @@ version = ">=5.4, <7.0"
 [dependencies.oxiri]
 version = "0.2.11"
 
-[dependencies.parking_lot]
-version = "0.12.5"
-
 [dependencies.oxrdf]
 version = "=0.3.5"
 features = [
@@ -152,6 +149,10 @@ features = [
 
 [dependencies.thiserror]
 version = ">=1.0.50, <3.0"
+
+# Turbo patch: a forked child can read a store that threads of its parent were reading.
+[dependencies.turbo-forks]
+path = "../../crates/forks"
 
 [dev-dependencies.serde_json]
 version = "1.0.120"

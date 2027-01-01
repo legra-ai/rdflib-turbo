@@ -1,6 +1,6 @@
 //! First-touch allocation contract for the actual MVCC quad range lock.
 
-use super::{EncodedQuad, EncodedTerm, QuadListNode, QuadRangeMutex, VersionRange};
+use super::{EncodedQuad, EncodedTerm, QuadListNode, SharedLock, VersionRange};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -201,7 +201,7 @@ fn quad_range_first_lock_does_not_allocate() {
                 object: EncodedTerm::DefaultGraph,
                 graph_name: EncodedTerm::DefaultGraph.try_into().unwrap(),
             },
-            range: QuadRangeMutex::new(VersionRange::Start(1)),
+            range: SharedLock::new(VersionRange::Start(1)),
             previous: None,
             previous_subject: None,
             previous_predicate: None,
@@ -212,7 +212,7 @@ fn quad_range_first_lock_does_not_allocate() {
     ALLOCATIONS.with(|count| count.set(0));
     TRACKING.with(|tracking| tracking.set(true));
     for node in &nodes {
-        let guard = node.range.lock();
+        let guard = node.range.read();
         std::hint::black_box(&guard);
         drop(guard);
     }

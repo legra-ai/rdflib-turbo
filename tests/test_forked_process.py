@@ -336,6 +336,77 @@ PROGRAMS = {
             for thread in threads:
                 thread.join()
         """,
+    "while-threads-read-the-same-store": """
+        # Each read takes a lock for each statement that it passes. A child waited for ever for
+        # one that a thread of the parent had. A thread that reads changes nothing.
+        store = Store()
+        store.parse(data="\\n".join(f"<urn:s:{i}> <urn:p> {i} ." for i in range(2_000)))
+        stop = threading.Event()
+        def read():
+            [[count]] = store.query("SELECT (COUNT(*) AS ?n) { ?s ?p ?o FILTER(?o >= 0) }")
+            assert int(count) == len(store) == 2_000, count
+        def work():
+            while not stop.is_set():
+                read()
+        threads = [threading.Thread(target=work) for _ in range(6)]
+        for thread in threads:
+            thread.start()
+        try:
+            for number in range(200):
+                child(number, read)
+        finally:
+            stop.set()
+            for thread in threads:
+                thread.join()
+        assert len(store) == 2_000
+        """,
+    "while-threads-validate-with-functions": """
+        # A rule that changes the data ends the graph that the functions of a shape got. It was
+        # dropped without the interpreter, and that takes a lock that all threads share.
+        from pyshacl_turbo.graph_abstraction import DataGraph
+        from pyshacl_turbo.validator import Validator
+        from rdflib import Graph as RDFLibGraph
+        PREFIXES = "@prefix : <http://e/> . @prefix sh: <http://www.w3.org/ns/shacl#> . "
+        RULES = PREFIXES + " ".join(f'''
+            :S{n} a sh:NodeShape ; sh:targetNode :a ; sh:order {n} ; sh:rule [ a sh:TripleRule ;
+                sh:subject sh:this ; sh:predicate :m{n} ; sh:object [ :f ( sh:this ) ] ] ;
+                sh:property [ sh:path :m{n} ; sh:hasValue {n + 1} ] .
+            ''' for n in range(4))
+        def count(graph, node):
+            return Literal(len(graph))  # One more after each rule.
+        def validate():
+            data = DataGraph.from_rdflib(RDFLibGraph().parse(data=PREFIXES + ":a :q 1 ."))
+            shapes = RDFLibGraph().parse(data=RULES)
+            validator = Validator(data, shacl_graph=shapes, options={"advanced": True})
+            validator.shacl_graph.add_shacl_function("http://e/f", count, (False,))
+            conforms, _, text = validator.run()
+            assert conforms, text
+        validate()
+        stop = threading.Event()
+        rounds, wrong = [0] * 6, []
+        def work(number):
+            try:
+                while not stop.is_set():
+                    validate()
+                    rounds[number] += 1
+            except BaseException as error:
+                wrong.append(repr(error))
+        threads = [threading.Thread(target=work, args=(n,), daemon=True) for n in range(6)]
+        for thread in threads:
+            thread.start()
+        # All threads go on, so none of them waits for another one for ever.
+        end = time.monotonic() + 60
+        while min(rounds) < 20 and not wrong:
+            assert time.monotonic() < end, rounds
+            time.sleep(0.01)
+        for number in range(200):
+            child(number, validate)
+        stop.set()
+        for thread in threads:
+            thread.join(20)
+            assert not thread.is_alive()
+        assert not wrong, wrong
+        """,
     "multiprocessing": """
         import multiprocessing
         parse()

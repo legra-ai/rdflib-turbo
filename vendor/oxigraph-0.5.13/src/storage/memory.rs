@@ -15,7 +15,6 @@ use dashmap::iter::Iter;
 use dashmap::mapref::entry::Entry;
 use dashmap::{DashMap, DashSet};
 use oxrdf::Quad;
-use parking_lot::Mutex as QuadRangeMutex;
 use rustc_hash::FxHasher;
 use std::borrow::Borrow;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
@@ -23,6 +22,7 @@ use std::marker::PhantomData;
 use std::mem::{take, transmute};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
+use turbo_forks::SharedLock;
 
 /// In-memory storage working with MVCC
 ///
@@ -32,17 +32,18 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 pub struct MemoryStorage {
     content: Arc<Content>,
     id2str: Arc<DashMap<StrHash, Arc<str>, BuildHasherDefault<StrHashHasher>>>,
-    // A mutex, because a thread that waits for the standard library's RwLock parks. On macOS
-    // it can't park again in a forked child. Held only to copy or look up counts.
-    published: Arc<Mutex<PublishedCounts>>,
+    // A forked child can take these locks over from readers (ADR 0007). The standard library's
+    // RwLock also parks a thread that waits, and on macOS it can't park again in a child.
+    // Held only to copy or look up counts.
+    published: Arc<SharedLock<PublishedCounts>>,
     transaction_counter: Arc<AtomicUsize>,
     transaction_lock: Arc<Lock>,
 }
 
 struct Content {
     quad_set: DashSet<Arc<QuadListNode>, BuildHasherDefault<FxHasher>>,
-    // A mutex for the same reason. Held only to copy or replace the pointer.
-    last_quad: Mutex<Option<Weak<QuadListNode>>>,
+    // Held only to copy or replace the pointer.
+    last_quad: SharedLock<Option<Weak<QuadListNode>>>,
     last_quad_by_subject:
         DashMap<EncodedTerm, (Weak<QuadListNode>, u64), BuildHasherDefault<FxHasher>>,
     last_quad_by_predicate:
@@ -61,7 +62,7 @@ impl MemoryStorage {
         Self {
             content: Arc::new(Content {
                 quad_set: DashSet::default(),
-                last_quad: Mutex::new(None),
+                last_quad: SharedLock::new(None),
                 last_quad_by_subject: DashMap::default(),
                 last_quad_by_predicate: DashMap::default(),
                 last_quad_by_object: DashMap::default(),
@@ -70,7 +71,7 @@ impl MemoryStorage {
                 respelled: DashMap::default(),
             }),
             id2str: Arc::new(DashMap::default()),
-            published: Arc::new(Mutex::new(PublishedCounts::default())),
+            published: Arc::new(SharedLock::new(PublishedCounts::default())),
             transaction_counter: Arc::new(AtomicUsize::new(usize::MAX >> 1)),
             transaction_lock: Arc::new(Lock::new()),
         }
@@ -78,7 +79,7 @@ impl MemoryStorage {
 
     pub fn snapshot(&self) -> MemoryStorageReader<'static> {
         let (snapshot_id, quad_count) = {
-            let published = self.published.lock().unwrap();
+            let published = self.published.read();
             (published.version, published.total)
         };
         MemoryStorageReader {
@@ -97,7 +98,7 @@ impl MemoryStorage {
         // We ensure there is only one transaction running
         let transaction_guard = self.transaction_lock.lock();
         let transaction_id = self.transaction_counter.fetch_add(1, Ordering::Acquire);
-        let published = self.published.lock().unwrap();
+        let published = self.published.read();
         let snapshot_id = published.version;
         let counts = PendingCounts::new(published.total, published.default_count);
         drop(published);
@@ -114,7 +115,7 @@ impl MemoryStorage {
     }
 
     pub fn graph_len(&self, graph: &EncodedTerm) -> usize {
-        self.published.lock().unwrap().graph_len(graph)
+        self.published.read().graph_len(graph)
     }
 
     pub fn bulk_loader(&self) -> MemoryStorageBulkLoader<'_> {
@@ -213,7 +214,7 @@ impl<'a> MemoryStorageReader<'a> {
             (graph_name_start, QuadIteratorKind::GraphName)
         } else {
             (
-                self.storage.content.last_quad.lock().unwrap().clone(),
+                self.storage.content.last_quad.read().clone(),
                 QuadIteratorKind::All,
             )
         };
@@ -288,7 +289,7 @@ impl<'a> MemoryStorageReader<'a> {
         let expected_quad_len = self.storage.content.node_count() as u64;
 
         // last quad chain
-        let mut next = self.storage.content.last_quad.lock().unwrap().clone();
+        let mut next = self.storage.content.last_quad.read().clone();
         let mut count_last_quad = 0;
         while let Some(current) = next.take().and_then(|c| c.upgrade()) {
             count_last_quad += 1;
@@ -434,7 +435,7 @@ impl<'a> MemoryStorageReader<'a> {
     fn is_node_in_range(&self, node: &QuadListNode) -> bool {
         #[cfg(test)]
         self.visited_nodes.fetch_add(1, Ordering::Relaxed);
-        let range = node.range.lock();
+        let range = node.range.read();
         self.is_in_range(&range)
     }
 }
@@ -460,13 +461,13 @@ pub struct MemoryStorageTransaction<'a> {
 impl MemoryStorageTransaction<'_> {
     pub fn graph_len(&self, graph: &EncodedTerm) -> usize {
         self.counts.graph_len(graph, || {
-            self.storage.published.lock().unwrap().graph_len(graph)
+            self.storage.published.read().graph_len(graph)
         })
     }
 
     fn record_count(&mut self, graph: &EncodedTerm, added: bool) {
         self.counts.change(graph, added, || {
-            self.storage.published.lock().unwrap().graph_len(graph)
+            self.storage.published.read().graph_len(graph)
         });
     }
 
@@ -494,7 +495,7 @@ impl MemoryStorageTransaction<'_> {
             .map(|node| Arc::clone(&node));
         let is_known = known.is_some();
         if let Some(node) = known.and_then(|node| self.node_to_add(node, &encoded)) {
-            let added = node.range.lock().add(self.transaction_id);
+            let added = node.range.write().add(self.transaction_id);
             if added {
                 self.record_count(&encoded.graph_name.into(), true);
                 self.capture_insert(&node);
@@ -513,10 +514,10 @@ impl MemoryStorageTransaction<'_> {
             }
         } else {
             // Ends here, before the locks of the indexes below.
-            let previous = self.storage.content.last_quad.lock().unwrap().clone();
+            let previous = self.storage.content.last_quad.read().clone();
             let node = Arc::new(QuadListNode {
                 quad: encoded.clone(),
-                range: QuadRangeMutex::new(VersionRange::Start(self.transaction_id)),
+                range: SharedLock::new(VersionRange::Start(self.transaction_id)),
                 previous,
                 previous_subject: self
                     .storage
@@ -544,7 +545,7 @@ impl MemoryStorageTransaction<'_> {
             } else {
                 self.storage.content.quad_set.insert(Arc::clone(&node));
             }
-            *self.storage.content.last_quad.lock().unwrap() = Some(Arc::downgrade(&node));
+            *self.storage.content.last_quad.write() = Some(Arc::downgrade(&node));
             self.storage
                 .content
                 .last_quad_by_subject
@@ -650,7 +651,7 @@ impl MemoryStorageTransaction<'_> {
         let Some(node) = self.live_node(quad) else {
             return;
         };
-        let removed = node.range.lock().remove(self.transaction_id);
+        let removed = node.range.write().remove(self.transaction_id);
         if removed {
             self.record_count(&quad.graph_name.into(), false);
             self.capture_remove(&node);
@@ -669,7 +670,7 @@ impl MemoryStorageTransaction<'_> {
             .last_quad_by_graph_name
             .view(graph_name, |_, (node, _)| Weak::clone(node));
         while let Some(current) = next.take().and_then(|c| c.upgrade()) {
-            let removed = current.range.lock().remove(self.transaction_id);
+            let removed = current.range.write().remove(self.transaction_id);
             if removed {
                 self.record_count(&current.quad.graph_name.into(), false);
                 self.capture_remove(&current);
@@ -689,7 +690,7 @@ impl MemoryStorageTransaction<'_> {
     pub fn clear_all_graphs(&mut self) {
         let storage = self.storage;
         let mut remove = |node: &Arc<QuadListNode>| {
-            let removed = node.range.lock().remove(self.transaction_id);
+            let removed = node.range.write().remove(self.transaction_id);
             if removed {
                 self.record_count(&node.quad.graph_name.into(), false);
                 self.capture_remove(node);
@@ -762,7 +763,7 @@ impl MemoryStorageTransaction<'_> {
             match operation {
                 LogEntry::QuadNode(node) => {
                     node.range
-                        .lock()
+                        .write()
                         .upgrade_transaction(self.transaction_id, new_version_id);
                 }
                 LogEntry::Graph(graph_name) => {
@@ -777,8 +778,7 @@ impl MemoryStorageTransaction<'_> {
         let counts = std::mem::replace(&mut self.counts, PendingCounts::new(0, 0));
         self.storage
             .published
-            .lock()
-            .unwrap()
+            .write()
             .publish(counts, new_version_id);
         self.committed = true;
     }
@@ -791,7 +791,7 @@ impl Drop for MemoryStorageTransaction<'_> {
             for operation in take(&mut self.log) {
                 match operation {
                     LogEntry::QuadNode(node) => {
-                        node.range.lock().rollback_transaction(self.transaction_id);
+                        node.range.write().rollback_transaction(self.transaction_id);
                     }
                     LogEntry::Graph(graph_name) => {
                         if let Some(mut entry) = self.storage.content.graphs.get_mut(&graph_name) {
@@ -934,9 +934,9 @@ enum LogEntry {
 
 struct QuadListNode {
     quad: EncodedQuad,
-    // Keep each quad's uncontended version lock inline; Darwin's standard
-    // mutex otherwise allocates a separate pthread mutex on first access.
-    range: QuadRangeMutex<VersionRange>,
+    // Every read takes it for each quad. It's inline: Darwin's standard mutex allocates a
+    // separate pthread mutex on first access.
+    range: SharedLock<VersionRange>,
     previous: Option<Weak<Self>>,
     previous_subject: Option<Weak<Self>>,
     previous_predicate: Option<Weak<Self>>,

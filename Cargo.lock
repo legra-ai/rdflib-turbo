@@ -671,7 +671,6 @@ dependencies = [
  "oxrdfio",
  "oxrocksdb-sys",
  "oxsdatatypes",
- "parking_lot",
  "rand 0.9.5",
  "rustc-hash",
  "sha2",
@@ -680,6 +679,7 @@ dependencies = [
  "spareval",
  "spargebra",
  "thiserror",
+ "turbo-forks",
 ]
 
 [[package]]
@@ -1791,6 +1791,7 @@ dependencies = [
 name = "turbo-forks"
 version = "0.7.0"
 dependencies = [
+ "lock_api",
  "turbo-forks",
 ]
 

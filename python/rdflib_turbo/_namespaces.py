@@ -1,5 +1,6 @@
 """Store-owned namespace metadata with constant-time lookup in both directions."""
 
+import os
 from functools import cache, wraps
 from os import getpid
 from threading import Condition, RLock, get_ident
@@ -15,6 +16,21 @@ from rdflib.namespace import (
 
 _MANAGER = "_Graph__namespace_manager"
 _NAMED_SETS = frozenset(("rdflib", "core"))
+
+# The forks between the process that loaded this module and this one, the thread that made the
+# last one, and the guard of `NamespaceBindings._renew_guard`. A child gets new values.
+_forks = 0
+_forked_by = None
+_renewing = RLock()
+
+
+def _in_the_child():
+    global _forks, _forked_by, _renewing
+    _forks, _forked_by, _renewing = _forks + 1, get_ident(), RLock()
+
+
+if hasattr(os, "register_at_fork"):  # Windows has no fork.
+    os.register_at_fork(after_in_child=_in_the_child)
 
 
 def _busy():
@@ -32,7 +48,7 @@ def _guarded(change):
     def decorate(method):
         @wraps(method)
         def run(self, *args):
-            guard = self._guard
+            guard = self._guard if self._made_at == _forks else self._renew_guard()
             nested = guard._is_owned()
             if nested and change:
                 raise _busy()
@@ -58,11 +74,18 @@ class NamespaceBindings:
 
     A signal handler or finalizer can run in the middle of a change of its own thread. The
     guard lets it in, so a change first asks whether this thread has the guard already.
+
+    A forked child doesn't have the threads of its parent. If one of them had the guard, the
+    child would wait for it forever, so it makes its own at the first use. The thread can also
+    have been in the middle of a change. That's why every change first notes what it does, and
+    all steps can be done twice: the child just does them again.
     """
 
     def __init__(self, source=()):
         self.revision = 0
         self._guard = RLock()
+        self._made_at = _forks  # The process that made the guard.
+        self._change = None  # The change that is being made.
         self._publication = None  # The staged bindings, the new maps, the process and thread.
         self._published = None  # A Condition, once a thread has had to wait.
         if isinstance(source, NamespaceBindings):
@@ -72,6 +95,38 @@ class NamespaceBindings:
             self._prefixes = {
                 namespace: prefix for prefix, namespace in reversed(self._namespaces.items())
             }
+
+    def _renew_guard(self):
+        """The guard of this process, at the first use after a fork."""
+        with _renewing:
+            if self._made_at != _forks:
+                # The thread that forked can be inside a change of its own, as in a signal
+                # handler. It goes on with it here, and gives the guard back.
+                if get_ident() != _forked_by or not self._guard._is_owned():
+                    self._guard, self._published = RLock(), None
+                    if self._change is not None:
+                        self._finish()
+                self._made_at = _forks
+            return self._guard
+
+    def _make(self, *change):
+        """Make a change: two new maps, or two entries that go and the pair that comes."""
+        self._change = change
+        self._finish()
+
+    def _finish(self):
+        """Do all steps of the noted change. Those that were done already change nothing."""
+        if len(self._change) == 2:
+            self._namespaces, self._prefixes = self._change
+        else:
+            old_prefix, old_namespace, prefix, namespace = self._change
+            if old_prefix is not None:
+                self._namespaces.pop(old_prefix, None)
+            if old_namespace is not None:
+                self._prefixes.pop(old_namespace, None)
+            self._prefixes[namespace] = prefix
+            self._namespaces[prefix] = namespace
+        self._change = None
 
     def __reduce__(self):
         return NamespaceBindings, (tuple(self._namespaces.items()),)
@@ -102,17 +157,13 @@ class NamespaceBindings:
         if bound_prefix is None:
             bound_prefix = self._prefixes.get(bound_namespace)
         if override:
-            if bound_prefix is not None:
-                del self._namespaces[bound_prefix]
-            if bound_namespace is not None:
-                self._prefixes.pop(bound_namespace, None)
-            self._prefixes[namespace] = prefix
-            self._namespaces[prefix] = namespace
+            if bound_prefix is not None and bound_prefix not in self._namespaces:
+                raise KeyError(bound_prefix)  # As RDFLib, whose two maps can disagree.
+            self._make(bound_prefix, bound_namespace, prefix, namespace)
         else:
             key = bound_namespace if bound_namespace is not None else namespace
             value = bound_prefix if bound_prefix is not None else prefix
-            self._prefixes[key] = value
-            self._namespaces[value] = key
+            self._make(None, None, value, key)
 
     @_guarded(change=True)
     def make_up(self, namespace):
@@ -132,8 +183,7 @@ class NamespaceBindings:
         prefix = f"ns{number}"
         self.revision += 1
         # A caller can have bound this prefix to an empty namespace.
-        self._prefixes.pop(self._namespaces.get(prefix), None)
-        self._prefixes[namespace], self._namespaces[prefix] = prefix, namespace
+        self._make(None, self._namespaces.get(prefix), prefix, namespace)
         return prefix
 
     def copy(self):
@@ -173,7 +223,8 @@ class NamespaceBindings:
         else:
             namespaces, prefixes = _initial_maps(names)
             maps = namespaces.copy(), prefixes.copy()
-        self.revision, (self._namespaces, self._prefixes) = self.revision + 1, maps
+        self.revision += 1
+        self._make(*maps)
 
     def _settle(self):
         """Wait, under the guard, for the end of a commit."""
@@ -258,7 +309,8 @@ class NamespaceBindings:
         self._take(staged, self._maps_with(staged))
 
     def _take(self, staged, maps):
-        self.revision, (self._namespaces, self._prefixes) = self.revision + 1, maps
+        self.revision += 1
+        self._make(*maps)
 
     def _end_publication(self):
         # Waiting threads go on after the guard is free. An interrupt before that leaves the
