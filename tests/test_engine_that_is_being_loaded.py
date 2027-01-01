@@ -432,9 +432,45 @@ def test_a_child_does_not_wait_for_an_engine_that_was_left_behind(unfinished):
     assert _functions._left_behind is None
 
 
+def loaded_again(name):
+    """A second copy of a module, with values of its own."""
+    path = os.path.join(os.path.dirname(_functions.__file__), f"{name}.py")
+    spec = spec_from_file_location(f"rdflib_turbo.{name}", path)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 @pytest.mark.parametrize("name", ["_functions", "_sparql_text"])
 def test_a_system_without_fork(name, monkeypatch):
     monkeypatch.delattr(os, "register_at_fork", raising=False)
-    path = os.path.join(os.path.dirname(_functions.__file__), f"{name}.py")
-    spec = spec_from_file_location(f"rdflib_turbo.{name}", path)
-    spec.loader.exec_module(module_from_spec(spec))
+    loaded_again(name)
+
+
+# The next two run on Windows too, which has no fork and no locks that can be renewed.
+def test_a_child_learns_that_the_engine_was_left_behind(unfinished, monkeypatch):
+    handlers = []
+    monkeypatch.setattr(
+        os, "register_at_fork", lambda **given: handlers.append(given), raising=False
+    )
+    module = loaded_again("_functions")
+    [[(moment, handler)]] = [given.items() for given in handlers]
+    assert moment == "after_in_child"
+    handler()
+    assert module._left_behind is unfinished
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_a_child_renews_the_lock_of_the_parser_unless_it_has_it(own, monkeypatch):
+    handlers, renewed = [], []
+    monkeypatch.setattr(
+        os, "register_at_fork", lambda **given: handlers.append(given), raising=False
+    )
+    module = loaded_again("_sparql_text")
+    module.READING_SPARQL = SimpleNamespace(
+        _is_owned=lambda: own, _at_fork_reinit=lambda: renewed.append(True)
+    )
+    [[(moment, handler)]] = [given.items() for given in handlers]
+    assert moment == "after_in_child"
+    handler()
+    assert renewed == [True] * (not own)
