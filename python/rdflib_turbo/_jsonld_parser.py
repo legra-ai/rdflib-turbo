@@ -15,6 +15,8 @@ from contextvars import ContextVar
 from rdflib import RDF, plugin
 from rdflib.parser import Parser
 from rdflib.plugins.parsers.jsonld import JsonLDParser
+from rdflib.plugins.shared.jsonld.context import UNDEF
+from rdflib.plugins.shared.jsonld.keys import NONE
 from rdflib.term import Literal, URIRef
 
 from ._jsonld_context import DirectedContext
@@ -82,6 +84,11 @@ class _CompleteParser(_copy.Parser):
         self._ignored = _current.get()
 
     def _to_object(self, dataset, graph, context, term, node, inlist=False):
+        if term and term.type == NONE:
+            # RDFLib gives the string no language then. The term has no type for its values, so
+            # they get the default language and direction. Its own don't count: JSON-LD ignores
+            # them in every term that has "@type".
+            term = term._replace(type=None, language=UNDEF, name=None)
         found = super()._to_object(dataset, graph, context, term, node, inlist)
         if found is None:
             language = _language(context, node)
