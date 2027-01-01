@@ -266,7 +266,19 @@ def test_correct_output_stays_rdflibs(syntax):
         except ValueError:
             continue
         if isomorphic(graph, read):
-            name, _ = permitted_format(reference, None, syntax)
+            name = permitted_format(reference, None, syntax)
             assert reference.serialize(format=name) == written
             same += 1
     assert same >= 5
+
+
+@pytest.mark.parametrize("syntax", ["turtle", "n3", "nt", "xml", "json-ld", "unknown"])
+def test_released_versions_of_pyshacl_turbo_get_only_a_name(syntax):
+    # They give the answer to RDFLib's own Graph.serialize as the format.
+    reference = rdflib.Graph().parse(data="<http://e/s> <http://e/p> ( 1 2 ) .", format="turtle")
+    for destination in (None, "report"):
+        name = permitted_format(reference, destination, syntax)
+        assert isinstance(name, str)
+        if syntax != "unknown":
+            text = reference.serialize(format=name)
+            assert isomorphic(rdflib.Graph().parse(data=text, format=syntax), reference)
