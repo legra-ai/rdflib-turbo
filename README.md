@@ -958,17 +958,21 @@ reads see the committed state. Rolling back or closing there does nothing and ra
 the child doesn't end. Forking in the main thread is safe too.
 
 **Fork while no other thread uses the graph or store in memory, or use the start method
-`spawn`.** Load the data and fork before your threads start. If a thread of the parent reads or
-writes a graph in memory during the fork, a child that uses that same graph can hang. The busier
-that thread is, the more children hang: 10 of 18 while it wrote without a pause. On macOS
+`spawn`.** Load the data and fork before your threads start. If a thread of the parent
+changes a graph in memory during the fork, a child that uses that same graph can hang or end with an
+error. The busier that thread is, the more children do: 10 of 18 while it wrote without a pause. Threads
+that only read it are safe. On macOS
 a child can also, rarely, get a wrong answer: a query found 0 statements in a graph that wasn't empty.
 There is no error for this, and earlier versions have it too.
 
 A child that only uses graphs it makes itself can, very rarely, still crash or hang if threads of the
 parent parse or use transactions during the fork: 11 of 97,153 children on Linux. Most
-of them ended in the system's own code for starting a thread, which a transaction needs. A SHACL validation in the child
-can hang too, also with a graph of its own, if a thread of the parent was validating. With `spawn`
+of them ended in the system's own code for starting a thread, which a transaction needs. With `spawn`
 none of this happens.
+
+A fork waits while a thread loads a part of rdflib-turbo or a plugin of RDFLib for the first time.
+This takes a fraction of a second. If it takes longer than 10 seconds, the fork goes on with a
+`RuntimeWarning`, and a child that needs that part can hang.
 
 Python wheels include RocksDB support; Store() still defaults to memory. Rust-only
 builds enable persistence with `--features persistence`. Closing a store releases

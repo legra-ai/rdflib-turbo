@@ -12,7 +12,7 @@ import json
 from collections import Counter
 from contextvars import ContextVar
 
-from rdflib import RDF, plugin
+from rdflib import RDF
 from rdflib.parser import Parser
 from rdflib.plugins.parsers.jsonld import JsonLDParser
 from rdflib.plugins.shared.jsonld.context import UNDEF
@@ -20,6 +20,7 @@ from rdflib.plugins.shared.jsonld.keys import NONE
 from rdflib.term import Literal, URIRef
 
 from ._jsonld_context import DirectedContext
+from ._loading import plugin_class
 from ._parsers import batched
 from ._rdf12 import BaseDirection, DirectionalLiteral
 from ._rdf12_output import second_copy
@@ -158,7 +159,7 @@ def parse_json_ld(source, sink, options, document=None):
 
     `document` is the text of the source, if it is known.
     """
-    registered = plugin.get("json-ld", Parser)
+    registered = plugin_class("json-ld", Parser)
     own = registered is JsonLDParser
     parser = CompleteJsonLDParser() if own else registered()
     with batched(sink.store):

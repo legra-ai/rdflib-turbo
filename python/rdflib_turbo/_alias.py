@@ -14,6 +14,8 @@ from types import ModuleType
 from rdflib.graph import Dataset as RDFLibDataset
 from rdflib.graph import Graph as RDFLibGraph
 
+from ._loading import load
+
 SWITCH = "RDFLIB_TURBO_ALIAS"
 """The environment variable that turns this overlay off."""
 
@@ -55,9 +57,7 @@ class OverlayType(ABCMeta):
     def native(cls) -> type:
         # The overlay can load while a native module is importing rdflib.
         # Resolve its constructor only after that import has completed.
-        from . import graph
-
-        return getattr(graph, cls.native_name)
+        return getattr(load("rdflib_turbo.graph"), cls.native_name)
 
     def __new__(mcls, name, bases, namespace, **kwargs):
         if any(isinstance(base, OverlayType) for base in bases):
@@ -66,6 +66,7 @@ class OverlayType(ABCMeta):
         return super().__new__(mcls, name, bases, namespace, **kwargs)
 
     def __call__(cls, *args, **kwargs):
+        load("rdflib_turbo.graph")
         from ._formulas import FormulaOwner
         from .graph import RDFLibStore
         from .store import Store, Transaction

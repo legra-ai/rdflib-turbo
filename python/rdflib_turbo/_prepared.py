@@ -5,6 +5,7 @@ import json
 from rdflib import BNode, Literal, Variable
 from rdflib.paths import Path
 
+from ._loading import load
 from ._operations import _encode
 
 COMPARISONS = {"=", "!=", "<", ">", "<=", ">="}
@@ -229,6 +230,7 @@ def snapshot(query, *, dataset_context=False):
     A SERVICE at any depth is a RuntimeError, as in the text of a query. RDFLib's own graph
     classes catch a NotImplementedError of a store, and would then open the address.
     """
+    load("rdflib_turbo._formula_sparql")
     from rdflib.plugins.sparql.sparql import Query
 
     from ._formula_sparql import asks_a_service

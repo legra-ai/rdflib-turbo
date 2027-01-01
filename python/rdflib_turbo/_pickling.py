@@ -6,6 +6,8 @@ arguments and the states of the stores stay readable for later versions.
 
 from rdflib.graph import Graph as RDFLibGraph
 
+from ._loading import load
+
 _MANAGER = "_Graph__namespace_manager"
 
 
@@ -22,6 +24,7 @@ def initial_names(graph):
 
 
 def restore_graph(store, identifier, base, names):
+    load("rdflib_turbo.graph")
     from .graph import Graph
 
     graph = Graph.__new__(Graph)

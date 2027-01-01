@@ -11,6 +11,7 @@ from rdflib.graph import Graph
 from ._conformance import _UNSET, _require
 from ._ignored import log_ignored
 from ._literal import restore
+from ._loading import load
 from ._parsing import XML_FORMATS
 from ._rdf12 import DirectionalLiteral, TripleTerm
 from ._results import Result
@@ -123,6 +124,7 @@ class GraphOperations:
                 {Variable(name): _term(term) for name, term in row.items()} for row in value["rows"]
             ]
         else:
+            load("rdflib_turbo.graph")
             from .graph import Graph as NativeGraph
 
             result.graph = Graph()

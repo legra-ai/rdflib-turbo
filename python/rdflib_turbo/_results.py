@@ -10,6 +10,8 @@ from rdflib import plugin
 from rdflib.query import Result as RDFLibResult
 from rdflib.query import ResultParser, ResultSerializer
 
+from ._loading import load, plugin_class
+
 _FORMATS = "rdflib_turbo._result_formats"
 # Our readers and writers have names of their own, so RDFLib uses them only for our results.
 _OURS = {
@@ -38,7 +40,7 @@ def _lines(source, format):
     others. A value with one of these became two rows, or the document couldn't be read.
     """
     try:
-        registered = plugin.get(format, ResultParser)
+        registered = plugin_class(format, ResultParser)
     except plugin.PluginException:
         registered = None
     ours = registered and (registered.__module__, registered.__name__) in _IN_LINES
@@ -57,11 +59,15 @@ def _lines(source, format):
 def _our_format(format, kind):
     """The plugin name of our variant, if RDFLib's own class has `format`."""
     try:
-        registered = plugin.get(format, kind)
+        registered = plugin_class(format, kind)
     except plugin.PluginException:
         # RDFLib reports the unknown format itself.
         return format
-    return _OURS.get((registered.__module__, registered.__name__), format)
+    ours = _OURS.get((registered.__module__, registered.__name__))
+    if ours:
+        # RDFLib loads it a moment later.
+        load(_FORMATS)
+    return ours or format
 
 
 class Result(RDFLibResult):
