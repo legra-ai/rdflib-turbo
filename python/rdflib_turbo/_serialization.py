@@ -15,7 +15,7 @@ _PERMITTED = {
 }
 
 
-def permitted_format(graph, destination, format):
+def permitted_writer(graph, destination, format):
     """The plugin name of our variant, if RDFLib's own serializer has `format`.
 
     With it, what the check before writing found, as an option for the serializer.
@@ -32,6 +32,11 @@ def permitted_format(graph, destination, format):
         # RDFLib opens the destination before it looks at the names and terms.
         return permitted, check(graph) or {}
     return permitted, {}
+
+
+def permitted_format(graph, destination, format):
+    """Only the plugin name: pyshacl-turbo 0.10.58 and older write their reports with it."""
+    return permitted_writer(graph, destination, format)[0]
 
 
 class GraphSerialization:
@@ -54,11 +59,11 @@ class GraphSerialization:
             return self.store.backend._native._dump_graph_nt(
                 encode_graph(self.store, self), as_bytes=encoding is not None
             )
-        format, found = permitted_format(self, destination, format)
+        format, found = permitted_writer(self, destination, format)
         return super().serialize(destination, format, base, encoding, **found, **args)
 
 
 class DatasetSerialization:
     def serialize(self, destination=None, format="trig", base=None, encoding=None, **args):
-        format, found = permitted_format(self, destination, format)
+        format, found = permitted_writer(self, destination, format)
         return super().serialize(destination, format, base, encoding, **found, **args)

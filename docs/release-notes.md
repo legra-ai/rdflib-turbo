@@ -1,5 +1,12 @@
 Functional alpha of rdflib-turbo.
 
+## pyshacl-turbo can write its reports again
+
+**With rdflib-turbo 0.2.88 to 0.2.90, pyshacl-turbo couldn't write a report.** `report.serialize()` raised
+`TypeError: unhashable type: 'dict'` for every format, and so did the command line with `-f turtle` and every other
+RDF format. Validating was right, and so was the report as text. Update rdflib-turbo; pyshacl-turbo itself doesn't
+have to change.
+
 ## One directory could be opened twice, and lose statements
 
 **Check your data if a program opened one directory by two paths at the same time,** such as `Store("db")` and `Store("./db")`, an absolute path, a symbolic link, or `DB` where the file system ignores case. The same happened with a second mount of the directory, which is common in containers, with its path below `/System/Volumes/Data` on macOS, and with its new name after it was renamed while the store was open. On Linux and macOS both opened, and statements of one of them disappeared without an error, or the store couldn't be opened again. Every version since 0.2.1 did this. Now the second one is refused, as it always was with the same path.
