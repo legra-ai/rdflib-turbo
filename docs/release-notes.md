@@ -17,6 +17,14 @@ One case is still open on Linux and macOS: `pyoxigraph` and `rdflib_turbo` in on
 
 A store that was opened by a relative path now also stays in its directory when the program changes its working directory. Before, larger writes failed after such a change (`No such file or directory`).
 
+## A query failed while RDFLib's SPARQL engine was being loaded
+
+A query, an update or a validation could end with `AttributeError: partially initialized module 'rdflib.plugins.sparql.operators'`, or not know the casts such as `xsd:string()`. This happened if another thread was loading that engine for the first time, for example when several threads each started their first validation. Now it works meanwhile.
+
+**Check your results if an installed package adds a plugin to RDFLib's SPARQL engine** (the entry point `rdf.plugins.sparqleval`) **and your program has threads.** The first queries could be answered without the plugin, and without a message, while another thread was loading the engine. Now such a query waits until the plugins are there. It raises a `RuntimeError` after 10 seconds, and at once in a child that was forked while another thread was loading the engine. Import `rdflib.plugins.sparql` before the fork to prevent that. A plugin that asks while it is being loaded itself still gets its answer at once, as in RDFLib. Without such a plugin nothing changes.
+
+Several threads that each started their first query could also end with a `TypeError` in RDFLib's SPARQL parser, and then every later query of the program could too. This happened for graphs with N3 formulas and for programs with such a plugin. Now one thread at a time uses that parser. RDFLib itself has no such lock, so call `prepareQuery` or `parseQuery` in one thread first if your program uses them in several.
+
 ## Parsing works in a forked process on macOS
 
 **On macOS, a forked child crashed every time it parsed something, if its parent had parsed something before.** It ended with signal 5 (`SIGTRAP`), in N-Triples, N3, Turtle, RDF/XML and JSON-LD. Opening a transaction crashed too. `multiprocessing` with the start method `fork` had this too. Now the child works like its parent. Linux had no such crash.

@@ -16,7 +16,6 @@ from rdflib.graph import Dataset, QuotedGraph
 from rdflib.plugins.sparql.algebra import BGP, Join, translateQuery, translateUpdate
 from rdflib.plugins.sparql.algebra import Graph as GraphPattern
 from rdflib.plugins.sparql.evaluate import evalPart
-from rdflib.plugins.sparql.parser import parseQuery, parseUpdate
 from rdflib.plugins.sparql.parserutils import CompValue
 from rdflib.plugins.sparql.processor import SPARQLProcessor, SPARQLResult, SPARQLUpdateProcessor
 from rdflib.plugins.sparql.sparql import QueryContext, Update
@@ -33,6 +32,7 @@ from rdflib.plugins.sparql.update import (
 
 from ._functions import as_native, own_exceptions
 from ._results import Result
+from ._sparql_text import parse_query, parse_update
 
 # The updates without a pattern. RDFLib takes the whole dataset for its default
 # graph in them, and so changes the other graphs too.
@@ -124,7 +124,7 @@ class LocalQueryProcessor(SPARQLProcessor):
     def query(self, strOrQuery, initBindings=None, initNs=None, base=None, DEBUG=False):
         query = strOrQuery
         if isinstance(query, str):
-            query = translateQuery(parseQuery(query), base, initNs)
+            query = translateQuery(parse_query(query), base, initNs)
         algebra = _own(query.algebra)
         _refuse_services(algebra)
         context = _context(self.graph, query.prologue, initBindings, algebra.datasetClause)
@@ -163,7 +163,7 @@ class LocalUpdateProcessor(SPARQLUpdateProcessor):
     def update(self, strOrQuery, initBindings=None, initNs=None):
         update = strOrQuery
         if isinstance(update, str):
-            update = translateUpdate(parseUpdate(update), initNs=initNs)
+            update = translateUpdate(parse_update(update), initNs=initNs)
         operations = _own(update.algebra)
         for operation in operations:
             _refuse_services(operation)
