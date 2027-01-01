@@ -364,9 +364,9 @@ impl NativeStore {
         graph: Option<String>,
         union: bool,
         functions: Option<Registered>,
-    ) -> PyResult<()> {
+    ) -> PyResult<Option<super::update::Needs>> {
         Registered::run(functions, py, |functions| {
-            self.mutate(match graph {
+            self.run_update(match graph {
                 Some(graph) => Operation::UpdateGraph(source, graph, bindings, functions),
                 None if union => Operation::UpdateUnion(source, bindings, functions),
                 None => Operation::Update(source, bindings, functions),
@@ -397,7 +397,7 @@ impl NativeStore {
         functions: Option<Registered>,
     ) -> PyResult<output::Answer> {
         Registered::run(functions, py, |functions| {
-            self.query_text_output(source, default_union, bindings, functions)
+            output::or_service(self.query_text_output(source, default_union, bindings, functions))
         })
     }
 
@@ -478,7 +478,7 @@ impl NativeStore {
         functions: Option<Registered>,
     ) -> PyResult<output::Answer> {
         Registered::run(functions, py, |functions| {
-            self.graph_query_output(source, graph, bindings, functions)
+            output::or_service(self.graph_query_output(source, graph, bindings, functions))
         })
     }
 }

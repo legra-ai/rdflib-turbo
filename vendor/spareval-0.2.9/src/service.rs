@@ -139,6 +139,12 @@ pub trait DefaultServiceHandler: Send + Sync {
         pattern: &GraphPattern,
         base_iri: Option<&Iri<String>>,
     ) -> Result<QuerySolutionIter<'static>, Self::Error>;
+
+    /// Whether a service gives the same solutions each time. They are then read once for each
+    /// `SERVICE` of a query, and looked up by the values of the rows that they join.
+    fn has_fixed_solutions(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Default)]
@@ -167,6 +173,11 @@ impl ServiceHandlerRegistry {
 
     pub fn has_default_handler(&self) -> bool {
         self.default.is_some()
+    }
+
+    pub fn has_fixed_solutions(&self, service_name: &NamedNode) -> bool {
+        !self.handlers.contains_key(service_name)
+            && (self.default.as_ref()).is_some_and(|default| default.has_fixed_solutions())
     }
 
     pub fn handle(
@@ -213,6 +224,10 @@ impl<S: DefaultServiceHandler> DefaultServiceHandler for ErrorConversionServiceH
         self.0
             .handle(service_name, pattern, base_iri)
             .map_err(wrap_service_error)
+    }
+
+    fn has_fixed_solutions(&self) -> bool {
+        self.0.has_fixed_solutions()
     }
 }
 

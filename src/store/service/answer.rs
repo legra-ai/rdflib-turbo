@@ -9,11 +9,13 @@ use oxigraph::sparql::results::{
 };
 use oxigraph::sparql::{DefaultServiceHandler, QuerySolution, QuerySolutionIter};
 use oxiri::Iri;
+use rdf_structural_model::MAX_TRIPLE_TERM_DEPTH;
 use spargebra::algebra::GraphPattern;
 use spargebra::term::TriplePattern;
 
-use crate::store::operations::runtime;
-use crate::{Error, Result};
+use crate::Result;
+use crate::rdf12::NestingTooDeep;
+use crate::store::operations::invalid;
 
 type Row = Vec<Option<Term>>;
 
@@ -116,12 +118,48 @@ impl DefaultServiceHandler for Answers {
         self.solutions(name.as_str())
             .ok_or_else(|| Unanswered(name.to_string()))
     }
+
+    fn has_fixed_solutions(&self) -> bool {
+        true
+    }
+}
+
+/// Refuse an answer that nests deeper than our triple terms may, in a term or elsewhere, before
+/// any code follows it.
+fn check_nesting(source: &[u8]) -> Result<()> {
+    // The braces and brackets around a term, and those that each triple term adds.
+    const AROUND: usize = 5;
+    const EACH: usize = 2;
+    let limit = MAX_TRIPLE_TERM_DEPTH.get();
+    let (mut depth, mut text, mut escaped) = (0_usize, false, false);
+    for byte in source {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if text => escaped = true,
+            b'"' => text = !text,
+            _ if text => {}
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if depth > AROUND + EACH * limit {
+            return Err(NestingTooDeep {
+                depth: limit + 1,
+                limit,
+            }
+            .into());
+        }
+    }
+    Ok(())
 }
 
 /// Read a SPARQL JSON answer: the values of the given variables, in that order.
+///
+/// What is wrong with the answer is a `ValueError` in Python.
 pub(super) fn read(source: &[u8], variables: &[Variable]) -> Result<Vec<Row>> {
+    check_nesting(source)?;
     let unreadable = |error: &dyn std::fmt::Display| {
-        runtime(format!(
+        invalid(format!(
             "SERVICE reads SPARQL results in JSON only: {error}"
         ))
     };
@@ -129,7 +167,7 @@ pub(super) fn read(source: &[u8], variables: &[Variable]) -> Result<Vec<Row>> {
         .for_slice(source)
         .map_err(|error| unreadable(&error))?;
     let SliceQueryResultsParserOutput::Solutions(solutions) = parsed else {
-        return Err(Error::Runtime("it has no solutions".into()));
+        return Err(invalid("it has no solutions"));
     };
     let mut nodes = BlankNodes::default();
     solutions

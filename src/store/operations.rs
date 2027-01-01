@@ -11,7 +11,7 @@ use crate::rdf12::Nesting;
 use crate::{Error, Result};
 
 use super::functions::Functions;
-use super::output::{dump, prepare_query, query_output};
+use super::output::{QueryOutput, SERVICE, dump, prepare_query, query_output};
 use super::pattern::{self, Pattern};
 use super::service::{self, Question, ServiceUpdate};
 use super::typed::{self, QuadInput, TermTuple};
@@ -105,6 +105,7 @@ pub(super) enum Reply {
     StagedValidation(Box<(crate::shacl::Report, super::shacl::ValidationDelta)>),
     PreparedValidation(Box<(crate::shacl::Report, u64)>),
     Done,
+    Needs(super::update::Needs),
     Warnings(Vec<String>),
     Store(oxigraph::store::Store),
     Bool(bool),
@@ -190,7 +191,13 @@ impl Operation {
     /// function raised at the last row must fail here, before a commit.
     pub fn execute(self, transaction: &mut Transaction<'_>) -> Result<Reply> {
         let stop = self.stop_signal();
-        let reply = self.evaluate(transaction)?;
+        let reply = match self.evaluate(transaction) {
+            // An error would end an open transaction.
+            Err(Error::AsksServices) => {
+                Reply::Query(SERVICE.into(), QueryOutput::Text(String::new()))
+            }
+            reply => reply?,
+        };
         if stop.is_some_and(|stop| stop.is_cancelled()) {
             return Err(Error::Runtime("A registered function raised".into()));
         }
@@ -450,24 +457,19 @@ impl Operation {
                 crate::inference::expand_transaction(transaction, &mode, destination, request)
                     .map(Reply::Inference)
             }
-            Self::Update(source, bindings, functions) => {
-                execute_update(
-                    transaction,
-                    source,
-                    bindings,
-                    UpdateScope::Default,
-                    functions,
-                )?;
-                Ok(Reply::Done)
-            }
+            Self::Update(source, bindings, functions) => execute_update(
+                transaction,
+                source,
+                bindings,
+                UpdateScope::Default,
+                functions,
+            ),
             Self::UpdateUnion(source, bindings, functions) => {
-                execute_update(transaction, source, bindings, UpdateScope::Union, functions)?;
-                Ok(Reply::Done)
+                execute_update(transaction, source, bindings, UpdateScope::Union, functions)
             }
             Self::UpdateGraph(source, graph, bindings, functions) => {
                 let graph = UpdateScope::Graph(pattern::graph(&graph)?);
-                execute_update(transaction, source, bindings, graph, functions)?;
-                Ok(Reply::Done)
+                execute_update(transaction, source, bindings, graph, functions)
             }
             Self::ServiceRows(question, functions) => {
                 let query = question.prepare(functions);

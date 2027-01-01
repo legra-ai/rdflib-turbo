@@ -2,12 +2,11 @@
 
 import json
 from collections.abc import Sequence
-from typing import Any, Self
+from typing import Any
 
 from ._formulas import move_to_memory
 from ._functions import registered
 from ._load import Load, Scope
-from ._native import update_loads
 from ._operations import _term
 from ._service import ATTEMPTS, ServiceError, Services
 from .store import Transaction
@@ -16,29 +15,22 @@ from .store import Transaction
 class SteppedUpdate:
     """An update request with ``LOAD`` or ``SERVICE``.
 
-    All documents and answers are there before a transaction opens. The operations
-    then run in their order, in one transaction.
+    The engine changes nothing in such a request and tells what it needs. All documents
+    and answers are there before a transaction opens. The operations then run in their
+    order, in one transaction.
     """
 
-    def __init__(self, source: str, bindings: str, scope: Scope):
+    def __init__(
+        self, source: str, bindings: str, scope: Scope, needs: tuple[int, Sequence[Any], bool]
+    ):
         self.source, self.bindings, self.scope = source, bindings, scope
-        self.count = 0
-        self.loads: Sequence[Any] = ()
-        self.has_services = False
-
-    @classmethod
-    def of(cls, backend: Any, source: str, bindings: str, scope: Scope) -> Self | None:
-        """The request, or ``None`` if the engine can do all of it by itself."""
-        request = cls(source, bindings, scope)
-        request.count, request.loads = update_loads(source, True)
-        request.has_services = request._services(backend) is not None
-        return request if request.loads or request.has_services else None
-
-    def _services(self, backend: Any) -> Services | None:
-        return Services.of(backend, self.source, (self.bindings, *self.scope), update=True)
+        self.count, self.loads, self.has_services = needs
 
     def _answers(self, backend: Any) -> Services | None:
-        return self._services(backend).ask() if self.has_services else None
+        if not self.has_services:
+            return None
+        scope = (self.bindings, *self.scope)
+        return Services.of(backend, self.source, scope, update=True).ask()
 
     def run(self, graph, graph_type) -> None:
         loads = [Load.prepare(operation, graph, graph_type) for operation in self.loads]

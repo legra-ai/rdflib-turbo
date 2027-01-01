@@ -1,4 +1,5 @@
 //! Joins in the order of RDFLib, where the right side starts with the values of the left row.
+use crate::eval::row_index::COMPARED;
 use crate::{QueryEvaluationError, QueryEvaluator, QueryResults, QuerySolutionIter};
 use oxrdf::{Dataset, GraphName, NamedNode, Quad, Term, Variable};
 use spargebra::algebra::GraphPattern;
@@ -6,6 +7,7 @@ use spargebra::term::{GraphNamePattern, QuadPattern};
 use spargebra::{Query, SparqlParser};
 use std::iter::once;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn iri(name: &str) -> NamedNode {
     NamedNode::new(format!("urn:{name}")).unwrap()
@@ -66,6 +68,112 @@ impl crate::DefaultServiceHandler for Failing {
             Arc::from([]),
             once(Err(QueryEvaluationError::Service("no answer".into()))),
         ))
+    }
+}
+
+/// A service with the rows `s{n} p o{n}`, and without `o` for every third one.
+struct Fixed {
+    rows: usize,
+    fixed: bool,
+    asked: Arc<AtomicUsize>,
+}
+
+impl crate::DefaultServiceHandler for Fixed {
+    type Error = QueryEvaluationError;
+
+    fn handle(
+        &self,
+        _: &NamedNode,
+        _: &GraphPattern,
+        _: Option<&oxiri::Iri<String>>,
+    ) -> Result<QuerySolutionIter<'static>, Self::Error> {
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        let variables = ["s", "o"].map(|name| Variable::new(name).unwrap());
+        Ok(QuerySolutionIter::new(
+            Arc::from(variables),
+            (0..self.rows).map(|n| {
+                let value = |name| Some(Term::from(iri(&format!("{name}{n}"))));
+                Ok(crate::QuerySolution::from((
+                    Arc::from(["s", "o"].map(|name| Variable::new(name).unwrap())),
+                    vec![value("s"), value("o").filter(|_| n % 3 != 0)],
+                )))
+            }),
+        ))
+    }
+
+    fn has_fixed_solutions(&self) -> bool {
+        self.fixed
+    }
+}
+
+/// The rows of a query, how often it asked the service, and how many rows it compared.
+fn with_service(pattern: &str, count: usize, fixed: bool) -> (Vec<String>, usize, usize) {
+    let data = (0..count)
+        .flat_map(|n| {
+            [("q", "o"), ("r", "x")].map(|(p, o)| {
+                let (s, o) = (iri(&format!("s{n}")), iri(&format!("{o}{n}")));
+                Quad::new(s, iri(p), o, GraphName::DefaultGraph)
+            })
+        })
+        .collect::<Dataset>();
+    let query = SparqlParser::new()
+        .with_rdflib_query_context()
+        .parse_query(&format!("PREFIX : <urn:> SELECT * {{ {pattern} }}"))
+        .unwrap();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let evaluator = QueryEvaluator::new()
+        .with_default_service_handler(Fixed {
+            rows: count,
+            fixed,
+            asked: Arc::clone(&asked),
+        })
+        .with_initial_bindings([]);
+    COMPARED.set(0);
+    let QueryResults::Solutions(solutions) = evaluator.prepare(&query).execute(&data).unwrap()
+    else {
+        panic!("expected SELECT solutions")
+    };
+    let mut rows = solutions
+        .map(|row| {
+            let mut values = row
+                .unwrap()
+                .iter()
+                .map(|(name, term)| format!("{name}={term}"))
+                .collect::<Vec<_>>();
+            values.sort();
+            values.join(" ")
+        })
+        .collect::<Vec<_>>();
+    rows.sort();
+    (rows, asked.load(Ordering::Relaxed), COMPARED.get())
+}
+
+#[test]
+fn the_answers_of_a_service_are_read_once_and_looked_up() {
+    let service = "SERVICE :x { ?s :p ?o }";
+    for pattern in [
+        format!("?s :q ?n {service}"),
+        format!("?s :q ?o {service}"),
+        format!("{service} ?s :q ?o"),
+        format!("?s :q ?n OPTIONAL {{ {service} }}"),
+        format!("?s :q ?n FILTER EXISTS {{ {service} }}"),
+        format!("?s :q ?n FILTER NOT EXISTS {{ {service} }}"),
+        format!("{{ ?s :q ?n }} UNION {{ ?s :q ?n {service} }}"),
+        format!("?s :q ?n {service} {{ ?s :r ?x OPTIONAL {{ ?s :none ?y }} }}"),
+        format!("?s :q ?n OPTIONAL {{ ?s :none ?o }} {service}"),
+        format!("{{ SELECT * {{ ?s :q ?n {service} }} ORDER BY DESC(?o) ?s }}"),
+        format!("{{ SELECT ?s {{ ?s :q ?n }} ORDER BY ?n }} {service}"),
+        format!(
+            "{{ ?s :q ?n OPTIONAL {{ ?s :r ?x }} }} {{ {service} OPTIONAL {{ ?s :none ?y }} }}"
+        ),
+    ] {
+        for count in [60, 120] {
+            let (expected, _, _) = with_service(&pattern, count, false);
+            let (found, asked, compared) = with_service(&pattern, count, true);
+            assert_eq!(found, expected, "{pattern}");
+            assert_eq!(asked, 1, "{pattern}");
+            assert!(compared <= 4 * count, "{pattern} compared {compared}");
+        }
     }
 }
 

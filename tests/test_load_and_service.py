@@ -11,8 +11,12 @@ import subprocess
 import sys
 import textwrap
 import threading
+import urllib.request
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from urllib.error import HTTPError
+from urllib.response import addinfourl
 
 import pytest
 from rdflib import Dataset as ReferenceDataset
@@ -20,7 +24,7 @@ from rdflib import Graph as ReferenceGraph
 from rdflib import Literal, URIRef
 from rdflib.plugins.sparql import CUSTOM_EVALS, operators, prepareQuery, prepareUpdate
 from rdflib.plugins.sparql.operators import register_custom_function
-from rdflib_turbo import Dataset, Graph
+from rdflib_turbo import Dataset, Graph, _sparql_text
 from rdflib_turbo._formulas import holds_formulas
 from rdflib_turbo._load import LoadError
 from rdflib_turbo._service import ServiceError
@@ -69,6 +73,47 @@ def here_and_there(query, here, **options):
     data.parse(data=here, format="turtle")
     data.graph(URIRef("urn:there")).parse(data=THERE, format="turtle")
     return solutions(data.query(query.format("GRAPH <urn:there>"), **options))
+
+
+STATEMENTS = {
+    "query": "SELECT * { SERVICE <http://a.test/> { ?s <urn:p> ?o } }",
+    "update": "INSERT { ?s <urn:got> ?o } WHERE { SERVICE <http://a.test/> { ?s <urn:p> ?o } }",
+    "load": "LOAD <http://a.test/>",
+}
+
+
+@pytest.mark.parametrize("formulas", [False, True])
+@pytest.mark.parametrize("kind", STATEMENTS)
+def test_others_can_parse_while_a_server_takes_its_time(monkeypatch, kind, formulas):
+    """Only one thread at a time may use RDFLib's parser, but nobody holds it for a server."""
+    other = Graph().parse(data=FORMULA, format="n3")
+    finished = []
+
+    def work():
+        # Nobody waits longer than some seconds for it, so look at the lock itself.
+        assert _sparql_text.READING_SPARQL.acquire(blocking=False)
+        _sparql_text.READING_SPARQL.release()
+        other.update("INSERT DATA { <urn:x> <urn:y> 1 }")
+        finished.append(len(other.query("SELECT * { <urn:x> <urn:y> ?o }")))
+
+    class Waits(urllib.request.HTTPHandler):
+        def http_open(self, request):
+            thread = threading.Thread(target=work, daemon=True)
+            thread.start()
+            thread.join(60)
+            headers = Message()
+            loads = kind == "load"
+            headers["Content-Type"] = "text/turtle" if loads else "application/sparql-results+json"
+            answer = b'{"head": {"vars": ["s", "o"]}, "results": {"bindings": []}}'
+            body = BytesIO(b"<urn:a> <urn:p> 1 ." if loads else answer)
+            response = addinfourl(body, headers, request.full_url, 200)
+            response.msg = "OK"
+            return response
+
+    monkeypatch.setattr(urllib.request, "_opener", urllib.request.build_opener(Waits))
+    graph = Graph().parse(data=FORMULA if formulas else DOCUMENT, format="n3")
+    (graph.query if kind == "query" else graph.update)(STATEMENTS[kind])
+    assert finished == [1]
 
 
 # Functions registered with RDFLib.

@@ -1,27 +1,41 @@
 """``SERVICE`` in SPARQL, against a local endpoint that evaluates what it gets (ADR 0096)."""
 
+import inspect
 import json
 import logging
 import re
+import signal
+import sys
 import threading
+import time
 import urllib.request
 from contextlib import contextmanager, nullcontext
+from email.message import Message
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from urllib.error import HTTPError
 from urllib.parse import parse_qs
+from urllib.response import addinfourl
 
 import pytest
 from rdflib import XSD, BNode, Literal, URIRef, Variable
 from rdflib.graph import Graph as ReferenceGraph
 from rdflib.graph import QuotedGraph
-from rdflib.plugins.sparql import evaluate, prepareQuery
-from rdflib.plugins.sparql.algebra import translateQuery
-from rdflib.plugins.sparql.parser import parseQuery
+from rdflib.plugins.sparql import CUSTOM_EVALS, evaluate, prepareQuery, prepareUpdate
+from rdflib.plugins.sparql.algebra import translateQuery, translateUpdate
+from rdflib.plugins.sparql.parser import parseQuery, parseUpdate
 from rdflib.plugins.stores.memory import Memory
 from rdflib_turbo import Dataset, DirectionalLiteral, Graph, Result, Store
-from rdflib_turbo._formula_sparql import _check_all_used, _number_services, _with_answers
+from rdflib_turbo._formula_sparql import (
+    _check_all_used,
+    _number_services,
+    _Rows,
+    _with_answers,
+)
 from rdflib_turbo._formulas import holds_formulas, move_to_memory
+from rdflib_turbo._load import LoadError
+from rdflib_turbo._native import MAX_TRIPLE_TERM_DEPTH
 from rdflib_turbo._service import ServiceError, Services
 
 P, Q, R = URIRef("urn:p"), URIRef("urn:q"), URIRef("urn:r")
@@ -135,9 +149,7 @@ def local(stored):
 def solutions(result):
     # The names of blank nodes are new in each graph.
     return sorted(
-        sorted(
-            (str(name), "_" if isinstance(term, BNode) else term.n3()) for name, term in row.items()
-        )
+        sorted((str(name), re.sub(r"_:\w+", "_", term.n3())) for name, term in row.items())
         for row in result.bindings
     )
 
@@ -183,6 +195,42 @@ PATTERNS = [
     "BIND(<urn:b> AS ?s) SERVICE <{url}> { ?s <urn:p> ?o }",
     "SERVICE <{url}> { }",
     "SERVICE <{url}> { ?s <urn:none> ?o }",
+    # The values for the endpoint come from each kind of pattern.
+    "{ ?s <urn:q> 1 } UNION { ?s <urn:q> 2 } SERVICE <{url}> { ?s <urn:p> ?o }",
+    "?s <urn:of>? ?m . ?s <urn:q> ?n SERVICE <{url}> { ?s <urn:p> ?o }",
+    "{ SELECT DISTINCT ?s { ?s <urn:name> ?m } } SERVICE <{url}> { ?s <urn:p> ?o }",
+    "{ SELECT ?s { ?s <urn:q> ?n } ORDER BY DESC(?n) LIMIT 3 } SERVICE <{url}> { ?s <urn:p> ?o }",
+    "{ SELECT ?s (COUNT(?m) AS ?c) { ?s <urn:name> ?m } GROUP BY ?s } "
+    "SERVICE <{url}> { ?s <urn:p> ?o }",
+    "?s <urn:q> ?n MINUS { ?s <urn:of> ?m } SERVICE <{url}> { ?s <urn:p> ?o }",
+    # A service inside an expression, wherever that is.
+    "?s <urn:q> ?n BIND(EXISTS { SERVICE <{url}> { ?s <urn:p> ?o } } AS ?there)",
+    "?s <urn:q> ?n BIND(IF(EXISTS { SERVICE <{url}> { ?s <urn:r> ?o } }, 1, 2) AS ?m)",
+    "?s <urn:q> ?n BIND(COALESCE(?none, EXISTS { SERVICE <{url}> { ?s <urn:r> ?o } }) AS ?m)",
+    "?s <urn:q> ?n BIND(STR(EXISTS { SERVICE <{url}> { ?s <urn:r> ?o } }) AS ?m)",
+    "?s <urn:q> ?n FILTER(EXISTS { SERVICE <{url}> { ?s <urn:r> ?o } } IN (true, 5))",
+    "?s <urn:q> ?n FILTER(true IN (false, EXISTS { SERVICE <{url}> { ?s <urn:r> ?o } }))",
+    "?s <urn:q> ?n FILTER(?n > 3 || EXISTS { SERVICE <{url}> { ?s <urn:p> ?o } })",
+    "?s <urn:q> ?n OPTIONAL { ?s <urn:name> ?m "
+    "FILTER EXISTS { SERVICE <{url}> { ?s <urn:r> ?o } } }",
+    "{ SELECT ?s { SERVICE <{url}> { ?s <urn:p> ?o } } ORDER BY DESC(?o) LIMIT 2 }",
+    "{ SELECT ?s (COUNT(*) AS ?c) { SERVICE <{url}> { ?s <urn:p> ?o } } GROUP BY ?s }",
+    "{ SELECT DISTINCT ?s { SERVICE <{url}> { ?s <urn:p> ?o } } }",
+    "?s <urn:q> ?n MINUS { ?s <urn:of> ?m SERVICE <{url}> { ?s <urn:p> ?o } }",
+    # RDFLib lets the values of the service into these groups, where they can change what the
+    # group gives. So the group alone does not tell which values to ask for.
+    "SERVICE <{url}> { ?s <urn:p> ?o } { ?s <urn:q> ?n OPTIONAL { ?s <urn:of> ?o } FILTER(BOUND(?o)) }",
+    "SERVICE <{url}> { ?s <urn:p> ?o } { ?s <urn:q> ?n MINUS { ?s <urn:q> ?k . ?x <urn:of> ?o } }",
+    "SERVICE <{url}> { ?s <urn:p> ?o } { ?s <urn:q> ?n FILTER NOT EXISTS { ?s <urn:of> ?o } }",
+    "SERVICE <{url}> { ?s <urn:p> ?o } { SELECT ?s { ?s <urn:q> ?o } }",
+    "SERVICE <{url}> { ?s <urn:p> ?o } { SELECT ?s { ?s <urn:q> ?n } ORDER BY DESC(?n) LIMIT 3 }",
+    "SERVICE <{url}> { ?s <urn:p> ?o } "
+    "{ { ?s <urn:q> ?n OPTIONAL { ?s <urn:of> ?o } } UNION { ?s <urn:name> ?n } }",
+    "SERVICE <{url}> { ?s <urn:p> ?o } "
+    "{ SELECT DISTINCT ?s ?n { ?s <urn:q> ?n OPTIONAL { ?s <urn:of> ?o } FILTER(?n < 9) } ORDER BY ?n }",
+    # A filter that sees a value from another group.
+    "?s <urn:q> ?n { SERVICE <{url}> { ?s <urn:p> ?o } FILTER(!BOUND(?n)) }",
+    "?s <urn:q> ?n { SERVICE <{url}> { ?s <urn:p> ?o } FILTER(?n > 1 && ?o > 10) }",
 ]
 
 
@@ -193,6 +241,62 @@ def test_the_solutions_are_those_of_the_standard(endpoint, pattern, mode, local)
     query = f"SELECT * {{ {pattern} }}"
     found = local().query(query.replace("{url}", endpoint.address))
     assert solutions(found) == with_all_data_here(query)
+
+
+TERMS = """
+<urn:t> <urn:says> <<( <urn:a> <urn:p> "v" )>> . <urn:u> <urn:says> <<( <urn:b> <urn:p> 20 )>> .
+<urn:v> <urn:says> <<( _:n <urn:p> 20 )>> .
+"""
+
+
+@pytest.mark.parametrize("mode", ["", "ignores VALUES"])
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "?t <urn:says> <<( ?s <urn:p> ?v )>> . SERVICE <{url}> { ?s <urn:p> ?o }",
+        "?t <urn:says> ?m . SERVICE <{url}> { ?x <urn:says> ?m }",
+        "?t <urn:says> ?m . SERVICE <{url}> { ?t <urn:says> <<( ?s <urn:p> ?v )>> }",
+    ],
+)
+def test_triple_terms_join_too(pattern, mode):
+    with served(THERE + TERMS) as endpoint:
+        endpoint.mode = mode
+        query = f"SELECT * {{ {pattern} }}"
+        found = Graph().parse(data=TERMS, format="turtle")
+        found = found.query(query.replace("{url}", endpoint.address))
+        # A blank node of ours is never one of the endpoint.
+        assert "_:" not in "".join(query for _, query in endpoint.requests)
+        assert solutions(found) == with_all_data_here(query, THERE + TERMS, TERMS)
+
+
+def test_an_answer_with_a_term_that_does_not_exist_gives_nothing(endpoint, local):
+    good = '{"o": {"type": "uri", "value": "urn:x"}}'
+    bad = '{"o": {"type": "wrong", "value": "x"}}'
+    endpoint.given = f'{{"head": {{"vars": ["o"]}}, "results": {{"bindings": [{good}, {bad}]}}}}'
+    query = f"SELECT * {{ SERVICE <{endpoint.address}> {{ ?s <urn:p> ?o }} }}"
+    with pytest.raises(ServiceError, match="in JSON only"):
+        local().query(query)
+    assert local().query(query.replace("SERVICE", "SERVICE SILENT")).bindings == [{}]
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "{ SELECT ?s { ?s <urn:q> ?n } "
+        "ORDER BY EXISTS { SERVICE <{url}> { ?s <urn:p> ?o } } DESC(?n) LIMIT 3 }",
+        "{ SELECT (SUM(IF(EXISTS { SERVICE <{url}> { ?s <urn:p> ?o } }, ?n, 0)) AS ?m) "
+        "{ ?s <urn:q> ?n } }",
+    ],
+)
+def test_services_where_the_evaluator_of_rdflib_knows_no_exists(endpoint, pattern):
+    """RDFLib fails for each EXISTS in ORDER BY or an aggregate, also without SERVICE."""
+    query = f"SELECT * {{ {pattern} }}"
+    text = query.replace("{url}", endpoint.address)
+    graph = Graph().parse(data=HERE, format="turtle")
+    assert solutions(graph.query(text)) == with_all_data_here(query)
+    move_to_memory(graph.store)
+    with pytest.raises(Exception, match="GroupGraphPatternSub"):
+        list(graph.query(text))
 
 
 def test_nothing_of_a_row_reaches_into_the_pattern(endpoint, local):
@@ -236,6 +340,38 @@ def test_many_rows_go_in_batches_unless_that_could_change_the_answer(
         assert all(("VALUES" in query) == (requests > 1) for _, query in endpoint.requests)
 
 
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "?s <urn:q> ?n . SERVICE <{url}> { ?s <urn:p> ?o }",
+        "?s <urn:q> ?n OPTIONAL { SERVICE <{url}> { ?s <urn:p> ?o } }",
+        "?s <urn:q> ?n FILTER EXISTS { SERVICE <{url}> { ?s <urn:p> ?o } }",
+        # Some answers have no value for ?r.
+        "?s <urn:q> ?n . SERVICE <{url}> { ?s <urn:p> ?o OPTIONAL { ?s <urn:r> ?r } }",
+    ],
+)
+def test_rdflib_compares_only_answers_that_can_fit(monkeypatch, pattern):
+    compared = []
+    candidates = _Rows.candidates
+
+    def counted(rows, bindings):
+        found = candidates(rows, bindings)
+        compared.append(len(found))
+        return found
+
+    monkeypatch.setattr(_Rows, "candidates", counted)
+    there = "".join(
+        f"<urn:s{i}> <urn:p> {i} . " + f"<urn:s{i}> <urn:r> {i} . " * (i % 2) for i in range(MANY)
+    )
+    query = f"SELECT * {{ {pattern} }}"
+    with served(there) as endpoint:
+        graph = Graph().parse(data=WIDE, format="turtle")
+        move_to_memory(graph.store)
+        found = solutions(graph.query(query.replace("{url}", endpoint.address)))
+    assert found == with_all_data_here(query, there, WIDE)
+    assert sum(compared) == MANY
+
+
 def test_blank_nodes_of_different_answers_are_different_nodes(stored):
     there = "".join(f"<urn:s{i}> <urn:p> [ <urn:v> {i} ] .\n" for i in range(MANY))
     with served(there) as endpoint:
@@ -256,6 +392,70 @@ def test_short_queries_are_sent_as_get_and_long_ones_as_post(endpoint, local):
         f"SELECT * {{ SERVICE <{endpoint.address}> {{ ?s <urn:p> ?o FILTER(?o != '{'x' * 600}') }} }}"
     )
     assert [method for method, _ in endpoint.requests] == ["GET", "POST"]
+
+
+@pytest.mark.parametrize("words", ["", "x" * 600])
+@pytest.mark.parametrize("more", ["#part", "?key=1#part", "#part?no=1"])
+def test_a_fragment_of_the_address_is_not_sent(endpoint, local, more, words):
+    pattern = f"SERVICE <{endpoint.address}{more}> {{ ?s <urn:p> ?o FILTER(?o != '{words}') }}"
+    assert len(local().query(f"SELECT * {{ {pattern} }}")) == 4
+
+
+@pytest.mark.parametrize(
+    "service",
+    [
+        "SERVICE<{url}>{{ ?s <urn:p> ?o }}",
+        "service<{url}>{{?s <urn:p> ?o}}",
+        "{{SERVICE#<urn:no>\n<{url}>#\n{{ ?s <urn:p> ?o }}}}",
+        "FILTER(true)SeRvIcE silent<{url}>{{ ?s <urn:p> ?o }}",
+        "SERVICE <{url}> {{ ?s <urn:\\u0070> ?o }}",
+    ],
+)
+def test_a_service_is_found_however_it_is_written(endpoint, stored, service):
+    graph, pattern = stored(Graph()), service.format(url=endpoint.address)
+    assert len(graph.query(f"SELECT * {{{pattern}}}")) == 4
+    graph.update(f"INSERT {{ ?s <urn:got> ?o }} WHERE {{{pattern}}}")
+    assert len(graph) == 4
+
+
+@pytest.mark.parametrize("word", ["\\u0053ERVICE", "SER\\U00000056ICE SILENT"])
+def test_a_keyword_with_an_escape_is_an_error(endpoint, stored, word):
+    """Our parser reads no escapes in a keyword, and says so: nothing is skipped in silence."""
+    graph, pattern = stored(Graph()), f"{{ {word} <{endpoint.address}> {{ ?s ?p ?o }} }}"
+    for ask, text in ((graph.query, "ASK "), (graph.update, "INSERT { ?s ?p ?o } WHERE ")):
+        with pytest.raises(ValueError, match="expected"):
+            ask(text + pattern)
+    assert not endpoint.requests
+
+
+def test_a_program_can_refuse_redirects(endpoint, monkeypatch, caplog):
+    """The opener that the README shows."""
+
+    class NoRedirects(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, request, file, code, message, headers, address):
+            raise PermissionError(f"{request.full_url} redirects to {address}")
+
+    class Redirects(urllib.request.HTTPHandler):
+        def http_open(self, request):
+            headers = Message()
+            headers["Location"] = f"{endpoint.address}?elsewhere"
+            response = addinfourl(BytesIO(), headers, request.full_url, 302)
+            response.msg = "Found"
+            return response
+
+    opener = urllib.request.build_opener(NoRedirects, Redirects)
+    monkeypatch.setattr(urllib.request, "_opener", opener)
+    for statement in (
+        "LOAD {}<http://a.test/>",
+        "INSERT {{}} WHERE {{ SERVICE {}<http://a.test/> {{}} }}",
+    ):
+        with pytest.raises((PermissionError, LoadError)) as raised:
+            Graph().update(statement.format(""))
+        # LOAD raises the error of RDFLib, which comes from this one.
+        assert "redirects to" in str(raised.value.__cause__ or raised.value)
+        Graph().update(statement.format("SILENT "))
+    assert len(caplog.records) == 2
+    assert endpoint.requests == []
 
 
 def test_nothing_is_asked_without_a_row_to_join(endpoint, local):
@@ -426,6 +626,189 @@ def test_an_answer_in_xml_is_an_error_as_in_rdflib(endpoint, caplog, content_typ
     assert len(caplog.records) == 1
 
 
+def opener_with(monkeypatch, error):
+    class Fail(urllib.request.HTTPHandler):
+        def http_open(self, request):
+            raise error
+
+    monkeypatch.setattr(urllib.request, "_opener", urllib.request.build_opener(Fail))
+
+
+class Budget(Exception):
+    """An error of the program."""
+
+
+class OwnValueError(ValueError):
+    """An error that the program derives from one of Python."""
+
+
+OURS = [
+    Budget,
+    OwnValueError,
+    AssertionError,
+    KeyboardInterrupt,
+    MemoryError,
+    NotImplementedError,
+    RecursionError,
+    RuntimeError,
+    TypeError,
+]
+THEIRS = [OSError, HTTPException, ValueError, UnicodeError]
+
+
+needs_alarm = pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="needs a timer")
+
+
+@contextmanager
+def budget(monkeypatch):
+    """Raises an error of the program while an address takes long to answer."""
+
+    class Slow(urllib.request.HTTPHandler):
+        requests = 0
+
+        def http_open(self, request):
+            Slow.requests += 1
+            signal.setitimer(signal.ITIMER_REAL, 0.05)
+            time.sleep(10)
+
+    def stop(number, frame):
+        raise Budget("over")
+
+    monkeypatch.setattr(urllib.request, "_opener", urllib.request.build_opener(Slow))
+    before = signal.signal(signal.SIGALRM, stop)
+    try:
+        yield Slow
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
+def at_each_depth(call):
+    """The results of a call with little stack left, and how often there was too little."""
+
+    def deeper(left):
+        return call() if left == 0 else deeper(left - 1)
+
+    room = sys.getrecursionlimit() - len(inspect.stack(0))
+    found, failed = [], 0
+    for left in range(room - 150, room):
+        try:
+            found.append(deeper(left))
+        except RecursionError:
+            failed += 1
+    return found, failed
+
+
+@needs_alarm
+@pytest.mark.parametrize("silent", ["", "SILENT "])
+def test_a_time_budget_of_the_program_ends_a_service(monkeypatch, local, silent):
+    query = f"SELECT * {{ SERVICE {silent}<http://localhost:9/> {{ ?s ?p ?o }} }}"
+    with budget(monkeypatch) as slow, pytest.raises(Budget):
+        local().query(query)
+    assert slow.requests == 1
+
+
+def test_little_stack_gives_the_answer_or_an_error(endpoint, local):
+    graph = local()
+    query = f"SELECT * {{ ?s <urn:q> 1 SERVICE SILENT <{endpoint.address}> {{ ?s <urn:p> ?o }} }}"
+    whole = solutions(graph.query(query))
+    assert len(whole) == 2
+    found, failed = at_each_depth(lambda: graph.query(query).bindings)
+    assert found
+    assert failed
+    for rows in found:
+        assert len(rows) == 2
+        assert all(Variable("o") in row for row in rows)
+
+
+@pytest.mark.parametrize("silent", ["", "SILENT "])
+@pytest.mark.parametrize("error", OURS)
+def test_silent_hides_no_mistakes_and_limits_of_ours(monkeypatch, local, error, silent):
+    opener_with(monkeypatch, error("ours"))
+    graph = local()
+    before = len(graph)
+    service = f"SERVICE {silent}<http://localhost:9/> {{ ?s <urn:p> ?o }}"
+    with pytest.raises(error, match="ours"):
+        graph.query(f"SELECT * {{ {service} }}")
+    with pytest.raises(error, match="ours"):
+        graph.update(f"INSERT {{ ?s <urn:got> 1 }} WHERE {{ ?s <urn:q> ?n {service} }}")
+    assert len(graph) == before
+
+
+@pytest.mark.parametrize("error", THEIRS)
+def test_silent_hides_that_an_endpoint_cannot_be_asked(monkeypatch, local, caplog, error):
+    opener_with(monkeypatch, error("theirs"))
+    query = "SELECT * { ?s <urn:q> ?n SERVICE <http://localhost:9/> { ?s <urn:p> ?o } }"
+    with pytest.raises(error, match="theirs"):
+        local().query(query)
+    with caplog.at_level(logging.WARNING, "rdflib_turbo"):
+        assert len(local().query(query.replace("SERVICE", "SERVICE SILENT"))) == 4
+    assert "theirs" in caplog.text
+
+
+@pytest.mark.parametrize("error", [RecursionError, MemoryError, RuntimeError])
+@pytest.mark.parametrize("step", ["request", "answer"])
+def test_silent_hides_no_fault_in_a_request_or_the_reading_of_its_answer(endpoint, step, error):
+    class Native:
+        def next(self, functions):
+            return endpoint.address, True, 1
+
+        def request(self, number):
+            return "SELECT * { }"
+
+        def answer(self, number, answer):
+            pytest.fail("not reached")
+
+    def fail(*arguments):
+        raise error("ours")
+
+    native = Native()
+    setattr(native, step, fail)
+    with pytest.raises(error, match="ours") as caught:
+        Services(native).ask()
+    assert type(caught.value) is error
+
+
+def nested(depth):
+    uri = '{"type": "uri", "value": "urn:x"}'
+    start = f'{{"type": "triple", "value": {{"subject": {uri}, "predicate": {uri}, "object": '
+    return start * depth + uri + "}}" * depth
+
+
+def answer_with(term, more="1"):
+    row = f'{{"o": {term}}}'
+    return f'{{"head": {{"vars": ["o"]}}, "more": {more}, "results": {{"bindings": [{row}]}}}}'
+
+
+def test_an_answer_may_nest_triple_terms_as_deeply_as_a_graph(endpoint, local):
+    endpoint.given = answer_with(nested(MAX_TRIPLE_TERM_DEPTH))
+    ((found,),) = local().query(f"SELECT ?o {{ SERVICE <{endpoint.address}> {{ ?s ?p ?o }} }}")
+    for _ in range(MAX_TRIPLE_TERM_DEPTH):
+        found = found.object
+    assert found == URIRef("urn:x")
+
+
+DEEP = [
+    answer_with(nested(MAX_TRIPLE_TERM_DEPTH + 1)),
+    answer_with(nested(5_000)),
+    answer_with(nested(100_000)),
+    "\ufeff" + answer_with(nested(100_000)),
+    # Not in a term, where a reader could skip it.
+    answer_with(nested(0), "[" * 100_000 + "]" * 100_000),
+    answer_with(nested(0), '{"x":' * 100_000 + "1" + "}" * 100_000),
+    "[" * 1_000_000,
+]
+
+
+@pytest.mark.parametrize("answer", DEEP, ids=range(len(DEEP)))
+def test_a_deeper_answer_is_not_valid(endpoint, local, answer):
+    endpoint.given = answer
+    query = f"SELECT * {{ SERVICE <{endpoint.address}> {{ ?s ?p ?o }} }}"
+    with pytest.raises(ServiceError, match="cannot be used"):
+        local().query(query)
+    assert local().query(query.replace("SERVICE", "SERVICE SILENT")).bindings == [{}]
+
+
 def test_silent_uses_an_endpoint_that_works(endpoint, local):
     query = "SELECT * { ?s <urn:q> ?n . SERVICE SILENT <{url}> { ?s <urn:p> ?o } }"
     found = local().query(query.replace("{url}", endpoint.address))
@@ -452,6 +835,53 @@ def test_prepared_queries_and_initial_bindings(endpoint, local):
     assert "<urn:b>" not in endpoint.requests[-1][1]
 
 
+def test_prepared_updates_on_a_graph_with_formulas(endpoint):
+    graph = Graph().parse(data=HERE, format="turtle")
+    move_to_memory(graph.store)
+    update = prepareUpdate(
+        f"INSERT {{ ?s u:got ?o }} WHERE {{ SERVICE <{endpoint.address}> {{ ?s u:p ?o }} }}",
+        initNs={"u": "urn:"},
+    )
+    for _ in range(2):
+        graph.update(update)
+        assert len(list(graph.triples((None, URIRef("urn:got"), None)))) == 4
+    update.algebra[0]["where"] = graph.update
+    with pytest.raises(NotImplementedError, match="was changed"):
+        graph.update(update)
+
+
+def test_an_algebra_without_its_text_opens_no_address(endpoint):
+    graph = Graph().parse(data=HERE, format="turtle")
+    move_to_memory(graph.store)
+    before = len(graph)
+    service = f"SERVICE <{endpoint.address}> {{ ?s <urn:p> ?o }}"
+    query = translateQuery(parseQuery(f"SELECT * {{ {service} }}"))
+    with pytest.raises(RuntimeError, match="did not come from the text"):
+        graph.query(query)
+    update = translateUpdate(parseUpdate(f"INSERT {{ ?s <urn:got> ?o }} WHERE {{ {service} }}"))
+    with pytest.raises(RuntimeError, match="did not come from the text"):
+        graph.update(update)
+    assert len(graph) == before
+    assert endpoint.requests == []
+
+
+@pytest.fixture
+def custom_evals(monkeypatch):
+    def refuse(context, part):
+        raise NotImplementedError
+
+    monkeypatch.setitem(CUSTOM_EVALS, "urn:none", refuse)
+
+
+def test_the_word_service_in_a_value_is_no_service(custom_evals, stored):
+    graph = stored(Graph())
+    graph.update('INSERT DATA { <urn:a> u:p "service" }', initNs={"u": "urn:"})
+    graph.update(prepareUpdate('INSERT DATA { <urn:b> <urn:p> "service" }'))
+    query = 'SELECT ?s { ?s <urn:p> "service" }'
+    for query in (query, prepareQuery(query)):
+        assert {row.s for row in graph.query(query)} == {URIRef("urn:a"), URIRef("urn:b")}
+
+
 def test_datasets_and_their_graphs(endpoint, stored):
     query = f"SELECT * {{ ?s <urn:q> ?n . SERVICE <{endpoint.address}> {{ ?s <urn:p> ?o }} }}"
     dataset = Dataset()
@@ -463,6 +893,114 @@ def test_datasets_and_their_graphs(endpoint, stored):
     assert len(dataset.query(in_graph)) == 2
     dataset.default_union = True
     assert len(dataset.query(query)) == 2
+
+
+NAMED = """
+<urn:g1> { <urn:a> <urn:q> 1 ; <urn:name> "a", "b"@en . <urn:b> <urn:q> 9 . }
+<urn:g2> { <urn:a> <urn:q> 5 . <urn:b> <urn:q> 2 ; <urn:name> "a"@en . <urn:c> <urn:q> 3 . }
+<urn:g1> { <urn:g2> <urn:about> <urn:a>, <urn:b> . <urn:g1> <urn:about> <urn:b> . }
+<urn:g2> { <urn:g2> <urn:about> <urn:c> . }
+<urn:a> <urn:next> <urn:b> . <urn:b> <urn:next> <urn:c> .
+<urn:a> <urn:q> 1 . <urn:b> <urn:q> 2 . <urn:c> <urn:q> 3 .
+"""
+ABOUT_GRAPHS = (
+    THERE
+    + """
+<urn:a> <urn:in> <urn:g1> . <urn:b> <urn:in> <urn:g2>, <urn:g1> . <urn:c> <urn:in> <urn:g3> .
+"""
+)
+IN_TWO = "VALUES ?g { <urn:g1> <urn:g2> } "
+ANSWERS = "SERVICE <{url}> { ?s <urn:p> ?o }"
+FROM_OUTSIDE = [
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n {ANSWERS} }}",
+    f"GRAPH ?g {{ ?s <urn:q> ?n {ANSWERS} }} FILTER(?g != <urn:there>)",
+    f"?s <urn:q> ?n . {IN_TWO}GRAPH ?g {{ ?s <urn:name> ?m {ANSWERS} }}",
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n SERVICE <{{url}}> {{ ?s <urn:in> ?g }} }}",
+    f"{IN_TWO}GRAPH ?g {{ SERVICE <{{url}}> {{ ?s <urn:in> ?g }} ?s <urn:q> ?n }}",
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n OPTIONAL {{ {ANSWERS} }} }}",
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n OPTIONAL {{ SERVICE <{{url}}> {{ ?s <urn:in> ?g }} }} }}",
+    f"{IN_TWO}?s <urn:q> ?n OPTIONAL {{ GRAPH ?g {{ ?s <urn:name> ?m {ANSWERS} }} }}",
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n FILTER EXISTS {{ {ANSWERS} }} }}",
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n "
+    "FILTER EXISTS { SERVICE <{url}> { ?s <urn:in> ?g } } }",
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n "
+    "FILTER NOT EXISTS { SERVICE <{url}> { ?s <urn:in> ?g . ?s <urn:p> ?o } } }",
+    f"{IN_TWO}?s <urn:q> ?n FILTER EXISTS {{ GRAPH ?g {{ ?s <urn:q> ?k {ANSWERS} }} }}",
+    f"{IN_TWO}?s <urn:q> ?n OPTIONAL {{ ?s <urn:q> ?k OPTIONAL "
+    "{ SERVICE <{url}> { ?s <urn:in> ?g } } }",
+    "?s <urn:q> ?n OPTIONAL { ?s <urn:none> ?o } SERVICE <{url}> { ?s <urn:p> ?o }",
+    "?s <urn:q> ?n OPTIONAL { SERVICE <{url}> { ?s <urn:q> ?n } }",
+    # Inside these the name of the graph has no value yet, as in the standard.
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n OPTIONAL {{ ?s <urn:q> ?k "
+    "SERVICE <{url}> { ?s <urn:in> ?g } } }",
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n MINUS {{ ?s <urn:q> ?k "
+    "SERVICE <{url}> { ?s <urn:in> ?g } } }",
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n {{ SELECT ?s {{ ?s <urn:q> ?k "
+    "SERVICE <{url}> { ?s <urn:in> ?g } } } }",
+    # A filter outside that sees whether the service gave something.
+    "?s <urn:q> ?n OPTIONAL { ?s <urn:q> ?k SERVICE <{url}> { ?s <urn:p> ?o } } "
+    "FILTER(!BOUND(?k) || ?k > 1)",
+    "?s <urn:q> ?n OPTIONAL { SERVICE <{url}> { ?s <urn:p> ?o } } FILTER(?n > 1)",
+    # A group on the right, whose rows must not be kept from one graph for the next.
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n {{ ?s <urn:q> ?k {ANSWERS} }} }}",
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n {{ SELECT ?s ?o {{ {ANSWERS} }} }} }}",
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n {{ SERVICE <{{url}}> {{ ?s <urn:in> ?g }} }} }}",
+    f"{IN_TWO}GRAPH ?g {{ ?s <urn:q> ?n {{ ?s <urn:q> ?k SERVICE <{{url}}> {{ ?s <urn:in> ?g }} }} }}",
+    # RDFLib binds the variable of a graph after the group. Until then ?g can be another graph.
+    "GRAPH ?g { ?s <urn:q> ?n MINUS { SERVICE <{url}> { ?s <urn:p> ?o } ?g <urn:about> ?s } } "
+    "FILTER(?g != <urn:there>)",
+    "GRAPH ?g { ?s <urn:q> ?n OPTIONAL { ?g <urn:about> ?s SERVICE <{url}> { ?s <urn:p> ?o } } } "
+    "FILTER(?g != <urn:there>)",
+    # A MINUS that sees the value of ?k only where it stands.
+    "VALUES ?k { <urn:c> } ?s <urn:q> ?n { { ?s <urn:q> ?n MINUS { ?s <urn:next> ?k } } "
+    "?x <urn:next> ?k } SERVICE <{url}> { ?s <urn:p> ?o }",
+    # Groups with a variable without a value in some rows, which ?x <urn:q> ?n can give.
+    f"?x <urn:q> ?n {{ ?s <urn:q> ?k OPTIONAL {{ ?s <urn:next> ?x }} FILTER(?k > 1) }} {ANSWERS}",
+    f"?x <urn:q> ?n {{ GRAPH <urn:g2> {{ ?s <urn:q> ?k OPTIONAL {{ ?x <urn:about> ?s }} }} }} {ANSWERS}",
+    f"?x <urn:q> ?n {{ ?s <urn:q> ?k VALUES (?s ?x) {{ (<urn:a> <urn:b>) (<urn:b> UNDEF) }} }} {ANSWERS}",
+    f"?x <urn:q> ?n {{ ?s <urn:q> ?k OPTIONAL {{ ?s <urn:next> ?x }} "
+    f"{{ SELECT ?s {{ ?s <urn:next> ?x }} }} }} {ANSWERS}",
+]
+MADE = "GRAPH <urn:made> { ?s <urn:n> ?n . ?s <urn:o> ?o . ?s <urn:g> ?g . ?s <urn:m> ?m }"
+
+
+@pytest.mark.parametrize("given", [{}, {"g": URIRef("urn:g1")}, {"s": URIRef("urn:b")}])
+@pytest.mark.parametrize("pattern", FROM_OUTSIDE)
+def test_values_from_outside_choose_the_answers(stored, pattern, given):
+    """The same data as a graph of the same dataset gives the same rows and changes."""
+    there = re.sub(r"SERVICE <\{url\}>", "GRAPH <urn:there>", pattern)
+    with served(ABOUT_GRAPHS) as endpoint:
+        found = []
+        for text in (pattern.replace("{url}", endpoint.address), there):
+            dataset = Dataset()
+            dataset.parse(data=NAMED, format="trig")
+            dataset.graph(URIRef("urn:there")).parse(data=ABOUT_GRAPHS, format="turtle")
+            stored(dataset)
+            rows = solutions(dataset.query(f"SELECT * {{ {text} }}", initBindings=given))
+            dataset.update(f"INSERT {{ {MADE} }} WHERE {{ {text} }}", initBindings=given)
+            found.append((rows, set(dataset.graph(URIRef("urn:made")))))
+        assert found[0] == found[1]
+        assert endpoint.requests
+
+
+def test_where_the_standard_decides_and_not_the_engine_of_rdflib(endpoint):
+    """The README has both as differences."""
+    graph = Graph().parse(data="<urn:a> <urn:q> 1 . <urn:b> <urn:q> 2 .", format="turtle")
+    service = f"SERVICE <{endpoint.address}> {{ ?s <urn:p> ?o }}"
+    outside = "?s <urn:q> ?n OPTIONAL { ?i <urn:q> ?j MINUS { ?s <urn:q> ?k %s } }"
+    assert len(graph.query(f"SELECT * {{ {outside % service} }}")) == 4
+    assert len(graph.query(f"SELECT * {{ {outside % ''} }}")) == 2
+    unknown = f"SELECT * {{ VALUES ?s {{ <urn:z> }} OPTIONAL {{ {service} }} }}"
+    assert [row.s for row in graph.query(unknown)] == [URIRef("urn:z")]
+
+
+def test_an_optional_after_a_service_sees_no_value_from_outside(endpoint):
+    """As in RDFLib, where only a table in the place of the service takes ?n along."""
+    data = "<urn:a> <urn:q> 1 ; <urn:r> 5 . <urn:b> <urn:q> 2 ."
+    graph = Graph().parse(data=data, format="turtle")
+    group = f"SERVICE <{endpoint.address}> {{ ?s <urn:p> ?o }} OPTIONAL {{ ?s <urn:r> ?n }}"
+    found = graph.query(f"SELECT * {{ ?s <urn:q> ?n {{ {group} }} }}")
+    assert {row.s for row in found} == {URIRef("urn:b")}
 
 
 def test_a_query_in_a_transaction_sees_its_changes(endpoint):

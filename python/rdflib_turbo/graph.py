@@ -69,7 +69,7 @@ from ._reads import (
 )
 from ._results import Result
 from ._serialization import DatasetSerialization, GraphSerialization
-from ._service import ServiceError, Services, mentions, prepared_text, refuse_changed_algebra
+from ._service import ServiceError, Services, prepared_text, refuse_changed_algebra
 from ._update import SteppedUpdate
 from ._validation import GraphValidation
 from .store import Store, Transaction
@@ -280,25 +280,21 @@ class RDFLibStore(ReferenceStore):
             bindings = json.dumps(
                 {str(Variable(name)): _encode(term) for name, term in initBindings.items()}
             )
-            prepared = False
+            prepared, text = False, None
             if type(query) is not str:
                 from rdflib.plugins.sparql.sparql import Query
 
                 prepared = isinstance(query, Query)
             if prepared:
+                from ._formula_sparql import asks_a_service
+
                 if kwargs:
                     raise TypeError(f"Unsupported native query options: {sorted(kwargs)}")
                 text = prepared_text(query)
-                services = text and self._answers(
-                    text, (bindings, graph, union), _source_graph is None, query
-                )
-                if not services:
-                    source = snapshot(query, dataset_context=_dataset_context)
+                if text is None or not asks_a_service(query.algebra):
+                    text, source = None, snapshot(query, dataset_context=_dataset_context)
             else:
                 source = self._query_source(query, initNs, kwargs)
-                services = mentions(query, "service") and self._answers(
-                    source, (bindings, graph, union), _source_graph is None
-                )
         except UnsupportedPrepared:
             # Nothing has been evaluated yet, so this is the only evaluation.
             if _source_graph is None and not query.algebra.datasetClause:
@@ -306,11 +302,11 @@ class RDFLibStore(ReferenceStore):
                 raise
             source = None
         except BaseException:
-            if isinstance(self.backend, Transaction):
-                self.backend._native.rollback()
+            self._roll_back()
             raise
-        if services:
-            kind, payload = services.query()
+        scope, foreign = (bindings, graph, union), _source_graph is None
+        if text is not None:
+            kind, payload = self._answer(text, scope, foreign, query)
         elif source is None:
             return self._query_in_rdflib(query, initBindings, queryGraph, _source_graph)
         elif prepared:
@@ -319,6 +315,9 @@ class RDFLibStore(ReferenceStore):
             kind, payload = self.backend._native.query(source, True, bindings, registered())
         else:
             kind, payload = self.backend._native.query_graph(source, graph, bindings, registered())
+        if kind == "SERVICE":
+            # Nothing has been evaluated yet: the engine only parsed the query.
+            kind, payload = self._answer(source, scope, foreign)
         result = Result(kind)
         result.conformance = self.backend.conformance
         if kind == "ASK":
@@ -340,18 +339,26 @@ class RDFLibStore(ReferenceStore):
                         result.graph.bind(prefix, namespace)
         return result
 
-    def _answers(self, source, scope, foreign, prepared=None):
-        """The services of a query with their answers, or None if it has none."""
-        services = Services.of(self.backend, source, scope)
+    def _roll_back(self):
+        if isinstance(self.backend, Transaction):
+            self.backend._native.rollback()
+
+    def _answer(self, source, scope, foreign, prepared=None):
+        """The kind and output of a query with SERVICE."""
         try:
-            if services and prepared is not None:
-                refuse_changed_algebra(prepared, source)
-            return services and services.ask()
-        except NotImplementedError as error:
-            if foreign:
-                # A graph class of RDFLib would now evaluate the query itself, and ask again.
-                raise ServiceError(str(error)) from error
+            try:
+                if prepared is not None:
+                    refuse_changed_algebra(prepared, source)
+                services = Services.of(self.backend, source, scope).ask()
+            except NotImplementedError as error:
+                if foreign:
+                    # A graph class of RDFLib would evaluate the query itself, and ask again.
+                    raise ServiceError(str(error)) from error
+                raise
+        except BaseException:
+            self._roll_back()
             raise
+        return services.query()
 
     def _query_in_rdflib(self, query, bindings, name, graph):
         """Evaluate a prepared query, of which nothing has been evaluated yet, in RDFLib."""
@@ -397,19 +404,19 @@ class RDFLibStore(ReferenceStore):
                 None if _dataset_context or queryGraph == "__UNION__" else self._graph(queryGraph)
             )
             scope = graph, queryGraph == "__UNION__"
-            steps = mentions(update, "load", "service") and SteppedUpdate.of(
-                self.backend, source, bindings, scope
-            )
-            if steps:
-                if _owner is None:
-                    raise NotImplementedError("LOAD and SERVICE need the graph: use Graph.update()")
-                steps.run(_owner, Graph)
-                return
         except BaseException:
-            if isinstance(self.backend, Transaction):
-                self.backend._native.rollback()
+            self._roll_back()
             raise
-        self.backend._native.update(source, bindings, *scope, registered())
+        needs = self.backend._native.update(source, bindings, *scope, registered())
+        if needs is None:
+            return
+        try:
+            if _owner is None:
+                raise NotImplementedError("LOAD and SERVICE need the graph: use Graph.update()")
+            SteppedUpdate(source, bindings, scope, needs).run(_owner, Graph)
+        except BaseException:
+            self._roll_back()
+            raise
 
     def commit(self):
         raise RuntimeError("Use Graph.transaction() or StoreDataset.transaction() scoped context")

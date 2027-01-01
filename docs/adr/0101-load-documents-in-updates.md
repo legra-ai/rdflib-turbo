@@ -23,11 +23,15 @@ Python on the thread that owns the transaction.
 2. **Documents are fetched and checked before the transaction opens**, each into
    a graph of its own. No transaction waits for a server unless the caller opened
    it. A document that cannot be read therefore never leaves half its statements.
-3. **The request stays one transaction.** The engine runs the operations before,
-   between and after the `LOAD`s in parts (`update_part`), and the documents go
-   in at their place. If anything fails, nothing of the request remains.
-4. **An update without `LOAD` pays one text search.** It is parsed ahead only if
-   its text has the word `load`.
+3. **The request stays one transaction.** The engine runs the operations before, between
+   and after the `LOAD`s in parts (`update_part`), and the documents go in at their
+   place. If anything fails, nothing of the request remains. `SILENT` hides that an
+   address or its document cannot be read, also because it nests too deeply, and logs a
+   warning. As in ADR 0096, every other error is raised. It is raised at once, also
+   without `SILENT`: RDFLib tries the next format after any error, and hides every error
+   with `SILENT`, so a program could not end a `LOAD` with an exception.
+4. **The one parse that an update needs anyway finds its `LOAD`s.** The engine then
+   changes nothing and says what the request needs, also whether it has `SERVICE`.
 5. A `LOAD` that names a graph needs a dataset, as in RDFLib.
 6. **Graphs with N3 formulas (ADR 0094) behave the same.** RDFLib evaluates the other
    operations there. All documents are read before the first change, and an error undoes
@@ -38,8 +42,8 @@ Python on the thread that owns the transaction.
    `raw=True` function, or `CUSTOM_EVALS` has an entry, RDFLib evaluates the operations and
    the documents still come in through our `parse`, read and checked before the transaction.
 
-The low-level `Store` and `Transaction` keep refusing `LOAD`. They have no
-RDFLib input sources.
+The low-level `Store` and `Transaction` raise `NotImplementedError` for `LOAD`, also with
+`SILENT`. They have no RDFLib input sources.
 
 ## Consequences
 

@@ -4,15 +4,15 @@ import logging
 from itertools import repeat
 from types import MethodType
 from typing import Any, Self
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urldefrag, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-from pyparsing import ParseResults
 from rdflib import BNode
 from rdflib.paths import Path
 
 from ._functions import registered
 from ._native import NativeServices
+from ._silent import is_failure
 from .store import Transaction
 
 _logger = logging.getLogger("rdflib_turbo")
@@ -38,10 +38,12 @@ class Endpoint:
         if urlsplit(self.address).scheme.lower() not in ("http", "https"):
             raise ServiceError(f"SERVICE <{self.address}> has no http or https address")
         settings = urlencode({"query": query, "output": "json"})
+        # What comes after a fragment would be part of it, and never be sent.
+        address = urldefrag(self.address).url
         if len(query) < _LONGEST_GET:
-            separator = "&" if "?" in self.address else "?"
-            return Request(self.address + separator + settings, headers=_HEADERS)
-        return Request(self.address, data=settings.encode(), headers=_HEADERS)
+            separator = "&" if "?" in address else "?"
+            return Request(address + separator + settings, headers=_HEADERS)
+        return Request(address, data=settings.encode(), headers=_HEADERS)
 
     def ask(self, query: str) -> tuple[bytes, str]:
         """The answer to a query, and its type. An error of ``urllib`` stays as it is."""
@@ -50,26 +52,40 @@ class Endpoint:
                 raise ServiceError(f"SERVICE <{self.address}> gave status {response.status}")
             return response.read(), response.headers.get("Content-Type", "none")
 
-    def answer(self, native: NativeServices, request: int) -> None:
-        """Ask one request, and give the engine the answer."""
-        answer, content_type = self.ask(native.request(request))
+    def answer(self, native: NativeServices, request: int) -> Exception | None:
+        """Ask one request, and give the engine the answer, or return why the endpoint failed.
+
+        An error on our side, or of the program, is raised.
+        """
+        query = native.request(request)
+        try:
+            answer, content_type = self.ask(query)
+        except ServiceError as error:
+            return error
+        except Exception as error:
+            if not is_failure(error):
+                raise
+            return error
         try:
             native.answer(request, answer)
-        except RuntimeError as error:
-            raise ServiceError(
+        except ValueError as error:
+            failure = ServiceError(
                 f"SERVICE <{self.address}> gave an answer that cannot be used "
                 f"(Content-Type: {content_type}): {error}"
-            ) from error
+            )
+            failure.__cause__ = error
+            return failure
+        return None
 
 
 def mentions(statement: str, *keywords: str) -> bool:
     """Whether a statement may have one of these keywords, written here in lower case.
 
-    Give it the statement as the caller wrote it. The prefixes of the graph, which come
-    before it for the engine, are often longer.
+    The words may also be part of a name or a literal, so only a parser can say yes. An
+    escape can stand for any letter of a keyword.
     """
     text = statement.lower()
-    return any(keyword in text for keyword in keywords)
+    return "\\u" in text or any(keyword in text for keyword in keywords)
 
 
 class Services:
@@ -95,16 +111,15 @@ class Services:
         while (service := self.native.next(registered())) is not None:
             address, silent, requests = service
             endpoint = Endpoint(address)
-            try:
-                for request in range(requests):
-                    endpoint.answer(self.native, request)
-            except Exception as error:
-                if not silent:
-                    raise
-                _logger.warning("SERVICE SILENT <%s> failed: %r", address, error)
+            failures = (endpoint.answer(self.native, request) for request in range(requests))
+            failure = next(filter(None, failures), None)
+            if failure is None:
+                self.native.finish()
+            elif silent:
+                _logger.warning("SERVICE SILENT <%s> failed: %r", address, failure)
                 self.native.fail()
             else:
-                self.native.finish()
+                raise failure
         return self
 
     def query(self) -> tuple[str, Any]:
@@ -151,16 +166,20 @@ def refuse_changed_algebra(query: Any, text: str) -> None:
 
 def _algebra_of(text: str, kind: type) -> Any:
     from rdflib.plugins.sparql.algebra import translateQuery, translateUpdate
-    from rdflib.plugins.sparql.parser import parseQuery, parseUpdate
     from rdflib.plugins.sparql.sparql import Update
 
+    from ._sparql_text import parse_query, parse_update
+
     if issubclass(kind, Update):
-        return translateUpdate(parseUpdate(text)).algebra
-    return translateQuery(parseQuery(text)).algebra
+        return translateUpdate(parse_update(text)).algebra
+    return translateQuery(parse_query(text)).algebra
 
 
 def _same(one: Any, other: Any, nodes: dict[BNode, BNode]) -> bool:
     """Whether two algebras are equal. Each parse names its blank nodes anew."""
+    # RDFLib's parser loads this package, and takes a while. Most programs never need it.
+    from pyparsing import ParseResults
+
     if type(one) is not type(other):
         return False
     if isinstance(one, BNode):

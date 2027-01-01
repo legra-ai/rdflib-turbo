@@ -1,20 +1,29 @@
 """``LOAD`` in SPARQL Update: web addresses and files, compared with RDFLib (ADR 0101)."""
 
+import inspect
+import logging
+import signal
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
+from contextlib import contextmanager
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+import rdflib_turbo.graph
 from rdflib import Literal, URIRef
 from rdflib.graph import Dataset as ReferenceDataset
 from rdflib.graph import Graph as ReferenceGraph
 from rdflib.plugins import sparql
-from rdflib_turbo import Dataset, Graph, Store, StoreDataset
+from rdflib.plugins.sparql import prepareQuery
+from rdflib_turbo import Dataset, Graph, Store, StoreDataset, _formula_sparql
+from rdflib_turbo._formulas import move_to_memory
 from rdflib_turbo._load import LoadError
-from rdflib_turbo._update import SteppedUpdate
+from rdflib_turbo._native import MAX_TRIPLE_TERM_DEPTH, TripleTermNestingError
 
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 DEFAULT = URIRef("urn:x-rdflib:default")
@@ -260,13 +269,40 @@ def test_the_word_load_in_a_literal_loads_nothing(make):
     assert len(graph) == 2
 
 
-def test_only_the_words_of_the_statement_count(monkeypatch):
-    # The prefixes of the graph may have these words, and most statements end there.
+@pytest.mark.parametrize("words", ["download", "payload", "LOAD", "schema:Service", "SERVICE { }"])
+def test_a_word_in_a_statement_costs_no_second_parse(monkeypatch, words):
+    """The engine itself says what a statement needs, in the one parse that it needs anyway."""
     graph = Graph()
     graph.bind("load", "urn:service:")
-    monkeypatch.setattr(SteppedUpdate, "of", None)
-    graph.update("INSERT DATA { <urn:s> <urn:p> 1 }")
-    assert len(graph) == 1
+    monkeypatch.setattr(rdflib_turbo.graph, "SteppedUpdate", None)
+    monkeypatch.setattr(rdflib_turbo.graph, "Services", None)
+    graph.update(
+        f'INSERT DATA {{ <urn:download> <urn:service> "{words}" }} # LOAD <a> SERVICE <b> {{ }}'
+    )
+    graph.update(f'INSERT {{ ?s ?p 2 }} WHERE {{ ?s ?p "{words}" }}')
+    query = f'SELECT * {{ ?load <urn:service> "{words}" }}'
+    assert len(graph.query(query)) == 1
+    assert len(graph.query(prepareQuery(query))) == 1
+    assert len(graph) == 2
+
+
+def test_a_word_in_a_statement_copies_no_graph_with_formulas(monkeypatch):
+    graph = Graph()
+    move_to_memory(graph.store)
+    monkeypatch.setattr(_formula_sparql, "Facts", None)
+    graph.update('INSERT DATA { <urn:s> <urn:service> "load", "\\u0061" }')
+    assert len(graph.query('SELECT * { ?s <urn:service> "load" }')) == 1
+
+
+def test_the_low_level_store_refuses_to_load(folder):
+    store = Store()
+    for silent in ("", "SILENT "):
+        update = f"INSERT DATA {{ <urn:s> <urn:p> 1 }}; LOAD {silent}<a.nt>"
+        with pytest.raises(NotImplementedError, match="LOAD outside"):
+            store.update(update)
+        with pytest.raises(NotImplementedError, match="LOAD outside"), store.transaction() as txn:
+            txn.update(update)
+    assert len(store) == 0
 
 
 @pytest.mark.parametrize("address", ["a b.ttl", "a{b}"])
@@ -352,6 +388,170 @@ def test_an_url_opener_of_the_program_decides(server, monkeypatch):
         graph.update(f"LOAD <{server.url}/a.nt>")
     assert isinstance(error.value.__cause__, PermissionError)
     assert not server.requests and not len(graph)
+
+
+def opener_with(monkeypatch, error):
+    class Fail(urllib.request.HTTPHandler):
+        def http_open(self, request):
+            raise error
+
+    monkeypatch.setattr(urllib.request, "_opener", urllib.request.build_opener(Fail))
+
+
+class Budget(Exception):
+    """An error of the program."""
+
+
+class OwnValueError(ValueError):
+    """An error that the program derives from one of Python."""
+
+
+OURS = [
+    Budget,
+    OwnValueError,
+    AssertionError,
+    KeyboardInterrupt,
+    MemoryError,
+    NotImplementedError,
+    RecursionError,
+    RuntimeError,
+    TypeError,
+]
+THEIRS = [OSError, HTTPException, ValueError, UnicodeError]
+
+
+needs_alarm = pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="needs a timer")
+
+
+@contextmanager
+def budget(monkeypatch):
+    """Raises an error of the program while an address takes long to answer."""
+
+    class Slow(urllib.request.HTTPHandler):
+        requests = 0
+
+        def http_open(self, request):
+            Slow.requests += 1
+            signal.setitimer(signal.ITIMER_REAL, 0.05)
+            time.sleep(10)
+
+    def stop(number, frame):
+        raise Budget("over")
+
+    monkeypatch.setattr(urllib.request, "_opener", urllib.request.build_opener(Slow))
+    before = signal.signal(signal.SIGALRM, stop)
+    try:
+        yield Slow
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
+def at_each_depth(call):
+    """The results of a call with little stack left, and how often there was too little."""
+
+    def deeper(left):
+        return call() if left == 0 else deeper(left - 1)
+
+    room = sys.getrecursionlimit() - len(inspect.stack(0))
+    found, failed = [], 0
+    for left in range(room - 150, room):
+        try:
+            found.append(deeper(left))
+        except RecursionError:
+            failed += 1
+    return found, failed
+
+
+@needs_alarm
+@pytest.mark.parametrize("silent", ["", "SILENT "])
+def test_a_time_budget_of_the_program_ends_a_load(monkeypatch, make_graph, silent):
+    """RDFLib would ask for the next format, and could then load the document."""
+    graph = make_graph()
+    with budget(monkeypatch) as slow, pytest.raises(Budget):
+        graph.update(f"LOAD {silent}<http://localhost:9/a>")
+    assert slow.requests == 1
+
+
+def test_little_stack_loads_the_document_or_gives_an_error(folder):
+    def load():
+        graph = Graph()
+        graph.update("LOAD SILENT <a.nt>")
+        return len(graph)
+
+    whole = load()
+    assert whole
+    found, failed = at_each_depth(load)
+    assert failed
+    assert set(found) == {whole}
+
+
+@pytest.mark.parametrize("silent", ["", "SILENT "])
+@pytest.mark.parametrize("error", OURS)
+def test_silent_hides_no_mistakes_and_limits_of_ours(monkeypatch, make_graph, error, silent):
+    opener_with(monkeypatch, error("ours"))
+    graph = make_graph()
+    before = set(graph)
+    with pytest.raises(error, match="ours"):
+        graph.update(f"INSERT DATA {{ <urn:x> <urn:p> 1 }} ; LOAD {silent}<http://localhost:9/a>")
+    assert set(graph) == before
+
+
+@pytest.mark.parametrize("error", THEIRS)
+def test_silent_hides_that_an_address_cannot_be_read(monkeypatch, make_graph, caplog, error):
+    opener_with(monkeypatch, error("theirs"))
+    graph = make_graph()
+    with pytest.raises(LoadError):
+        graph.update("LOAD <http://localhost:9/a>")
+    with caplog.at_level(logging.WARNING, "rdflib_turbo"):
+        graph.update("INSERT DATA { <urn:x> <urn:p> 1 } ; LOAD SILENT <http://localhost:9/a>")
+    assert (URIRef("urn:x"), P, Literal(1)) in graph
+    assert "LOAD SILENT <http://localhost:9/a> failed" in caplog.text
+    assert "theirs" in caplog.text
+
+
+ADDRESSES = [
+    "http://localhost:99999/",
+    "http://\u00e9..x/",
+    "file:///a%00b",
+    "data:x",
+    "urn:x",
+    "http:",
+]
+
+
+@pytest.mark.parametrize("address", ADDRESSES)
+def test_silent_hides_an_address_that_no_library_can_read(make_graph, address):
+    graph = make_graph()
+    with pytest.raises(LoadError):
+        graph.update(f"LOAD <{address}>")
+    graph.update(f"LOAD SILENT <{address}>")
+    assert not len(graph)
+
+
+@pytest.fixture(params=["native", "formulas"])
+def make_graph(request):
+    def make():
+        graph = Graph()
+        if request.param == "formulas":
+            move_to_memory(graph.store)
+        return graph
+
+    return make
+
+
+@pytest.mark.parametrize("levels", [1, 100_000])
+def test_a_document_with_too_deep_triple_terms_cannot_be_read(tmp_path, levels):
+    depth = MAX_TRIPLE_TERM_DEPTH + levels
+    term = "<<( <urn:s> <urn:p> " * depth + "1" + " )>>" * depth
+    (tmp_path / "deep.nt").write_text(f"<urn:s> <urn:p> {term} .")
+    address = (tmp_path / "deep.nt").as_uri()
+    graph = Graph()
+    with pytest.raises(LoadError) as error:
+        graph.update(f"LOAD <{address}>")
+    assert isinstance(error.value.__cause__, TripleTermNestingError)
+    graph.update(f"LOAD SILENT <{address}>")
+    assert not len(graph)
 
 
 AUDITED = """

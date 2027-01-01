@@ -4,12 +4,15 @@
 
 mod answer;
 mod api;
+mod envelope;
 mod pattern;
 mod reader;
 mod round;
 mod site;
 mod statement;
+#[cfg(test)]
+mod tests;
 
 pub(super) use api::NativeServices;
 pub(super) use reader::{Question, rows};
-pub(super) use statement::{ServiceUpdate, refuse_operations, refuse_query};
+pub(super) use statement::{ServiceUpdate, asks, operation_asks};

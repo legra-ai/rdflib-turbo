@@ -224,7 +224,8 @@ impl SparqlParser {
     }
 }
 
-/// A `SERVICE` part of a query or update, as its text has it.
+/// A `SERVICE` part of a query or update, as its text has it. One inside another is part of
+/// the text of the outer one only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceCall {
     /// The name of the part in the algebra, which stands for this call only.
@@ -1101,6 +1102,10 @@ impl ParserState {
                 silent,
             };
         };
+        // The endpoint of the outer one gets those inside it with its text.
+        while let Some(inner) = services.range(pattern.clone()).next().map(|(start, _)| *start) {
+            services.remove(&inner);
+        }
         let id = NamedNode::new_unchecked(format!("urn:x-service:{}", pattern.start));
         services.insert(
             pattern.start,

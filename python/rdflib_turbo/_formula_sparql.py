@@ -22,7 +22,7 @@ from rdflib.plugins.sparql.algebra import Graph as GraphPattern
 from rdflib.plugins.sparql.evaluate import evalPart
 from rdflib.plugins.sparql.parserutils import CompValue
 from rdflib.plugins.sparql.processor import SPARQLProcessor, SPARQLResult, SPARQLUpdateProcessor
-from rdflib.plugins.sparql.sparql import QueryContext, Update
+from rdflib.plugins.sparql.sparql import AlreadyBound, QueryContext, Update
 from rdflib.plugins.sparql.update import (
     evalAdd,
     evalClear,
@@ -111,17 +111,14 @@ def _answers(graph, statement, text, bindings, *, update=False):
     a blank node, and those never go to an endpoint. Memory has no snapshots, so we ask
     again if the graph changed meanwhile.
     """
-    # Most statements end here.
-    if not mentions(text, "service"):
+    # Also before RDFLib's parser, which never ends for a SERVICE inside a SERVICE.
+    if not _asks(text, update):
         return text, []
     if needs_own_evaluation(text) or not holds_formulas(graph):
-        _refuse_with_own_evaluation(text, update)
-        return text, []
+        _refuse_with_own_evaluation()
     for _ in range(ATTEMPTS):
         statements = _statements(graph)
         services = _services(graph, text, bindings, update)
-        if services is None:
-            return text, []
         if not isinstance(statement, str):
             refuse_changed_algebra(statement, text)
         services.ask()
@@ -136,16 +133,17 @@ def _answers(graph, statement, text, bindings, *, update=False):
     raise ServiceError("The graph changed each time while SERVICE got its answers")
 
 
-def _refuse_with_own_evaluation(text, update):
-    """RDFLib calls these functions itself, so the native engine cannot tell what to ask.
+def _asks(text, update):
+    """Whether a statement has SERVICE, which most statements do not even mention."""
+    return mentions(text, "service") and Services.of(Store(), text, ("{}", None, False), update)
 
-    This comes before RDFLib's parser, which never ends for a SERVICE inside a SERVICE.
-    """
-    if Services.of(Store(), text, ("{}", None, False), update):
-        raise NotImplementedError(
-            "SERVICE does not work together with a raw=True function or CUSTOM_EVALS of RDFLib. "
-            "Register the function without raw=True"
-        )
+
+def _refuse_with_own_evaluation():
+    """RDFLib calls these functions itself, so the native engine cannot tell what to ask."""
+    raise NotImplementedError(
+        "SERVICE does not work together with a raw=True function or CUSTOM_EVALS of RDFLib. "
+        "Register the function without raw=True"
+    )
 
 
 def _services(graph, text, bindings, update):
@@ -224,7 +222,7 @@ def _with_answers(algebra, answers):
         if part.term != address:
             raise RuntimeError(f"SERVICE {part.term} got the answers of {address}")
         used.add(part.place)
-        return CompValue("ToMultiSet", p=CompValue("values", res=rows), _vars=part._vars)
+        return CompValue("ToMultiSet", p=CompValue("values", res=_Rows(rows)), _vars=part._vars)
 
     algebra = traverse(algebra, visitPre=replace)
     return algebra, used
@@ -258,7 +256,65 @@ def _plain(graph):
     return RDFLibGraph(graph.store, graph.identifier, bind_namespaces="none")
 
 
-class LocalContext(QueryContext):
+class _Question:
+    """What `_Rows` gives before its rows, to learn the values that they must fit."""
+
+    def items(self):
+        yield self, self
+
+
+class _Rows:
+    """The solutions of a SERVICE, without those that cannot fit the row that reads them.
+
+    RDFLib reads them again for each row of the rest of the query, and compares them all.
+    Solutions without a value for some variables are kept apart by what they bind.
+    """
+
+    def __init__(self, rows):
+        self._rows = rows
+        self._places = {}
+        for place, row in enumerate(rows):
+            self._places.setdefault(tuple(sorted(row)), []).append(place)
+        # bounded: one index for each set of variables that the rest of the query binds.
+        self._indexes = {}
+
+    def __iter__(self):
+        question = _Question()
+        yield question
+        for place in self.candidates(question.bindings):
+            yield self._rows[place]
+
+    def candidates(self, bindings):
+        """The places of the rows that can fit, in their order."""
+        found = []
+        for bound, places in self._places.items():
+            shared = tuple(name for name in bound if name in bindings)
+            index = self._indexes.get((bound, shared))
+            if index is None:
+                index = self._indexes[bound, shared] = {}
+                for place in places:
+                    row = self._rows[place]
+                    index.setdefault(tuple(row[name] for name in shared), []).append(place)
+            found += index.get(tuple(bindings[name] for name in shared), ())
+        return sorted(found)
+
+
+class _AnsweringContext(QueryContext):
+    """A context that tells `_Rows` its values."""
+
+    def clone(self, bindings=None):
+        copy = super().clone(bindings)
+        copy.__class__ = _AnsweringContext
+        return copy
+
+    def __setitem__(self, name, value):
+        if type(name) is _Question:
+            name.bindings = self.bindings
+            raise AlreadyBound  # So RDFLib takes the next row.
+        super().__setitem__(name, value)
+
+
+class LocalContext(_AnsweringContext):
     """A context in which a graph that the dataset does not have is empty."""
 
     def load(self, source, default=False, into=None, **options):
@@ -329,8 +385,8 @@ def documents_of(graph, update, prefixes):
         if prefixes is None:
             prefixes = dict(graph.namespaces())
         text = _text(update, prefixes)
-        if mentions(text, "service"):
-            _refuse_with_own_evaluation(text, True)
+        if _asks(text, True):
+            _refuse_with_own_evaluation()
         update = translateUpdate(parse_update(update), initNs=prefixes)
     return update, LocalUpdateProcessor.loads(graph, update.algebra)
 

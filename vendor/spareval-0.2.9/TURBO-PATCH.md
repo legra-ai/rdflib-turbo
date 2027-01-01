@@ -337,3 +337,13 @@ GROUP_CONCAT. Regression: tests/test_registered_functions.py::test_a_cast_can_be
 Expressions keep a language tag as written and compare it without case. `STRLANG` and
 `STRLANGDIR` make a tag in lower case, as RDFLib does. The plan cache serves a plan only
 to a pattern whose tags are spelled the same, because a plan returns its constants.
+
+# Fixed answers of a service are looked up
+
+In RDFLib's order the right side of a join runs for each row of the left side, and a `SERVICE` there
+was asked and compared as a whole each time. A handler can now say that its solutions are fixed
+(`DefaultServiceHandler::has_fixed_solutions`). They are then read once, and `src/row_index.rs` finds
+those that share the values of the left row. Rows without a value for some variables are kept apart
+by what they bind, and the order stays. RDFLib's join of independent sides uses the same index if one side has
+such a service, and only then. Keep
+`the_answers_of_a_service_are_read_once_and_looked_up` in `src/join_tests.rs`, which counts.

@@ -242,7 +242,7 @@ impl Statement {
     /// Each service in the order of the text: its endpoint, where its pattern starts, the
     /// pattern, and its solutions.
     ///
-    /// A service inside another one is not in it: the endpoint of the outer one asks it.
+    /// A service inside another one is only in that pattern: the outer endpoint asks it.
     pub(super) fn tables(&self) -> Result<Vec<(String, usize, String, String)>> {
         self.order
             .iter()
@@ -354,31 +354,22 @@ fn replace(pattern: &mut GraphPattern, id: &str, shape: &GraphPattern) {
     });
 }
 
-/// Refuse a pattern that the engine would evaluate as if each endpoint had failed.
-fn refuse(pattern: &GraphPattern) -> Result<()> {
-    if pattern.any(false, &|node| {
-        matches!(node, Node::Pattern(GraphPattern::Service { .. }))
-    }) {
-        return Err(Error::Unsupported(
-            "SERVICE outside the queries and updates of Graph and Dataset".into(),
-        ));
-    }
-    Ok(())
-}
-
-/// Refuse a query with `SERVICE`, for callers that send no requests.
-pub(in crate::store) fn refuse_query(query: &Query) -> Result<()> {
+/// Whether a query has `SERVICE`, for which the engine itself sends no requests.
+pub(in crate::store) fn asks(query: &Query) -> bool {
     let (Query::Select { pattern, .. }
     | Query::Construct { pattern, .. }
     | Query::Describe { pattern, .. }
     | Query::Ask { pattern, .. }) = query;
-    refuse(pattern)
+    has_service(pattern)
 }
 
-/// Refuse updates with `SERVICE`, for callers that send no requests.
-pub(in crate::store) fn refuse_operations(operations: &[GraphUpdateOperation]) -> Result<()> {
-    operations.iter().try_for_each(|operation| match operation {
-        GraphUpdateOperation::DeleteInsert { pattern, .. } => refuse(pattern),
-        _ => Ok(()),
+/// Whether an operation of an update has `SERVICE`.
+pub(in crate::store) fn operation_asks(operation: &GraphUpdateOperation) -> bool {
+    matches!(operation, GraphUpdateOperation::DeleteInsert { pattern, .. } if has_service(pattern))
+}
+
+fn has_service(pattern: &GraphPattern) -> bool {
+    pattern.any(false, &|node| {
+        matches!(node, Node::Pattern(GraphPattern::Service { .. }))
     })
 }

@@ -1,6 +1,7 @@
 """``LOAD`` in SPARQL Update, read by ``Graph.parse`` as RDFLib does it (ADR 0101)."""
 
 import json
+import logging
 from io import BytesIO
 from typing import NamedTuple, Self
 
@@ -9,6 +10,9 @@ from rdflib.parser import InputSource, create_input_source
 
 from ._formulas import holds_formulas
 from ._operations import _encode
+from ._silent import is_failure
+
+_logger = logging.getLogger("rdflib_turbo")
 
 # bounded: the formats that RDFLib tries for every address, in its order.
 _FORMATS = ("turtle", "xml", "n3", "nt")
@@ -45,7 +49,10 @@ class _Document(NamedTuple):
 
     @classmethod
     def read(cls, address: str, graph_type) -> Self:
-        """The document at an address, in the first format in which it can be read."""
+        """The document at an address, in the first format in which it can be read.
+
+        RDFLib tries the next format after any error, so it can lose one of the program.
+        """
         errors = []
         for name in _FORMATS:
             try:
@@ -53,6 +60,8 @@ class _Document(NamedTuple):
                 graph = graph_type(bind_namespaces="none")
                 document.parse_into(graph)
             except Exception as error:
+                if not is_failure(error):
+                    raise
                 errors.append(error)
             else:
                 return document._replace(formulas=holds_formulas(graph))
@@ -86,21 +95,28 @@ class Load(NamedTuple):
         document = None
         needs_dataset = destination is not None or not sparql.SPARQL_LOAD_GRAPHS
         if needs_dataset and isinstance(graph, graph_type):
-            if silent:
-                return cls(index, None, None, None)
-            raise LoadError(
+            failure = LoadError(
                 "You performed a query operation requiring a dataset (i.e. ConjunctiveGraph), "
                 "but operating currently on a single graph."
             )
+            if not silent:
+                raise failure
+            return cls._nothing(index, address, failure)
         # A program turns this off to keep SPARQL away from files and other servers.
         if sparql.SPARQL_LOAD_GRAPHS:
             try:
                 document = _Document.read(address, graph_type)
-            except LoadError:
+            except LoadError as failure:
                 if not silent:
                     raise
-                return cls(index, None, None, None)
+                return cls._nothing(index, address, failure)
         return cls(index, address, destination, document)
+
+    @classmethod
+    def _nothing(cls, index: int, address: str, failure: LoadError) -> Self:
+        """A ``LOAD SILENT`` that failed. The log says why."""
+        _logger.warning("LOAD SILENT <%s> failed: %r", address, failure.__cause__ or failure)
+        return cls(index, None, None, None)
 
     def add_to(self, staged, graph_type, scope: Scope = (None, False)) -> None:
         if self.document is not None:

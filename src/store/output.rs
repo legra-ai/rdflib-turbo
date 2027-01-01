@@ -12,8 +12,8 @@ use turbo_rdf_io::{DocumentWriter, RdfSyntax};
 
 use super::NativeStore;
 use super::operations::{invalid, runtime};
-use crate::Result;
 use crate::rdf12::{JsonTerm, LexicalTermExt};
+use crate::{Error, Result};
 
 pub(super) fn prepare_query(
     source: &str,
@@ -28,7 +28,15 @@ pub(super) fn prepare_query(
         parser
     };
     let parsed = parser.parse_query(source).map_err(invalid)?;
-    super::service::refuse_query(&parsed)?;
+    if super::service::asks(&parsed) {
+        return Err(if rdflib_context {
+            Error::AsksServices
+        } else {
+            Error::Unsupported(
+                "SERVICE outside the queries and updates of Graph and Dataset".into(),
+            )
+        });
+    }
     let kind = if matches!(parsed, spargebra::Query::Describe { .. }) {
         "DESCRIBE"
     } else {
@@ -39,6 +47,17 @@ pub(super) fn prepare_query(
         query.dataset_mut().set_default_graph_as_union();
     }
     Ok((query, kind))
+}
+
+/// The kind of answer for a query of a graph that first has to ask its services.
+pub(super) const SERVICE: &str = "SERVICE";
+
+/// The answer of an implicit transaction, or that kind.
+pub(super) fn or_service(answer: Result<Answer>) -> Result<Answer> {
+    match answer {
+        Err(Error::AsksServices) => Ok((SERVICE.into(), PythonOutput::Text(String::new()))),
+        answer => answer,
+    }
 }
 
 #[derive(Serialize)]

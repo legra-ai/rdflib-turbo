@@ -822,7 +822,9 @@ Intentional differences from RDFLib:
 | **A query in which a nested group gives a variable another value**, as in `SELECT * { ?s :p ?x { BIND(:zz AS ?s) } }`, or with `GRAPH ?g { ?s ?p ?o } { BIND(:g1 AS ?g) }` | Returns all rows, also those with another value; an update with such a `WHERE` leaves them out | Leaves out the rows with another value, as SPARQL 1.1 says (section 18.5): the first example gives no rows, the second only those of `:g1`. Updates do the same. **Not yet if the group uses a variable from outside its braces**, as in `?y :p ?x { BIND(COALESCE(?y, :zz) AS ?x) }`: then all rows stay, and an update can change too much |
 | A path in a named graph that does not exist: `GRAPH :nowhere { :absent :p* ?z }` | One row, with `:absent` for `?z`. So `FILTER NOT EXISTS` with it is false | No row, by SPARQL 1.1 section 18.6. So `FILTER NOT EXISTS` with it is true, and a `DELETE` with that filter deletes |
 | **An update with such a group inside `OPTIONAL`**, as in `?y :p ?x OPTIONAL { ?y :p ?x { ?y :q ?w BIND(?y AS ?x) } BIND(1 AS ?hit) } FILTER(!BOUND(?hit))` | Loses the value of `?y` in the `BIND`, so the group always matches and nothing changes | Matches only where `?x` is `?y`, as SPARQL 1.1 says, so the other statements change |
-| `SERVICE <endpoint> { ... }` | Asks the endpoint once for each row found before it, and joins on the variables of that row only. With `SILENT`, a prefixed name or a variable as the endpoint, it asks nothing and gives no rows | Asks once for every 100 different rows and joins on all shared variables, as SPARQL says. Prefixed names work. `SILENT` asks too, and keeps the rows without the endpoint's data if that fails, with a warning in the log. A variable raises `NotImplementedError`, also with `SILENT` |
+| `SERVICE <endpoint> { ... }` | Asks the endpoint once for each row found before it, and joins on the variables of that row only. With `SILENT`, a prefixed name or a variable as the endpoint, it asks nothing and gives no rows | Asks once for every 100 different rows and joins on all shared variables, as SPARQL says. Prefixed names work. `SILENT` asks too, and keeps the rows without the endpoint's data if that fails, with a warning in the log. Rows with a blank node among the shared values can't match anything there. They are never asked for, and don't stay, not even if the endpoint of a `SERVICE SILENT` is down. A variable raises `NotImplementedError`, also with `SILENT` |
+| `MINUS` with a `SERVICE` inside an `OPTIONAL`, as in `?s :q ?n OPTIONAL { ?i :q ?j MINUS { ?s :q ?k SERVICE <endpoint> { ... } } }` | `MINUS` also compares `?s`, a variable from outside that its left side doesn't use. So here it removes every row of the `OPTIONAL` | Compares only variables that both sides use, as SPARQL 1.1 says (section 18.5). So here it removes nothing. Without a `SERVICE`, or another part that can give its own values, both do as RDFLib |
+| `VALUES` straight before an `OPTIONAL` with a `SERVICE`, as in `VALUES ?s { :z } OPTIONAL { SERVICE <endpoint> { ?s :p ?o } }`, if the endpoint only knows others than `:z` | Loses the row of `:z`, because it forgets `?s` when it checks whether the `OPTIONAL` gave something | Asks about `:z` only, gets nothing and keeps the row, as SPARQL says. If the endpoint knows one of several values, the rows of the others are lost, as in RDFLib |
 | `SERVICE` in an update | Asks when the operation runs, inside the update | Asks before the update begins. Raises `NotImplementedError` if the rows for the endpoint depend on an earlier operation of the same update |
 | `SERVICE` with an answer that isn't SPARQL results in JSON, such as XML | Asks for JSON. Raises the error of Python's JSON reader, for example `JSONDecodeError`, without the address | Asks for JSON. Raises `ServiceError`, a `RuntimeError`, that names the endpoint and the `Content-Type` of the answer |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
@@ -1171,11 +1173,39 @@ work here too:
   It has no effect on `SERVICE`.
 - An opener that you install with `urllib.request.install_opener` handles all web
   requests, and can refuse them. It has no say over local files.
+- If you check addresses, also check the one that a server redirects to. An audit hook
+  gets each address. This opener refuses all redirects:
+
+  ```python
+  from urllib.request import HTTPRedirectHandler, build_opener, install_opener
+
+  class NoRedirects(HTTPRedirectHandler):
+      def redirect_request(self, request, file, code, message, headers, address):
+          raise PermissionError(f"{request.full_url} redirects to {address}")
+
+  install_opener(build_opener(NoRedirects))
+  ```
+
 - An audit hook (`sys.addaudithook`) sees `open` for every file and `urllib.Request`
   for every web request, and refuses it by raising an error.
 
-`SILENT` hides such a refusal, but reads nothing either. `parse` of a document can
-also cause requests, for instance for the contexts of JSON-LD.
+`SILENT` hides such a refusal if the error is an `OSError`, such as `PermissionError`, but
+reads nothing either. It also hides that an address can't be reached, and that an answer
+or a document isn't valid or nests triple terms deeper than 32 levels. Each time a warning
+goes to the log `rdflib_turbo`.
+
+Every other error comes out at once, with and without `SILENT`: mistakes and limits on our
+side, such as `TypeError`, `RecursionError` and `MemoryError`, and exceptions of your own
+program. So a signal handler can end a `LOAD` or a `SERVICE` that takes too long. Let it
+raise an exception of its own, not a `TimeoutError`: that is an `OSError`, and looks the
+same as an address that doesn't answer. RDFLib's `LOAD` tries the next format after any
+error, and its `LOAD SILENT` hides them all.
+
+**Values of your graph can end up in the logs of other servers.** A `SERVICE` query shorter
+than 600 characters is sent with `GET`, so its values are part of the address. RDFLib
+usually sends them with `POST`.
+
+`parse` of a document can also cause requests, for instance for the contexts of JSON-LD.
 
 What is opened, and when:
 

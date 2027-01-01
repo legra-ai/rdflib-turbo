@@ -224,14 +224,13 @@ def update_in_rdflib(graph, update, processor, prefixes, bindings, **options):
         return run(graph)
     backend = graph.store.backend
     try:
-        if processor == "sparql":
-            from ._formula_sparql import documents_of
+        from ._formula_sparql import documents_of
 
-            # Before a transaction opens, because an address can take a while to answer.
-            update, loads = documents_of(graph, update, prefixes)
-            if any(load.document is not None and load.document.formulas for load in loads):
-                _formulas.move_to_memory(graph.store)
-                return run(graph)
+        # Before a transaction opens, because an address can take a while to answer.
+        update, loads = documents_of(graph, update, prefixes)
+        if any(load.document is not None and load.document.formulas for load in loads):
+            _formulas.move_to_memory(graph.store)
+            return run(graph)
         if isinstance(backend, Transaction):
             return run(graph)
     except BaseException:

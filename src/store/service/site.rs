@@ -1,12 +1,11 @@
 //! The next `SERVICE` to ask, and the pattern whose solutions its answers must fit.
 
-use std::collections::BTreeSet;
-
 use oxigraph::model::Variable;
 use spargebra::algebra::{AggregateExpression, Expression, GraphPattern, OrderExpression};
 use spargebra::term::NamedNodePattern;
 
-use super::pattern::{ExpressionExt, Node, PatternExt};
+use super::envelope::{Mentions, Settled};
+use super::pattern::{Node, PatternExt};
 
 /// A `SERVICE` without an answer yet.
 #[derive(Clone)]
@@ -27,7 +26,11 @@ impl Site {
         given: Option<GraphPattern>,
         open: &dyn Fn(&str) -> bool,
     ) -> Option<Self> {
-        Search { open }.pattern(
+        Search {
+            open,
+            mentions: Mentions::new(pattern, given.as_ref()),
+        }
+        .pattern(
             pattern,
             Context {
                 pattern: given.clone(),
@@ -68,11 +71,25 @@ struct Context {
     pattern: Option<GraphPattern>,
     filters: Vec<Expression>,
     graph: Option<NamedNodePattern>,
+    /// Whether the variable of that graph is not bound yet where a solution is used, so
+    /// that one with another value counts there too.
+    graph_is_open: bool,
 }
 
 impl Context {
-    fn with_operand(mut self, operand: &GraphPattern) -> Self {
+    fn with_operand(mut self, operand: Option<&GraphPattern>) -> Self {
+        let Some(operand) = operand else {
+            return self;
+        };
         let operand = match &self.graph {
+            // A solution from another graph than the one that the variable gets can count.
+            Some(NamedNodePattern::Variable(_)) if self.graph_is_open => GraphPattern::Project {
+                variables: operand.certain_variables().into_iter().collect(),
+                inner: Box::new(GraphPattern::Graph {
+                    name: Variable::new_unchecked("the graph of a group").into(),
+                    inner: Box::new(operand.clone()),
+                }),
+            },
             Some(name) => GraphPattern::Graph {
                 name: name.clone(),
                 inner: Box::new(operand.clone()),
@@ -89,11 +106,14 @@ impl Context {
         self
     }
 
-    fn with_filter(mut self, filter: &Expression) -> Self {
+    /// The filter of a group, whose values can also come from outside if the group gives none.
+    fn with_filter(mut self, filter: &Expression, group: &GraphPattern) -> Self {
         if let Expression::And(left, right) = filter {
-            return self.with_filter(left).with_filter(right);
+            return self.with_filter(left, group).with_filter(right, group);
         }
-        self.filters.push(filter.clone());
+        if filter.is_settled_by(group) {
+            self.filters.push(filter.clone());
+        }
         self
     }
 
@@ -104,7 +124,20 @@ impl Context {
             pattern: self.given.clone(),
             filters: Vec::new(),
             graph: self.graph.clone(),
+            graph_is_open: true,
         }
+    }
+
+    /// What holds on the right of an OPTIONAL with this pattern on its left.
+    ///
+    /// A solution there that only fails to join with the context, or a filter on it, must
+    /// stay: without it, the one on the left would count as unmatched.
+    fn optional(&self, left: Option<&GraphPattern>) -> Self {
+        let mut context = self.anything().with_operand(left);
+        context.filters.clone_from(&self.filters);
+        context.pattern = context.clone().into_pattern();
+        context.filters.clear();
+        context
     }
 
     /// Other variables with the same name are inside a projection.
@@ -125,21 +158,22 @@ impl Context {
             pattern: self.pattern.map(project),
             filters: Vec::new(),
             graph: self.graph,
+            graph_is_open: true,
         }
     }
 
     /// The pattern with each filter that has the same value on its solutions.
     fn into_pattern(self) -> Option<GraphPattern> {
         let pattern = self.pattern?;
-        let certain: BTreeSet<Variable> = pattern.certain_variables();
+        // bounded: the filters in the text of a statement.
+        let filters: Vec<Expression> = self
+            .filters
+            .into_iter()
+            .filter(|filter| filter.is_settled_by(&pattern))
+            .collect();
         Some(
-            self.filters
+            filters
                 .into_iter()
-                .filter(|filter| {
-                    filter
-                        .variables()
-                        .is_some_and(|variables| variables.is_subset(&certain))
-                })
                 .fold(pattern, |inner, expr| GraphPattern::Filter {
                     expr,
                     inner: Box::new(inner),
@@ -150,6 +184,7 @@ impl Context {
 
 struct Search<'a> {
     open: &'a dyn Fn(&str) -> bool,
+    mentions: Mentions,
 }
 
 impl Search<'_> {
@@ -180,10 +215,16 @@ impl Search<'_> {
                 let for_left = if self.is_open(right) {
                     context.clone()
                 } else {
-                    context.clone().with_operand(right)
+                    context
+                        .clone()
+                        .with_operand(self.mentions.envelope(right).as_ref())
                 };
-                self.pattern(left, for_left)
-                    .or_else(|| self.pattern(right, context.with_operand(left)))
+                self.pattern(left, for_left).or_else(|| {
+                    self.pattern(
+                        right,
+                        context.with_operand(self.mentions.envelope(left).as_ref()),
+                    )
+                })
             }
             GraphPattern::Union { left, right } => self
                 .pattern(left, context.clone())
@@ -193,13 +234,10 @@ impl Search<'_> {
                 right,
                 expression,
             } => {
-                // A solution on the right that only fails to join with the context must
-                // stay: without it, the one on the left would count as unmatched.
-                let mut for_right = context.anything();
-                for_right.filters.clone_from(&context.filters);
+                let for_right = context.optional(self.mentions.envelope(left).as_ref());
                 let anything = context.anything();
                 self.pattern(left, context)
-                    .or_else(|| self.pattern(right, for_right.with_operand(left)))
+                    .or_else(|| self.pattern(right, for_right))
                     .or_else(|| self.expressions(expression.iter(), &anything))
             }
             GraphPattern::Minus { left, right, .. } => {
@@ -209,7 +247,7 @@ impl Search<'_> {
             }
             GraphPattern::Filter { expr, inner } => {
                 let anything = context.anything();
-                self.pattern(inner, context.with_filter(expr))
+                self.pattern(inner, context.with_filter(expr, inner))
                     .or_else(|| self.expressions([expr], &anything))
             }
             GraphPattern::Extend {
@@ -223,6 +261,7 @@ impl Search<'_> {
                 inner,
                 Context {
                     graph: Some(name.clone()),
+                    graph_is_open: false,
                     ..context
                 },
             ),

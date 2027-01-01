@@ -324,13 +324,16 @@ impl NativeTransaction {
         graph: Option<String>,
         union: bool,
         functions: Option<Registered>,
-    ) -> PyResult<()> {
+    ) -> PyResult<Option<super::update::Needs>> {
         Registered::run_in(functions, py, &self.session, |functions| match graph {
             Some(graph) => Operation::UpdateGraph(source, graph, bindings, functions),
             None if union => Operation::UpdateUnion(source, bindings, functions),
             None => Operation::Update(source, bindings, functions),
         })
-        .map(|_| ())
+        .map(|reply| match reply {
+            Reply::Needs(needs) => Some(needs),
+            _ => None,
+        })
     }
 
     /// Run the operations from `start` up to `stop` of an update request.

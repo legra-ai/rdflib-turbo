@@ -132,7 +132,7 @@ impl Round {
         let batch = self
             .requests
             .get(request)
-            .ok_or_else(|| invalid("No such request"))?;
+            .ok_or_else(|| runtime("No such request"))?;
         let mut query = format!("{}SELECT * WHERE {}", self.call.prologue, self.call.pattern);
         if let (Some(batch), Some(values)) = (batch, &self.values) {
             self.write_values(&mut query, &values.distinct[batch.clone()])
@@ -164,7 +164,7 @@ impl Round {
         let batch = self
             .requests
             .get(request)
-            .ok_or_else(|| invalid("No such request"))?;
+            .ok_or_else(|| runtime("No such request"))?;
         let rows = answer::read(source, &self.variables)?;
         let Some(values) = &self.values else {
             self.rows.extend(rows);
@@ -179,7 +179,7 @@ impl Round {
             let mut value = Vec::with_capacity(columns.len());
             for (key, column) in self.keys.iter().zip(&columns) {
                 let term = row[*column].as_ref().ok_or_else(|| {
-                    runtime(format!("it has a solution without a value for {key}"))
+                    invalid(format!("it has a solution without a value for {key}"))
                 })?;
                 value.push(common_form(term));
             }
