@@ -59,10 +59,10 @@ def test_unsupported_raw_exists_is_rejected_before_mutation(body, message):
     assert bool(graph.query("ASK {?s <urn:p> ?v}"))
 
 
-def test_a_prepared_service_is_refused():
+def test_a_prepared_service_needs_a_web_address():
     graph = Graph().parse(data=DATA, format="turtle")
     source = "SELECT ?s WHERE {SERVICE <urn:never-contact> {?s <urn:p> ?v}}"
-    with pytest.raises(RuntimeError, match="SERVICE is not supported"):
+    with pytest.raises(RuntimeError, match="no http or https address"):
         graph.query(prepareQuery(source))
     assert len(graph) == 3
 
@@ -80,6 +80,14 @@ def test_unknown_prepared_form_fails_explicitly():
     prepared.algebra = CompValue("UnknownQuery", p=prepared.algebra.p)
     with pytest.raises(NotImplementedError, match="query form: UnknownQuery"):
         Graph().query(prepared)
+
+
+@pytest.mark.parametrize("make", [ReferenceDataset, StoreDataset, Graph])
+def test_an_unknown_prepared_pattern_fails_as_in_rdflib(make):
+    prepared = prepareQuery("SELECT ?s WHERE {?s ?p ?o}")
+    prepared.algebra.p.p = CompValue("UnknownPattern")
+    with pytest.raises(Exception, match="I dont know: UnknownPattern"):
+        list(make().query(prepared))
 
 
 def test_prepared_unknown_options_abort_the_active_transaction():

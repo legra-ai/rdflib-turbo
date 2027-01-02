@@ -2,6 +2,7 @@ use oxigraph::model::Dataset;
 use oxigraph::sparql::CancellationToken;
 use oxigraph::store::Transaction;
 use pyshacl_turbo_engine::{CompiledShapes, Options};
+use std::ops::Range;
 use std::sync::Arc;
 use turbo_rdf_io::{Declarations, DocumentParser, RdfSyntax};
 
@@ -10,9 +11,11 @@ use crate::rdf12::Nesting;
 use crate::{Error, Result};
 
 use super::functions::Functions;
-use super::output::{dump, prepare_query, query_output};
+use super::output::{QueryOutput, SERVICE, dump, prepare_query, query_output};
 use super::pattern::{self, Pattern};
+use super::service::{self, Question, ServiceUpdate};
 use super::typed::{self, QuadInput, TermTuple};
+use super::update::{UpdateScope, execute_update};
 
 pub(super) enum Operation {
     BeginChanges,
@@ -66,6 +69,11 @@ pub(super) enum Operation {
     Update(String, Option<String>, Functions),
     UpdateGraph(String, String, Option<String>, Functions),
     UpdateUnion(String, Option<String>, Functions),
+    UpdatePart(super::update::Part, Functions),
+    ServiceRows(Question, Functions),
+    ServiceQuery(Question, &'static str, Functions),
+    ServicesAreCurrent(Box<ServiceUpdate>, Functions),
+    ServiceUpdate(Box<ServiceUpdate>, Range<usize>, Functions),
     Infer(String, Option<String>, crate::inference::InferenceRequest),
     InferGraph {
         mode: String,
@@ -97,6 +105,7 @@ pub(super) enum Reply {
     StagedValidation(Box<(crate::shacl::Report, super::shacl::ValidationDelta)>),
     PreparedValidation(Box<(crate::shacl::Report, u64)>),
     Done,
+    Needs(super::update::Needs),
     Warnings(Vec<String>),
     Store(oxigraph::store::Store),
     Bool(bool),
@@ -106,6 +115,7 @@ pub(super) enum Reply {
     Rdf12Terms(super::output::Rdf12Terms),
     Canonical(Box<crate::canonical::CanonicalForm>),
     Query(String, super::output::QueryOutput),
+    Rows(Vec<Vec<oxigraph::model::Term>>),
     Inference(crate::inference::InferenceOutcome),
 }
 
@@ -132,6 +142,8 @@ impl Operation {
             | Self::Update(..)
             | Self::UpdateGraph(..)
             | Self::UpdateUnion(..)
+            | Self::UpdatePart(..)
+            | Self::ServiceUpdate(..)
             | Self::Infer(..)
             | Self::InferGraph { .. } => true,
             Self::ExpandRules { .. }
@@ -149,6 +161,9 @@ impl Operation {
             | Self::Len
             | Self::Query(..)
             | Self::QueryPrepared(..)
+            | Self::ServiceRows(..)
+            | Self::ServiceQuery(..)
+            | Self::ServicesAreCurrent(..)
             | Self::Dump(_)
             | Self::DumpGraphNt(_)
             | Self::Rdf12Terms(_)
@@ -162,7 +177,12 @@ impl Operation {
             | Self::QueryGraph(.., functions)
             | Self::Update(.., functions)
             | Self::UpdateGraph(.., functions)
-            | Self::UpdateUnion(.., functions) => functions.stop_signal(),
+            | Self::UpdateUnion(.., functions)
+            | Self::UpdatePart(.., functions)
+            | Self::ServiceRows(.., functions)
+            | Self::ServiceQuery(.., functions)
+            | Self::ServicesAreCurrent(.., functions)
+            | Self::ServiceUpdate(.., functions) => functions.stop_signal(),
             _ => None,
         }
     }
@@ -171,7 +191,13 @@ impl Operation {
     /// function raised at the last row must fail here, before a commit.
     pub fn execute(self, transaction: &mut Transaction<'_>) -> Result<Reply> {
         let stop = self.stop_signal();
-        let reply = self.evaluate(transaction)?;
+        let reply = match self.evaluate(transaction) {
+            // An error would end an open transaction.
+            Err(Error::AsksServices) => {
+                Reply::Query(SERVICE.into(), QueryOutput::Text(String::new()))
+            }
+            reply => reply?,
+        };
         if stop.is_some_and(|stop| stop.is_cancelled()) {
             return Err(Error::Runtime("A registered function raised".into()));
         }
@@ -431,24 +457,38 @@ impl Operation {
                 crate::inference::expand_transaction(transaction, &mode, destination, request)
                     .map(Reply::Inference)
             }
-            Self::Update(source, bindings, functions) => {
-                execute_update(
-                    transaction,
-                    source,
-                    bindings,
-                    UpdateScope::Default,
-                    functions,
-                )?;
-                Ok(Reply::Done)
-            }
+            Self::Update(source, bindings, functions) => execute_update(
+                transaction,
+                source,
+                bindings,
+                UpdateScope::Default,
+                functions,
+            ),
             Self::UpdateUnion(source, bindings, functions) => {
-                execute_update(transaction, source, bindings, UpdateScope::Union, functions)?;
-                Ok(Reply::Done)
+                execute_update(transaction, source, bindings, UpdateScope::Union, functions)
             }
             Self::UpdateGraph(source, graph, bindings, functions) => {
                 let graph = UpdateScope::Graph(pattern::graph(&graph)?);
-                execute_update(transaction, source, bindings, graph, functions)?;
-                Ok(Reply::Done)
+                execute_update(transaction, source, bindings, graph, functions)
+            }
+            Self::ServiceRows(question, functions) => {
+                let query = question.prepare(functions);
+                service::rows(query.on_transaction(transaction).execute()?).map(Reply::Rows)
+            }
+            Self::ServiceQuery(question, kind, functions) => {
+                let query = question.prepare(functions);
+                let (kind, output) =
+                    query_output(query.on_transaction(transaction).execute()?, kind)?;
+                Ok(Reply::Query(kind, output))
+            }
+            Self::ServicesAreCurrent(update, functions) => {
+                update.is_current(transaction, &functions).map(Reply::Bool)
+            }
+            Self::ServiceUpdate(update, range, functions) => update
+                .execute(transaction, range, functions)
+                .map(|()| Reply::Done),
+            Self::UpdatePart(part, functions) => {
+                part.execute(transaction, functions).map(|()| Reply::Done)
             }
             Self::Query(source, union, bindings, functions) => {
                 let (query, kind) =
@@ -524,40 +564,4 @@ pub(super) fn invalid(error: impl std::fmt::Display) -> Error {
 
 pub(super) fn runtime(error: impl std::fmt::Display) -> Error {
     Error::Runtime(error.to_string())
-}
-
-/// Where an update reads and writes without GRAPH, WITH or USING.
-enum UpdateScope {
-    Default,
-    Graph(oxigraph::model::GraphName),
-    /// It writes to the default graph, but a WHERE searches all graphs.
-    Union,
-}
-
-fn execute_update(
-    transaction: &mut Transaction<'_>,
-    source: String,
-    bindings: Option<String>,
-    scope: UpdateScope,
-    functions: Functions,
-) -> Result<()> {
-    let evaluator = functions.evaluator();
-    let evaluator = if bindings.is_some() {
-        evaluator.with_rdflib_query_context()
-    } else {
-        evaluator
-    };
-    let mut update = evaluator.parse_update(&source).map_err(invalid)?;
-    if let Some(bindings) = bindings {
-        update = update.with_initial_bindings(super::bindings::decode(&bindings)?);
-    }
-    update = match scope {
-        UpdateScope::Default => update,
-        UpdateScope::Graph(graph) => update.with_default_graph(graph),
-        UpdateScope::Union => update.with_default_graph_as_union(),
-    };
-    update
-        .on_transaction(transaction)
-        .execute()
-        .map_err(runtime)
 }

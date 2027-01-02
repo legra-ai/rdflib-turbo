@@ -229,3 +229,11 @@ comes back in another spelling apart from the one that older snapshots still see
 
 `SparqlEvaluator::with_rdflib_exists_conditions` passes that option of `spareval` on. The SHACL
 engine uses it.
+
+`PreparedSparqlUpdate::operations` and `select_operations` let a caller run one part
+of an update request at a time. rdflib-turbo reads the document of a `LOAD` with its
+own parser between two parts, in one transaction. No HTTP client is compiled in.
+
+`Store::snapshot` and `PreparedSparqlQuery::on_snapshot` evaluate several queries on the
+same state. rdflib-turbo needs this for `SERVICE`: it reads the rows for the endpoint,
+asks it, and then evaluates the whole query.

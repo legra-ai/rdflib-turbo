@@ -20,7 +20,7 @@ pub use crate::sparql::error::UpdateEvaluationError;
 #[cfg(feature = "http-client")]
 use crate::sparql::http::HttpServiceHandler;
 pub use crate::sparql::update::{BoundPreparedSparqlUpdate, PreparedSparqlUpdate};
-use crate::store::{Store, Transaction};
+use crate::store::{Store, StoreSnapshot, Transaction};
 use oxrdf::IriParseError;
 pub use oxrdf::{Variable, VariableNameParseError};
 pub use spareval::{
@@ -626,6 +626,11 @@ impl PreparedSparqlQuery {
         let reader = store.storage().snapshot();
         let queryable_dataset = DatasetView::new(reader);
         self.on_queryable_dataset(queryable_dataset)
+    }
+
+    /// Bind the prepared query to a state of a [`Store`], which later changes do not reach.
+    pub fn on_snapshot(self, snapshot: &StoreSnapshot) -> BoundPreparedSparqlQuery<'static> {
+        self.on_queryable_dataset(DatasetView::new(snapshot.reader()))
     }
 
     /// Bind the prepared query to the [`Transaction`] it should be evaluated on.

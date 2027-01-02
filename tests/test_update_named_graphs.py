@@ -7,6 +7,10 @@ rows do not join. Earlier versions kept them, so an update changed every named g
 import pytest
 import rdflib.graph
 from rdflib import Literal, URIRef
+from rdflib.plugins.sparql.operators import (
+    register_custom_function,
+    unregister_custom_function,
+)
 from rdflib_turbo import Dataset, Store
 
 OLD = "GRAPH ?g { ?s ?p ?o }"
@@ -151,13 +155,24 @@ def test_a_missing_value_is_filled_in_and_terms_are_compared_exactly():
     assert rows(dataset, f"SELECT * {{ ?s <urn:q> ?n {{ BIND({text} AS ?n) }} }}") == []
 
 
-def test_an_error_after_such_a_row_is_raised():
-    dataset = filled(Dataset())
-    with pytest.raises(Exception, match=r"(?i)service"):
-        rows(
-            dataset,
-            f"SELECT * {{ {OLD} {{ BIND(<urn:zz> AS ?g) SERVICE <urn:no> {{ ?x ?y ?z }} }} }}",
-        )
+@pytest.fixture
+def failing_function():
+    def fail(value):
+        if value == Literal(2):
+            raise ValueError("mine")
+        return Literal(True)
+
+    name = URIRef("urn:f:fails")
+    register_custom_function(name, fail)
+    yield name
+    unregister_custom_function(name, fail)
+
+
+def test_an_error_after_such_a_row_is_raised(failing_function):
+    group = f"VALUES (?g ?y) {{ (<urn:zz> 1) (<urn:g1> 2) }} FILTER(<{failing_function}>(?y))"
+    for empty in (Dataset, rdflib.graph.Dataset):
+        with pytest.raises(ValueError, match="mine"):
+            rows(filled(empty()), f"SELECT * {{ {OLD} {{ {group} }} }}")
 
 
 # Around the group under test. In "minus", "optional" and "zero" a row that the group loses makes

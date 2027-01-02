@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use oxigraph::model::{GraphName, Quad, Term};
-use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, QueryTripleIter, SparqlEvaluator};
+use oxigraph::sparql::{
+    PreparedSparqlQuery, QueryResults, QuerySolutionIter, QueryTripleIter, SparqlEvaluator,
+};
 use oxigraph::store::{GeneralizedQuadIter, LexicalTerm, StorageError, Store};
 use pyo3::prelude::*;
 use serde::Serialize;
@@ -10,8 +12,8 @@ use turbo_rdf_io::{DocumentWriter, RdfSyntax};
 
 use super::NativeStore;
 use super::operations::{invalid, runtime};
-use crate::Result;
 use crate::rdf12::{JsonTerm, LexicalTermExt};
+use crate::{Error, Result};
 
 pub(super) fn prepare_query(
     source: &str,
@@ -26,6 +28,15 @@ pub(super) fn prepare_query(
         parser
     };
     let parsed = parser.parse_query(source).map_err(invalid)?;
+    if super::service::asks(&parsed) {
+        return Err(if rdflib_context {
+            Error::AsksServices
+        } else {
+            Error::Unsupported(
+                "SERVICE outside the queries and updates of Graph and Dataset".into(),
+            )
+        });
+    }
     let kind = if matches!(parsed, spargebra::Query::Describe { .. }) {
         "DESCRIBE"
     } else {
@@ -36,6 +47,17 @@ pub(super) fn prepare_query(
         query.dataset_mut().set_default_graph_as_union();
     }
     Ok((query, kind))
+}
+
+/// The kind of answer for a query of a graph that first has to ask its services.
+pub(super) const SERVICE: &str = "SERVICE";
+
+/// The answer of an implicit transaction, or that kind.
+pub(super) fn or_service(answer: Result<Answer>) -> Result<Answer> {
+    match answer {
+        Err(Error::AsksServices) => Ok((SERVICE.into(), PythonOutput::Text(String::new()))),
+        answer => answer,
+    }
 }
 
 #[derive(Serialize)]
@@ -114,35 +136,38 @@ impl QueryOutput {
     }
 }
 
+/// The solutions of a query as JSON.
+pub(super) fn solutions_text(solutions: QuerySolutionIter<'_>) -> Result<String> {
+    let mut output = Solutions {
+        variables: solutions
+            .variables()
+            .iter()
+            .map(|v| v.as_str().into())
+            .collect(),
+        rows: Vec::new(),
+    };
+    for solution in solutions {
+        let solution = solution?;
+        output.rows.push(
+            solution
+                .iter()
+                .map(|(variable, term)| (variable.as_str().into(), term.into()))
+                .collect(),
+        );
+    }
+    serde_json::to_string(&output).map_err(runtime)
+}
+
 pub(crate) fn query_output(
     results: QueryResults<'_>,
     graph_kind: &str,
 ) -> Result<(String, QueryOutput)> {
     match results {
         QueryResults::Boolean(value) => Ok(("ASK".into(), QueryOutput::Text(value.to_string()))),
-        QueryResults::Solutions(solutions) => {
-            let mut output = Solutions {
-                variables: solutions
-                    .variables()
-                    .iter()
-                    .map(|v| v.as_str().into())
-                    .collect(),
-                rows: Vec::new(),
-            };
-            for solution in solutions {
-                let solution = solution?;
-                output.rows.push(
-                    solution
-                        .iter()
-                        .map(|(variable, term)| (variable.as_str().into(), term.into()))
-                        .collect(),
-                );
-            }
-            Ok((
-                "SELECT".into(),
-                QueryOutput::Text(serde_json::to_string(&output).map_err(runtime)?),
-            ))
-        }
+        QueryResults::Solutions(solutions) => Ok((
+            "SELECT".into(),
+            QueryOutput::Text(solutions_text(solutions)?),
+        )),
         QueryResults::Graph(triples) => Ok((graph_kind.into(), QueryOutput::graph(triples)?)),
     }
 }

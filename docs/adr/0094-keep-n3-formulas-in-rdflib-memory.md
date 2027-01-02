@@ -47,13 +47,14 @@ graphs and did not change.
 6. **RDFLib's code runs on a moved graph.** SPARQL, SPARQL Update, set
    operations, serializers and comparison are RDFLib's own. Pickling follows ADR 0099,
    with RDFLib's `Memory` in the pickle in place of our form. Documents
-   in other formats are still read by our codecs, and then added. `LOAD` opens
-   addresses and files. Three things in SPARQL are ours (`_formula_sparql.py`).
-   `SERVICE` raises for now: RDFLib can join its answers to the wrong rows, and
-   never asks a `SILENT` service. An unknown graph in `FROM` or `USING` is
-   empty, as on a native graph. And updates change what they change on a native
-   graph. RDFLib empties all graphs for `CLEAR DEFAULT`, and deletes and inserts
-   for each solution in turn, so that swapping two values loses a statement.
+   in other formats are still read by our codecs, and then added. `LOAD`
+   follows ADR 0101, as on a native graph. Three things in SPARQL are ours
+   (`_formula_sparql.py`). `SERVICE` follows ADR 0096: RDFLib can join its
+   answers to the wrong rows, and never asks a `SILENT` service. An unknown
+   graph in `FROM` or `USING` is empty, as on a native graph. And updates
+   change what they change on a native graph. RDFLib empties all graphs for
+   `CLEAR DEFAULT`, and deletes and inserts for each solution in turn, so that
+   swapping two values loses a statement.
 7. **What RDFLib does not have raises `FormulaGraphError`**, a
    `NotImplementedError`: explicit transactions, inference, SHACL rules,
    canonicalization, and the methods of a `Store` that has moved. The native

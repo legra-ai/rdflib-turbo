@@ -141,7 +141,7 @@ rules follow:
     ends the process from the end of its last thread. RocksDB has freed the values of that thread by
     then, so it also clears its pointer to them, because its cleanup at the end of the process looks there again.
   - RocksDB's background threads never end by themselves. If such a child has opened a database, they keep it
-    alive on Linux after its last Python thread has returned. It must end with `os._exit`.
+    alive after its last Python thread has returned. It must end with `os._exit`.
   - Background threads of open databases do not go through the gate. A child that opens a database
     while they write is tested, not proven.
 - A store in memory that threads of the parent are using during the fork is not safe in the

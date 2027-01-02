@@ -31,6 +31,17 @@ impl NativeStore {
         Session::execute_inline(self.control.clone(), operation).map(Reply::into_warnings)
     }
 
+    /// Run an update, or change nothing and tell what it needs from elsewhere.
+    pub(super) fn run_update(
+        &self,
+        operation: Operation,
+    ) -> crate::Result<Option<super::update::Needs>> {
+        match Session::execute_inline(self.control.clone(), operation)? {
+            Reply::Needs(needs) => Ok(Some(needs)),
+            _ => Ok(None),
+        }
+    }
+
     pub(super) fn mutate(&self, operation: Operation) -> crate::Result<()> {
         Session::execute_inline(self.control.clone(), operation).map(|_| ())
     }

@@ -53,3 +53,14 @@ call of a function by its IRI. Regression: the tests in src/called_functions.rs.
 ## The spelling of language tags (rdflib-turbo ADR 0097)
 
 The parser keeps a language tag as written; upstream makes it lower case.
+
+## Relative addresses of LOAD
+
+`LOAD` accepts a relative address when the request has no base, and keeps it as it is.
+rdflib-turbo then resolves it against the working directory, as RDFLib does.
+
+`parse_query_with_services` and `parse_update_with_services` also return the text of
+each `SERVICE` part with the prefixes it uses, and name the part in the algebra after
+its place in the text. The printed algebra is no substitute for that text: joins of
+filtered groups lose their braces. A `SERVICE` inside another one is only in the text of
+the outer one. `Expression::walk` is public.

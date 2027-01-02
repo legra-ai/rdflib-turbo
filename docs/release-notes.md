@@ -7,6 +7,14 @@ Functional alpha of rdflib-turbo.
 RDF format. Validating was right, and so was the report as text. Update rdflib-turbo; pyshacl-turbo itself doesn't
 have to change.
 
+## LOAD and SERVICE in SPARQL
+
+**`SERVICE <endpoint>` in SPARQL queries and updates now works.** It raised `RuntimeError` before. The endpoint gets one request for every 100 different rows, where RDFLib sends one for each row, and the answers are joined on all shared variables. **`SERVICE SILENT` now really asks the endpoint.** Until now it gave the rows as if the endpoint had failed, without an error. If you run queries that others wrote, they can now make your process contact other servers, as in RDFLib: see "Queries and updates from others" in the README for how to restrict it.
+
+**`LOAD <address>` in SPARQL updates now works**, with `INTO GRAPH` and `SILENT`, for the formats that RDFLib tries: Turtle, RDF/XML, N3 and N-Triples. It raised `RuntimeError` before, except on graphs with N3 formulas. A document that cannot be read no longer leaves part of an update behind there. **An update can therefore now read web addresses and local files, as in RDFLib.** If you run updates that others wrote, see "Queries and updates from others" in the README for how to restrict it.
+
+Results of queries on graphs with N3 formulas now also keep directions, triple terms, zeros and `false` when you write them as JSON or XML. They were still written by RDFLib's own writers.
+
 ## One directory could be opened twice, and lose statements
 
 **Check your data if a program opened one directory by two paths at the same time,** such as `Store("db")` and `Store("./db")`, an absolute path, a symbolic link, or `DB` where the file system ignores case. The same happened with a second mount of the directory, which is common in containers, with its path below `/System/Volumes/Data` on macOS, and with its new name after it was renamed while the store was open. On Linux and macOS both opened, and statements of one of them disappeared without an error, or the store couldn't be opened again. Every version since 0.2.1 did this. Now the second one is refused, as it always was with the same path.
@@ -71,7 +79,7 @@ It can still happen, very rarely, if threads of the parent parse or use transact
 
 How many hang depends on how busy that thread is. While it changed the store without a pause, 6 of 9 children hung on macOS and 4 of 9 on Linux. With 10 milliseconds between its changes, none of 541 did.
 
-A child that was forked with `os.fork()` by a thread other than the main one no longer crashes when that thread returns in the child. On Linux, such a child still doesn't end if it has opened a store on disk of its own. End it with `os._exit()`, use `multiprocessing`, or fork in the main thread.
+A child that was forked with `os.fork()` by a thread other than the main one no longer crashes when that thread returns in the child. Such a child still doesn't end, on Linux and on macOS, if it has opened a store on disk of its own. End it with `os._exit()`, use `multiprocessing`, or fork in the main thread.
 
 A SHACL validation in the child can still hang if a thread of the parent was validating during the fork, also with a graph of its own.
 
@@ -312,8 +320,6 @@ statement[2]
 ```
 
 `Graph` reads N3 formulas too, and both read variables (`?x`), as RDFLib does. Such a graph uses RDFLib's own `Memory` store from then on, and has RDFLib's speed. All other graphs stay as fast as they were.
-
-**On such a graph SPARQL `LOAD` works, as in RDFLib. So an update can reach other servers and local files there: do not run updates from people you do not trust.** `SERVICE` raises an error on it, also with `SILENT`.
 
 For SHACL validation of a `Dataset` with formulas you need the next version of pyshacl-turbo. owlrl-turbo refuses graphs with formulas or variables with a clear error. The README lists the details and the remaining differences.
 

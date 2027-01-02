@@ -19,6 +19,9 @@ pub(crate) enum Error {
     Utf8(#[from] FromUtf8Error),
     #[error("Unsupported feature: {0}")]
     Unsupported(String),
+    /// A query of a graph has `SERVICE`, and nothing has been asked yet.
+    #[error("SERVICE has no answers yet")]
+    AsksServices,
     #[error("{0}")]
     Runtime(String),
     #[error("{0}")]

@@ -104,7 +104,7 @@
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/store/mod.rs": {
-    "sha256": "fa2d26c34ef4dd9fc7d237b0f8176c66f69b128b1f51ee1cf7313093a40028e0",
+    "sha256": "f08aa2925ed6774f021954d5e740145404c649a9e383da4cefdbcc05f040c499",
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/store/nt_format.rs": {
@@ -113,6 +113,10 @@
   },
   "src/store/prepared/mod.rs": {
     "sha256": "9132be751d72b406bd830994d791485bdd380c9bbc0933022100866846106fc9",
+    "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
+  },
+  "src/store/service/mod.rs": {
+    "sha256": "bacc23e7486c2b82e3b1259910b2068cb4cca70748949a24d3bc8516d892a56b",
     "reason": "Barrel module root: only module declarations and re-exports, with no executable item, so instrumented builds emit no coverage mapping for these bytes. Every item it lists lives in a named submodule whose coverage remains measured."
   },
   "src/store/term_output.rs": {

@@ -202,6 +202,7 @@ pub(super) fn shape_functions(names: Vec<String>, call: Py<PyAny>) -> ShapeFunct
     ShapeFunctions::new(names, Callee::new(call))
 }
 
+#[derive(Clone)]
 struct Calls {
     names: Vec<String>,
     absent: Vec<String>,
@@ -211,7 +212,7 @@ struct Calls {
 }
 
 /// The registered functions of one statement. Most statements have none.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Functions(Option<Calls>);
 
 impl Functions {

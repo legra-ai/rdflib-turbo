@@ -20,13 +20,6 @@ QUADS = (
     + "<urn:h> { <urn:c> <urn:p> 2 . <urn:s> <urn:p> 7 }"
 )
 FORMULA = "<urn:f> <urn:says> { <urn:x> <urn:y> 3 } ."
-SERVICES = (
-    "SELECT * {{ SERVICE {place} {{ ?s ?p ?o }} }}",
-    "SELECT * {{ SERVICE ?place {{ ?s ?p ?o }} }}",
-    "ASK {{ ?s ?p ?o OPTIONAL {{ {{ SELECT * {{ SERVICE {place} {{ ?s ?p ?o }} }} }} }} }}",
-    "SELECT * {{ ?s ?p ?o FILTER EXISTS {{ SERVICE {place} {{ ?s ?p ?o }} }} }}",
-    "SELECT * {{ {{ ?s ?p ?o }} UNION {{ GRAPH ?g {{ SERVICE {place} {{ ?s ?p ?o }} }} }} }}",
-)
 PATTERN = "{ ?s <urn:p> ?o }"
 IN_GRAPH = "{ GRAPH ?g { ?s <urn:p> ?o } }"
 QUERIES = (
@@ -206,30 +199,6 @@ def test_a_document_that_cannot_be_loaded_changes_nothing(tmp_path, kind):
     assert statements(graph) == before
 
 
-@pytest.mark.parametrize("query", SERVICES)
-def test_a_service_is_refused(elsewhere, query):
-    query = query.format(place=elsewhere.place)
-    for graph in (made(Graph, True), made(Dataset, True)):
-        for asked in (query, query.replace("SERVICE", "SERVICE SILENT")):
-            with pytest.raises(RuntimeError, match="SERVICE"):
-                graph.query(asked)
-    assert not elsewhere.requests
-
-
-@pytest.mark.parametrize("moved", [False, True])
-@pytest.mark.parametrize("kind", [Graph, Dataset])
-def test_no_service_is_asked(elsewhere, kind, moved):
-    graph = made(kind, moved)
-    before = statements(graph)
-    pattern = "{{ SERVICE {place} {{ ?s ?p ?o }} }}".format(place=elsewhere.place)
-    with pytest.raises(RuntimeError):
-        list(graph.query(f"SELECT * {pattern}"))
-    with pytest.raises(RuntimeError):
-        graph.update(f"INSERT {{ ?s ?p 1 }} WHERE {pattern}")
-    assert statements(graph) == before
-    assert not elsewhere.requests
-
-
 @pytest.mark.parametrize("moved", [False, True])
 def test_a_named_place_that_is_no_graph_of_the_dataset_is_empty(elsewhere, moved):
     graph = made(Dataset, moved)
@@ -293,16 +262,11 @@ def test_a_processor_of_the_caller_is_used():
     assert statements(graph)
 
 
-def test_prepared_queries_and_updates_are_checked_too():
-    pattern = "{ SERVICE <http://127.0.0.1:9/> { ?s ?p ?o } }"
+def test_prepared_queries_and_updates():
     graph = made(Dataset, True)
-    with pytest.raises(RuntimeError, match="SERVICE"):
-        graph.query(prepareQuery(f"ASK {pattern}"))
     assert list(
         graph.query(prepareQuery("SELECT ?o { ?s <urn:p> ?o }"), initBindings={"o": Literal(0)})
     )
-    with pytest.raises(RuntimeError, match="SERVICE"):
-        graph.update(prepareUpdate(f"CLEAR ALL ; INSERT {{ ?s ?p ?o }} WHERE {pattern}"))
     graph.update(prepareUpdate("INSERT { ?s <urn:q> ?o } WHERE { ?s <urn:p> ?o }"))
     assert ("urn:a", "urn:q", "0", "urn:x-rdflib:default") in statements(graph)
 
@@ -316,3 +280,16 @@ def test_removing_named_graphs_keeps_the_statements_of_formulas():
         graph = made(Dataset, True)
         graph.update(update)
         assert not any(map(len, graph.graphs()))
+
+
+def test_data_updates_of_a_single_graph():
+    seen = []
+    for graph in (RDFLibGraph(), Graph()):
+        graph.parse(data="@prefix : <urn:> . :a :says { :x :y :z } . :b :p 1 .", format="n3")
+        graph.update(
+            "INSERT DATA { <urn:c> <urn:p> 2 . <urn:d> <urn:p> 3 } ;"
+            "DELETE DATA { <urn:b> <urn:p> 1 . <urn:d> <urn:p> 3 }"
+        )
+        seen.append({row for row in graph if row[0] != URIRef("urn:a")})
+        assert len(graph) == 2
+    assert seen[0] == seen[1] == {(URIRef("urn:c"), URIRef("urn:p"), Literal(2))}

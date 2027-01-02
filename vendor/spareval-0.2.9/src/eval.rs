@@ -59,6 +59,9 @@ use std::{fmt, io};
 #[path = "inference_template.rs"]
 mod inference_template;
 use inference_template::internal as get_internal_inference_template_value;
+#[path = "row_index.rs"]
+pub(crate) mod row_index;
+use row_index::RowIndex;
 
 // TODO: make expression raise error when relevant (storage I/O)
 
@@ -583,6 +586,8 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     in_correlated_subquery: Cell<bool>,
     /// The names of the last MINUS, for one around it.
     used_names: Cell<Option<UsedNames>>,
+    /// How many services with fixed solutions have been prepared.
+    fixed_services: Rc<Cell<usize>>,
 }
 
 impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
@@ -616,6 +621,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             in_given_minus: Cell::new(false),
             in_correlated_subquery: Cell::new(false),
             used_names: Cell::new(None),
+            fixed_services: Rc::default(),
         })
     }
 
@@ -1633,6 +1639,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 right,
                 algorithm,
             } => {
+                let fixed_services = self.fixed_services.get();
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
                 let (right, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
@@ -1650,6 +1657,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     }
                     JoinAlgorithm::RdfLibIndependent => {
                         let globals = self.encode_bindings(encoded_variables, [])?;
+                        let has_service = self.fixed_services.get() > fixed_services;
                         Rc::new(move |from| {
                             let mut errors = Vec::new();
                             let built = right(from.clone())
@@ -1665,6 +1673,14 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                 .collect::<Vec<_>>();
                             if built.is_empty() && errors.is_empty() {
                                 return Box::new(empty());
+                            }
+                            if has_service {
+                                return Box::new(RdfLibJoinIterator {
+                                    probe_iter: left(from),
+                                    built: RowIndex::new(built),
+                                    buffered_results: errors,
+                                    globals: globals.clone(),
+                                });
                             }
                             Box::new(CartesianProductJoinIterator {
                                 probe_iter: left(from).peekable(),
@@ -2324,7 +2340,35 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 let graph_pattern = spargebra::algebra::GraphPattern::from(inner.as_ref());
                 let variables = Rc::from(encoded_variables.as_slice());
                 let eval = self.clone();
+                let fixed = matches!(name, NamedNodePattern::NamedNode(name)
+                    if self.service_handler.has_fixed_solutions(name));
+                if fixed {
+                    self.fixed_services.set(self.fixed_services.get() + 1);
+                }
+                let known = OnceCell::<Rc<RowIndex<D::InternalTerm>>>::new();
                 Rc::new(move |from| {
+                    if fixed && known.get().is_none() {
+                        let rows = eval
+                            .evaluate_service(
+                                &service_name,
+                                &graph_pattern,
+                                Rc::clone(&variables),
+                                &from,
+                            )
+                            .and_then(Iterator::collect::<Result<Vec<_>, _>>);
+                        // An error comes again below, where SILENT is known.
+                        if let Ok(rows) = rows {
+                            known.get_or_init(|| Rc::new(RowIndex::new(rows)));
+                        }
+                    }
+                    if let Some(known) = known.get() {
+                        let known = Rc::clone(known);
+                        return Box::new(
+                            (known.candidates(&from).into_iter())
+                                .filter_map(move |place| known.row(place).combine_with(&from))
+                                .map(Ok),
+                        );
+                    }
                     match eval.evaluate_service(
                         &service_name,
                         &graph_pattern,
@@ -3018,6 +3062,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             in_given_minus: self.in_given_minus.clone(),
             in_correlated_subquery: self.in_correlated_subquery.clone(),
             used_names: Cell::new(None),
+            fixed_services: Rc::clone(&self.fixed_services),
         }
     }
 }
@@ -5310,6 +5355,42 @@ impl<T: Clone + Eq> Iterator for CartesianProductJoinIterator<'_, T> {
             min.saturating_mul(self.built.len()),
             max.map(|v| v.saturating_mul(self.built.len())),
         )
+    }
+}
+
+/// A join of RDFLib whose sides do not see each other's values, if one of them has a service.
+struct RdfLibJoinIterator<'a, T> {
+    probe_iter: InternalTuplesIterator<'a, T>,
+    built: RowIndex<T>,
+    buffered_results: Vec<Result<InternalTuple<T>, QueryEvaluationError>>,
+    globals: InternalTuple<T>,
+}
+
+impl<T: Clone + Eq + Hash> Iterator for RdfLibJoinIterator<'_, T> {
+    type Item = Result<InternalTuple<T>, QueryEvaluationError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(result) = self.buffered_results.pop() {
+                return Some(result);
+            }
+            let probe_tuple = match self.probe_iter.next()? {
+                Ok(probe_tuple) => probe_tuple,
+                Err(error) => return Some(Err(error)),
+            };
+            self.buffered_results.extend(
+                (self.built.candidates(&probe_tuple).into_iter()).filter_map(|place| {
+                    probe_tuple
+                        .combine_with_rdflib(self.built.row(place), &self.globals)
+                        .map(Ok)
+                }),
+            );
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let (_, max) = self.probe_iter.size_hint();
+        (0, max.map(|rows| rows.saturating_mul(self.built.len())))
     }
 }
 

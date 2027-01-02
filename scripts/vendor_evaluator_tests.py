@@ -19,6 +19,8 @@ GENERALIZED_GUARDS = (
 
 GUARDS = (
     *GENERALIZED_GUARDS,
+    "eval::row_index::tests::a_row_is_compared_only_with_rows_that_share_its_values",
+    "eval::row_index::tests::candidates_are_all_rows_that_fit_in_their_order",
     "exists_subquery_tests::a_condition_sees_the_outer_value_unless_rdflib_is_asked_for",
     "exists_subquery_tests::a_condition_sees_an_outer_value_that_the_subquery_returns",
     "exists_subquery_tests::a_group_uses_the_outer_value",
@@ -47,6 +49,7 @@ GUARDS = (
     "join_tests::minus_in_optional_compares_with_the_nested_value_and_not_with_the_outer_one",
     "join_tests::minus_in_optional_does_not_see_the_outer_value_in_an_expression",
     "join_tests::minus_in_optional_finds_the_rows_of_every_graph",
+    "join_tests::the_answers_of_a_service_are_read_once_and_looked_up",
     "order_tests::booleans_are_ordered_false_before_true",
     "order_tests::comparisons_with_nan_are_false_and_not_errors",
     "order_tests::ordering_and_extremes_put_booleans_before_numbers_and_strings",

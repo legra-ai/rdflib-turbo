@@ -267,7 +267,7 @@ from rdflib_turbo import Dataset
 
 # The data stays native between parsing, querying and owlrl-turbo inference.
 data = Dataset().parse(data='<urn:alice> <urn:name> "Alice" .')
-for row in data.query('SELECT ?name WHERE { <urn:alice> <urn:name> ?name }'):
+for row in data.query("SELECT ?name WHERE { <urn:alice> <urn:name> ?name }"):
     print(row.name)
 print(data.serialize(format="nquads"))
 ```
@@ -317,7 +317,7 @@ This is **not a complete drop-in RDFLib replacement**: unsupported RDFLib APIs
 raise explicit errors (see below). Dataset and Graph provide inference/SHACL integration over the native
 Store, which also supplies persistence, SPARQL Update and explicit transactions.
 Dataset and StoreDataset name the same RDFLib Dataset facade. Arbitrary RDFLib
-storage plugins and remote SERVICE execution are not provided. Functions of your own in SPARQL
+storage plugins are not provided. Functions of your own in SPARQL
 [are called](https://github.com/legra-ai/rdflib-turbo#functions-of-your-own-in-sparql). RDFLib conversions
 copy data and explicitly preserve caller blank-node identifiers. Query results are
 eagerly materialized. Performance results apply to their recorded versions and
@@ -405,11 +405,14 @@ returns its own typed RDFLib nodes:
 from rdflib import Literal, URIRef
 from rdflib_turbo import BaseDirection, DirectionalLiteral, Graph, TripleTerm
 
-g = Graph().parse(data="""
+g = Graph().parse(
+    data="""
     PREFIX : <http://example.org/>
     :s :p :o ~ :r .
     :s :label "مرحبا"@ar--rtl .
-""", format="turtle")
+""",
+    format="turtle",
+)
 ex = "http://example.org/"
 reifies = URIRef("http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies")
 assert g.value(URIRef(ex + "r"), reifies) == TripleTerm(
@@ -507,7 +510,7 @@ dataset.default_graph.add((alice, name, Literal("default")))
 named = dataset.graph(URIRef("urn:people"))
 with dataset.transaction() as pending:
     pending.graph(URIRef("urn:people")).add((alice, name, Literal("Alice")))
-    assert len(named) == 0              # Other views see committed state
+    assert len(named) == 0  # Other views see committed state
 assert list(named.objects(alice, name)) == [Literal("Alice")]
 ```
 
@@ -622,7 +625,8 @@ A function that isn't registered is also an error in the expression, without a m
 A statement that calls a function registered with `raw=True` is evaluated by RDFLib's own engine,
 because the function needs its expressions. So is every statement while `CUSTOM_EVALS` has an
 entry, which installed packages can add too. This is slower, the rows are RDFLib's, and exceptions
-of a query can come while you read them. `SERVICE` is refused there. The low-level `Store` raises
+of a query can come while you read them. `SERVICE` raises `NotImplementedError` there, before
+anything is asked. The low-level `Store` raises
 `NotImplementedError` for a `raw=True` function and doesn't use `CUSTOM_EVALS`.
 
 **In SHACL shapes**, all SPARQL calls these functions: constraints, validators, targets, rules and the
@@ -679,8 +683,9 @@ These are the main other cases in which RDFLib's results differ from the native 
 Without `ORDER BY`, a `SELECT` in RDFLib's evaluator finds its rows while you read them. If its
 transaction has closed by then, reading them raises an error.
 
-While `CUSTOM_EVALS` has an entry, every prepared query runs in RDFLib's evaluator. `SERVICE`
-raises `RuntimeError`, and `FROM` chooses graphs of the dataset and opens no address. Prepared
+While `CUSTOM_EVALS` has an entry, every prepared query runs in RDFLib's evaluator. A prepared
+query with `SERVICE` always runs natively, from its text. If you changed its algebra, that raises
+`NotImplementedError`: change the text and prepare it again. `FROM` chooses graphs of the dataset and opens no address. Prepared
 updates raise `TypeError`: pass the text. See [ADR 0046](docs/adr/0046-owned-prepared-query-algebra.md).
 
 ### Pickling and deep copies
@@ -713,9 +718,10 @@ its store. `graph.store`, identifiers, namespaces and statements stay. From then
   RDFLib loses statements when an update inserts what it also deletes, for example to swap
   two values. In a `Dataset` it also empties named graphs for `CLEAR DEFAULT`, ignores
   `WITH`, and accepts literals as subjects.
-- **SPARQL `LOAD` works, as in RDFLib. So an update can reach other servers and local files:
-  do not run updates from people you do not trust.** `SERVICE` raises `RuntimeError`, also
-  with `SILENT`.
+- `LOAD` and `SERVICE` work as in every other graph (see
+  [Queries and updates from others](#queries-and-updates-from-others)). An endpoint never
+  gets a formula or a variable. `SERVICE` first copies the statements, and if another thread
+  changes the graph while an endpoint answers, it asks again, at most five times.
 - Different from RDFLib: `FROM` and `USING` never open an address. They choose graphs of the
   `Dataset`, as in every other `Dataset`, and a graph that it does not have is empty.
 - **The graph is slower from then on, also after the formula is removed.** It has the speed
@@ -812,11 +818,15 @@ Intentional differences from RDFLib:
 | Pathological ("poison") inputs | Runs without a limit | Raises `CanonicalizationBudgetExceeded` (a `RuntimeError`) once `work_budget` (default 1,000,000 units) is spent; pass a larger budget to continue |
 | `DELETE WHERE { ... }`, `DELETE DATA { ... }` and `CLEAR DEFAULT` on a `Dataset`, without `GRAPH` | Also delete from the named graphs, with and without `default_union` | Delete only from the default graph, as SPARQL says. To delete a statement everywhere, run `DELETE { GRAPH ?g { ... } } WHERE { GRAPH ?g { ... } } ; DELETE WHERE { ... }`, and `CLEAR ALL` to empty all graphs |
 | `ADD`, `COPY` and `MOVE DEFAULT TO <graph>` on a `Dataset` | Raise `ValueError`; `COPY` and `MOVE` empty the target first | Copy or move the statements of the default graph itself, also with `default_union` |
-| `LOAD <address>` in an update | Reads Turtle, RDF/XML, N3 or N-Triples from a web address or a file | Not supported: raises `RuntimeError`, and `LOAD SILENT` loads nothing. Use `parse` |
+| `LOAD <address>` in an update | Keeps the statements before an error, also with `SILENT`. After an RDF/XML document it keeps statements of its attempt to read it as Turtle | Reads the same formats, addresses and files, and adds the whole document or nothing. An error undoes the whole update |
 | **A query in which a nested group gives a variable another value**, as in `SELECT * { ?s :p ?x { BIND(:zz AS ?s) } }`, or with `GRAPH ?g { ?s ?p ?o } { BIND(:g1 AS ?g) }` | Returns all rows, also those with another value; an update with such a `WHERE` leaves them out | Leaves out the rows with another value, as SPARQL 1.1 says (section 18.5): the first example gives no rows, the second only those of `:g1`. Updates do the same. **Not yet if the group uses a variable from outside its braces**, as in `?y :p ?x { BIND(COALESCE(?y, :zz) AS ?x) }`: then all rows stay, and an update can change too much |
 | A path in a named graph that does not exist: `GRAPH :nowhere { :absent :p* ?z }` | One row, with `:absent` for `?z`. So `FILTER NOT EXISTS` with it is false | No row, by SPARQL 1.1 section 18.6. So `FILTER NOT EXISTS` with it is true, and a `DELETE` with that filter deletes |
 | **An update with such a group inside `OPTIONAL`**, as in `?y :p ?x OPTIONAL { ?y :p ?x { ?y :q ?w BIND(?y AS ?x) } BIND(1 AS ?hit) } FILTER(!BOUND(?hit))` | Loses the value of `?y` in the `BIND`, so the group always matches and nothing changes | Matches only where `?x` is `?y`, as SPARQL 1.1 says, so the other statements change |
-| `SERVICE <endpoint> { ... }` in a query | Asks the endpoint, once for each row found before it. With `SILENT`, a prefixed name or a variable as the endpoint, it asks nothing and gives no rows | Not supported: raises `RuntimeError`. **`SERVICE SILENT` gives no error:** the endpoint is never asked, and the rows come without its data, as if it had failed |
+| `SERVICE <endpoint> { ... }` | Asks the endpoint once for each row found before it, and joins on the variables of that row only. With `SILENT`, a prefixed name or a variable as the endpoint, it asks nothing and gives no rows | Asks once for every 100 different rows and joins on all shared variables, as SPARQL says. Prefixed names work. `SILENT` asks too, and keeps the rows without the endpoint's data if that fails, with a warning in the log. Rows with a blank node among the shared values can't match anything there. They are never asked for, and don't stay, not even if the endpoint of a `SERVICE SILENT` is down. A variable raises `NotImplementedError`, also with `SILENT` |
+| `MINUS` with a `SERVICE` inside an `OPTIONAL`, as in `?s :q ?n OPTIONAL { ?i :q ?j MINUS { ?s :q ?k SERVICE <endpoint> { ... } } }` | `MINUS` also compares `?s`, a variable from outside that its left side doesn't use. So here it removes every row of the `OPTIONAL` | Compares only variables that both sides use, as SPARQL 1.1 says (section 18.5). So here it removes nothing. Without a `SERVICE`, or another part that can give its own values, both do as RDFLib |
+| `VALUES` straight before an `OPTIONAL` with a `SERVICE`, as in `VALUES ?s { :z } OPTIONAL { SERVICE <endpoint> { ?s :p ?o } }`, if the endpoint only knows others than `:z` | Loses the row of `:z`, because it forgets `?s` when it checks whether the `OPTIONAL` gave something | Asks about `:z` only, gets nothing and keeps the row, as SPARQL says. If the endpoint knows one of several values, the rows of the others are lost, as in RDFLib |
+| `SERVICE` in an update | Asks when the operation runs, inside the update | Asks before the update begins. Raises `NotImplementedError` if the rows for the endpoint depend on an earlier operation of the same update |
+| `SERVICE` with an answer that isn't SPARQL results in JSON, such as XML | Asks for JSON. Raises the error of Python's JSON reader, for example `JSONDecodeError`, without the address | Asks for JSON. Raises `ServiceError`, a `RuntimeError`, that names the endpoint and the `Content-Type` of the answer |
 | Datasets passed to `isomorphic` | Fails on 4-tuples | Compared quad by quad, including graph names |
 | A relative name such as `<#a>` in RDF/XML without a base: text, bytes and streams without `publicID` or `xml:base` | Keeps the name as it is written | Uses the `base` of the `Graph` if it is absolute, and otherwise raises `ValueError`. Give a `publicID`. A file given by its path is its own base in both |
 | The same with a relative `publicID`, such as `"rel/x"` | Puts it before the name: `rel/x#a` | Raises `ValueError`, also if the `Graph` has a `base`. Without relative names, or with an absolute `xml:base`, the document is read |
@@ -907,15 +917,15 @@ encodings, are an error and leave the graph as it was. Four things differ from R
 ```python
 from rdflib_turbo import Store
 
-with Store() as store:                 # In-memory default
+with Store() as store:  # In-memory default
     with store.transaction() as tx:
         tx.parse(data='<urn:alice> <urn:name> "Alice" .')
-        tx.update('INSERT DATA { <urn:alice> <urn:active> true }')
-        assert len(tx) == 2             # Sees this transaction's writes
-        assert len(store) == 0          # Readers see committed state
-    assert len(store) == 2               # Committed at normal scope exit
+        tx.update("INSERT DATA { <urn:alice> <urn:active> true }")
+        assert len(tx) == 2  # Sees this transaction's writes
+        assert len(store) == 0  # Readers see committed state
+    assert len(store) == 2  # Committed at normal scope exit
 
-with Store("./database") as store:     # Persistent RocksDB directory
+with Store("./database") as store:  # Persistent RocksDB directory
     store.update('INSERT DATA { <urn:alice> <urn:name> "Alice" }')
 
 with Store.read_only("./database") as store:
@@ -954,7 +964,7 @@ reads see the committed state. Rolling back or closing there does nothing and ra
 `sys.exit()` inside the `with` block ends the child as usual.
 
 **If you call `os.fork()` in a thread other than the main one, end the child with `os._exit()`,** as
-`multiprocessing` does. On Linux, if that thread just returns in the child after the child has opened a store on disk of its own,
+`multiprocessing` does. If that thread just returns in the child after the child has opened a store on disk of its own,
 the child doesn't end. Forking in the main thread is safe too.
 
 **Fork while no other thread uses the graph or store in memory, or use the start method
@@ -995,7 +1005,9 @@ and both compatibility modes directly on the native transaction:
 ```python
 with Store() as store:
     with store.transaction() as tx:
-        tx.parse(data="<urn:Child> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Parent> . <urn:alice> a <urn:Child> .")
+        tx.parse(
+            data="<urn:Child> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Parent> . <urn:alice> a <urn:Child> ."
+        )
         tx.infer(inference="rdfs", destination="urn:inferred")
         assert tx.query("ASK { GRAPH <urn:inferred> { <urn:alice> a <urn:Parent> } }").askAnswer
 ```
@@ -1055,9 +1067,9 @@ coverage does not establish complete SHACL 1.2 conformance.
 from pyshacl_turbo import compile_shapes
 from rdflib_turbo import Store, ValidationError
 
-shapes = compile_shapes('''@prefix sh: <http://www.w3.org/ns/shacl#> .
+shapes = compile_shapes("""@prefix sh: <http://www.w3.org/ns/shacl#> .
   <urn:S> sh:targetNode <urn:s>;
-    sh:property [sh:path <urn:name>; sh:minCount 1].''')
+    sh:property [sh:path <urn:name>; sh:minCount 1].""")
 with Store("./database") as store:
     with store.transaction(shapes=shapes, iterate_rules=True) as tx:
         tx.parse(data='<urn:s> <urn:name> "Alice".')
@@ -1143,6 +1155,73 @@ release files remain available.
 Source builds require Rust 1.99.1, a C++20 compiler and libclang. Both project code and
 extracted inference code are MIT OR Apache-2.0; vendored sources retain licenses.
 Copyright 2026 DataRoad Inc, Delaware, USA, trading as Legra.
+
+## Queries and updates from others
+
+As in RDFLib, SPARQL can reach further than your data, with the rights of your process:
+
+- `LOAD <address>` in an update reads web addresses **and local files**.
+- `SERVICE <address>` in a query or an update sends requests to any `http` or `https`
+  address, also inside your network. The requests contain values from your graph.
+
+If others may write the queries or updates that you run, restrict this. The means from
+[RDFLib's security documentation](https://rdflib.readthedocs.io/en/stable/security_considerations/)
+work here too:
+
+- `rdflib.plugins.sparql.SPARQL_LOAD_GRAPHS = False` turns loading off. `LOAD <address>`
+  then only copies the graph with that name, if the dataset has one, to the default graph.
+  It has no effect on `SERVICE`.
+- An opener that you install with `urllib.request.install_opener` handles all web
+  requests, and can refuse them. It has no say over local files.
+- If you check addresses, also check the one that a server redirects to. An audit hook
+  gets each address. This opener refuses all redirects:
+
+  ```python
+  from urllib.request import HTTPRedirectHandler, build_opener, install_opener
+
+  class NoRedirects(HTTPRedirectHandler):
+      def redirect_request(self, request, file, code, message, headers, address):
+          raise PermissionError(f"{request.full_url} redirects to {address}")
+
+  install_opener(build_opener(NoRedirects))
+  ```
+
+- An audit hook (`sys.addaudithook`) sees `open` for every file and `urllib.Request`
+  for every web request, and refuses it by raising an error.
+
+`SILENT` hides such a refusal if the error is an `OSError`, such as `PermissionError`, but
+reads nothing either. It also hides that an address can't be reached, and that an answer
+or a document isn't valid or nests triple terms deeper than 32 levels. Each time a warning
+goes to the log `rdflib_turbo`.
+
+Every other error comes out at once, with and without `SILENT`: mistakes and limits on our
+side, such as `TypeError`, `RecursionError` and `MemoryError`, and exceptions of your own
+program. So a signal handler can end a `LOAD` or a `SERVICE` that takes too long. Let it
+raise an exception of its own, not a `TimeoutError`: that is an `OSError`, and looks the
+same as an address that doesn't answer. RDFLib's `LOAD` tries the next format after any
+error, and its `LOAD SILENT` hides them all.
+
+**Values of your graph can end up in the logs of other servers.** A `SERVICE` query shorter
+than 600 characters is sent with `GET`, so its values are part of the address. RDFLib
+usually sends them with `POST`.
+
+`parse` of a document can also cause requests, for instance for the contexts of JSON-LD.
+
+What is opened, and when:
+
+| | `LOAD <address>` | `SERVICE <address>` |
+|---|---|---|
+| Addresses | `http`, `https`, `ftp`, `data` and `file`, and relative ones as local files | `http` and `https` only, and an address that a server redirects to |
+| When | Before the first change of the update, also if a later operation then fails | Before the query or update runs, and only if there are rows that need an answer |
+| Requests | One for each format that is tried until one fits, in the order Turtle, RDF/XML, N3, N-Triples. So a Turtle document takes one and an RDF/XML document two | One for every 100 different rows, or one for all of them. An update, and a query on a graph with N3 formulas, asks again if the graph changed meanwhile, at most five times in all |
+| `SILENT` | Opens the same addresses. An error adds nothing | Asks the same. An error keeps the rows without the endpoint's data, with a warning in the log |
+| Redirects | Followed, at most ten, to `http`, `https` and `ftp`, never to a file | The same. A query of 600 characters or more is sent with `POST`, and Python's `urllib` doesn't repeat it at the new address: use the final address |
+| Time limit | None, unless you set `socket.setdefaulttimeout`. It then holds for each wait, not for the whole answer | The same |
+| Limit on size | None. The document is held in memory | None. The answer is held in memory |
+
+`parse` has the same limits. All of this is as in RDFLib, except that RDFLib never asks with
+`SERVICE SILENT`, and asks once for each row. In a transaction that you opened, other writers wait until
+the answer is there; otherwise nobody waits.
 
 ## Shameless plugs
 

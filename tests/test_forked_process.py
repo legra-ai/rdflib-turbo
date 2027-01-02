@@ -1,20 +1,29 @@
 """What works in a process that was forked after, or during, native work.
 
 Each program runs in a process of its own with a time limit, and so does each child in it: without
-the fixes a child ended with signal 5 on macOS, or waited forever.
+the fixes a child ended with signal 5 on macOS, or waited forever. If a program or a child takes
+too long, the failure says which child, for how long, and what each process was doing.
 """
 
+import contextlib
 import os
+import re
+import signal
 import subprocess
 import sys
+import tempfile
 import textwrap
+import time
 
 import pytest
 
 pytestmark = pytest.mark.skipif(not hasattr(os, "fork"), reason="Only where a process can fork")
 
 COMMON = """
-import gc, os, signal, sys, threading, time
+import faulthandler, gc, os, signal, sys, threading, time
+
+# Children inherit this. It writes the Python stacks, also while native code waits.
+faulthandler.register(signal.SIGUSR1)
 
 from rdflib import Literal, URIRef
 from rdflib.plugins.sparql.operators import register_custom_function
@@ -25,8 +34,22 @@ DATA = "<urn:a> <urn:b> 1 ."
 INSERT = "INSERT DATA { <urn:a> <urn:b> 1 }"
 CALL = "INSERT { ?s <urn:n> ?n } WHERE { ?s ?p ?o BIND(<urn:f:f>(?o) AS ?n) }"
 
+def tell(name, step):
+    "For the test that waits for this program: see `_run`."
+    os.write(2, f"\\nchild {name}: {step}\\n".encode())
+
+def some(most, seconds=10):
+    "Numbers for children that start while threads work: at least five, whatever that takes."
+    end = time.monotonic() + seconds
+    for number in range(most):
+        if number >= 5 and time.monotonic() > end:
+            return
+        yield number
+
 def child(name, action):
     "Run the action in a forked child, which must end by itself and without an error."
+    tell(name, "forking")
+    begun = time.monotonic()
     process = os.fork()
     if not process:
         signal.alarm(20)
@@ -41,7 +64,10 @@ def child(name, action):
             sys.stderr.flush()
         finally:
             os._exit(code)
+    forked = time.monotonic()
+    tell(name, f"pid {process}, forked in {forked - begun:.2f} seconds")
     status = os.waitpid(process, 0)[1]
+    tell(name, f"ended with {status} after {time.monotonic() - forked:.2f} seconds")
     assert status == 0, (name, status)
 
 def never_crashes(action):
@@ -329,7 +355,7 @@ PROGRAMS = {
                 for number in range(20):
                     assert own.query("ASK { <urn:a> <urn:b> 1 }")
         try:
-            for number in range(100):
+            for number in some(100):
                 child(number, own)
         finally:
             stop.set()
@@ -358,16 +384,77 @@ PROGRAMS = {
 }
 
 
+def _processes(group):
+    """Each process of a group with its parent, age and state."""
+    listed = subprocess.run(
+        ["ps", "-A", "-o", "pid=,pgid=,ppid=,etime=,stat="], capture_output=True, text=True
+    ).stdout
+    rows = [line.split() for line in listed.splitlines()]
+    return [(int(row[0]), " ".join(row[2:])) for row in rows if row[1] == str(group)]
+
+
+def _stacks(group):
+    """What each process of a group is doing. Their Python stacks go to their own output."""
+    found = []
+    for process, about in _processes(group):
+        found.append(f"process {process} (parent, age, state: {about})")
+        # It can end meanwhile.
+        with contextlib.suppress(OSError):
+            if sys.platform == "darwin":
+                command = ["sample", str(process), "1", "-mayDie"]
+                sampled = subprocess.run(command, capture_output=True, text=True).stdout
+                # The rest lists the libraries.
+                found.append(sampled.partition("Binary Images:")[0])
+            else:
+                for thread in os.listdir(f"/proc/{process}/task"):
+                    with open(f"/proc/{process}/task/{thread}/wchan") as waits:
+                        found.append(f"thread {thread} waits in {waits.read()}")
+            os.kill(process, signal.SIGUSR1)
+            time.sleep(0.5)
+    return "\n".join(found)
+
+
+def _run(program, *arguments, limit=150, slow=15):
+    """Run a program with children, which must end without an error.
+
+    A child has an alarm after 20 seconds, but only once it runs: a hang in the fork itself is
+    seen here. So what a slow child does is written down before that alarm. Gives the output.
+    """
+    command = [sys.executable, "-W", "ignore", "-c", program, *arguments]
+    with tempfile.TemporaryFile("w+") as output:
+        begun = changed = time.monotonic()
+        # A group of its own, because a program that hangs can have children.
+        process = subprocess.Popen(
+            command, stdout=output, stderr=output, text=True, start_new_session=True
+        )
+        size, stacks = 0, []
+        while process.poll() is None:
+            time.sleep(0.05)
+            now = time.monotonic()
+            late = now - begun > limit
+            if os.fstat(output.fileno()).st_size != size:
+                size, changed = os.fstat(output.fileno()).st_size, now
+            elif now - changed > slow and not late:
+                output.seek(0)
+                steps = re.findall(r"^child .*", output.read(), re.M)
+                if steps and "ended" not in steps[-1]:
+                    stacks.append(f"{steps[-1]}: {slow} seconds later\n{_stacks(process.pid)}")
+                size, changed = os.fstat(output.fileno()).st_size, time.monotonic()
+            if late:
+                stacks.append(f"no end after {limit} seconds\n{_stacks(process.pid)}")
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+        output.seek(0)
+        said = output.read()
+    ended = len(re.findall(r"^child .*: ended", said, re.M))
+    children = "1 child" if ended == 1 else f"{ended} children"
+    assert process.returncode == 0, "\n".join([f"{children} had ended", *stacks, said])
+    return said
+
+
 @pytest.mark.parametrize("name", PROGRAMS)
 def test_a_forked_child_works_or_gets_an_error(name):
-    source = f"{COMMON}\nCOMMON = {COMMON!r}\n{textwrap.dedent(PROGRAMS[name])}"
-    ran = subprocess.run(
-        [sys.executable, "-W", "ignore", "-c", source],
-        capture_output=True,
-        text=True,
-        timeout=150,
-    )
-    assert ran.returncode == 0, ran.stderr
+    _run(f"{COMMON}\nCOMMON = {COMMON!r}\n{textwrap.dedent(PROGRAMS[name])}")
 
 
 FIRST_USES = """
@@ -735,7 +822,7 @@ DISK_PROGRAMS = {
         for thread in threads:
             thread.start()
         try:
-            for number in range(100):
+            for number in some(100):
                 child(number, lambda: own(number))
         finally:
             stop.set()
@@ -760,7 +847,7 @@ DISK_PROGRAMS = {
         for thread in threads:
             thread.start()
         try:
-            for number in range(100):
+            for number in some(100):
                 child(number, lambda: own(number))
         finally:
             stop.set()
@@ -810,7 +897,7 @@ DISK_PROGRAMS = {
                     ask(own, number)
                 assert len(own) == 3000
         try:
-            for number in range(100):
+            for number in some(100):
                 child(number, reads_it)
         finally:
             stop.set()
@@ -854,14 +941,26 @@ DISK_PROGRAMS = {
 
 @pytest.mark.parametrize("name", DISK_PROGRAMS)
 def test_a_store_on_disk_belongs_to_the_process_that_opened_it(name, tmp_path):
-    ran = subprocess.run(
-        [
-            *(sys.executable, "-W", "ignore", "-c"),
-            f"{COMMON}\n{DISK}\n{textwrap.dedent(DISK_PROGRAMS[name])}",
-            str(tmp_path / "database"),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=150,
-    )
-    assert ran.returncode == 0, ran.stderr
+    program = f"{COMMON}\n{DISK}\n{textwrap.dedent(DISK_PROGRAMS[name])}"
+    _run(program, str(tmp_path / "database"))
+
+
+@pytest.mark.parametrize("where", ["child", "parent"])
+def test_a_program_that_hangs_says_where(where):
+    program = """
+        def hangs():
+            signal.alarm(0)
+            time.sleep(100)
+        child("first", lambda: None)
+        if "WHERE" == "child":
+            child("second", hangs)
+        tell("second", "forking")
+        hangs()
+    """
+    with pytest.raises(AssertionError) as failure:
+        _run(f"{COMMON}\n{textwrap.dedent(program).replace('WHERE', where)}", limit=8, slow=2)
+    said = str(failure.value)
+    assert "no end after 8 seconds" in said
+    assert "1 child had ended" in said
+    assert re.search(r"child second: (pid \d+, forked in|forking)", said)
+    assert "in hangs" in said

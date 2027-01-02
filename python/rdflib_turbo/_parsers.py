@@ -90,15 +90,11 @@ class Reader(NamedTuple):
             return self
         return Reader(None, parser)
 
-    def parse(self, source: InputSource, sink: Any, options: dict[str, Any], home: Any) -> None:
-        """Let the registered parser add the statements of a source to a staged graph.
-
-        A graph with formulas is not staged. The formulas belong to its store, ``home``.
-        """
+    def parse(self, source: InputSource, sink: Any, options: dict[str, Any]) -> None:
+        """Let the registered parser add the statements of a source to a staged graph."""
         parser = self.parser
         hextuples = (parser.__module__, parser.__name__) == _HEXTUPLES
-        writes = batched(sink.store) if home is None else Journal(sink.store, home)
-        with writes, _default_graph_kept(sink.store, hextuples):
+        with batched(sink.store), _default_graph_kept(sink.store, hextuples):
             parser().parse(source, sink, **options)
 
 
@@ -233,7 +229,13 @@ class _RowBatch:
 @contextmanager
 def batched(store):
     """Insert the rows that a Python parser adds to a staged store in batches."""
+    from ._formulas import FormulaOwner
+
     owner = store.backend
+    if isinstance(owner, FormulaOwner):
+        # RDFLib's Memory takes each row at once.
+        yield
+        return
     native = owner._native
     if isinstance(native, _RowBatch):
         yield
