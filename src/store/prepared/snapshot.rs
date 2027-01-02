@@ -2,11 +2,12 @@
 
 use oxigraph::model::{NamedNode, Variable};
 use oxigraph::sparql::{PreparedSparqlQuery, SparqlEvaluator};
-use oxiri::{Iri, IriRef};
+use oxiri::IriRef;
 use serde::Deserialize;
 use spareval::RdfLibPreparedAlgebra;
 use spargebra::Query;
 use spargebra::algebra::QueryDataset;
+use spargebra_iri::Iri;
 use sparopt::algebra::GraphPattern;
 
 use super::super::operations::invalid;
