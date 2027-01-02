@@ -52,6 +52,10 @@ fn other_random_numbers_in_a_child(module: &Bound<'_, PyModule>) -> PyResult<()>
 
 #[pyfunction]
 fn new_random_numbers() -> PyResult<()> {
+    // The vendored query engine and the document codecs use distinct generators.
+    oxigraph_rand::rng()
+        .reseed()
+        .map_err(|failed| PyOSError::new_err(failed.to_string()))?;
     rand::rng()
         .reseed()
         .map_err(|failed| PyOSError::new_err(failed.to_string()))
