@@ -10,6 +10,8 @@ from urllib.parse import urldefrag, urljoin, urlsplit
 
 from rdflib.parser import InputSource, PythonInputSource, StringInputSource
 
+from ._loading import load
+
 # bounded: the seven named options in RDFLib's JSON-LD parser contract.
 JSONLD_OPTIONS = frozenset(
     {
@@ -233,6 +235,7 @@ class JsonLdOptions:
                 return None
             options = self.requested_options
         # Selected option capability, never a retry after a native parser error.
+        load("rdflib_turbo._jsonld_parser")
         from ._jsonld_parser import parse_json_ld
 
         return parse_json_ld(source, sink, options)
@@ -248,6 +251,7 @@ class JsonLdOptions:
             return None
         selected = StringInputSource(document.encode("utf-8"), system_id=source.getSystemId())
         selected.setPublicId(source.getPublicId())
+        load("rdflib_turbo._jsonld_parser")
         from ._jsonld_parser import parse_json_ld
 
         return parse_json_ld(selected, sink, self.requested_options or {}, document)

@@ -24,6 +24,7 @@ from rdflib.term import Identifier
 
 # The store imports this module, so these two can still be unfinished here.
 from . import _formulas, _reads
+from ._loading import load, loading
 from ._operations import _term
 from .store import Transaction
 
@@ -155,7 +156,8 @@ def _complete_engine():
         sparql = sys.modules.get(_SPARQL)
         if sparql is None:
             # Another thread can have started it meanwhile.
-            from rdflib.plugins import sparql
+            with loading():
+                from rdflib.plugins import sparql
         if not _is_loading(sparql) or _loads_here(sparql):
             return sparql
         # Not with an import: that has no time limit, and a child would wait for ever.
@@ -214,6 +216,7 @@ def update_in_rdflib(graph, update, processor, prefixes, bindings, **options):
         chosen = processor
         if processor == "sparql":
             # RDFLib's engine takes a while to load, and few graphs need it.
+            load("rdflib_turbo._formula_sparql")
             from ._formula_sparql import LocalUpdateProcessor
 
             chosen = LocalUpdateProcessor(target)

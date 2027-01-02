@@ -348,6 +348,12 @@ impl ExtensionHost for PythonExtensions {
     }
 
     fn data_changed(&self) {
-        *self.data.lock().expect("extension data lock") = None;
+        let outdated = self.data.lock().expect("extension data lock").take();
+        // Without the interpreter, PyO3 keeps an object that is dropped in a list for later, and
+        // locks that list. A child that was forked meanwhile waits for this lock forever. No
+        // lock of ours is held here: another thread could want it while it has the interpreter.
+        if let Some(outdated) = outdated {
+            Python::attach(|_| drop(outdated));
+        }
     }
 }

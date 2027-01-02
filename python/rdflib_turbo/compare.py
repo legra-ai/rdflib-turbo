@@ -16,6 +16,7 @@ from rdflib.graph import ReadOnlyGraphAggregate
 from rdflib.term import BNode
 
 from ._canonical import DEFAULT_WORK_BUDGET, canonical_store, exact_nquads, unless_formulas
+from ._loading import load
 
 __all__ = [
     "IsomorphicGraph",
@@ -49,6 +50,7 @@ def to_canonical_graph(
     g1: RDFLibGraph, stats: Stats | None = None, *, work_budget: int = DEFAULT_WORK_BUDGET
 ) -> ReadOnlyGraphAggregate:
     """Create a canonical, read-only graph with deterministic blank nodes."""
+    load("rdflib_turbo.graph")
     from .graph import Graph, RDFLibStore
     from .store import Store
 

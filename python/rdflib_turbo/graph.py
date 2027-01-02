@@ -32,6 +32,7 @@ from ._formulas import (
 from ._functions import evaluates_in_rdflib, registered, update_in_rdflib
 from ._ignored import log_ignored, tell_ignored
 from ._inference import GraphInference, _change_rows
+from ._loading import load
 from ._namespaces import NamespaceBindings, StagedBindings
 from ._native import FormulaDocumentError, NativeStore
 from ._operations import _encode, _term
@@ -275,6 +276,7 @@ class RDFLibStore(ReferenceStore):
             self.backend._require_conformance(conformance)
             prepared = False
             if type(query) is not str:
+                load("rdflib.plugins.sparql.sparql")
                 from rdflib.plugins.sparql.sparql import Query
 
                 prepared = isinstance(query, Query)
@@ -332,6 +334,7 @@ class RDFLibStore(ReferenceStore):
 
     def _query_in_rdflib(self, query, bindings, name, graph):
         """Evaluate a prepared query, of which nothing has been evaluated yet, in RDFLib."""
+        load("rdflib_turbo._formula_sparql")
         from ._formula_sparql import evaluate_prepared
 
         if graph is None:
@@ -465,6 +468,7 @@ class Graph(
             self.store.backend._require_conformance(conformance)
             if processor == "sparql":
                 # RDFLib's engine takes a while to load, and few graphs need it.
+                load("rdflib_turbo._formula_sparql")
                 from ._formula_sparql import LocalQueryProcessor
 
                 processor = LocalQueryProcessor(self)
@@ -942,6 +946,7 @@ class StoreDataset(
             self.store.backend._require_conformance(conformance)
             if processor == "sparql":
                 # RDFLib's engine takes a while to load, and few graphs need it.
+                load("rdflib_turbo._formula_sparql")
                 from ._formula_sparql import LocalQueryProcessor
 
                 processor = LocalQueryProcessor(self)

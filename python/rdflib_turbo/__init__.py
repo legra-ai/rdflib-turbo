@@ -5,6 +5,8 @@ from importlib.metadata import version
 from types import ModuleType
 from typing import TYPE_CHECKING
 
+from ._loading import load
+
 if TYPE_CHECKING:
     from ._conformance import ConformanceInfo, inspect_conformance, resolve_conformance
 
@@ -199,44 +201,31 @@ __all__ = [
 
 def __getattr__(name: str) -> object:
     if name in {"ConformanceInfo", "inspect_conformance", "resolve_conformance"}:
-        from . import _conformance
-
+        _conformance = load("rdflib_turbo._conformance")
         return getattr(_conformance, name)
     if name in _RDFLIB_EXPORTS or name in _RDFLIB_FLAGS:
-        import rdflib
-
-        return getattr(rdflib, name)
+        return getattr(load("rdflib"), name)
     if name in {"Dataset", "Graph", "StoreDataset"}:
-        from . import graph
-
+        graph = load("rdflib_turbo.graph")
         return graph.StoreDataset if name == "Dataset" else getattr(graph, name)
     if name in _RDF12_EXPORTS:
-        from . import _rdf12
-
+        _rdf12 = load("rdflib_turbo._rdf12")
         return getattr(_rdf12, name)
     if name in {"CanonicalizationBudgetExceeded", "HashAlgorithm"}:
-        from . import _canonical
-
+        _canonical = load("rdflib_turbo._canonical")
         return getattr(_canonical, name)
     if name in {"RegisteredFunctionWarning", "UnknownFunctionWarning"}:
-        from . import _functions
-
+        _functions = load("rdflib_turbo._functions")
         return getattr(_functions, name)
     if name == "InferenceOutput":
-        from . import _output
-
+        _output = load("rdflib_turbo._output")
         return _output.InferenceOutput
     if name == "Result":
-        from ._results import Result
-
-        return Result
+        return load("rdflib_turbo._results").Result
     if name == "release_input_copy":
-        from ._native import shacl
-
-        return shacl._INPUT_COPIES.release
+        return load("rdflib_turbo._native").shacl._INPUT_COPIES.release
     if name in {"Store", "Transaction", "ValidationError"}:
-        from . import store
-
+        store = load("rdflib_turbo.store")
         return getattr(store, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

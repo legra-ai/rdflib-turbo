@@ -17,6 +17,7 @@ from rdflib import Dataset as RDFLibDataset
 from rdflib import Graph as RDFLibGraph
 
 from ._formulas import FormulaGraphError
+from ._loading import load
 from ._native import CanonicalizationBudgetExceeded
 from ._reads import encode_graph, has_formula_term
 
@@ -81,6 +82,7 @@ def native_owner(graph: RDFLibGraph) -> RDFLibGraph:
     """The graph itself when native; an explicit native copy of an RDFLib graph."""
     if getattr(graph, "_turbo_native_graph", False):
         return graph
+    load("rdflib_turbo.graph")
     from .graph import StoreDataset
 
     copy = StoreDataset.from_rdflib(graph)

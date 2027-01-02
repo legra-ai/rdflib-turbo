@@ -467,10 +467,11 @@ def test_a_child_renews_the_lock_of_the_parser_unless_it_has_it(own, monkeypatch
         os, "register_at_fork", lambda **given: handlers.append(given), raising=False
     )
     module = loaded_again("_sparql_text")
-    module.READING_SPARQL = SimpleNamespace(
-        _is_owned=lambda: own, _at_fork_reinit=lambda: renewed.append(True)
-    )
+    lock = SimpleNamespace(_is_owned=lambda: own, _at_fork_reinit=lambda: renewed.append(True))
+    module.READING_SPARQL = lock
+    # pyparsing has locks of its own.
+    module.ParserElement = SimpleNamespace(packrat_cache_lock=lock, recursion_lock=lock)
     [[(moment, handler)]] = [given.items() for given in handlers]
     assert moment == "after_in_child"
     handler()
-    assert renewed == [True] * (not own)
+    assert renewed == ([] if own else [True] * 3)

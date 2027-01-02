@@ -5,6 +5,7 @@ from rdflib.plugins.serializers.nt import NT11Serializer, NTSerializer
 from rdflib.serializer import Serializer
 
 from . import _jsonld, _rdf12_output, _rdfxml, _turtle
+from ._loading import plugin_class
 from ._reads import encode_graph
 
 _PERMITTED = {
@@ -21,13 +22,13 @@ def permitted_writer(graph, destination, format):
     With it, what the check before writing found, as an option for the serializer.
     """
     try:
-        permitted = _PERMITTED.get(plugin.get(format, Serializer))
+        permitted = _PERMITTED.get(plugin_class(format, Serializer))
     except plugin.PluginException:
         # RDFLib reports the unknown format itself.
         return format, {}
     if permitted is None:
         return format, {}
-    check = getattr(plugin.get(permitted, Serializer), "check", None)
+    check = getattr(plugin_class(permitted, Serializer), "check", None)
     if check is not None and destination is not None:
         # RDFLib opens the destination before it looks at the names and terms.
         return permitted, check(graph) or {}
@@ -54,7 +55,7 @@ class GraphSerialization:
             and self.base is None
             and encoding in (None, "utf-8")
             and not args
-            and plugin.get(format, Serializer) in (NTSerializer, NT11Serializer)
+            and plugin_class(format, Serializer) in (NTSerializer, NT11Serializer)
         ):
             return self.store.backend._native._dump_graph_nt(
                 encode_graph(self.store, self), as_bytes=encoding is not None

@@ -110,6 +110,6 @@ impl MemoryStorageTransaction<'_> {
     }
 
     fn sees(&self, node: &QuadListNode) -> bool {
-        node.range.lock().contains(self.transaction_id)
+        node.range.read().contains(self.transaction_id)
     }
 }

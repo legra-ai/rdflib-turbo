@@ -79,12 +79,15 @@ deduplication or physical reclamation semantics change. Implementation lives in
 `src/storage/memory_count_tests.rs` and the standalone cardinality contracts.
 See ADR 0023 for publication and ownership invariants.
 
-The published counts and the pointer to the last statement are behind a `Mutex`, not
-an `RwLock`. The standard library's `RwLock` parks a thread that waits. On macOS a
-thread that has parked once can't park again in a forked child: the system ends the
-child. Both locks are held only to copy or look up a small value. Neither is taken
-while the other is held, or twice by one thread, and no code of a caller runs under
-them. See ADR 0007 and `tests/test_forked_process.py`.
+The version range of each quad, the published counts and the pointer to the last
+statement are behind `turbo_forks::SharedLock` (`crates/forks/src/shared.rs`), instead of a
+`Mutex` of `parking_lot` and two `RwLock`s of the standard library. Every read takes the first
+one for each quad that it passes, without Python's lock. A forked child waited forever if a
+thread of its parent held one during the fork. It takes such a lock over from readers, and
+panics if a thread was writing. A wait never parks: on macOS a thread that has parked once
+can't park again in a forked child, and the system ends the child. All three are held only to
+copy, look up or change a small value. None is taken while another is held, or twice by one
+thread, and no code of a caller runs under them. `parking_lot` is no direct dependency any more. See ADR 0007 and `tests/test_forked_process.py`.
 
 A RocksDB database can be used only by the process that opened it. `Opener` in
 `src/storage/rocksdb_wrapper.rs` compares a number that changes in every forked child. In

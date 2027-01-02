@@ -13,6 +13,7 @@ from rdflib.plugins.parsers.ntriples import NTParser, r_wspace
 from rdflib.plugins.parsers.patch import RDFPatchParser
 from rdflib.util import guess_format
 
+from ._loading import plugin_class
 from ._rdf12 import DirectionalLiteral, TripleTerm
 
 _TRIPLE_START: Final = re.compile(r"<<\([ \t]*")
@@ -60,7 +61,7 @@ class Reader(NamedTuple):
         native = _NATIVE.get(
             (getattr(entry, "module_path", None), getattr(entry, "class_name", None))
         )
-        return cls(None, plugin.get(name, Parser)) if native is None else native
+        return cls(None, plugin_class(name, Parser)) if native is None else native
 
     @classmethod
     def of(cls, name: str | None, source: InputSource) -> "Reader":
@@ -77,7 +78,7 @@ class Reader(NamedTuple):
             reader = None if guessed is None else cls.named(guessed)
             if reader is None:
                 # Raises RDFLib's PluginException, naming the format.
-                return cls(None, plugin.get(guessed or name, Parser))
+                return cls(None, plugin_class(guessed or name, Parser))
         return reader
 
     def with_options(self, options: Set[str]) -> "Reader":

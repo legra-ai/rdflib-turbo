@@ -11,6 +11,10 @@ description = "Internal count of forks, for values that a forked child may not s
 # For tests only: run a check in a forked child.
 test-child = []
 
+[dependencies]
+# Only the wrapper: the lock itself is in src/shared.rs.
+lock_api = { version = "0.4.14", default-features = false }
+
 [dev-dependencies]
 turbo-forks = { path = ".", features = ["test-child"] }
 

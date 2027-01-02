@@ -17,6 +17,7 @@ from rdflib.graph import Graph as RDFLibGraph
 from rdflib.graph import ReadOnlyGraphAggregate
 from rdflib.term import BNode, Literal, Node, URIRef
 
+from ._loading import load
 from ._rdf12 import DirectionalLiteral, TripleTerm
 
 # bounded: the two types of terms without a language tag.
@@ -78,6 +79,7 @@ class TagsInLowerCase:
 
 
 def _ours(graph: object) -> bool:
+    load("rdflib_turbo.graph")
     from .graph import Graph, RDFLibStore, StoreDataset
 
     if isinstance(graph, (TagsInLowerCase, Graph, StoreDataset)) or hasattr(graph, MARK):

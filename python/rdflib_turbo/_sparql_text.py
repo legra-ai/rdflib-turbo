@@ -10,6 +10,7 @@ import os
 from contextlib import contextmanager
 from threading import RLock
 
+from pyparsing import ParserElement
 from rdflib.plugins.sparql.parser import parseQuery, parseUpdate
 
 # Only the parser runs under it, not the translation or the evaluation. The parser calls no code of
@@ -23,12 +24,18 @@ LONGEST_WAIT = 10
 
 
 def _in_the_child():
-    """Free the lock: the thread that had it doesn't exist here.
+    """Free the lock and those of pyparsing: the thread that had one doesn't exist here.
 
     What that thread has found out is right as far as it goes, and this process goes on from there.
+    pyparsing empties its caches at the start of each parse, and takes a lock for that.
     """
-    if not READING_SPARQL._is_owned():
-        READING_SPARQL._at_fork_reinit()
+    for lock in (
+        READING_SPARQL,
+        ParserElement.packrat_cache_lock,
+        ParserElement.recursion_lock,
+    ):
+        if not lock._is_owned():
+            lock._at_fork_reinit()
 
 
 if hasattr(os, "register_at_fork"):  # Windows has no fork.

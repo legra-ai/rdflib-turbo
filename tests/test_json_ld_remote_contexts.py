@@ -35,6 +35,21 @@ CASES = (
         {"p": {**P, "@context": {"@direction": "ltr"}}, "@language": "ar"},
         {"p": {"urn:q": "y"}, "urn:q": "y"},
     ),
+    # A term without a type for its values. Its own language and direction count as little as
+    # with any other "@type", so these are the default ones.
+    ({"p": {**P, "@type": "@none"}, "@language": "ar"}, {"p": ["y", AR, X, 1, True]}),
+    ({"p": {**P, "@type": "@none"}, "@language": "ar", "@direction": "rtl"}, {"p": ["y", X, 1]}),
+    (
+        {
+            "p": {**P, "@type": "@none", "@language": "nl", "@direction": "ltr"},
+            "@language": "ar",
+            "@direction": "rtl",
+        },
+        {"p": ["y", {"@list": ["z", 1]}]},
+    ),
+    ({"p": {**P, "@type": "@none", "@language": None}, "@language": "ar"}, {"p": "y"}),
+    ({"p": {**P, "@type": "@none", "@language": "nl", "@direction": "ltr"}}, {"p": "y"}),
+    ({"p": {**P, "@type": "@none", "@container": "@list"}, "@language": "ar"}, {"p": ["y"]}),
     (
         {"p": P, "@direction": "rtl", "@language": "ar"},
         {

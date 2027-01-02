@@ -7,6 +7,20 @@ Functional alpha of rdflib-turbo.
 RDF format. Validating was right, and so was the report as text. Update rdflib-turbo; pyshacl-turbo itself doesn't
 have to change.
 
+## Results in CSV and TSV, and JSON-LD with an external context
+
+**Check your data if you read results in CSV or TSV** with `Result.parse`. A value with a character such as U+2028, U+0085 or a form feed became two rows, or the document couldn't be read. RDFLib's reader still does this. Only a line break ends a row now.
+
+**Check your data if you read JSON-LD with an external context that has a default language** and a term with `"@type": "@none"`. The strings of such a term got no language and no direction. Now they get the default ones, as with an inline context.
+
+## A forked process hangs less often
+
+**A child can read a graph or store in memory that threads of its parent were reading during the fork.** It could wait forever for one of three locks: that of a statement, of the prefixes, or a lock of PyO3 that a validation with functions and rules uses. If a thread was changing the graph, a read in the child ends with an error in the most common case, instead of waiting. It can still hang, and so can a child that writes to such a graph. Fork while no other thread uses the graph, or use the start method `spawn`.
+
+**A child can query a graph with N3 formulas** while threads of its parent did that too. pyparsing, which RDFLib uses to read SPARQL, has a lock of its own, and such a child waited for it forever in about 1 of 2,000 forks. The same goes for every query if a package adds a plugin to RDFLib's SPARQL engine.
+
+**A child can also use rdflib-turbo while a thread of its parent was loading a part of it,** for example with its first `Graph()`. Such a child waited forever. Now a fork waits until that part is loaded, usually a fraction of a second and at most 10 seconds.
+
 ## One directory could be opened twice, and lose statements
 
 **Check your data if a program opened one directory by two paths at the same time,** such as `Store("db")` and `Store("./db")`, an absolute path, a symbolic link, or `DB` where the file system ignores case. The same happened with a second mount of the directory, which is common in containers, with its path below `/System/Volumes/Data` on macOS, and with its new name after it was renamed while the store was open. On Linux and macOS both opened, and statements of one of them disappeared without an error, or the store couldn't be opened again. Every version since 0.2.1 did this. Now the second one is refused, as it always was with the same path.

@@ -66,8 +66,31 @@ rules follow:
 - The channels wait with a mutex and a condition variable, never by parking a thread.
   The standard library's channels park. On macOS, a thread that has parked once can't
   park again in a forked child: the system ends the child, even if it uses a new store.
-  The standard library's `RwLock` parks too, so the memory store uses mutexes for its
-  counts and its last statement. They are held only to copy or look up a small value.
+  The standard library's `RwLock` parks too, so the memory store doesn't use it.
+- A child can read a graph in memory that threads of its parent were reading. A read takes three
+  kinds of locks of the memory store: for the version of each statement, the counts and the last
+  statement. They are a `SharedLock` of `crates/forks`: many readers or one writer.
+  - Its state is one number: the count of forks of the process that took it, whether a thread
+    writes, and how many read. A child takes it over in one step if only readers had it, because they
+    change nothing. A writer marks the lock before its first change, so a child knows the difference.
+  - If a thread was writing, the data can be half changed. The child panics with an error that says
+    so. It doesn't wait, and it doesn't read that data.
+  - The indexes of the store have locks of their own. A child that writes to such a graph can still
+    wait for a reader of the parent there.
+- A Python object is never dropped while the thread is detached from the interpreter. PyO3 would
+  put it in a list for later, behind a lock that all threads share, and a child that was forked
+  meanwhile waits for it forever.
+- The prefixes of a graph have a guard, and a child makes its own at the first use. A change of
+  the prefixes is noted before its first step, and its steps can be repeated. So a child finishes a
+  change that a thread of the parent was making.
+- A module that is loaded at its first use, and a plugin of RDFLib, is loaded through `_loading.py`.
+  Python has a lock for each module that is being loaded, and a child would wait for it forever. A
+  fork therefore waits until nobody loads. Neither a fork nor a thread waits longer than 10 seconds,
+  because a plugin can itself wait for another thread.
+  - `rdflib_turbo/__init__.py` imports it, so a package that builds on this one registers its own
+    hooks later. A fork then takes the locks of that package first, as a thread of it does.
+- RDFLib's SPARQL parser is only called through `_sparql_text.py`. A child frees that lock and the
+  two of pyparsing, unless the thread that forks has them itself.
 - A lock that is free in a child proves nothing about the data behind it. The threads of the
   parent go on during the fork, and macOS doesn't copy all memory at one moment. The child can get
   a free lock and half-changed data, with pointers to memory that the parent had already

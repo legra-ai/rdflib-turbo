@@ -8,6 +8,7 @@ import threading
 import time
 
 import pytest
+from pyparsing import ParserElement
 from rdflib_turbo import Graph, _sparql_text
 
 FIRST_USES = """
@@ -45,11 +46,20 @@ def test_threads_that_start_together_all_get_their_answer(attempt):
 
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
-def test_a_child_never_waits_for_a_thread_that_was_reading():
+@pytest.mark.parametrize(
+    "lock",
+    [
+        _sparql_text.READING_SPARQL,
+        ParserElement.packrat_cache_lock,
+        ParserElement.recursion_lock,
+    ],
+    ids=["ours", "cache-of-pyparsing", "recursion-of-pyparsing"],
+)
+def test_a_child_never_waits_for_a_thread_that_was_reading(lock):
     taken, go_on = threading.Event(), threading.Event()
 
     def hold():
-        with _sparql_text.READING_SPARQL:
+        with lock:
             taken.set()
             go_on.wait(60)
 
